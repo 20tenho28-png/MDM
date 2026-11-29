@@ -24,7 +24,9 @@ import { criaStub, SUPABASE_HOST } from './stub-supabase.mjs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 export const W = path.resolve(AQUI, '../..');
-export const REGISTO = path.join(W, 'registo');
+// MDM_REGISTO_DIR serve outra cópia da app (só para provar que as suites apanham um erro posto de propósito numa cópia,
+// erro-de-proposito.sh); por omissão, website/registo/ tal como está no repositório.
+export const REGISTO = path.resolve(process.env.MDM_REGISTO_DIR || path.join(W, 'registo'));
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 

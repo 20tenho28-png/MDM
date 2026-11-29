@@ -108,7 +108,9 @@ export function fazModelo() {
   p('drop database if exists registo with (force)');
   p('drop database if exists registo_modelo with (force)');
   p('create database registo_modelo');
-  for (const f of [path.join(AQUI, 'supabase-shim.sql'), ...SQL_PRODUCAO, path.join(AQUI, 'semente.sql')]) {
+  // MDM_SQL_EXTRA: um SQL a mais no fim (só para provar que as suites apanham uma regra afrouxada, erro-de-proposito.sh).
+  const extra = process.env.MDM_SQL_EXTRA ? [path.resolve(process.env.MDM_SQL_EXTRA)] : [];
+  for (const f of [path.join(AQUI, 'supabase-shim.sql'), ...SQL_PRODUCAO, path.join(AQUI, 'semente.sql'), ...extra]) {
     try { sqlFicheiro(f, 'registo_modelo'); } catch (e) { throw new Error(`Falhou ao carregar ${path.relative(W, f)}: ${String(e.stderr || e.message)}`); }
   }
 }
