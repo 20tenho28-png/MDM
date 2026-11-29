@@ -10,6 +10,8 @@ Não entram aqui dados de clientes, preços nem credenciais. Este ficheiro não 
 - Nenhuma alteração entra em produção sem o OK do dono. O agente deixa o pedido de alteração pronto, com os testes a passar e revisto; quem junta ao ramo principal é o dono.
 - Os agentes trabalham três noites por semana, mais um planeamento semanal.
 - As tarefas agendadas só se ligam depois de a tarefa 0.1 estar feita. Sem testes de browser, nenhuma alteração automática é segura.
+- Logo que a 0.1 esteja feita e revista, ligam-se as tarefas agendadas com troca automática de nível: cada tarefa corre no nível mais barato que a consegue fazer e só sobe pela regra 2.
+- O aspeto e o uso seguem o monday.com e o Odoo: limpo, simples, fácil para quem não é técnico.
 - Primeiro usa-se o registo, depois constrói-se mais. Nada fora desta lista durante os 90 dias.
 
 ## Níveis
@@ -32,6 +34,7 @@ Que modelo ocupa cada nível decide-se nas tarefas agendadas, não aqui.
 5. Uma tarefa de cada vez por sessão. Um ramo e um pedido de alteração por tarefa, em rascunho.
 6. Antes de propor: `python3 website/build.py --check`, `python3 website/publica.py` e os testes de browser do registo, todos a passar.
 7. Ao acabar, a sessão muda o estado da tarefa neste ficheiro, no mesmo pedido de alteração.
+8. Interface: um ecrã por função e uma ação principal por linha; listas e quadros ao estilo do monday.com e do Odoo, com muito espaço, poucas cores e texto curto; o que é secundário fica em «⋯» ou em «Mais». Reutilizam-se os componentes que o registo já tem (Tabela, Quadro, cartões) antes de criar outros. Qualquer ecrã novo ou mudado leva capturas de antes e depois no pedido de alteração, em computador e em iPad.
 
 ## O que nunca é automático
 
