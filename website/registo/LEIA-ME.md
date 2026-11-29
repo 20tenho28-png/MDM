@@ -28,4 +28,4 @@ Página interna em `/registo/` (https://www.mdmassist.pt/registo/): os pedidos d
 
 Entrar: email e palavra-passe criados no Supabase (Authentication, Users) e o email na tabela `colaboradores`, com o nome que aparece como dono. Tirar o acesso: apagar a linha em `colaboradores`.
 
-`PLANO-MELHORIAS.md` é o plano módulo a módulo (o «Odoo da MDM»). `publica.py` copia esta pasta para `public/registo/` sem este ficheiro, sem o plano nem `supabase/`; o `netlify.toml` põe `/registo/*` fora dos motores de busca e sem cache, como `/equipa/*`.
+`PLANO-MELHORIAS.md` é o plano módulo a módulo (o «Odoo da MDM»). `PLANO-IMPLEMENTACAO.md` é a lista de tarefas dos 90 dias, com o estado de cada uma e as regras para quem as executa (uma pessoa ou um agente). `publica.py` copia esta pasta para `public/registo/` sem este ficheiro, sem os planos nem `supabase/`; o `netlify.toml` põe `/registo/*` fora dos motores de busca e sem cache, como `/equipa/*`.

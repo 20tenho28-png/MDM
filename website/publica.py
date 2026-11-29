@@ -29,7 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT / "site"
 OUT = Path(os.environ.get("MDM_OUT") or ROOT / "public").resolve()
-NAO_PUBLICAR = {"LEIA-ME.md", "PLANO-MELHORIAS.md"}
+NAO_PUBLICAR = {"LEIA-ME.md", "PLANO-MELHORIAS.md", "PLANO-IMPLEMENTACAO.md"}
 CAMPOS = ["form-name", "subject", "pagina", "triagem", "potencia", "estimativa", "nome", "email", "telefone", "servico",
           "mensagem", "bot-field"]
 FORMULARIOS = ["orcamento", "orcamento-comercial"]
