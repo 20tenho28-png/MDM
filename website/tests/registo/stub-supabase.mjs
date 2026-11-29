@@ -15,7 +15,7 @@
    - Tempo real: aceita o websocket do canal, responde ao phx_join com as mesmas ligações postgres_changes (a página fica
      «SUBSCRIBED») e aos heartbeats. Não envia mudanças (a página recarrega sozinha depois de gravar).
 
-   stub.registo guarda cada pedido tratado ({metodo, caminho, status, papel, email}); stub.cortado = true faz cair todos os
+   stub.registo guarda cada pedido tratado ({metodo, caminho, status, papel, email, erro, linhas}); stub.cortado = true faz cair todos os
    pedidos ao Supabase como sem rede (além do context.setOffline do Playwright). */
 import { randomUUID } from 'node:crypto';
 import { sql as sqlBd } from './bd.mjs';
@@ -282,7 +282,7 @@ export function criaStub({ sql = sqlBd } = {}) {
       r = { status, corpo: { code: e.code || 'XX000', message: e.message, details: e.details || null, hint: e.hint || null } };
     }
     stub.registo.push({ metodo, caminho: decodeURIComponent(url.pathname + url.search), status: r.status, papel: quem.papel, email: quem.claims.email || null,
-      erro: r.status >= 400 && r.corpo ? r.corpo.message : undefined });
+      erro: r.status >= 400 && r.corpo ? r.corpo.message : undefined, linhas: Array.isArray(r.corpo) ? r.corpo.length : undefined });
     const h = { ...cors, 'content-type': 'application/json; charset=utf-8' };
     if (Array.isArray(r.corpo)) h['content-range'] = r.corpo.length ? `0-${r.corpo.length - 1}/*` : '*/*';
     // .single(): o PostgREST devolve o objeto, ou 406 se não houver exatamente uma linha.
