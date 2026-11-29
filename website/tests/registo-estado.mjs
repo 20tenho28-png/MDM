@@ -55,10 +55,12 @@ try {
   await page.waitForSelector('#sheetWrap button:has-text("Precisa de visita")');
   await page.click('#sheetWrap button:has-text("Precisa de visita")');
   await page.waitForSelector('#t-acao');
+  await espera(400);
   await page.fill('#t-acao', 'Combinar o dia da visita de teste');
   await page.click('#t-ok');
   await page.waitForFunction(() => /Visita por marcar/.test(document.getElementById('sheetWrap').innerText), null, { timeout: 8000 });
   await page.waitForLoadState('networkidle');
+  console.log(await page.evaluate(() => [...document.querySelectorAll('#sheetWrap .err, #t-err, .toast')].map(x => x.id + ':' + x.textContent + ':' + x.hidden)), await page.evaluate(() => [...document.querySelectorAll('[id=t-ok]')].length), await page.inputValue('#t-data'), await page.inputValue('#t-dono'));
   p = await pedido(novoId);
   ok(p && p.versao === 2 && p.dados.estado === 'visita_por_marcar', '2: na base de dados: versão 2, estado «Visita por marcar»', p && [p.versao, p.dados.estado]);
   ok(p && p.dados.proximaAcao === 'Combinar o dia da visita de teste', '2: com a próxima ação escrita no passo', p && p.dados.proximaAcao);
