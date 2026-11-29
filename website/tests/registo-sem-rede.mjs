@@ -5,7 +5,7 @@
       mostra o pedido já mudado, a barra de cima conta a alteração guardada, a fila do aparelho tem o pedido (uma entrada,
       duas mudanças) e nada chega à base de dados (versão 1, nenhum pedido ao stub).
       Com a rede de volta (evento «online»), a fila envia-se sozinha: versão 2, estado «Visita por marcar», a próxima ação
-      da segunda mudança, os dois eventos em eventos com o email do escritório, a fila vazia e a barra sem alterações.
+      da segunda mudança, as duas mudanças (pela ordem) no evento da gravação, com o email do escritório, a fila vazia e a barra sem alterações.
    2. Rede fraca (navigator.onLine continua verdadeiro, mas o pedido ao Supabase cai: stub.cortado): no PED0002, «Mudar
       ação». O guardar_pedido falha por rede, a mudança vai para a fila e a base de dados não muda. Quando a rede volta e
       a página volta ao primeiro plano (visibilitychange: relê), a primeira resposta boa envia a fila: a mudança fica
@@ -66,8 +66,9 @@ try {
   ok(p.versao === 2 && p.dados.estado === 'visita_por_marcar' && p.dados.proximaAcao === 'Ação feita sem rede' && p.atualizado_por === CONTAS.escritorio.email,
     '1: com a rede de volta, a fila grava-se sozinha (versão 2, as duas mudanças)', [p.versao, p.dados.estado, p.dados.proximaAcao]);
   const ev = (await eventos(PED(1))).slice(1);
-  ok(ev.length === 2 && /^Novo → Visita por marcar/.test(ev[0].texto) && /^Próxima ação: Ação feita sem rede/.test(ev[1].texto) && ev.every((e) => e.por === CONTAS.escritorio.email),
-    '1: os dois eventos ficam em eventos, pela ordem', ev);
+  // Hoje as mudanças que esperaram na fila entram num só evento, pela ordem, separadas por « · » (eventoDe, na página).
+  ok(ev.length === 1 && /^Novo → Visita por marcar.* · Próxima ação: Ação feita sem rede/.test(ev[0].texto) && ev[0].por === CONTAS.escritorio.email,
+    '1: as duas mudanças ficam no evento da gravação, pela ordem', ev);
   f = await ateQue(async () => ((await fila(page)).length === 0 ? [] : null), 5000) || await fila(page);
   ok(f.length === 0, '1: a fila fica vazia', f.length);
   await page.waitForFunction(() => !/guardad[ao]s? neste aparelho/.test(document.getElementById('offBar').hidden ? '' : document.getElementById('offBar').innerText), null, { timeout: 5000 }).catch(() => {});
