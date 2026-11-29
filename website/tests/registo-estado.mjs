@@ -9,7 +9,7 @@
    - Recarregar a página: a lista mostra o pedido no estado novo (veio da base de dados, não da memória da página).
    - Tudo pelo RPC guardar_pedido, com a sessão do escritório; nenhum erro de JavaScript nem na consola.
    Uso: node website/tests/registo-estado.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, stub, bd, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED } from './registo/comum.mjs';
 
 const pedido = async (id) => (await bd.json(`select id, versao, atualizado_por, dados from pedidos where id = '${id}'`))[0] || null;
 const eventos = async (id) => bd.json(`select texto, estado, por from eventos where pedido_id = '${id}' order by id`);
@@ -25,7 +25,7 @@ try {
 
   // 1. Pedido novo pelo formulário.
   await page.click('#railNovo');
-  await page.waitForSelector('#d-cliente');
+  await formularioPronto(page, '#d-cliente');
   ok((await page.textContent('#sheetSub')).trim() === novoId, '1: o formulário propõe o número seguinte', await page.textContent('#sheetSub'));
   await page.fill('#d-cliente', 'Cliente Novo de Teste');
   await page.fill('#d-contacto', '900 000 099');
@@ -34,9 +34,7 @@ try {
   await page.fill('#n-acao', 'Ligar para combinar a visita');
   stub.limpa();
   await page.click('#t-ok');
-  await page.waitForFunction((id) => location.hash === '#p/' + id, novoId, { timeout: 8000 }).catch(() => {});
-  await page.waitForLoadState('networkidle');
-  let p = await pedido(novoId);
+  let p = await ateQue(() => pedido(novoId));
   ok(p && p.versao === 1, '1: o pedido novo fica na base de dados com a versão 1', p && p.versao);
   ok(p && p.dados.estado === 'novo' && p.dados.cliente === 'Cliente Novo de Teste' && p.dados.tipo === 'reparacao' && p.dados.contacto === '900 000 099',
     '1: com o estado Novo e os dados do formulário', p && p.dados);
@@ -54,14 +52,11 @@ try {
   // 2. Mudar o estado pelo próximo passo.
   await page.waitForSelector('#sheetWrap button:has-text("Precisa de visita")');
   await page.click('#sheetWrap button:has-text("Precisa de visita")');
-  await page.waitForSelector('#t-acao');
-  await espera(400);
+  await formularioPronto(page, '#t-acao');
   await page.fill('#t-acao', 'Combinar o dia da visita de teste');
   await page.click('#t-ok');
-  await page.waitForFunction(() => /Visita por marcar/.test(document.getElementById('sheetWrap').innerText), null, { timeout: 8000 });
-  await page.waitForLoadState('networkidle');
-  console.log(await page.evaluate(() => [...document.querySelectorAll('#sheetWrap .err, #t-err, .toast')].map(x => x.id + ':' + x.textContent + ':' + x.hidden)), await page.evaluate(() => [...document.querySelectorAll('[id=t-ok]')].length), await page.inputValue('#t-data'), await page.inputValue('#t-dono'));
-  p = await pedido(novoId);
+  p = await ateQue(async () => { const x = await pedido(novoId); return x && x.versao >= 2 ? x : null; }) || await pedido(novoId);
+  await page.waitForFunction(() => !document.getElementById('t-acao'), null, { timeout: 5000 }).catch(() => {});
   ok(p && p.versao === 2 && p.dados.estado === 'visita_por_marcar', '2: na base de dados: versão 2, estado «Visita por marcar»', p && [p.versao, p.dados.estado]);
   ok(p && p.dados.proximaAcao === 'Combinar o dia da visita de teste', '2: com a próxima ação escrita no passo', p && p.dados.proximaAcao);
   ev = await eventos(novoId);

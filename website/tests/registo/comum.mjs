@@ -133,6 +133,22 @@ export async function esperaPronto(page, ms = 15000) {
 }
 
 export const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+// Espera (do lado do Node) até a condição dar verdade, por exemplo uma linha na base de dados; devolve o último valor.
+export async function ateQue(fn, ms = 8000) {
+  const ate = Date.now() + ms;
+  let v;
+  for (;;) {
+    v = await fn();
+    if (v || Date.now() > ate) return v;
+    await espera(100);
+  }
+}
+// O formulário que acabou de abrir põe o foco no primeiro campo 40 ms depois (foca(), na página): sem esperar, o
+// Playwright escreve mais depressa do que uma pessoa e o texto do campo seguinte ia parar ao primeiro.
+export async function formularioPronto(page, seletor) {
+  await page.waitForSelector(seletor, { state: 'visible' });
+  await espera(150);
+}
 export { bd };
 
 // Fecha tudo, escreve o resumo e sai (1 se alguma verificação falhou).
