@@ -292,8 +292,9 @@ details.dados[open] summary{margin-bottom:10px}
 .imp-cab{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding:14px 14px 8px}
 .imp-cab h3{margin:0;font-size:15px}
 .imp-conta{font-family:var(--font-mono);font-size:12.5px;color:var(--ink-2);flex-basis:100%}
-.imp-lista{max-height:340px;overflow:auto;border-top:1px solid var(--line)}
+.imp-lista{max-height:420px;overflow:auto;border-top:1px solid var(--line)}
 .imp-lista td.imp-c,.imp-lista th.imp-c{width:44px;padding-right:0}
+.imp-lista td.ref{white-space:nowrap}.imp-lista td:nth-child(3){min-width:24ch}.imp-tags{margin-top:3px}
 .imp-ck{width:20px;height:20px;accent-color:var(--accent)}
 tr.imp-l.ja td{color:var(--ink-2)}
 .imp-serv{max-width:44ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -3839,7 +3840,7 @@ if (!Element.prototype.replaceChildren) {
         h('div',{class:'imp-cab'}, h('h3',null, t.nome), h('span',{class:'sub'}, g.por.ficheiro), h('div',{class:'imp-conta', id:'imp-conta-' + g.tipo}, impContas(g)),
           g.por.invalidas ? h('span',{class:'hint alert'}, `${g.por.invalidas} ${g.por.invalidas === 1 ? 'linha sem número válido ficou de fora' : 'linhas sem número válido ficaram de fora'}.`) : null),
         em.length ? h('div',{class:'imp-lista tw', 'data-tipo': g.tipo}, h('table',null,
-          h('thead',null, h('tr',null, h('th',{class:'imp-c'}, ''), h('th',null, 'Número'), h('th',null, 'Cliente'), h('th',null, 'No Excel → no registo'), h('th',null, ''))),
+          h('thead',null, h('tr',null, h('th',{class:'imp-c'}, ''), h('th',null, 'Número'), h('th',null, 'Cliente'), h('th',null, 'No Excel → no registo'))),
           h('tbody',null, em.map(x => {
             const ja = x.sit === 'ja', est = (ESTADOS[x.estado] || ESTADOS.novo).l;
             return h('tr',{class:'imp-l' + (ja ? ' ja' : ''), 'data-tipo': g.tipo},
@@ -3847,10 +3848,10 @@ if (!Element.prototype.replaceChildren) {
                 onchange: ev => { if (ev.target.checked) imp.desm.delete(x.l.uid); else imp.desm.add(x.l.uid); impAtualizaBotao(); }})),
               h('td',{class:'ref'}, x.l.numero),
               h('td',null, x.l.cliente || h('span',{class:'sub'}, '(sem cliente)'), x.l.servico ? h('div',{class:'sub imp-serv'}, x.l.servico) : null),
-              h('td',null, (x.l.estadoTxt || '(em branco)') + ' → ' + est),
-              h('td',null, ja ? h('span',{class:'imp-tag ja'}, 'Já no registo') : null,
-                x.l.repetido ? h('span',{class:'imp-tag rep'}, 'número repetido no Excel') : null,
-                g.tipo === 'pat' && !IMP_TIPOS.pat.entram[x.l.estadoN] && !ja ? h('span',{class:'imp-tag rep'}, 'estado novo, entra como Novo') : null));
+              h('td',null, (x.l.estadoTxt || '(em branco)') + ' → ' + est,
+                h('div',{class:'imp-tags'}, ja ? h('span',{class:'imp-tag ja'}, 'Já no registo') : null,
+                  x.l.repetido ? h('span',{class:'imp-tag rep'}, 'número repetido no Excel') : null,
+                  g.tipo === 'pat' && !IMP_TIPOS.pat.entram[x.l.estadoN] && !ja ? h('span',{class:'imp-tag rep'}, 'estado novo, entra como Novo') : null)));
           })))) : h('p',{class:'hint', style:'padding:0 14px 12px'}, 'Nada em curso neste ficheiro.'));
     };
     const rodape = !grupos.length ? null : imp.confirma
