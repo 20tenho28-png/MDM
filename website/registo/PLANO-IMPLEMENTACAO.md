@@ -14,7 +14,7 @@ Não entram aqui dados de clientes, preços nem credenciais. Este ficheiro não 
 - O aspeto e o uso seguem o monday.com e o Odoo: limpo, simples, fácil para quem não é técnico.
 - 30/11/2026: o iPad antigo (iOS 12) deixa de ser suportado. O alvo são os browsers atuais em iPad e computador.
 - 30/11/2026: o dono tem pouco tempo para perguntas. As sessões decidem sozinhas o que se pode desfazer e dizem-no; perguntam só o que não se pode (secção 9 do `AGENTES.md`). As notificações mantêm-se.
-- 30/11/2026: as sessões usam as skills de método do Superpowers que estão em `.claude/skills/`.
+- 30/11/2026: as sessões usam o conjunto completo de skills do Superpowers que está em `.claude/skills/`, da forma que a secção 14 do `AGENTES.md` diz.
 - Primeiro usa-se o registo, depois constrói-se mais. Nada fora desta lista durante os 90 dias.
 
 ## Níveis

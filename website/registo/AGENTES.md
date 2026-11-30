@@ -162,14 +162,30 @@ Curto, em português, sem jargão, por esta ordem: o que ficou pronto e a ligaç
 
 ## 14. Skills de método
 
-Em `.claude/skills/` há cinco skills do projeto Superpowers (ver `SUPERPOWERS-ORIGEM.md` nessa pasta): `test-driven-development`, `systematic-debugging`, `verification-before-completion`, `requesting-code-review` e `receiving-code-review`. Usam-se assim:
+Em `.claude/skills/` está o conjunto completo de skills do projeto Superpowers (ver `SUPERPOWERS-ORIGEM.md` nessa pasta). Uma sessão vê primeiro se há uma skill para o que vai fazer e usa-a. O fluxo delas é: perceber o que se quer, plano, execução com subagentes, teste primeiro, revisão, fecho do ramo.
 
-- Ao escrever código da app: `test-driven-development` (o teste primeiro, vê-lo falhar, depois o código).
-- Quando um teste ou um comando falha e a causa não é óbvia: `systematic-debugging`, antes de tentar uma segunda correção.
-- Antes de dizer que algo está feito: `verification-before-completion`.
-- Na revisão da secção 7: `requesting-code-review` para pedir a revisão a um subagente novo, e `receiving-code-review` para tratar o que ele encontrar.
+Há dois tipos de sessão, e as skills não se usam da mesma maneira nos dois.
 
-Quando uma skill e este manual não disserem o mesmo, manda este manual. Onde a skill manda perguntar à pessoa, aplica-se a secção 9. Nenhuma skill autoriza nada da secção 10.
+**Sessão com o dono presente** (ele escreve e responde): usa-se o fluxo todo, incluindo `brainstorming` e `writing-plans`. No fim, `finishing-a-development-branch` só pode acabar em pedido de alteração em rascunho.
+
+**Sessão agendada, sem ninguém a responder:**
+
+| Skill | Como se usa |
+| --- | --- |
+| `brainstorming` | Não se usa. O desenho aprovado é a linha da tarefa no plano; o que faltar decide-se pela secção 9. |
+| `using-git-worktrees` | Não é preciso: a sessão já começa numa cópia limpa. Um ramo por tarefa (secção 11). |
+| `writing-plans` | Usa-se para partir a tarefa em passos pequenos, com ficheiros e verificação. O plano dos passos vai no pedido de alteração, não substitui o `PLANO-IMPLEMENTACAO.md`. |
+| `subagent-driven-development` | É a forma de executar tarefas de nível 0 e 1: um subagente novo por passo, com revisão a seguir. O modelo do executante é o do nível da tarefa (secção 5). |
+| `executing-plans` | Para as tarefas de nível 2, que a própria sessão executa. |
+| `dispatching-parallel-agents` | Só para passos que não tocam nos mesmos ficheiros. Na dúvida, um de cada vez. |
+| `test-driven-development` | Sempre que se escreve código da app. |
+| `systematic-debugging` | Quando um teste ou um comando falha e a causa não é óbvia, antes de uma segunda correção. |
+| `requesting-code-review`, `receiving-code-review` | Na revisão da secção 7. |
+| `verification-before-completion` | Antes de dizer que algo está feito. |
+| `finishing-a-development-branch` | Só a opção de pedido de alteração, em rascunho. Nunca juntar, nunca deitar fora o ramo. |
+| `diagnosing-superpowers`, `writing-skills`, `using-superpowers` | Só a pedido do dono. |
+
+Quando uma skill e este manual não disserem o mesmo, manda este manual. Onde a skill manda perguntar ou esperar pela pessoa, a sessão agendada aplica a secção 9 e segue. Nenhuma skill autoriza nada da secção 10.
 
 ## 15. Erros conhecidos, para não repetir
 
