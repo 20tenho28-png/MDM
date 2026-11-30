@@ -67,7 +67,7 @@ Estados: Por fazer, Em curso, Em revisão, Feita, Bloqueada (com a razão).
 | 2.2 | Botão «Faturar» a partir da folha de obra | 1 | Folha concluída gera a fatura sem reescrever; sem rede fica em «Por faturar» | Não | Por fazer |
 | 2.3 | Folha de obra: orçamento e PAT escolhidos de lista, estado em lista fechada, data de execução, n.º da fatura | 1 | Não se grava uma folha com um orçamento que não existe | Não | Feita (pedido n.º 72, junto a 30/11/2026) |
 | 2.4 | Campos de gases fluorados no relatório de intervenção e no equipamento | 1 | O relatório não fecha sem gás e carga quando houve intervenção no circuito | Confirmar os campos | Por fazer |
-| 2.5 | Guardar o PDF do relatório e preparar o envio ao cliente | 1 | O PDF abre a partir do pedido; o envio fica em rascunho | Não | Em revisão: executada no nível 1, sem subida de nível; o SQL do armazenamento precisa do dono |
+| 2.5 | Guardar o PDF do relatório e preparar o envio ao cliente | 1 | O PDF abre a partir do pedido; o envio fica em rascunho | Não | Em revisão: subiu para o nível 2 (duas revisões com defeitos na fila de PDF); o SQL do armazenamento precisa do dono |
 | 3.1 | Técnicos, faltas e férias na agenda | 1 | A sugestão de horas não marca em dias de ausência | Horários e ausências | Por fazer |
 | 3.2 | Lista de contratos e visitas do ano geradas | 2 | Cada contrato tem as visitas do ano na agenda | Autorizar a leitura dos contratos | Por fazer |
 | 3.3 | Ficha de equipamento criada a partir do relatório | 1 | Um toque cria a ficha com marca, modelo, série e gás | Não | Feita (pedido n.º 71, junto a 30/11/2026) |
