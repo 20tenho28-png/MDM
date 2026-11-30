@@ -316,7 +316,7 @@ export function criaStub({ sql = sqlBd } = {}) {
       const meta = JSON.stringify({ size: buf.length, mimetype: tipo });
       const conflito = upsert ? ' on conflict (bucket_id, name) do update set metadata = excluded.metadata, updated_at = now()' : '';
       try {
-        const linhas = await comoPapel(quem.papel, quem.claims, agrega(`with w as (insert into storage.objects (bucket_id, name, owner, metadata) values (${lit(bucket)}, ${lit(nome)}, auth.uid(), ${lit(meta)}::jsonb)${conflito} returning id) select * from w`));
+        const linhas = await comoPapel(quem.papel, quem.claims, `with w as (insert into storage.objects (bucket_id, name, owner, metadata) values (${lit(bucket)}, ${lit(nome)}, auth.uid(), ${lit(meta)}::jsonb)${conflito} returning id) ${agrega('select id from w')}`);
         if (!linhas.length) return erro(403, 'new row violates row-level security policy', 'Unauthorized');
       } catch (e) {
         if (e.code === '42501') return erro(403, 'new row violates row-level security policy', 'Unauthorized');

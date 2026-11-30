@@ -1813,6 +1813,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
     <div class="folha-bar-r">
       <button class="btn btn-ghost btn-sm" type="button" id="riFechar">Fechar</button>
       <button class="btn btn-ghost btn-sm" type="button" id="riGuardar">Guardar</button>
+      <button class="btn btn-ghost btn-sm" type="button" id="riPdf" title="Guarda o relatório e o PDF dele no pedido">Guardar PDF</button>
       <button class="btn btn-sm" type="button" id="riImprimir">Guardar e imprimir</button>
     </div>
   </div>
@@ -6267,6 +6268,8 @@ if (!Element.prototype.replaceChildren) {
      assinatura do cliente, guarda a versão assinada e fica no histórico. Sem rede, na fila.
      Por omissão (config «ri», em Definições): taxa de deslocação Sim, a matrícula da viatura e os técnicos. Km em branco. */
   const RI_LINHAS = 10, RI_MATS = 12;
+  const RI_RODAPE = ['Soc. Com. por quotas | Capital Social 100.000 € | C.R.C. de Loures N.º 20 423 | N.º Fiscal 502 644 761 | Alvará de Construção N.º 49930',
+    'Loja: Edifício Vila do Oriente | Alameda dos Oceanos | N.º 108 A | 1990-426 Lisboa - Telef.: 21 893 50 50 • mdmassist@mdmassist.com'];
   const RI_TIPOS = [['contrato','Contrato'], ['ppagamento','PPagamento'], ['pontual','Pontual Crédito'], ['bancada','Trab. Bancada'], ['garFab','Garantia Fabric.'], ['garServ','Garant. Serviço']];
   let riId = null, riD = null, riSujo = false, riVista = null, riVer = 0;
   const riCfg = () => Object.assign({tecnicos: [], matricula: '', taxa: true}, (cfgRi || {}));
@@ -6591,7 +6594,7 @@ if (!Element.prototype.replaceChildren) {
     const r = rows.find(x => x.id === riId); if (!r || !riD) return;
     const d = riDoc(), pg = riPagina(riLista(r), d), pode = riPode();
     F('riBarTitulo').textContent = `Relatório de intervenção · ${d.cliente || r.cliente || ''}`;
-    F('riGuardar').hidden = !canWrite || !!riVista; F('riImprimir').hidden = !canWrite;
+    F('riGuardar').hidden = !canWrite || !!riVista; F('riPdf').hidden = !canWrite || !!riVista; F('riImprimir').hidden = !canWrite;
     F('riImprimir').textContent = riVista ? 'Imprimir' : 'Guardar e imprimir';
     renderRiAjuda();
     // Cabeçalho como no papel: o n.º da obra na 1.ª caixa, o ano depois da «/» (o da folha N/AAAA, senão o do dia).
@@ -6696,9 +6699,7 @@ if (!Element.prototype.replaceChildren) {
                 h('div',{class:'ri-row'}, h('span',{class:'ri-ln'}, riIn(d.cliObs, 1, {label:'Observações do cliente 2', cli:1}))),
                 h('div',{class:'ri-row'}, h('span',{class:'ri-ln'}, riIn(d.cliObs, 2, {label:'Observações do cliente 3', cli:1}))))),
             h('div',{class:'ri-accept'}, 'A Assinatura do Cliente determina a aceitação do conteúdo do Relatório, atendendo às Observações'))),
-        h('footer',{class:'ri-pfoot'},
-          h('div',null, 'Soc. Com. por quotas | Capital Social 100.000 € | C.R.C. de Loures N.º 20 423 | N.º Fiscal 502 644 761 | Alvará de Construção N.º 49930'),
-          h('div',null, 'Loja: Edifício Vila do Oriente | Alameda dos Oceanos | N.º 108 A | 1990-426 Lisboa - Telef.: 21 893 50 50 • mdmassist@mdmassist.com'))));
+        h('footer',{class:'ri-pfoot'}, RI_RODAPE.map(t => h('div',null, t)))));
     riCalcHoras(); riEstado(); renderRiEquip();
   }
 
@@ -6869,6 +6870,325 @@ if (!Element.prototype.replaceChildren) {
     window.addEventListener('afterprint', fim);
     setTimeout(() => { window.print(); setTimeout(fim, 1000); }, 50);
   }
+
+  /* ---------- O PDF do relatório de intervenção (tarefa 2.5) ----------
+     «Guardar PDF» grava o relatório e escreve um PDF a sério (a folha A4 do RI em texto e linhas, com o logótipo e as
+     assinaturas), sem bibliotecas: este escritor mínimo usa as fontes base do PDF (Helvetica, sem as incluir) e os JPEG
+     do logótipo e das assinaturas tal como estão. O PDF vai para o bucket privado «relatorios» do Supabase
+     (supabase/relatorios.sql) em <pedido>/<nome do ficheiro>.pdf, e o RI do pedido fica com pdf {caminho, em, por, de}
+     («de»: a versão do relatório de onde saiu). Sem rede, o PDF espera na fila do aparelho («fila-pdfs») e sobe quando a
+     rede voltar. «Abrir o PDF» e «Preparar envio» pedem um link assinado ao Supabase: nada fica público e nada se envia
+     sozinho (o envio é um rascunho no email ou no WhatsApp de quem o prepara). */
+  // Larguras das letras (1/1000 do corpo) da Helvetica e da Helvetica-Bold, dos códigos 32 a 126.
+  const PDF_N = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+  const PDF_B = [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+  // O código de uma letra na codificação WinAnsi (o que a Helvetica base lê); o que não existe vira «?».
+  function pdfCod(ch) {
+    const n = ch.charCodeAt(0);
+    if (n >= 32 && n < 127) return n;
+    if (n >= 160 && n < 256) return n;
+    return {8364: 128, 8211: 45, 8212: 45, 8216: 39, 8217: 39, 8220: 34, 8221: 34, 8226: 149}[n] || (n === 10 || n === 9 ? 32 : 63);
+  }
+  function pdfLarg(s, sz, b) {
+    const t = b ? PDF_B : PDF_N; let w = 0;
+    for (const ch of String(s)) {
+      let c = pdfCod(ch);
+      if (c > 126) { const base = ch.normalize('NFD').charCodeAt(0); c = base >= 32 && base <= 126 ? base : 0; } // á conta como a
+      w += c >= 32 ? t[c - 32] : 556;
+    }
+    return w * sz / 1000;
+  }
+  const pdfStr = s => '(' + Array.from(String(s == null ? '' : s), ch => { const c = pdfCod(ch); return c === 40 || c === 41 || c === 92 ? '\\' + String.fromCharCode(c) : String.fromCharCode(c); }).join('') + ')';
+  // Parte o texto em linhas de largura larg (uma palavra maior do que a linha parte-se).
+  function pdfQuebra(s, larg, sz, b) {
+    const out = [];
+    String(s == null ? '' : s).split('\n').forEach(par => {
+      let lin = '';
+      par.split(/\s+/).filter(Boolean).forEach(pal => {
+        let p = pal;
+        while (pdfLarg(p, sz, b) > larg && p.length > 1) {
+          let n = p.length; while (n > 1 && pdfLarg(p.slice(0, n), sz, b) > larg) n--;
+          if (lin) { out.push(lin); lin = ''; }
+          out.push(p.slice(0, n)); p = p.slice(n);
+        }
+        const t = lin ? lin + ' ' + p : p;
+        if (lin && pdfLarg(t, sz, b) > larg) { out.push(lin); lin = p; } else lin = t;
+      });
+      out.push(lin);
+    });
+    return out;
+  }
+  // Um JPEG de base (o do canvas e o do logótipo são): a largura, a altura e os bytes (em texto binário).
+  function pdfJpeg(bin) {
+    if (!bin || bin.charCodeAt(0) !== 0xff || bin.charCodeAt(1) !== 0xd8) return null;
+    let i = 2;
+    while (i + 9 < bin.length) {
+      if (bin.charCodeAt(i) !== 0xff) { i++; continue; }
+      const m = bin.charCodeAt(i + 1);
+      if (m === 0xff) { i++; continue; }
+      if (m === 0xc0 || m === 0xc1) return {h: bin.charCodeAt(i + 5) * 256 + bin.charCodeAt(i + 6), w: bin.charCodeAt(i + 7) * 256 + bin.charCodeAt(i + 8), n: bin.charCodeAt(i + 9), bin};
+      if (m >= 0xc2 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return null; // progressivo: não se usa
+      i += 2 + bin.charCodeAt(i + 2) * 256 + bin.charCodeAt(i + 3);
+    }
+    return null;
+  }
+  const pdfJpegDe = u => /^data:image\/jpe?g;base64,/.test(u || '') ? pdfJpeg(atob(u.slice(u.indexOf(',') + 1))) : null;
+  const pdfBytes = s => { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 255; return u; };
+  const pdfBin = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return s; };
+  const pdfB64 = u8 => btoa(pdfBin(u8));
+  const pdfDeB64 = b => pdfBytes(atob(b));
+
+  // O PDF de um relatório guardado (d), na página pg do dia; logo: o JPEG do logótipo em texto binário (ou null).
+  // Sem custos nem margens: só o que está na folha A4 do RI (os valores de venda dos materiais incluídos).
+  function pdfRI(d, pg, logo) {
+    const W = 595.28, H = 841.89, M = 36, L = W - 2 * M, FIM = H - M - 34;
+    const f = n => String(Math.round(n * 100) / 100);
+    const imgs = [], pags = [];
+    let cs = [], y = M;
+    const T = (x, yy, s, sz, b, cor) => { cs.push(`BT ${cor == null ? 0 : cor} g /${b ? 'F2' : 'F1'} ${f(sz)} Tf ${f(x)} ${f(H - yy)} Td ${pdfStr(s)} Tj ET`); };
+    const TD = (x, yy, s, sz, b, cor) => T(x - pdfLarg(s, sz, b), yy, s, sz, b, cor);
+    const Rc = (x, yy, w, hh, fundo) => cs.push(fundo != null ? `q ${fundo} g ${f(x)} ${f(H - yy - hh)} ${f(w)} ${f(hh)} re f Q` : `${f(x)} ${f(H - yy - hh)} ${f(w)} ${f(hh)} re S`);
+    const Ln = (x1, y1, x2, y2) => cs.push(`${f(x1)} ${f(H - y1)} m ${f(x2)} ${f(H - y2)} l S`);
+    const Im = (im, x, yy, w, hh) => { if (imgs.indexOf(im) < 0) imgs.push(im); cs.push(`q ${f(w)} 0 0 ${f(hh)} ${f(x)} ${f(H - yy - hh)} cm /Im${imgs.indexOf(im) + 1} Do Q`); };
+    const nova = (cont) => {
+      if (cs.length) pags.push(cs.join('\n'));
+      cs = ['0.6 w 0 G 0 g']; y = M;
+      if (cont) { T(M, y + 9, `Relatório de Intervenção (continuação) · ${d.cliente || ''}`, 9, true); y += 22; }
+    };
+    const precisa = hh => { if (y + hh > FIM) { nova(true); return true; } return false; };
+    // Uma imagem (JPEG da assinatura) dentro da caixa, sem deformar; sem JPEG, só o aviso de que há assinatura.
+    const caixaImg = (url, x, yy, w, hh) => {
+      const j = pdfJpegDe(url);
+      if (!j) { if (url) T(x, yy + 12, '(assinatura registada)', 8, false, 0.4); return; }
+      const e = Math.min(w / j.w, hh / j.h); Im(j, x, yy, j.w * e, j.h * e);
+    };
+    const campo = (x, yy, w, rot, val) => {
+      T(x, yy + 7, rot, 7, true, 0.4);
+      const ls = pdfQuebra(val || '', w, 9.5, false); ls.forEach((l, i) => T(x, yy + 19 + i * 11.5, l, 9.5));
+      return 14 + Math.max(1, ls.length) * 11.5 + 4;
+    };
+    const col = (x, w, itens) => { let h0 = 0; itens.forEach(([r, v]) => { h0 += campo(x, y + 4 + h0, w, r, v); }); return h0; };
+
+    nova(false);
+    // Cabeçalho: logótipo e empresa à esquerda, título e folha de obra à direita.
+    let lx = M;
+    const lg = pdfJpeg(logo);
+    if (lg) { const hh = 46, ww = hh * lg.w / lg.h; Im(lg, M, y, ww, hh); lx = M + ww + 8; }
+    T(lx, y + 18, 'Manuel Domingos Melancia, Lda.', 10, true);
+    T(lx, y + 30, 'Manutenção de Edifícios & Assistência Técnica', 8, false, 0.3);
+    TD(W - M, y + 14, 'Relatório de Intervenção', 17, true);
+    TD(W - M, y + 30, `Folha de Obra n.º ${d.num || ''}${d.numProv ? ' (provisório)' : ''}   |   Pág. ${pg.pag} de ${pg.de}`, 9);
+    y += 56; Ln(M, y, W - M, y); y += 8;
+    // Quem, onde e quando.
+    const outros = [d.outrosTec, d.outrosTec2].filter(x => String(x || '').trim()).join(', ');
+    const hL = col(M + 6, 160, [['Data de início', dmaDe(d.dataInicio)], ['Técnico responsável', d.tecResp], ['Outros técnicos', outros]]);
+    const hR = col(M + 190, L - 196, [['Cliente', d.cliente], ['Morada', d.morada], ['Contacto', d.contacto]]);
+    const hb = Math.max(hL, hR) + 8; Rc(M, y, L, hb); y += hb + 8;
+    const tipos = RI_TIPOS.filter(([k]) => d.tipo && d.tipo[k]).map(([, l]) => l);
+    if (d.tipo && d.tipo.outro) tipos.push('Outro' + (d.tipoOutro ? ': ' + d.tipoOutro : ''));
+    const tl = pdfQuebra(tipos.join(', ') || 'Não indicado', L - 110, 9.5, false);
+    T(M, y + 10, 'Tipo de intervenção:', 9, true); tl.forEach((l, i) => T(M + 108, y + 10 + i * 11.5, l, 9.5)); y += tl.length * 11.5 + 8;
+    // Tabelas: cols [{t, w (fração da largura), a: 'l' | 'r'}]; as linhas partem-se pelas páginas, com o cabeçalho outra vez.
+    const tabela = (cols, linhas, esq, dir) => {
+      const xs = []; let ax = M; cols.forEach(c => { xs.push(ax); ax += c.w * L; });
+      const cab = () => { Rc(M, y, L, 14, 0.85); Rc(M, y, L, 14); cols.forEach((c, i) => T(xs[i] + 3, y + 10, c.t, 8, true)); y += 14; };
+      const alinha = (c, i, s, yy, k) => { if (c.a === 'r') TD(xs[i] + c.w * L - 3, yy, s, 9, false); else T(xs[i] + 3, yy, s, 9, false); };
+      precisa(14 + 16); cab();
+      linhas.forEach(r => {
+        const ls = cols.map((c, i) => pdfQuebra(r[i], c.w * L - 6, 9, false)), n = Math.max(1, ...ls.map(a => a.length)), hh = n * 10.5 + 5;
+        if (precisa(hh)) cab();
+        cols.forEach((c, i) => ls[i].forEach((l, k) => alinha(c, i, l, y + 10 + k * 10.5)));
+        Rc(M, y, L, hh); xs.slice(1).forEach(x => Ln(x, y, x, y + hh)); y += hh;
+      });
+      precisa(16); Rc(M, y, L, 16, 0.93); Rc(M, y, L, 16); T(M + 3, y + 11, esq, 9, true); TD(W - M - 3, y + 11, dir, 9, true); y += 16 + 8;
+    };
+    const lin = (d.linhas || []).filter(l => !riLinhaVazia(l));
+    tabela([{t: 'Descrição da Intervenção/Localização', w: .45}, {t: 'Técnico', w: .15}, {t: 'Data', w: .10}, {t: 'Hr. Início', w: .10, a: 'r'}, {t: 'Hr. Fim', w: .10, a: 'r'}, {t: 'Duração', w: .10, a: 'r'}],
+      lin.length ? lin.map(l => [l.desc, l.tec, l.data, l.ini, l.fim, riDur(l) != null ? hhmmDe(riDur(l)) : '']) : [['Sem linhas de intervenção preenchidas', '', '', '', '', '']],
+      `Horas a facturar: Normais ${d.horasNormais || '-'}   Extras ${d.horasExtras || '-'}`,
+      pg.pag > 1 ? `Transp. ${hhmmDe(pg.transMin)} · Total ${hhmmDe(pg.transMin + riTotalMin(d))}` : `Duração total ${hhmmDe(riTotalMin(d))}`);
+    const mats = (d.materiais || []).filter(m => m.desc || m.qtd);
+    if (mats.length) tabela([{t: 'Materiais Utilizados - Designação', w: .44}, {t: 'Origem', w: .16}, {t: 'Quant.', w: .10, a: 'r'}, {t: 'Val. Unit.', w: .15, a: 'r'}, {t: 'Valor Total', w: .15, a: 'r'}],
+      mats.map(m => [m.desc, [m.adq && 'Adquirido', m.stk && 'Stock', m.cli && 'Cliente'].filter(Boolean).join(', '), m.qtd, m.vun, m.vtot]),
+      pg.transMat != null ? `Transporte ${eurPT(pg.transMat)} · Total / Total a Transportar` : 'Total / Total a Transportar', riMatTotal(d, pg.transMat));
+    else { precisa(16); T(M, y + 10, 'Materiais utilizados:', 9, true); T(M + 108, y + 10, 'nenhum', 9.5); y += 20; }
+    // Observações, deslocação e conclusão.
+    precisa(40); T(M, y + 10, 'Observações do Técnico Responsável', 9, true); y += 15;
+    const obs = (d.obs || []).filter(x => String(x || '').trim());
+    (obs.length ? obs : ['Sem observações.']).forEach(o => pdfQuebra(o, L, 9.5, false).forEach(l => { precisa(12); T(M, y + 9, l, 9.5); y += 12; }));
+    y += 4;
+    const orc = d.orcSim ? 'Sim' + (d.orcNum ? ` (n.º ${d.orcNum})` : '') : d.orcNao ? 'Não' : 'Não indicado';
+    const mat = [d.mat1, d.mat2, d.mat3].filter(Boolean).join('-');
+    [['Serviço realizado conforme orçamento:', orc],
+      ['Deslocação:', `taxa ${d.taxaSim ? 'sim' : d.taxaNao ? 'não' : 'não indicada'}${mat ? ' · viatura ' + mat : ''}${d.tempo ? ' · tempo (ida/volta) ' + d.tempo : ''}${d.km ? ' · km (ida/volta) ' + d.km : ''}`],
+      ['Obra concluída:', d.concluidaSim ? 'Sim' : d.concluidaNao ? 'Não' : 'Não indicado']].forEach(([a, v]) => {
+      const x0 = M + pdfLarg(a, 9, true) + 6, ls = pdfQuebra(v, L - (x0 - M), 9.5, false);
+      precisa(12 * ls.length); T(M, y + 9, a, 9, true); ls.forEach((l, i) => T(x0, y + 9 + i * 12, l, 9.5)); y += ls.length * 12;
+    });
+    y += 8;
+    // Assinaturas: a do técnico e a validação do cliente.
+    precisa(130);
+    const bw = (L - 10) / 2, bh = 116, x2 = M + bw + 10;
+    Rc(M, y, bw, bh); Rc(x2, y, bw, bh);
+    T(M + 5, y + 12, 'Assinatura do Técnico Responsável', 8, true); caixaImg(d.assTec, M + 5, y + 18, bw - 10, bh - 24);
+    T(x2 + 5, y + 12, 'Validação pelo cliente', 8, true);
+    T(x2 + 5, y + 27, 'Nome (legível): ' + (d.cliNome || ''), 9.5);
+    T(x2 + 5, y + 41, 'Assinatura' + (d.assCli && d.assinadoEm ? ' (' + dmaDe(d.assinadoEm) + ')' : '') + ':', 8, true); caixaImg(d.assCli, x2 + 5, y + 45, bw - 10, 40);
+    T(x2 + 5, y + 95, 'Observações:', 8, true);
+    pdfQuebra((d.cliObs || []).filter(x => String(x || '').trim()).join(' '), bw - 75, 9, false).slice(0, 2).forEach((l, i) => T(x2 + 62, y + 95 + i * 10, l, 9));
+    y += bh + 6;
+    pdfQuebra('A Assinatura do Cliente determina a aceitação do conteúdo do Relatório, atendendo às Observações', L, 7.5, false).forEach(l => { T(M, y + 8, l, 7.5, false, 0.35); y += 9; });
+    nova(false); // fecha a última página
+    // Rodapé da empresa em cada página (e o número da página do PDF, se houver mais do que uma).
+    const paginas = pags.map((c, i) => {
+      cs = [];
+      RI_RODAPE.forEach((t, k) => T((W - pdfLarg(t, 6.3, false)) / 2, H - M - 12 + k * 8, t, 6.3, false, 0.35));
+      if (pags.length > 1) TD(W - M, H - M - 22, `${i + 1} / ${pags.length}`, 7, false, 0.35);
+      return c + '\n' + cs.join('\n');
+    });
+    // O ficheiro: catálogo (1), páginas (2), fontes (3 e 4), informação (5), imagens, e por fim cada página com o conteúdo.
+    let out = '%PDF-1.4\n%âãÏÓ\n'; const pos = [];
+    const obj = (n, corpo) => { pos[n] = out.length; out += `${n} 0 obj\n${corpo}\nendobj\n`; };
+    const fluxo = (dic, dados) => `<< ${dic} /Length ${dados.length} >>\nstream\n${dados}\nendstream`;
+    const iImg = i => 6 + i, iPag = i => 6 + imgs.length + i * 2;
+    obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+    obj(2, `<< /Type /Pages /Kids [${paginas.map((_, i) => iPag(i) + ' 0 R').join(' ')}] /Count ${paginas.length} >>`);
+    obj(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+    obj(4, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+    const ag = new Date(), z = n => String(n).padStart(2, '0');
+    obj(5, `<< /Title ${pdfStr(riNomeFicheiro(d, pg.pag))} /Producer (Registo MDM) /CreationDate (D:${ag.getUTCFullYear()}${z(ag.getUTCMonth() + 1)}${z(ag.getUTCDate())}${z(ag.getUTCHours())}${z(ag.getUTCMinutes())}${z(ag.getUTCSeconds())}Z) >>`);
+    imgs.forEach((j, i) => obj(iImg(i), fluxo(`/Type /XObject /Subtype /Image /Width ${j.w} /Height ${j.h} /ColorSpace ${j.n === 1 ? '/DeviceGray' : j.n === 4 ? '/DeviceCMYK' : '/DeviceRGB'} /BitsPerComponent 8 /Filter /DCTDecode`, j.bin)));
+    const xo = imgs.length ? ` /XObject << ${imgs.map((_, i) => `/Im${i + 1} ${iImg(i)} 0 R`).join(' ')} >>` : '';
+    paginas.forEach((c, i) => {
+      obj(iPag(i), `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>${xo} >> /Contents ${iPag(i) + 1} 0 R >>`);
+      obj(iPag(i) + 1, fluxo('', c));
+    });
+    const n = 6 + imgs.length + paginas.length * 2, xref = out.length;
+    out += `xref\n0 ${n}\n0000000000 65535 f \n` + pos.slice(1, n).map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${n} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+    return pdfBytes(out);
+  }
+  async function pdfDoRI(d, pg) {
+    let logo = null;
+    try { const r = await fetch('logo-ri.jpg'); if (r.ok) logo = pdfBin(new Uint8Array(await r.arrayBuffer())); } catch (e) { /* sem logótipo: o PDF sai na mesma */ }
+    return pdfRI(d, pg, logo);
+  }
+
+  // O caminho no Storage: <pedido>/<nome do ficheiro do RI>.pdf (o nome é a regra do dono; outro RI do pedido com o mesmo
+  // nome leva o id no fim para não ficar por cima).
+  function pdfCaminho(r, d, pg) {
+    const base = riNomeFicheiro(d, pg.pag).replace(/[^A-Za-z0-9._-]+/g, '_');
+    const outro = riLista(r).some(x => x.id !== d.id && x.pdf && x.pdf.caminho === `${r.id}/${base}.pdf`);
+    return `${r.id}/${base}${outro ? '-' + d.id : ''}.pdf`;
+  }
+  // Envia o PDF para o Storage (substitui o do mesmo caminho): 'ok', 'rede' (fica para depois) ou o texto do erro.
+  async function pdfSobe(caminho, u8) {
+    try {
+      const {error} = await sb.storage.from('relatorios').upload(caminho, u8, {contentType: 'application/pdf', upsert: true});
+      if (!error) return 'ok';
+      if (eRede(error)) return 'rede';
+      return /row-level|permission|Unauthorized|unauthorized/.test(String(error.message || '')) ? 'A tua conta não tem autorização para guardar o PDF.' : 'Não foi possível guardar o PDF. Tenta outra vez.';
+    } catch (e) { return eRede(e) ? 'rede' : 'Não foi possível guardar o PDF. Tenta outra vez.'; }
+  }
+  // O pedido fica com o pdf no RI e a nota no histórico (a versão do pedido que está no aparelho; sem rede, na fila dele).
+  function pdfRegista(e, silencio) {
+    const r = rows.find(x => x.id === e.pedido); if (!r) return false;
+    const lista = riLista(r).slice(), i = lista.findIndex(x => x.id === e.ri); if (i < 0) return true; // o relatório já não existe
+    const x = lista[i], pgn = riPagina(lista, x);
+    const novo = JSON.parse(JSON.stringify(r)); delete novo.id; delete novo.ri;
+    lista[i] = Object.assign({}, x, {pdf: {caminho: e.caminho, em: e.em, por: e.por, de: e.de}});
+    novo.ris = lista;
+    novo.historico = (novo.historico || []).slice(-60);
+    novo.historico.push(nota(`PDF do relatório de intervenção de ${dmaDe(x.dataInicio)}${pgn.de > 1 ? ` (pág. ${pgn.pag})` : ''} guardado`));
+    return gravar(r.id, novo, 'PDF do relatório guardado', {manter: true, erro: m => { if (!silencio) toast(m); }});
+  }
+  // A fila de PDF do aparelho: um por relatório, o mais recente (com o PDF em base64, uns 20 a 60 KB).
+  function pdfFilaLe() { return eu ? localLe('fila-pdfs', []) : []; }
+  function pdfEnfileira(e, u8) {
+    const l = pdfFilaLe().filter(x => !(x.pedido === e.pedido && x.ri === e.ri));
+    l.push(Object.assign({}, e, {pdf: pdfB64(u8)}));
+    return guardaFila('fila-pdfs', l);
+  }
+  const pdfNaFila = (r, x) => pdfFilaLe().find(y => y.pedido === r.id && y.ri === x.id) || null;
+  let pdfAEnviar = false, pdfVezes = 0;
+  async function pdfFilaEnvia() {
+    if (pdfAEnviar || !sb || !sessao || semRede() || !pdfFilaLe().length) return;
+    pdfAEnviar = true; let feitos = 0, falhou = false;
+    try {
+      if (await sessaoPronta(6000) !== 'ok') return;
+      for (const x of pdfFilaLe()) {
+        const res = await pdfSobe(x.caminho, pdfDeB64(x.pdf));
+        if (res === 'rede') { falhou = true; break; }
+        if (res !== 'ok') { falhou = true; continue; } // sem autorização ou outro erro: fica na fila (a barra de cima conta-o)
+        if (await pdfRegista(x, true)) { guardaFila('fila-pdfs', pdfFilaLe().filter(y => !(y.pedido === x.pedido && y.ri === x.ri && y.em === x.em))); feitos++; }
+        else falhou = true; // o pedido estava ocupado ou mudou: tenta outra vez daqui a pouco
+      }
+    } catch (e) { falhou = true; } finally { pdfAEnviar = false; }
+    renderOff();
+    if (feitos) { toast(`${feitos === 1 ? 'O PDF feito sem rede foi enviado' : feitos + ' PDF feitos sem rede enviados'}`); renderAll(); }
+    if (falhou && pdfFilaLe().length && pdfVezes < 3) { pdfVezes++; setTimeout(pdfFilaEnvia, 3000); } else if (!falhou) pdfVezes = 0;
+  }
+  // «Guardar PDF»: grava o relatório (se tiver alterações), escreve o PDF e envia-o; sem rede, fica na fila do aparelho.
+  let pdfAFazer = false;
+  async function guardarPdfRI() {
+    if (pdfAFazer || !canWrite || !riD || riVista || !sb) return;
+    pdfAFazer = true; const bt = F('riPdf'); bt.disabled = true;
+    try {
+      if (!await guardarRI(false)) return;
+      const r = rows.find(x => x.id === riId), g = riGuardado();
+      if (!r || !g) { toast('Guarda primeiro o relatório.'); return; }
+      const pgn = riPagina(riLista(r), g), u8 = await pdfDoRI(g, pgn);
+      const e = {pedido: r.id, ri: g.id, caminho: pdfCaminho(r, g, pgn), de: g.guardadoEm, em: new Date().toISOString(), por: meuNome()};
+      let res = 'rede';
+      if (!semRede()) res = await pdfSobe(e.caminho, u8);
+      if (res === 'ok') {
+        if (await pdfRegista(e) && riD && riD.id === e.ri) riD.pdf = {caminho: e.caminho, em: e.em, por: e.por, de: e.de};
+        if (pdfFilaLe().some(x => x.pedido === e.pedido && x.ri === e.ri)) guardaFila('fila-pdfs', pdfFilaLe().filter(x => !(x.pedido === e.pedido && x.ri === e.ri)));
+        return;
+      }
+      if (res !== 'rede') { toast(res); return; }
+      if (!pdfEnfileira(e, u8)) { toast('Sem espaço neste aparelho: o PDF não ficou guardado. Guarda-o quando houver rede.'); return; }
+      toast('Sem rede: o PDF fica guardado neste aparelho e segue quando houver rede');
+      renderOff(); renderAll();
+    } finally { pdfAFazer = false; bt.disabled = false; }
+  }
+  // Uma janela em branco aberta já no toque (o Safari bloqueia as que se abrem depois de esperar pela rede); o endereço
+  // põe-se quando o link assinado chegar.
+  function pdfJanela() { try { return window.open('', '_blank'); } catch (e) { return null; } }
+  function pdfPoeLink(w, url) {
+    if (w) { try { w.location.href = url; return; } catch (e) { /* abre-se de outra maneira */ } }
+    abrirLink(url);
+  }
+  const pdfFechaJanela = w => { if (w) { try { w.close(); } catch (e) { /* já fechada */ } } };
+  async function abrirPdfRI(r, x) {
+    const fila = pdfNaFila(r, x), w = pdfJanela();
+    if (fila) { pdfPoeLink(w, URL.createObjectURL(new Blob([pdfDeB64(fila.pdf)], {type: 'application/pdf'}))); return; }
+    if (!x.pdf) { pdfFechaJanela(w); return; }
+    if (semRede()) { pdfFechaJanela(w); toast('Sem rede: o PDF abre-se com rede.'); return; }
+    const {data, error} = await sb.storage.from('relatorios').createSignedUrl(x.pdf.caminho, 3600);
+    if (error || !data) { pdfFechaJanela(w); toast(error && eRede(error) ? 'Sem rede: o PDF abre-se com rede.' : 'Não foi possível abrir o PDF.'); return; }
+    pdfPoeLink(w, data.signedUrl);
+  }
+  // «Preparar envio»: um link assinado de 7 dias e o rascunho (email ou WhatsApp) com o contacto do pedido. A pessoa carrega
+  // em enviar na sua aplicação; o registo só deixa a nota no histórico. O texto são duas frases neutras e o link.
+  async function prepararEnvioRI(r, x, canal) {
+    const c = contactosDe(r);
+    if (canal === 'email' ? !c.email : !c.tel) { toast(canal === 'email' ? 'Falta o email do cliente no pedido.' : 'Falta o telemóvel do cliente no pedido.'); return; }
+    if (pdfNaFila(r, x)) { toast('O PDF ainda não seguiu: espera pela rede e prepara o envio depois.'); return; }
+    if (!x.pdf) { toast('Guarda primeiro o PDF do relatório.'); return; }
+    if (semRede()) { toast('Sem rede: o link do relatório só se cria com rede.'); return; }
+    const w = canal === 'whatsapp' ? pdfJanela() : null;
+    const {data, error} = await sb.storage.from('relatorios').createSignedUrl(x.pdf.caminho, 7 * 24 * 3600);
+    if (error || !data) { pdfFechaJanela(w); toast(error && eRede(error) ? 'Sem rede: o link do relatório só se cria com rede.' : 'Não foi possível criar o link do relatório.'); return; }
+    const nome = agPrimeiroNome(r), dia = dmaDe(x.dataInicio), assin = String(segCfg().assinatura || 'MDM Assistência Técnica').trim();
+    const corpo = `Segue o relatório da intervenção de ${dia}:\n${data.signedUrl}\n\nO link fica disponível durante 7 dias; se precisar de outra cópia, diga-nos.`;
+    if (canal === 'whatsapp') pdfPoeLink(w, `https://wa.me/${c.tel}?text=${encodeURIComponent(`Olá${nome ? ' ' + nome : ''},\n\n${corpo}`)}`);
+    else abrirLink(`mailto:${c.email}?subject=${encodeURIComponent('Relatório da intervenção da MDM')}&body=${encodeURIComponent(`Olá${nome ? ' ' + nome : ''},\n\n${corpo}\n\n${assin}`)}`);
+    const atual = rows.find(y => y.id === r.id) || r;
+    const novo = JSON.parse(JSON.stringify(atual)); delete novo.id;
+    novo.historico = (novo.historico || []).slice(-60);
+    novo.historico.push(nota(`Relatório preparado para envio (rascunho) por ${canal === 'email' ? 'email' : 'WhatsApp'}: relatório de ${dia}`));
+    await gravar(r.id, novo, 'Rascunho preparado: carrega em enviar na tua aplicação', {manter: true, erro: m => toast(m)});
+  }
   // O cartão do RI no pedido: a partir da visita marcada; numa reparação ou manutenção (o trabalho pequeno do próprio
   // dia), logo desde o pedido novo.
   const riDisponivel = r => !['novo', 'visita_por_marcar', 'perdido'].includes(r.estado) || (r.estado !== 'perdido' && (r.tipo === 'reparacao' || r.tipo === 'manutencao'));
@@ -6876,8 +7196,10 @@ if (!Element.prototype.replaceChildren) {
     const ris = riLista(r);
     if (!ris.length && !riDisponivel(r)) return null;
     const linha = (x, i) => { const pg = riPagina(ris, x);
-      return h('div',{class:'who ri-lst'}, h('span',null, `${dmaDe(x.dataInicio)}${pg.de > 1 ? ` · pág. ${pg.pag} de ${pg.de}` : ''} · ${x.assCli ? `Assinado pelo cliente${x.assinadoEm ? ' a ' + ddmm(x.assinadoEm.slice(0, 10)) : ''}` : 'Por assinar'}${x.totalMin ? ` · ${hhmmDe(x.totalMin)} h` : ''}`),
-        h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirRI(r.id, i)}, 'Abrir')); };
+      return h('div',{class:'who ri-lst'}, h('span',null, `${dmaDe(x.dataInicio)}${pg.de > 1 ? ` · pág. ${pg.pag} de ${pg.de}` : ''} · ${x.assCli ? `Assinado pelo cliente${x.assinadoEm ? ' a ' + ddmm(x.assinadoEm.slice(0, 10)) : ''}` : 'Por assinar'}${x.totalMin ? ` · ${hhmmDe(x.totalMin)} h` : ''}${pdfNaFila(r, x) ? ' · PDF guardado neste aparelho, segue com a rede' : x.pdf ? ` · PDF de ${ddmm(String(x.pdf.em).slice(0, 10))}${x.pdf.de !== x.guardadoEm ? ' (antes da última alteração)' : ''}` : ''}`),
+        h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirRI(r.id, i)}, 'Abrir'),
+        x.pdf || pdfNaFila(r, x) ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirPdfRI(r, x)}, 'Abrir o PDF') : null,
+        (x.pdf || pdfNaFila(r, x)) && canWrite ? menu([['Preparar envio por email', () => prepararEnvioRI(r, x, 'email')], ['Preparar envio por WhatsApp', () => prepararEnvioRI(r, x, 'whatsapp')]], 'Preparar envio') : null); };
     return h('div',{class:'acao', style:'--stripe:var(--accent)'},
       h('div',{style:'min-width:0;flex:1'}, h('div',{class:'what'}, ris.length > 1 ? `Relatórios de intervenção (${ris.length})` : 'Relatório de intervenção'),
         ris.length ? ris.map(linha) : h('div',{class:'who'}, riDisponivel(r) && ['novo', 'visita_por_marcar'].includes(r.estado) ? 'Para o trabalho do próprio dia, antes de marcar a visita' : 'O RI do técnico, para assinar no local')),
@@ -6888,6 +7210,7 @@ if (!Element.prototype.replaceChildren) {
   F('riFechar').addEventListener('click', () => fecharRI());
   F('riGuardar').addEventListener('click', () => guardarRI(false));
   F('riImprimir').addEventListener('click', () => guardarRI(true));
+  F('riPdf').addEventListener('click', guardarPdfRI);
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !F('riWrap').hidden) { e.stopImmediatePropagation(); fecharRI(); } }, true);
 
   /* ---------- Orçamento: a tabela de preços (Definições, config «orcamento») ----------
@@ -10161,7 +10484,7 @@ if (!Element.prototype.replaceChildren) {
     if (r && r.error && eRede(r.error)) { redeFalhou(desde); return 'rede'; }
     return 'saiu';
   }
-  const pendentes = () => filaLe().length + cliFilaLe().length + envFila().length;
+  const pendentes = () => filaLe().length + cliFilaLe().length + envFila().length + pdfFilaLe().length;
   // A folha de obra, o RI ou o orçamento abertos com alterações por guardar vão para a fila desta conta antes de a
   // página sair dela (enviam-se quando a conta entrar outra vez): nada do que se escreveu no cliente se perde.
   function guardaAbertos() {
@@ -10366,7 +10689,7 @@ if (!Element.prototype.replaceChildren) {
     if (!evs.length) return null;
     return evs.map(e => e.em && Date.now() - new Date(e.em).getTime() > 120000 ? `${e.texto} (feito a ${quando(new Date(e.em))})` : e.texto).join(' · ');
   }
-  function enviaFilas() { filaEnvia(); cliFilaEnvia(); envEnviaFila(); }
+  function enviaFilas() { filaEnvia().then(pdfFilaEnvia, pdfFilaEnvia); cliFilaEnvia(); envEnviaFila(); }
   // As marcas desta página nunca vão para a base de dados (uma fila antiga ainda as pode ter no documento).
   const semMarcas = d => { const o = Object.assign({}, d); delete o._pendente; delete o._versao; delete o._escrita; return o; };
   let filaAEnviar = false;
@@ -10487,13 +10810,13 @@ if (!Element.prototype.replaceChildren) {
 
   function renderOff() {
     const bar = F('offBar'); if (!bar) return;
-    const np = filaLe().length, nf = cliFilaLe().length, ne = envFila().length, n = np + nf + ne, cs = conflitosLe(), c = cs.length, partes = [];
+    const np = filaLe().length, nf = cliFilaLe().length, ne = envFila().length, npd = pdfFilaLe().length, n = np + nf + ne + npd, cs = conflitosLe(), c = cs.length, partes = [];
     const lenta = copiaLenta && !semRede(); // se a rede entretanto se foi, já não é só lenta
     if (semRedeDe) partes.push(`${lenta ? 'Rede lenta' : 'Sem rede'}: a mostrar os dados de ${quando(new Date(semRedeDe))}${copiaParcial ? ` (${parcialTxt(copiaParcial)})` : ''}${lenta ? ' enquanto chegam os novos' : ''}`);
     else if (sessao && semRede()) partes.push('Sem rede');
     if (n) {
-      const tipos = [np ? `${np} ${np === 1 ? 'pedido' : 'pedidos'}` : null, nf ? `${nf} ${nf === 1 ? 'ficha' : 'fichas'}` : null, ne ? `${ne} «Sim, enviei»` : null].filter(Boolean);
-      partes.push(`${n} ${n === 1 ? 'alteração guardada neste aparelho' : 'alterações guardadas neste aparelho'}${nf || ne ? ` (${tipos.join(', ')})` : ''}, ${semRede() ? 'enviam-se quando houver rede' : 'a enviar'}`);
+      const tipos = [np ? `${np} ${np === 1 ? 'pedido' : 'pedidos'}` : null, nf ? `${nf} ${nf === 1 ? 'ficha' : 'fichas'}` : null, ne ? `${ne} «Sim, enviei»` : null, npd ? `${npd} PDF` : null].filter(Boolean);
+      partes.push(`${n} ${n === 1 ? 'alteração guardada neste aparelho' : 'alterações guardadas neste aparelho'}${nf || ne || npd ? ` (${tipos.join(', ')})` : ''}, ${semRede() ? 'enviam-se quando houver rede' : 'a enviar'}`);
     }
     if (c) partes.push(`${c} ${c === 1 ? 'alteração não entrou' : 'alterações não entraram'}: ${cs.every(x => x.tipo !== 'ficha') ? (c === 1 ? 'o pedido mudou entretanto' : 'os pedidos mudaram entretanto') : 'um colega mudou o mesmo entretanto'}`);
     if (espacoFalta) partes.push(espacoFalta);

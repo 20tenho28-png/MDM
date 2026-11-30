@@ -33,6 +33,8 @@ const ANTES = () => {
   }, true);
 };
 const abertos = (page) => page.evaluate(() => window.__abertos.map((x) => x.url));
+// Espera por n janelas «abertas» já com endereço (a janela abre em branco no toque e o link assinado chega depois).
+const esperaAbertos = async (page, n) => { await ateQue(async () => { const a = await abertos(page); return a.length >= n && a.every((u) => u); }); return abertos(page); };
 const filaPdf = (page) => page.evaluate(() => {
   const k = Object.keys(localStorage).find((x) => /^registo-fila-pdfs:/.test(x));
   return k ? JSON.parse(localStorage.getItem(k)) : [];
@@ -74,6 +76,15 @@ try {
   ok((await page.textContent('#riPdf')).trim() === 'Guardar PDF', '1: o botão chama-se «Guardar PDF»');
   await page.fill('input[aria-label="Folha de obra"]', '12');
   await page.fill('input[aria-label="Observações 1"]', 'Limpeza dos filtros e teste de funcionamento feitos');
+  const lin0 = page.locator('.ri-wrap-int tbody tr').first(), mat0 = page.locator('.ri-wrap-mat tbody tr').first();
+  await lin0.locator('input[aria-label="Descrição"]').fill('Limpeza das unidades interiores');
+  await lin0.locator('input[aria-label="Técnico"]').fill('Escritório Teste');
+  await lin0.locator('input[aria-label="Início"]').fill('09:00');
+  await lin0.locator('input[aria-label="Fim"]').fill('11:30');
+  await mat0.locator('input[aria-label="Material"]').fill('Filtro novo');
+  await mat0.locator('input[aria-label="Quantidade"]').fill('2');
+  await mat0.locator('input[aria-label="Valor unitário"]').fill('10,50');
+  await page.locator('canvas[aria-label="Assinatura do técnico"]').scrollIntoViewIfNeeded();
   const c = await page.locator('canvas[aria-label="Assinatura do técnico"]').boundingBox();
   await page.mouse.move(c.x + 20, c.y + 20); await page.mouse.down(); await page.mouse.move(c.x + 90, c.y + 40, { steps: 6 }); await page.mouse.move(c.x + 140, c.y + 15, { steps: 6 }); await page.mouse.up();
   stub.limpa();
@@ -96,12 +107,15 @@ try {
   const txt = bytes.toString('latin1');
   ok(txt.startsWith('%PDF-1.') && txt.trimEnd().endsWith('%%EOF'), '1: o ficheiro é um PDF (começa por %PDF-1. e acaba em %%EOF)', txt.slice(0, 12));
   ok(/\/Type \/Page\b/.test(txt) && /\/MediaBox \[0 0 595\.28 841\.89\]/.test(txt), '1: tem uma página A4');
-  ok(/\/Subtype \/Image/.test(txt) && /\/DCTDecode/.test(txt), '1: leva a assinatura do técnico (JPEG)');
+  ok(/^data:image\/jpeg;base64,/.test(ri.assTec || ''), '1: a assinatura do técnico ficou no relatório (JPEG)', (ri.assTec || '').slice(0, 30));
+  ok((txt.match(/\/Subtype \/Image/g) || []).length === 2 && (txt.match(/\/DCTDecode/g) || []).length === 2, '1: o PDF leva duas imagens JPEG: o logótipo e a assinatura do técnico');
   ok(txt.includes('Limpeza dos filtros e teste de funcionamento feitos') && txt.includes('Cond') && /Relat\\?\xf3rio de Interven/.test(txt), '1: leva o texto do relatório', null);
   ok(!/custo|margem|d[ée]bito/i.test(txt.replace(/\/[A-Za-z]+/g, '')), '1: sem custos, margens nem débito', null);
   // Um leitor de PDF a sério (poppler, se existir neste computador) tem de ler o texto e contar uma página.
   try {
     const out = execFileSync('pdftotext', ['-layout', ficheiro(caminho), '-'], { encoding: 'utf8' });
+    ok(/Limpeza das unidades interiores/.test(out) && /09:00\s+11:30\s+2:30/.test(out), '1: o pdftotext lê a linha de intervenção (09:00 às 11:30, 2:30)', out);
+    ok(/Filtro novo/.test(out) && /10,50/.test(out) && /21,00/.test(out), '1: o pdftotext lê o material (2 x 10,50 = 21,00)', out);
     ok(/Condomínio Fictício Delta/.test(out) && /Limpeza dos filtros e teste de funcionamento feitos/.test(out) && /Relatório de Intervenção/.test(out), '1: o pdftotext lê o texto do relatório', out.slice(0, 300));
     const info = execFileSync('pdfinfo', [ficheiro(caminho)], { encoding: 'utf8' });
     ok(/Pages:\s+1\b/.test(info) && /Page size:\s+595\.\d+ x 841\.\d+ pts \(A4\)/.test(info), '1: o pdfinfo conta uma página A4', info);
@@ -113,8 +127,7 @@ try {
 
   // 2. Abrir o PDF.
   await page.click('#sheetWrap .ri-lst button:has-text("Abrir o PDF")');
-  await ateQue(async () => (await abertos(page)).length > 0);
-  const ab = await abertos(page);
+  const ab = await esperaAbertos(page, 1);
   ok(ab.length === 1 && new RegExp(`^https://${SUPABASE_HOST}/storage/v1/object/sign/relatorios/${PED(4)}/${nome}\\?token=`).test(ab[0]), '2: abre um link assinado do Supabase para o PDF', ab);
   const assin = stub.assinados.filter((x) => x.nome === caminho);
   ok(assin.length === 1 && assin[0].expiresIn >= 60 && assin[0].expiresIn <= 24 * 3600, '2: o link para ver dura pouco (até um dia)', assin);
@@ -129,23 +142,21 @@ try {
   stub.limpa(); stub.assinados.length = 0;
   await page.click('#sheetWrap .ri-lst .mais-b');
   await page.click('[role=menuitem]:has-text("Preparar envio por email")');
-  await ateQue(async () => (await abertos(page)).length > 1);
-  const ab3 = (await abertos(page)).slice(1);
+  const ab3 = (await esperaAbertos(page, 2)).slice(1);
   ok(ab3.length === 1 && ab3[0].startsWith('mailto:delta@exemplo.invalid?subject='), '3: o email abre para o contacto do pedido', ab3);
   const q = new URL(ab3[0].replace(/^mailto:/, 'mailto://x/')).searchParams;
   const corpo = q.get('body') || '';
   const link = (corpo.match(/https:\/\/\S+/) || [''])[0];
   ok(new RegExp(`^https://${SUPABASE_HOST}/storage/v1/object/sign/relatorios/${PED(4)}/${nome}\\?token=\\S+$`).test(link), '3: o texto leva o link assinado', corpo);
   ok(stub.assinados.length === 1 && stub.assinados[0].expiresIn === 7 * 24 * 3600, '3: o link vale 7 dias (604800 s)', stub.assinados);
-  ok(/7 dias/.test(corpo) && (corpo.match(/[.!?](\s|$)/g) || []).length <= 3 && !/—|–/.test(corpo) && !/€|\d+,\d\d/.test(corpo), '3: o texto é curto, diz os 7 dias e não leva preços', corpo);
+  ok(/7 dias/.test(corpo) && (corpo.match(/[.!?](\s|$)/g) || []).length <= 3 && !/\u2014|\u2013/.test(corpo) && !/€|\d+,\d\d/.test(corpo), '3: o texto é curto, diz os 7 dias e não leva preços', corpo);
   ok((q.get('subject') || '').length > 0, '3: o email tem assunto', q.get('subject'));
   let p3 = await ateQue(async () => { const x = await pedido(PED(4)); return x.versao > antesP.versao ? x : null; });
   ok(p3 && /^Relatório preparado para envio \(rascunho\)/.test(p3.dados.historico.slice(-1)[0].texto), '3: o histórico diz «Relatório preparado para envio (rascunho)»', p3 && p3.dados.historico.slice(-1));
   ok(p3 && p3.dados.estado === antesP.dados.estado && p3.dados.ultimoContacto === antesP.dados.ultimoContacto, '3: o estado e o último contacto não mudam (nada foi enviado)', p3 && [p3.dados.estado, p3.dados.ultimoContacto]);
   await page.click('#sheetWrap .ri-lst .mais-b');
   await page.click('[role=menuitem]:has-text("Preparar envio por WhatsApp")');
-  await ateQue(async () => (await abertos(page)).length > 2);
-  const wa = (await abertos(page))[2] || '';
+  const wa = (await esperaAbertos(page, 3))[2] || '';
   const waTxt = decodeURIComponent((wa.split('?text=')[1] || ''));
   ok(wa.startsWith('https://wa.me/351900000004?text='), '3: o WhatsApp abre para o telemóvel do pedido', wa);
   ok(new RegExp(`https://${SUPABASE_HOST}/storage/v1/object/sign/relatorios/${PED(4)}/${nome}\\?token=`).test(waTxt) && /7 dias/.test(waTxt), '3: o texto do WhatsApp leva o link e os 7 dias', waTxt);
@@ -177,8 +188,7 @@ try {
   await T.page.waitForSelector('#riWrap', { state: 'hidden' });
   await T.page.click('#sheetWrap .ri-lst .mais-b');
   await T.page.click('[role=menuitem]:has-text("Preparar envio por WhatsApp")');
-  await ateQue(async () => (await abertos(T.page)).length > 0);
-  ok((await abertos(T.page))[0].startsWith('https://wa.me/351900000004?text='), '4: o técnico prepara o envio');
+  ok(((await esperaAbertos(T.page, 1))[0] || '').startsWith('https://wa.me/351900000004?text='), '4: o técnico prepara o envio');
 
   // Quem não está em colaboradores: entrar no stub à mão, tentar enviar e ler.
   const api = (metodo, caminho, corpo, token, cab) => page.evaluate(async ({ metodo, caminho, corpo, token, cab, host }) => {
@@ -225,8 +235,7 @@ try {
   await O.page.waitForSelector('#sheetWrap .ri-lst:has-text("neste aparelho")');
   ok(true, '5: o pedido diz que o PDF está guardado neste aparelho');
   await O.page.click('#sheetWrap .ri-lst button:has-text("Abrir o PDF")');
-  await ateQue(async () => (await abertos(O.page)).length > 0);
-  const lb = (await abertos(O.page))[0] || '';
+  const lb = (await esperaAbertos(O.page, 1))[0] || '';
   ok(/^blob:/.test(lb), '5: «Abrir o PDF» abre a cópia do aparelho', lb);
   await O.page.click('#sheetWrap .ri-lst .mais-b');
   await O.page.click('[role=menuitem]:has-text("Preparar envio por WhatsApp")');
@@ -242,6 +251,21 @@ try {
   ok(p5 && p5.dados.ris[0].pdf.caminho === cam && p5.dados.ris[0].pdf.por === CONTAS.escritorio.nome && p5.dados.ris[0].obs[0] === 'Feito sem rede', '5: o pedido fica com o relatório e o pdf (a fila do pedido também seguiu)', p5 && p5.dados.ris[0].pdf);
   fp = await ateQue(async () => ((await filaPdf(O.page)).length === 0 ? [] : null), 8000) || await filaPdf(O.page);
   ok(fp.length === 0, '5: a fila de PDF fica vazia', fp.length);
+
+  // Sem rede num relatório que já tem PDF no Storage: o link assinado não se cria, e o histórico não muda.
+  await abrePedido(O.page, 4);
+  const antesH = (await pedido(PED(4))).dados.historico.length;
+  await O.ctx.setOffline(true);
+  await espera(200);
+  await O.page.click('#sheetWrap .ri-lst .mais-b');
+  await O.page.click('[role=menuitem]:has-text("Preparar envio por email")');
+  const t5c = await esperaToast(O.page, /Sem rede: o link do relatório só se cria com rede/);
+  ok(/Sem rede: o link do relatório só se cria com rede/.test(t5c), '5: com o PDF já no Storage, sem rede também não se cria o link', t5c);
+  await O.page.click('#sheetWrap .ri-lst button:has-text("Abrir o PDF")');
+  const t5d = await esperaToast(O.page, /Sem rede: o PDF abre-se com rede/);
+  ok(/Sem rede: o PDF abre-se com rede/.test(t5d), '5: o PDF guardado no Storage só abre com rede', t5d);
+  ok((await pedido(PED(4))).dados.historico.length === antesH, '5: o histórico não mudou');
+  await O.ctx.setOffline(false);
 
   await espera(200);
   for (const [nomeC, cx] of [['escritório', E.ctx], ['técnico', T.ctx], ['sem rede', O.ctx]]) ok(cx.erros.length === 0, `sem erros de JavaScript (${nomeC})`, cx.erros);
