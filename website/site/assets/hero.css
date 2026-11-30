@@ -199,3 +199,19 @@
  body:has(dialog[open]) .quick-bar{display:none}
 }
 @media(prefers-reduced-motion:reduce){.quick-bar{transition:none}}
+
+/* Computador: o topo divide-se ao meio. Texto no painel escuro à esquerda, fotografia inteira à direita;
+   o texto nunca passa para cima da fotografia, a qualquer largura. */
+@media(min-width:901px){
+ .hero-immersive{min-height:max(720px,calc(100svh - 121px));padding-top:56px;padding-bottom:56px}
+ .hero-mdm-terrace .hero-copy{width:auto;max-width:min(560px,calc(52vw - var(--hero-gutter) - 40px))}
+ .hero-mdm-terrace .hero-image-frame{left:52%}
+ .hero-mdm-terrace .hero-image-frame>img[src$="hero-bomba-calor-1600.webp"]{object-fit:cover;object-position:center 62%}
+ .hero-mdm-terrace .hero-visual:after{background:linear-gradient(90deg,#101b25 0 52%,#101b2599 52%,#101b2500 60%),linear-gradient(0deg,#0b1624a6,transparent 28%)}
+ .hero-immersive h1{font-size:clamp(2.6rem,4.1vw,4.4rem)}
+ .hero-immersive .hero-proof{flex-wrap:wrap;row-gap:16px}
+ .hero-proof>a.g-badge{order:-1;margin:0;width:auto}
+ .hero-immersive .hero-copy>.hero-intro{margin-top:26px}
+}
+/* «Grande Lisboa» já está no rótulo do topo: a linha de prova fica com o selo Google e 1991 */
+.hero-immersive .hero-proof>span:nth-of-type(2){display:none}
