@@ -151,10 +151,11 @@ try {
   ok(de('0204/2026').sit === 'fora' && /Cliente Inventado 04/.test(de('0204/2026').texto), '5: o 0204 está fora do registo');
   ok(['0203/2026', '193/2026', '403/2026'].every((n) => de(n).sit === 'fora' && /fechado no Excel/.test(de(n).texto)), '5: o 0203, a folha 193 e o PAT 403 estão fora, fechados no Excel');
   ok(!l5.some((l) => ['0201/2026', '190/2026', '191/2026', '401/2026'].includes(l.num)), '5: os completos (0201, 190, 191 resolvida, 401) não estão na lista');
-  ok(await page.$eval('tr.ctl-l[data-num="0204/2026"] input.ctl-ck', (x) => !x.checked).catch(() => false), '5: o 0204, desmarcado antes, vem por marcar');
+  ok(await page.$eval('tr.ctl-l[data-num="0204/2026"] input.ctl-ck', (x) => x.checked).catch(() => null) === true, '5: depois de recarregar, o 0204 vem escolhido (como tudo o que está em curso)');
+  ok((await txt(page, '#impBtn')) === 'Importar 1 pedido', '5: e a importação só tem esse pedido: «Importar 1 pedido»', await txt(page, '#impBtn'));
   await page.click('tr.ctl-l[data-num="0204/2026"] input.ctl-ck');
-  ok(await page.$eval('tr.imp-l input.imp-ck[aria-label="Importar orçamento 0204/2026"]', (x) => x.checked).catch(() => false), '5: marcar o 0204 no controlo escolhe-o na lista da importação');
-  ok((await txt(page, '#impBtn')) === 'Importar 1 pedido', '5: e o botão da importação diz «Importar 1 pedido»', await txt(page, '#impBtn'));
+  ok(await page.$eval('tr.imp-l input.imp-ck[aria-label="Importar orçamento 0204/2026"]', (x) => !x.checked).catch(() => false) && (await txt(page, '#impBtn')) === 'Importar 0 pedidos', '5: desmarcar o 0204 no controlo tira-o da lista da importação', await txt(page, '#impBtn'));
+  await page.click('tr.ctl-l[data-num="0204/2026"] input.ctl-ck');
   const ligacao = await page.$eval('tr.ctl-l[data-num="0202/2026"] a.ctl-abrir', (a) => a.getAttribute('href')).catch(() => null);
   const id0202 = (await bd.json(`select id from pedidos where dados->>'num' = 'ORC0202_2026'`))[0].id;
   ok(ligacao === '#p/' + id0202, '5: a linha incompleta tem a ligação para abrir o pedido', [ligacao, id0202]);
@@ -223,6 +224,9 @@ try {
   await C.click('#ctlGuardar');
   const c4 = await ateQue(async () => { const c = await config(); return c && c.versao === 4 ? c : null; }, 8000);
   ok(!!c4 && c4.valor.length === 2 && c4.atualizado_por === CONTAS.chefe.email, '10: o chefe guarda na versão seguinte e a mesma semana não duplica', c4);
+  await C.click('tr.ctl-l[data-num="0202/2026"] a.ctl-abrir');
+  await espera(300);
+  ok(await C.evaluate(() => location.hash) === '#p/' + id0202, '10: «Abrir o pedido» abre o pedido pelo endereço #p/…', await C.evaluate(() => location.hash));
   ok(ctxC.erros.length === 0 && ctxC.consola.length === 0, 'sem erros no aparelho do chefe', [ctxC.erros, ctxC.consola]);
 
   const ctxT = await aparelho({ antes });
