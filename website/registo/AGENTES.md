@@ -31,7 +31,7 @@ Fazer por esta ordem e parar na primeira que falhe, dizendo qual:
 
 1. O plano e este manual existem no ramo principal. Se não, parar: o pedido de alteração que os traz ainda não foi junto.
 2. O CI do ramo principal está verde. Se não, a única tarefa permitida é dizer ao dono o que falhou; não se constrói por cima de um ramo partido.
-3. Contar os pedidos de alteração abertos de tarefas do plano. Com três ou mais à espera do dono, não se começa outra: listar e parar.
+3. Contar os pedidos de alteração abertos de tarefas do plano. Com cinco ou mais à espera do dono, não se começa outra: listar e parar. Uma tarefa que dependa de outra ainda por juntar parte do ramo dessa, e o pedido de alteração di-lo no título («depende do n.º X»).
 4. Ver se a tarefa escolhida já tem um ramo ou um pedido de alteração aberto. Se tiver, retoma-se esse (ler os comentários do dono, responder ao que pediu); nunca se abre um segundo para a mesma tarefa.
 
 ## 4. Escolher a tarefa (nível 2)
@@ -60,7 +60,7 @@ O relatório do executante é uma alegação, não uma prova. O nível 2 confirm
 ## 6. O que é preciso saber sobre o registo
 
 - **Um só ficheiro, sem build:** a app é `website/registo/index.html`. Não se introduzem ferramentas de build, bibliotecas de fora nem CDN. O `supabase.min.js` está no repositório para a app abrir sem rede.
-- **iPad antigo (iOS 12):** só ES2018. Proibido `?.`, `??`, lookbehind em expressões regulares, `gap` em flex fora do bloco SEM-GAP, `inset` em CSS, eventos de ponteiro. O bloco SEM-GAP regenera-se com `python3 website/build.py --registo-gap`. O `build.py --check` recusa o que conhece, mas não apanha tudo: ler o diff com isto em mente.
+- **iPad antigo (iOS 12): deixou de ser suportado** por decisão do dono a 30/11/2026. O alvo passa a ser o Safari e o Chrome atuais, em iPad e computador. Enquanto a tarefa 0.3 do plano não estiver feita, o `build.py --check` ainda recusa `?.`, `??` e outras formas modernas, e o bloco SEM-GAP ainda existe: até lá escreve-se código que passe nessa verificação, e não se desliga a verificação fora da tarefa 0.3.
 - **Tabelas:** o molde é `id`, `dados` (JSON), `versao`, RLS pela tabela `colaboradores`, tempo real. Gravar é sempre com controlo de versão; nunca se grava por cima sem comparar a versão.
 - **Papéis:** chefe, escritório, técnico. O técnico não vê custos, margens, faturação nem definições. Qualquer dado novo com custo ou margem nasce já escondido do técnico na base de dados, não só na página.
 - **Sem rede:** o que o técnico faz no terreno tem de funcionar sem rede e entrar na fila do aparelho. Uma função nova usada no terreno que só funcione com rede é um defeito, salvo se o plano disser o contrário.
@@ -110,13 +110,17 @@ O aspeto e o uso seguem o monday.com e o Odoo: limpo, simples, fácil para quem 
 
 ## 9. Quando o plano não chega para decidir
 
-A sessão não inventa regras de negócio, prazos, textos para clientes, campos fiscais nem preços. Se a tarefa pede uma decisão que não está no plano, no `LEIA-ME.md` nem neste manual:
+O dono tem pouco tempo para responder a perguntas (decisão de 30/11/2026). A regra passa a ser: decidir sozinho o que se pode desfazer, e perguntar só o que não se pode.
 
-1. Parar o trabalho nessa parte.
-2. Marcar a tarefa «Bloqueada: decisão do dono» com uma pergunta concreta, duas ou três opções e a recomendada, tudo numa linha.
-3. Se houver outra parte da tarefa que não dependa da resposta, acabá-la; senão, dizer ao dono e terminar a sessão.
+**Decide a sessão, sem perguntar**, escolhendo a opção mais simples e mais próxima do que o registo já faz: nomes de campos e de botões, disposição de um ecrã dentro da secção 8, valores por omissão que fiquem em configuração, ordem de colunas, textos de ajuda, pormenores técnicos. Cada escolha destas fica escrita no pedido de alteração, numa lista «Decidi por ti», com uma linha por decisão e como se muda.
 
-Uma suposição só se aceita se for reversível com uma alteração de configuração, e fica escrita no pedido de alteração como suposição.
+**Bloqueia e pergunta**, porque não se desfaz ou não é da sessão decidir: regras fiscais e campos de documentos fiscais, preços e margens, textos que vão para clientes, prazos e regras de negócio que mudem o que a equipa faz, quem vê o quê (papéis), apagar ou migrar dados, e tudo o que esteja na secção 10. Nesses casos:
+
+1. Parar o trabalho nessa parte e acabar o resto da tarefa que não dependa da resposta.
+2. Marcar a tarefa «Bloqueada: decisão do dono» com uma pergunta que se responda com uma palavra: duas ou três opções e a recomendada, tudo numa linha.
+3. Pôr a mesma pergunta na resposta final, que chega ao dono por notificação.
+
+Uma sessão nunca fica à espera de resposta: ou decide, ou bloqueia e termina.
 
 ## 10. O que nunca se faz
 
@@ -156,7 +160,18 @@ Curto, em português, sem jargão, por esta ordem: o que ficou pronto e a ligaç
 5. Abrir um pedido de alteração em rascunho só com as mudanças ao plano.
 6. Relatório ao dono (secção 12), mais as três tarefas da semana seguinte com o nível inicial de cada uma e o que cada uma precisa dele.
 
-## 14. Erros conhecidos, para não repetir
+## 14. Skills de método
+
+Em `.claude/skills/` há cinco skills do projeto Superpowers (ver `SUPERPOWERS-ORIGEM.md` nessa pasta): `test-driven-development`, `systematic-debugging`, `verification-before-completion`, `requesting-code-review` e `receiving-code-review`. Usam-se assim:
+
+- Ao escrever código da app: `test-driven-development` (o teste primeiro, vê-lo falhar, depois o código).
+- Quando um teste ou um comando falha e a causa não é óbvia: `systematic-debugging`, antes de tentar uma segunda correção.
+- Antes de dizer que algo está feito: `verification-before-completion`.
+- Na revisão da secção 7: `requesting-code-review` para pedir a revisão a um subagente novo, e `receiving-code-review` para tratar o que ele encontrar.
+
+Quando uma skill e este manual não disserem o mesmo, manda este manual. Onde a skill manda perguntar à pessoa, aplica-se a secção 9. Nenhuma skill autoriza nada da secção 10.
+
+## 15. Erros conhecidos, para não repetir
 
 - Uma verificação que dependia da hora do dia falhava antes das 07:00. Os testes não podem depender do relógio; quando a app depende, o teste cobre os dois lados.
 - Uma verificação aceitava só uma de duas ordens válidas de pedidos à base de dados e falhava de vez em quando. Um teste que falha uma vez em seis está errado: corre-se pelo menos cinco vezes seguidas antes de o dar por bom.
