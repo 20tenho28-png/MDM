@@ -120,37 +120,41 @@
   });
  }
  /* Pedido rápido (página inicial): só o telefone, no topo e na barra fixa do telemóvel. Vai para «orcamento-comercial»
-    com os mesmos campos (nome e email vazios) e a triagem de avaliação técnica: a equipa liga ao cliente. */
+    com os mesmos campos (nome e email vazios) e a triagem de avaliação técnica: a equipa liga ao cliente. Sem JavaScript,
+    o próprio formulário (method POST, campos escondidos) chega ao Netlify. Um envio de cada vez; a barra só aparece
+    quando o pedido do topo sai do ecrã e não se esconde enquanto o visitante escreve nela. */
  const quick=[...document.querySelectorAll('form[data-quick-call]')];
  if(quick.length){
-  let qref=null,qprint='',qsent=false;
+  let qref=null,qprint='',qsent=false,qsending=false,qhold=false,qtop=true;
   const bar=document.querySelector('.quick-bar'),top=quick.find(f=>!f.closest('.quick-bar'));
-  if(bar&&top&&'IntersectionObserver' in window){new IntersectionObserver(([en])=>{document.body.classList.toggle('quick-bar-on',!en.isIntersecting&&!qsent);}).observe(top);}
-  else if(bar)document.body.classList.add('quick-bar-on');
+  const showBar=()=>{if(!bar)return;const typing=bar.contains(document.activeElement);document.body.classList.toggle('quick-bar-on',qhold||typing||(!qtop&&!qsent&&!qsending));};
+  if(bar&&top&&'IntersectionObserver' in window){new IntersectionObserver(([en])=>{qtop=en.isIntersecting;showBar();}).observe(top);bar.addEventListener('focusout',()=>setTimeout(showBar,0));}
+  else if(bar){qtop=false;showBar();}
   quick.forEach(f=>{
-   const isco3=document.createElement('p');isco3.setAttribute('aria-hidden','true');isco3.style.cssText='position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden';
-   isco3.innerHTML='<label>Não preencher <input name="bot-field" tabindex="-1" autocomplete="off"></label>';f.append(isco3);
    f.addEventListener('submit',async e=>{
     e.preventDefault();
-    const tel=f.querySelector('input[type=tel]'),btn=f.querySelector('button[type=submit]'),st=f.querySelector('.quick-status'),v=tel.value.trim();
+    if(qsending)return;
+    const tel=f.querySelector('input[type=tel]'),st=f.querySelector('.quick-status'),v=tel.value.trim();
     st.textContent='';tel.removeAttribute('aria-invalid');
-    if(!/^[+\d\s().-]{9,24}$/.test(v)||v.replace(/\D/g,'').length<9){st.textContent=tr('Indique um telefone com pelo menos 9 dígitos.');tel.setAttribute('aria-invalid','true');tel.focus();return;}
+    if(!/^[+\d\s().-]{9,24}$/.test(v)||v.replace(/\D/g,'').length<9){st.textContent=tr('Indique um telefone com pelo menos 9 dígitos.');tel.setAttribute('aria-invalid','true');tel.focus();st.scrollIntoView?.({block:'nearest'});return;}
     const purpose='Aconselhamento',svc='Ainda não sei',tag=triagem(purpose,svc);
     if(v!==qprint){qref=novaReferencia();qprint=v;}
     const mensagem=['Referência: '+qref,'Pedido rápido pelo site: só o telefone, ligar ao cliente','Língua do site: '+(language==='en'?'inglês':'português')].join('\n');
     const campos={'form-name':'orcamento-comercial',subject:'['+tag+'] Pedido '+qref+': ligar '+v,pagina:window.location.pathname,triagem:'['+tag+']',
-     potencia:'',estimativa:'',nome:'',email:'',telefone:v,servico:purpose+': '+svc,mensagem,'bot-field':isco3.querySelector('input').value};
-    btn.disabled=true;const label=btn.textContent;btn.textContent=tr('A enviar…');
+     potencia:'',estimativa:'',nome:'',email:'',telefone:v,servico:purpose+': '+svc,mensagem,'bot-field':f.querySelector('input[name="bot-field"]')?.value||''};
+    const buttons=quick.map(g=>g.querySelector('button[type=submit]')),labels=buttons.map(b=>b.textContent);
+    qsending=true;buttons.forEach(b=>{b.disabled=true;b.textContent=tr('A enviar…');});showBar();
     try{
      const r=await fetch('/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(campos).toString(),signal:AbortSignal.timeout(30000)});
      if(!r.ok)throw Error('service_unavailable');
-     qsent=true;document.body.classList.remove('quick-bar-on');
-     quick.forEach(g=>{g.classList.add('is-sent');const s=g.querySelector('.quick-status');s.textContent=tr('Recebido. Ligamos-lhe no dia útil seguinte. Referência ')+qref+'.';});
-     (top||f).querySelector('.quick-status').focus?.();
+     qsent=true;const fromBar=!!f.closest('.quick-bar'),msg=tr('Recebido. Ligamos-lhe no dia útil seguinte. Referência ')+qref+'.';
+     quick.forEach(g=>{const s=g.querySelector('.quick-status');if(g!==f)s.setAttribute('aria-live','off');s.textContent=msg;g.classList.add('is-sent');});
+     st.focus?.({preventScroll:true});
+     if(fromBar){qhold=true;setTimeout(()=>{qhold=false;showBar();},6000);}
      window.mdmTrack?.('quote_sent');
     }
     catch{st.textContent=tr('Não foi possível enviar. Ligue 218 935 050 ou tente de novo.');}
-    finally{btn.disabled=false;btn.textContent=label;}
+    finally{qsending=false;buttons.forEach((b,k)=>{b.disabled=false;b.textContent=labels[k];});showBar();}
    });
   });
  }

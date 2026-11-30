@@ -238,6 +238,10 @@ try {
   const topo = await page.locator('.hero .quick-call').boundingBox();
   ok(topo && topo.y + topo.height <= 693, '9: o pedido rápido cabe no primeiro ecrã do telemóvel (693 px)', topo);
   ok(await page.locator('.hero .g-badge').isVisible() && /4,3/.test(await page.textContent('.hero .g-badge')) && await page.locator('.mobile-actions').isHidden(), '9: selo Google 4,3 no topo; a barra antiga não aparece na página inicial');
+  const semJs = await page.$$eval('form[data-quick-call]', (fs) => fs.map((f) => ({ m: f.method, a: f.getAttribute('action'), n: f.querySelector('input[name="form-name"]')?.value, t: !!f.querySelector('input[type=tel][name="telefone"]'), h: !!f.querySelector('input[name="bot-field"]') })));
+  ok(semJs.length === 2 && semJs.every((x) => x.m === 'post' && x.a === '/' && x.n === 'orcamento-comercial' && x.t && x.h), '9: sem JavaScript, os dois formulários rápidos enviam por POST para «orcamento-comercial» (campo telefone e isco)', semJs);
+  const ordem = await page.$$eval('.hero-copy > *', (els) => els.map((e) => e.tagName + '.' + e.className.split(' ')[0]));
+  ok(ordem.indexOf('FORM.quick-call') === ordem.indexOf('H1.') + 1, '9: no HTML o pedido rápido vem logo a seguir ao título (a ordem de leitura é a do ecrã)', ordem);
   await page.fill('#quick-phone', '9123');
   e = await rapido(page, '.hero .quick-call');
   ok(!e && /9 dígitos/.test(await page.textContent('.hero .quick-status')), '9: telefone curto não envia e diz porquê', e);
