@@ -81,6 +81,7 @@ export async function prepara(nome) {
 }
 
 async function arruma() {
+  try { stub.limpaArmazem(); } catch (e) { /* sem ficheiros */ }
   try { if (browser) await browser.close(); } catch (e) { /* já fechado */ }
   try { if (servidor) servidor.close(); } catch (e) { /* já fechado */ }
   if (liguei) { try { bd.para(); } catch (e) { /* já parado */ } liguei = false; }
