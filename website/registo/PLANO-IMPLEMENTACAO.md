@@ -16,6 +16,7 @@ Não entram aqui dados de clientes, preços nem credenciais. Este ficheiro não 
 - 30/11/2026: o iPad antigo (iOS 12) deixa de ser suportado. O alvo são os browsers atuais em iPad e computador.
 - 30/11/2026: o dono tem pouco tempo para perguntas. As sessões decidem sozinhas o que se pode desfazer e dizem-no; perguntam só o que não se pode (secção 9 do `AGENTES.md`). As notificações mantêm-se.
 - 30/11/2026: as sessões usam o conjunto completo de skills do Superpowers que está em `.claude/skills/`, da forma que a secção 14 do `AGENTES.md` diz.
+- 30/11/2026: piloto automático. As tarefas que não precisam de nada do dono avançam já, sem esperar pela 1.4 nem pelo número da fase anterior: 2.1, 2.3, 2.5 e 3.3, testadas contra respostas simuladas do programa de faturação. Quando chegarem as credenciais, a 1.4 confirma tudo contra o programa verdadeiro.
 - Primeiro usa-se o registo, depois constrói-se mais. Nada fora desta lista durante os 90 dias.
 
 ## Níveis
@@ -72,7 +73,7 @@ Estados: Por fazer, Em curso, Em revisão, Feita, Bloqueada (com a razão).
 | 3.3 | Ficha de equipamento criada a partir do relatório | 1 | Um toque cria a ficha com marca, modelo, série e gás | Não | Por fazer |
 | 3.4 | Valores por receber por idade e lembretes em rascunho | 1 | Os totais batem com o programa de faturação | Não | Por fazer |
 
-As tarefas 2.x só começam depois da 1.4, e as 3.x depois das 2.x, salvo decisão do dono.
+As tarefas 2.x só começam depois da 1.4, e as 3.x depois das 2.x, salvo decisão do dono. Decisão de 30/11/2026: 2.1, 2.3, 2.5 e 3.3 avançam já.
 
 ## O que fica com o dono e com o escritório
 
