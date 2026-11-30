@@ -60,7 +60,7 @@ O relatório do executante é uma alegação, não uma prova. O nível 2 confirm
 ## 6. O que é preciso saber sobre o registo
 
 - **Um só ficheiro, sem build:** a app é `website/registo/index.html`. Não se introduzem ferramentas de build, bibliotecas de fora nem CDN. O `supabase.min.js` está no repositório para a app abrir sem rede.
-- **iPad antigo (iOS 12): deixou de ser suportado** por decisão do dono a 30/11/2026. O alvo passa a ser o Safari e o Chrome atuais, em iPad e computador. Enquanto a tarefa 0.3 do plano não estiver feita, o `build.py --check` ainda recusa `?.`, `??` e outras formas modernas, e o bloco SEM-GAP ainda existe: até lá escreve-se código que passe nessa verificação, e não se desliga a verificação fora da tarefa 0.3.
+- **iPad antigo (iOS 12): já não é suportado** (decisão do dono, 30/11/2026). O alvo são o Safari e o Chrome atuais, em iPad e computador, e podem usar-se JavaScript e CSS modernos.
 - **Tabelas:** o molde é `id`, `dados` (JSON), `versao`, RLS pela tabela `colaboradores`, tempo real. Gravar é sempre com controlo de versão; nunca se grava por cima sem comparar a versão.
 - **Papéis:** chefe, escritório, técnico. O técnico não vê custos, margens, faturação nem definições. Qualquer dado novo com custo ou margem nasce já escondido do técnico na base de dados, não só na página.
 - **Sem rede:** o que o técnico faz no terreno tem de funcionar sem rede e entrar na fila do aparelho. Uma função nova usada no terreno que só funcione com rede é um defeito, salvo se o plano disser o contrário.
@@ -80,7 +80,7 @@ Nada se propõe ao dono sem tudo isto feito pela própria sessão, com a saída 
 4. Ler o diff inteiro, linha a linha, contra esta lista:
    - Faz o que o critério de aceitação pede, e só isso.
    - Tem teste novo ou ajustado que falharia sem a alteração. Confirmar desfazendo a alteração numa cópia e vendo o teste falhar.
-   - Respeita a secção 6: ES2018, versão, papéis, sem rede, rascunhos.
+   - Respeita a secção 6: versão, papéis, sem rede, rascunhos.
    - Não baixa a segurança: nenhuma regra de RLS afrouxada, nenhuma tabela nova sem RLS, nenhuma função aberta a `anon` sem razão escrita.
    - Não tem credenciais, dados reais, nem texto com travessões.
    - Um ecrã novo ou mudado cumpre a secção 8 e tem capturas de antes e depois, em computador e em iPad.

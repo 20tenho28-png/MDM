@@ -41,6 +41,7 @@ Work branch: `claude/epic-bardeen-v36lwv`, level with main. No open pull request
 - The system never sends a message to a client by itself: drafts only.
 - Register data, client data and prices never go into the repository.
 - No en or em dashes in anything written. ES2018 only (no `?.`, `??`, lookbehind, flex `gap` without the SEM-GAP block, CSS `inset`, pointer events).
+  - The ES2018 rule in the line above ended on 30/11/2026: the old iPad (iOS 12) is no longer supported, so modern JavaScript and CSS are allowed.
 - Standing instruction: proceed without asking each time and report afterwards; merge when tests pass.
 
 ## Not built (ideas discussed, in the order suggested)

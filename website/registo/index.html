@@ -10,8 +10,6 @@
 <meta name="apple-mobile-web-app-title" content="Registo MDM">
 <link rel="apple-touch-icon" href="icone-180.png">
 <script>
-// O Safari do iOS 12 (o iPad antigo) não faz o «gap» dos flex: com a classe sem-gap, o bloco SEM-GAP do CSS dá o mesmo
-// espaço com margens. Testa-se o comportamento, nunca o nome do browser.
 // Disposição: telefone, tablet estreito (ao alto), tablet largo (deitado) ou escritório (rato). Pelo ecrã e pelo tipo de
 // toque, nunca pelo nome do aparelho; «Disposição» em Definições força tátil ou escritório neste aparelho.
 function registoDisp() { try {
@@ -24,9 +22,6 @@ function registoDisp() { try {
 // Sem rede: a app fica guardada neste aparelho (sw.js); os dados guardam-se na página.
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) { try { navigator.serviceWorker.register('sw.js'); } catch (e) {} }
 registoDisp(); window.addEventListener('resize', registoDisp); window.addEventListener('orientationchange', registoDisp);
-(function () { try { var d = document.createElement('div'); d.style.cssText = 'display:flex;flex-direction:column;row-gap:1px;position:absolute';
-  d.appendChild(document.createElement('div')); d.appendChild(document.createElement('div')); document.documentElement.appendChild(d);
-  if (d.scrollHeight !== 1) document.documentElement.className += ' sem-gap'; d.parentNode.removeChild(d); } catch (e) {} })();
 </script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%227%22 fill=%22%230D6788%22/%3E%3Ctext x=%2216%22 y=%2221%22 font-family=%22Arial%22 font-weight=%22700%22 font-size=%2214%22 fill=%22%23fff%22 text-anchor=%22middle%22%3EMDM%3C/text%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -1206,164 +1201,6 @@ html[data-disp=estreito] .ri-pg{zoom:.95}
 .enviei > span:first-child{flex:1 1 220px;margin:4px 12px 4px 0}
 .enviei-b .btn{margin-left:8px}
 html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
-/* SEM-GAP-INICIO (gerado por website/build.py --registo-gap: não mudar à mão) */
-html.sem-gap .top-in > *{margin-right:12px}html.sem-gap .top-in > :last-child{margin-right:0}
-html.sem-gap .next > *{margin-bottom:2px}html.sem-gap .next > :last-child{margin-bottom:0}
-html.sem-gap .tabs > *{margin-right:4px}
-html.sem-gap .tab > *{margin-right:7px}
-html.sem-gap .sec-h > *{margin-right:8px}html.sem-gap .sec-h > :last-child{margin-right:0}
-html.sem-gap .kpis{grid-gap:1px}
-html.sem-gap .kpi > *{margin-bottom:2px}html.sem-gap .kpi > :last-child{margin-bottom:0}
-html.sem-gap .cols{grid-gap:22px}
-html.sem-gap .side > *{margin-bottom:22px}html.sem-gap .side > :last-child{margin-bottom:0}
-html.sem-gap .tools > *{margin-bottom:10px}html.sem-gap .tools > :last-child{margin-bottom:0}
-html.sem-gap .chips > *{margin-right:6px}
-html.sem-gap .chip > *{margin-right:6px}
-html.sem-gap .toolrow > *{margin-right:8px}
-html.sem-gap .card{grid-gap:3px 12px}
-html.sem-gap .c-top > *{margin-right:8px}
-html.sem-gap .c-meta > *{margin-right:8px}
-html.sem-gap .mos-leg > *{margin-right:8px}
-html.sem-gap .mos-leg button > *{margin-right:8px}
-html.sem-gap .mosaico{grid-gap:6px}
-html.sem-gap .tile > *{margin-bottom:2px}html.sem-gap .tile > :last-child{margin-bottom:0}
-html.sem-gap .sheet-h > *{margin-right:10px}html.sem-gap .sheet-h > :last-child{margin-right:0}
-html.sem-gap .sheet-b > *{margin-bottom:18px}html.sem-gap .sheet-b > :last-child{margin-bottom:0}
-html.sem-gap .block > *{margin-bottom:8px}html.sem-gap .block > :last-child{margin-bottom:0}
-html.sem-gap .status > *{margin-right:10px}
-html.sem-gap .clock{grid-gap:4px 12px}
-html.sem-gap .acao > *{margin-right:12px}html.sem-gap .acao > :last-child{margin-right:0}
-html.sem-gap .trans > *{margin-right:8px}
-html.sem-gap .fields{grid-gap:12px}
-html.sem-gap .f > *{margin-bottom:4px}html.sem-gap .f > :last-child{margin-bottom:0}
-html.sem-gap .check > *{margin-right:8px}
-html.sem-gap .tform > *{margin-bottom:12px}html.sem-gap .tform > :last-child{margin-bottom:0}
-html.sem-gap .row-end > *{margin-right:8px}html.sem-gap .row-end > :last-child{margin-right:0}
-html.sem-gap .hist > *{margin-bottom:6px}html.sem-gap .hist > :last-child{margin-bottom:0}
-html.sem-gap .hist li{grid-gap:2px 10px}
-html.sem-gap .grid-p{grid-gap:22px}
-html.sem-gap .bars > *{margin-bottom:2px}html.sem-gap .bars > :last-child{margin-bottom:0}
-html.sem-gap .bar{grid-gap:10px}
-html.sem-gap .bar .bt > *{margin-right:2px}
-html.sem-gap .leg > *{margin-right:14px}
-html.sem-gap .lp{grid-gap:4px 12px}
-html.sem-gap .ativ > *{margin-bottom:7px}html.sem-gap .ativ > :last-child{margin-bottom:0}
-html.sem-gap .ativ li{grid-gap:2px 10px}
-html.sem-gap .vtiles{grid-gap:1px}
-html.sem-gap .vtile > *{margin-bottom:1px}html.sem-gap .vtile > :last-child{margin-bottom:0}
-html.sem-gap .meses-l > *{margin-right:6px}
-html.sem-gap .mes-chip > *{margin-right:6px}
-html.sem-gap .lp .lb > *{margin-right:6px}
-html.sem-gap td .lb > *{margin-right:6px}
-html.sem-gap .fuga{grid-gap:10px}
-html.sem-gap .board > *{margin-right:10px}
-html.sem-gap .col-h .cn > *{margin-right:8px}html.sem-gap .col-h .cn > :last-child{margin-right:0}
-html.sem-gap .col-b > *{margin-bottom:6px}html.sem-gap .col-b > :last-child{margin-bottom:0}
-html.sem-gap .kcard > *{margin-bottom:2px}html.sem-gap .kcard > :last-child{margin-bottom:0}
-html.sem-gap .funil{grid-gap:1px}
-html.sem-gap .fstep > *{margin-bottom:4px}html.sem-gap .fstep > :last-child{margin-bottom:0}
-html.sem-gap .folha-bar > *{margin-right:10px}html.sem-gap .folha-bar > :last-child{margin-right:0}
-html.sem-gap .folha-bar-r > *{margin-right:8px}
-html.sem-gap .f-top{grid-gap:4mm}
-html.sem-gap .f-tit > *{margin-right:2mm}html.sem-gap .f-tit > :last-child{margin-right:0}
-html.sem-gap .f-emissao > *{margin-right:2mm}html.sem-gap .f-emissao > :last-child{margin-right:0}
-html.sem-gap .f-cli{grid-gap:1mm 2mm}
-html.sem-gap .f-dados{grid-gap:1.5mm 2mm}
-html.sem-gap .f-linha4{grid-gap:2mm}
-html.sem-gap .f-linha4 label > *{margin-right:1.5mm}
-html.sem-gap .f-tab .tot > *{margin-right:1mm}html.sem-gap .f-tab .tot > :last-child{margin-right:0}
-html.sem-gap .f-pe{grid-gap:3mm}
-html.sem-gap .f-pe .esq{grid-gap:2mm 2mm}
-html.sem-gap .f-tipo .barra > *{margin-right:5mm}
-html.sem-gap .f-tipo label > *{margin-right:1.2mm}
-html.sem-gap .f-tipo .desl > *{margin-right:3mm}
-html.sem-gap .p12{grid-gap:8px}
-@media (max-width:520px){html.sem-gap .p12{grid-gap:6px}}
-@media (max-width:640px){html.sem-gap body .shell .rail > *{margin-bottom:0}html.sem-gap body .shell .rail > :last-child{margin-bottom:0}}
-html.sem-gap .p12 button > *{margin-bottom:2px}html.sem-gap .p12 button > :last-child{margin-bottom:0}
-html.sem-gap .pn-cob > *{margin-right:14px}
-html.sem-gap .login-box > *{margin-bottom:14px}html.sem-gap .login-box > :last-child{margin-bottom:0}
-html.sem-gap .user > *{margin-right:8px}html.sem-gap .user > :last-child{margin-right:0}
-html.sem-gap .sg > *{margin-bottom:8px}html.sem-gap .sg > :last-child{margin-bottom:0}
-html.sem-gap .sg-h > *{margin-right:10px}
-html.sem-gap .sg-b > *{margin-right:6px}
-html.sem-gap .sg-ed > *{margin-bottom:8px}html.sem-gap .sg-ed > :last-child{margin-bottom:0}
-html.sem-gap .sgc > *{margin-bottom:12px}html.sem-gap .sgc > :last-child{margin-bottom:0}
-html.sem-gap .sgc .sgc-g{grid-gap:8px}
-html.sem-gap .sg-faltas > *{margin-right:14px}
-html.sem-gap .rail > *{margin-bottom:8px}html.sem-gap .rail > :last-child{margin-bottom:0}
-html.sem-gap .topbar > *{margin-right:12px}html.sem-gap .topbar > :last-child{margin-right:0}
-html.sem-gap .topbar .user > *{margin-right:14px}html.sem-gap .topbar .user > :last-child{margin-right:0}
-html.sem-gap .subnav > *{margin-right:8px}
-html.sem-gap .page-h > *{margin-right:12px}html.sem-gap .page-h > :last-child{margin-right:0}
-html.sem-gap .vista > *{margin-right:6px}
-html.sem-gap .tabs2 > *{margin-right:6px}
-html.sem-gap .filtros > *{margin-right:10px}
-html.sem-gap .t-head,html.sem-gap .t-row{grid-gap:20px}
-html.sem-gap .t-sub > *{margin-bottom:5px}html.sem-gap .t-sub > :last-child{margin-bottom:0}
-html.sem-gap .t-sub .tl > *{margin-right:6px}
-html.sem-gap .t-btns > *{margin-right:10px}html.sem-gap .t-btns > :last-child{margin-right:0}
-html.sem-gap .t-row .t-sub > *{margin-bottom:3px}html.sem-gap .t-row .t-sub > :last-child{margin-bottom:0}
-@media (max-width:1100px){html.sem-gap .t-row{grid-gap:10px 14px}}
-html.sem-gap .tb-dono > *{margin-right:6px}
-html.sem-gap .tb-ed-box > *{margin-bottom:8px}html.sem-gap .tb-ed-box > :last-child{margin-bottom:0}
-html.sem-gap .tb-ed-p > *,html.sem-gap .tb-nova > *{margin-bottom:8px}html.sem-gap .tb-ed-p > :last-child,html.sem-gap .tb-nova > :last-child{margin-bottom:0}
-html.sem-gap .tb-cols > *{margin-bottom:8px}html.sem-gap .tb-cols > :last-child{margin-bottom:0}
-html.sem-gap .dash{grid-gap:14px}
-html.sem-gap .dw > *{margin-bottom:10px}html.sem-gap .dw > :last-child{margin-bottom:0}
-html.sem-gap .dw-h > *{margin-right:8px}html.sem-gap .dw-h > :last-child{margin-right:0}
-html.sem-gap .dw-gwrap > *{margin-bottom:6px}html.sem-gap .dw-gwrap > :last-child{margin-bottom:0}
-html.sem-gap .dw-par > *{margin-right:10px}html.sem-gap .dw-par > :last-child{margin-right:0}
-html.sem-gap .dw-mes > *{margin-bottom:16px}html.sem-gap .dw-mes > :last-child{margin-bottom:0}
-html.sem-gap .dw-num > *{margin-bottom:4px}html.sem-gap .dw-num > :last-child{margin-bottom:0}
-html.sem-gap .dw-pie > *{margin-right:14px}
-html.sem-gap .dw-leg > *{margin-bottom:2px}html.sem-gap .dw-leg > :last-child{margin-bottom:0}
-html.sem-gap .dw-leg button > *{margin-right:8px}
-html.sem-gap .hj-grid{grid-gap:22px}
-html.sem-gap .hj-l{grid-gap:2px 10px}
-html.sem-gap .hj-s > *{margin-right:6px}
-html.sem-gap details.sec-d > summary > *{margin-right:10px}
-html.sem-gap .pop.menu button > *{margin-right:10px}
-html.sem-gap .ic > *{margin-right:5px}
-html.sem-gap .ag-bar > *{margin-right:8px}
-html.sem-gap .ag-td > *{margin-bottom:5px}html.sem-gap .ag-td > :last-child{margin-bottom:0}
-html.sem-gap .ag-c > *{margin-bottom:1px}html.sem-gap .ag-c > :last-child{margin-bottom:0}
-html.sem-gap .ag-ch > *{margin-right:5px}
-html.sem-gap .ag-det > *{margin-bottom:8px}html.sem-gap .ag-det > :last-child{margin-bottom:0}
-html.sem-gap .ag-acao > *{margin-bottom:8px}html.sem-gap .ag-acao > :last-child{margin-bottom:0}
-html.sem-gap .ag-sug{grid-gap:8px}
-html.sem-gap .ag-s > *{margin-bottom:1px}html.sem-gap .ag-s > :last-child{margin-bottom:0}
-html.sem-gap .ag-dnav > *{margin-right:8px}html.sem-gap .ag-dnav > :last-child{margin-right:0}
-html.sem-gap .ag-l > *{margin-bottom:6px}html.sem-gap .ag-l > :last-child{margin-bottom:0}
-html.sem-gap .ag-lh > *{margin-right:10px}
-html.sem-gap .agt > *{margin-bottom:8px}html.sem-gap .agt > :last-child{margin-bottom:0}
-html.sem-gap .agt-g > *{margin-right:14px}
-html.sem-gap .ri-ajuda > *{margin-right:14px}
-html.sem-gap .ri-ajuda label > *{margin-right:6px}
-html.sem-gap .ri-sheet > *{margin-bottom:1.2mm}html.sem-gap .ri-sheet > :last-child{margin-bottom:0}
-html.sem-gap .ri-cb > *{margin-right:1.2mm}
-html.sem-gap .ri-hdr > *{margin-right:3mm}
-html.sem-gap .ri-hdr-r > *{margin-bottom:2.4mm}html.sem-gap .ri-hdr-r > :last-child{margin-bottom:0}
-html.sem-gap .ri-folha > *{margin-right:1.4mm}
-html.sem-gap .ri-info > *{margin-right:2.5mm}
-html.sem-gap .ri-dini > *{margin-right:1mm}
-html.sem-gap .ri-row > *{margin-right:1.4mm}
-html.sem-gap .ri-tipo-row > *{margin-right:2.4mm}
-html.sem-gap .ri-fth > *{margin-right:1.5mm}
-html.sem-gap .ri-orc > *{margin-right:1.6mm}
-html.sem-gap .ri-bottom > *{margin-right:2.5mm}
-html.sem-gap .ri-bl > *{margin-bottom:1.5mm}html.sem-gap .ri-bl > :last-child{margin-bottom:0}
-html.sem-gap .ri-br > *{margin-bottom:1mm}html.sem-gap .ri-br > :last-child{margin-bottom:0}
-html.sem-gap .ri-bp > *{margin-bottom:1.6mm}html.sem-gap .ri-bp > :last-child{margin-bottom:0}
-html.sem-gap .ri-vald .ri-bp > *{margin-bottom:2.1mm}html.sem-gap .ri-vald .ri-bp > :last-child{margin-bottom:0}
-html.sem-gap .wrap{margin-right:auto}
-html.sem-gap .folha{margin-right:auto}
-html.sem-gap .od-folha{margin-right:auto}
-html.sem-gap .dw-gauge{margin-right:auto}
-html.sem-gap .ag-bar .ag-semtxt{margin-right:auto}
-html.sem-gap .ri-pg{margin-right:auto}
-html.sem-gap .ri-logo{margin-right:auto}
-/* SEM-GAP-FIM */
 </style>
 <script src="supabase.min.js"></script>
 <script src="orcamento-motor.js"></script>
