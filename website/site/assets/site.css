@@ -113,25 +113,38 @@ dialog{padding:0;border:0;width:min(760px,calc(100% - 32px));max-height:calc(100
 .short-privacy{text-align:center;margin-top:-6px}
 @media(min-width:761px){.short-grip{display:none}}
 
-/* Cabeçalho em duas faixas no computador: logótipo, telefone e língua em cima; menu e pedido numa faixa clara por baixo */
+/* Cabeçalho escuro em duas faixas (todas as páginas). Computador: logótipo, telefone, «Pedir orçamento» e língua
+   em cima; o menu em letra branca numa segunda faixa. Telemóvel: a mesma barra escura, compacta. */
 .nav-phone{display:none}
+.header{background:#0e1820f5;border-bottom:1px solid #ffffff1f;color:#fff}
+.header .wrap.nav>.brand,.header .wrap.nav>.brand b{color:#fff}
+.header .wrap.nav>.brand small{color:#b9c3cb}
+.header .language-switch a{color:#d5dce1;border:1px solid transparent}
+.header .language-switch a[aria-current]{background:transparent;color:#fff;border-color:#ffffff59}
+.header .menu-toggle{color:#fff}
+.header .wrap.nav :is(a,button):focus-visible{outline-color:#fff}
+@media(max-width:760px){
+ .header .wrap.nav>nav{background:#0e1820;border-bottom-color:#ffffff1f}
+ .header .wrap.nav>nav a{color:#fff;padding-block:10px}
+}
 @media(min-width:761px){
- .header{background:linear-gradient(180deg,#fbfbfbf7 0 72px,var(--line) 72px 73px,#f1f3f4f7 73px)}
- .header .wrap.nav{height:auto;display:grid;grid-template-columns:auto 1fr auto auto;grid-template-rows:72px 48px;gap:0 24px;align-items:center}
+ .header{background:linear-gradient(180deg,#0e1820f5 0 76px,#ffffff1f 76px 77px,#0e1820f5 77px)}
+ .header .wrap.nav{height:auto;display:grid;grid-template-columns:auto 1fr auto auto auto;grid-template-rows:76px 56px;gap:0 22px;align-items:center}
  .header .wrap.nav>.brand{grid-column:1;grid-row:1}
- .header .wrap.nav>.brand img{width:44px;height:auto}
+ .header .wrap.nav>.brand img{width:42px;height:auto}
  .header .wrap.nav>.brand b{font-size:1.55rem}
  .header .wrap.nav>.brand small{margin-top:3px}
- .header .nav-phone{grid-column:3;grid-row:1;display:inline-flex;align-items:center;gap:10px;min-height:44px;color:var(--ink);text-decoration:none}
- .header .nav-phone svg{color:var(--red)}
+ .header .nav-phone{grid-column:3;grid-row:1;display:inline-flex;align-items:center;gap:10px;min-height:44px;color:#fff;text-decoration:none}
+ .header .nav-phone svg{color:#ff6b78}
  .header .nav-phone span{display:flex;flex-direction:column;line-height:1.15}
  .header .nav-phone b{font-size:1.0625rem;font-weight:700;letter-spacing:-.01em}
- .header .nav-phone small{font-size:.75rem;color:var(--muted)}
- .header .nav-phone:hover b{color:var(--red)}
- .header .wrap.nav>.language-switch{grid-column:4;grid-row:1}
- .header .wrap.nav>nav{grid-column:1/4;grid-row:2;margin:0;display:flex;gap:32px;align-items:center;height:100%;font-size:.9375rem}
- .header .wrap.nav>nav a{display:inline-flex;align-items:center;height:100%;border-bottom:2px solid transparent}
- .header .wrap.nav>nav a:hover,.header .wrap.nav>nav a[aria-current="page"]{border-bottom-color:var(--red)}
- .header .wrap.nav>.btn{grid-column:4;grid-row:2;margin:0;min-height:38px;padding:8px 18px;font-size:.875rem;justify-self:end}
- html{scroll-padding-top:136px}
+ .header .nav-phone small{font-size:.75rem;color:#b9c3cb}
+ .header .nav-phone:hover b{text-decoration:underline;text-underline-offset:4px}
+ .header .wrap.nav>.btn{grid-column:4;grid-row:1;margin:0;min-height:46px;padding:0 24px;border-radius:999px;font-size:.9375rem;font-weight:700;box-shadow:0 6px 22px #a50b1a59}
+ .header .wrap.nav>.language-switch{grid-column:5;grid-row:1;margin:0}
+ .header .language-switch a{border-radius:999px;padding:8px 12px;min-height:40px;display:inline-flex;align-items:center}
+ .header .wrap.nav>nav{grid-column:1/-1;grid-row:2;margin:0;display:flex;gap:36px;align-items:stretch;height:100%;font-size:1rem;font-weight:600}
+ .header .wrap.nav>nav a{display:inline-flex;align-items:center;color:#fff;border-bottom:3px solid transparent;padding-top:3px}
+ .header .wrap.nav>nav a:hover,.header .wrap.nav>nav a[aria-current="page"]{border-bottom-color:#e2414f;color:#fff}
+ html{scroll-padding-top:150px}
 }

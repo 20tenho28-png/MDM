@@ -203,7 +203,7 @@
 /* Computador: o topo divide-se ao meio. Texto no painel escuro à esquerda, fotografia inteira à direita;
    o texto nunca passa para cima da fotografia, a qualquer largura. */
 @media(min-width:901px){
- .hero-immersive{min-height:max(720px,calc(100svh - 121px));padding-top:56px;padding-bottom:56px}
+ .hero-immersive{min-height:max(720px,calc(100svh - 133px));padding-top:56px;padding-bottom:56px}
  .hero-mdm-terrace .hero-copy{width:auto;max-width:min(560px,calc(52vw - var(--hero-gutter) - 40px))}
  .hero-mdm-terrace .hero-image-frame{left:52%}
  .hero-mdm-terrace .hero-image-frame>img[src$="hero-bomba-calor-1600.webp"]{object-fit:cover;object-position:center 62%}
