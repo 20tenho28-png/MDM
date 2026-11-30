@@ -14,6 +14,9 @@
    5. Sem rede (PED0002): «Guardar PDF» guarda o relatório na fila do aparelho e o PDF na fila de PDF (nada chega ao
       Storage); «Abrir o PDF» abre a cópia do aparelho; com a rede de volta, o PDF sobe, o pedido fica com pdf e a fila esvazia.
       «Preparar envio» sem rede diz que o link só se cria com rede e não escreve no histórico.
+   6 a 15. Defeitos das revisões: cada PDF sobe para um caminho só seu e nada se grava por cima no Storage; a fila de PDF
+      decide pelo que o servidor tem (não pela cópia atrasada do aparelho nem pelo relógio); o email fica pronto no cartão
+      do relatório até ao toque; só as alterações à espera apagam os PDF da fila por falta de espaço, e sempre com aviso.
    Uso: node website/tests/registo-relatorio.mjs (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -64,6 +67,7 @@ try {
   await prepara('registo-relatorio');
   // O contacto do PED0004 passa a ter também um email, para o rascunho por email (dados inventados).
   await bd.sql(`update pedidos set dados = dados || '{"contacto": "900 000 004 / delta@exemplo.invalid"}'::jsonb where id = '${PED(4)}'`);
+  await bd.sql(`update pedidos set dados = dados || '{"contacto": "900 000 003 / gama@exemplo.invalid"}'::jsonb where id = '${PED(3)}'`);
 
   const E = await entrar(CONTAS.escritorio);
   const page = E.page;
@@ -93,9 +97,11 @@ try {
   ok(/PDF do relatório guardado/.test(t1), '1: a página diz que o PDF ficou guardado', t1);
   let p = await pedido(PED(4));
   const ri = (p.dados.ris || [])[0] || {};
-  const nome = `relatorio-intervencao-OB12-CondominioFicticioDelta-${ri.dataInicio}.pdf`;
-  const caminho = `${PED(4)}/${nome}`;
-  ok(ri.pdf && ri.pdf.caminho === caminho, '1: o RI do pedido fica com pdf.caminho = <pedido>/<nome do ficheiro>.pdf', ri.pdf);
+  // Cada envio tem um caminho só seu (<pedido>/<nome do ficheiro>-<marca>.pdf): nenhum PDF guardado é substituído.
+  const caminho = (ri.pdf && ri.pdf.caminho) || '';
+  const nome = caminho.split('/')[1] || '';
+  ok(new RegExp(`^${PED(4)}/relatorio-intervencao-OB12-CondominioFicticioDelta-${ri.dataInicio}-[a-z0-9]{6,}\\.pdf$`).test(caminho) && /^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+[.]pdf$/.test(caminho),
+    '1: o RI do pedido fica com pdf.caminho = <pedido>/<nome do ficheiro>-<marca única>.pdf (dentro da regra do bucket)', ri.pdf);
   ok(ri.pdf && ri.pdf.por === CONTAS.escritorio.nome && !isNaN(Date.parse(ri.pdf.em)) && ri.pdf.de === ri.guardadoEm, '1: pdf leva quem, quando e de que versão do relatório', ri.pdf);
   ok(ri.obs && ri.obs[0] === 'Limpeza dos filtros e teste de funcionamento feitos' && /^12\//.test(ri.num), '1: o relatório ficou gravado antes do PDF', [ri.num, ri.obs]);
   const hist = p.dados.historico.map((x) => x.texto);
@@ -192,7 +198,9 @@ try {
   ok(up4.length === 1 && up4[0].status === 200 && up4[0].email === CONTAS.tecnico.email, '4: o envio ao Storage foi com a sessão do técnico', up4);
   const p4 = await ateQue(async () => { const x = await pedido(PED(4)); return x.dados.ris[0].pdf.por === CONTAS.tecnico.nome ? x : null; });
   ok(!!p4, '4: o pedido fica com o PDF do técnico', p4 && p4.dados.ris[0].pdf);
-  ok(/Segunda observação do técnico/.test(fs.readFileSync(ficheiro(caminho)).toString('latin1')), '4: o PDF novo substituiu o anterior no Storage');
+  const cam4 = p4 ? p4.dados.ris[0].pdf.caminho : '';
+  ok(cam4 && cam4 !== caminho && fs.existsSync(ficheiro(cam4)) && /Segunda observação do técnico/.test(fs.readFileSync(ficheiro(cam4)).toString('latin1')), '4: o PDF novo fica num caminho novo e é o que o pedido indica', cam4);
+  ok(fs.readFileSync(ficheiro(caminho)).equals(bytes), '4: o PDF anterior não foi substituído (nada se grava por cima no Storage)');
   await T.page.click('#riFechar');
   await T.page.waitForSelector('#riWrap', { state: 'hidden' });
   await T.page.click('#sheetWrap .ri-lst .mais-b');
@@ -253,11 +261,12 @@ try {
   ok(!(await pedido(PED(2))).dados.historico.some((x) => /preparado para envio/.test(x.texto)), '5: e o histórico não diz que se preparou');
   // A rede volta.
   await O.ctx.setOffline(false);
-  const cam = fp[0].caminho;
-  const subiu = await ateQue(async () => fs.existsSync(ficheiro(cam)), 15000);
-  ok(subiu && fs.readFileSync(ficheiro(cam)).toString('latin1').startsWith('%PDF-1.'), '5: com a rede de volta, o PDF sobe para o Storage', cam);
+  const base5 = fp[0].caminho.replace(/\.pdf$/, '-');
   const p5 = await ateQue(async () => { const x = await pedido(PED(2)); return x.dados.ris && x.dados.ris[0].pdf ? x : null; }, 15000);
-  ok(p5 && p5.dados.ris[0].pdf.caminho === cam && p5.dados.ris[0].pdf.por === CONTAS.escritorio.nome && p5.dados.ris[0].obs[0] === 'Feito sem rede', '5: o pedido fica com o relatório e o pdf (a fila do pedido também seguiu)', p5 && p5.dados.ris[0].pdf);
+  const cam = p5 ? p5.dados.ris[0].pdf.caminho : '';
+  const subiu = cam && await ateQue(async () => fs.existsSync(ficheiro(cam)), 15000);
+  ok(subiu && cam.startsWith(base5) && fs.readFileSync(ficheiro(cam)).toString('latin1').startsWith('%PDF-1.'), '5: com a rede de volta, o PDF sobe para o Storage (num caminho só seu)', cam);
+  ok(p5 && p5.dados.ris[0].pdf.por === CONTAS.escritorio.nome && p5.dados.ris[0].obs[0] === 'Feito sem rede', '5: o pedido fica com o relatório e o pdf (a fila do pedido também seguiu)', p5 && p5.dados.ris[0].pdf);
   fp = await ateQue(async () => ((await filaPdf(O.page)).length === 0 ? [] : null), 8000) || await filaPdf(O.page);
   ok(fp.length === 0, '5: a fila de PDF fica vazia', fp.length);
 
@@ -317,6 +326,24 @@ try {
   await Q.page.waitForSelector('#riWrap', { state: 'hidden' });
   await Q.page.waitForSelector('#sheetWrap .ri-lst:not(:has-text("antes da última alteração"))');
   ok(true, '6: depois de «Guardar PDF» outra vez, a linha já não diz «antes da última alteração»');
+
+  // 6b. O email abre num toque: o link fica pronto no cartão do relatório mesmo depois de o aviso desaparecer ou ser
+  // trocado por outro (antes dependia de um aviso de 9 segundos).
+  const hist6b = (await pedido(PED(3))).dados.historico.length;
+  await Q.page.click('#sheetWrap .ri-lst .mais-b');
+  await Q.page.click('[role=menuitem]:has-text("Preparar envio por email")');
+  await Q.page.waitForSelector('#toast:not([hidden]) button:has-text("Abrir o email")');
+  await Q.page.waitForSelector('#toast', { state: 'hidden', timeout: 15000 }).catch(() => {});
+  const noCartao = await Q.page.waitForSelector('#sheetWrap .ri-lst button:has-text("Abrir o email")', { timeout: 3000 }).then(() => true, () => false);
+  ok(noCartao, '6b: depois de o aviso desaparecer, o cartão do relatório ainda tem «Abrir o email»');
+  ok((await abertos(Q.page)).length === 0 && (await pedido(PED(3))).dados.historico.length === hist6b, '6b: nada abriu nem ficou no histórico antes do toque');
+  if (noCartao) await Q.page.click('#sheetWrap .ri-lst button:has-text("Abrir o email")');
+  const ab6b = noCartao ? await esperaAbertos(Q.page, 1) : [];
+  ok(ab6b.length === 1 && ab6b[0].startsWith('mailto:gama@exemplo.invalid?subject='), '6b: o toque no cartão abre o rascunho do email', ab6b);
+  const p6b = await ateQue(async () => { const x = await pedido(PED(3)); return x.dados.historico.length > hist6b ? x : null; }, 8000);
+  ok(p6b && /^Relatório preparado para envio \(rascunho\) por email/.test(p6b.dados.historico.slice(-1)[0].texto), '6b: e o histórico diz que se preparou', p6b && p6b.dados.historico.slice(-1));
+  await espera(300);
+  ok(!(await Q.page.$('#sheetWrap .ri-lst button:has-text("Abrir o email")')), '6b: depois de usado, o botão sai do cartão');
 
   // 7. Um PDF antigo na fila (de antes do que já está no Storage) deita-se fora: não substitui o mais novo.
   const r7 = (await pedido(PED(3))).dados.ris[0];
@@ -406,8 +433,81 @@ try {
   await U.page.evaluate(() => localStorage.removeItem('enchimento'));
   await U.ctx.setOffline(false);
 
+  // 12. Um PDF da fila decide-se pelo que o servidor tem, não pela cópia do aparelho (que pode estar atrasada): o
+  // relatório mudou noutro aparelho e esta página ainda não leu; o PDF velho não sobe nem fica por cima do que lá está.
+  await abrePedido(Q.page, 3);
+  const r12 = (await pedido(PED(3))).dados.ris[0];
+  const antes12 = fs.readFileSync(ficheiro(r12.pdf.caminho));
+  const pdfOutro = { caminho: `${PED(3)}/outro-aparelho.pdf`, de: 'outro-aparelho', em: new Date().toISOString(), por: 'Outro aparelho' };
+  await bd.sql(`update pedidos set versao = versao + 1, dados = jsonb_set(jsonb_set(dados, '{ris,0,guardadoEm}', '"outro-aparelho"'), '{ris,0,pdf}', '${JSON.stringify(pdfOutro)}'::jsonb) where id = '${PED(3)}'`);
+  // A leitura da lista de pedidos atrasa-se (a cópia da página fica atrasada enquanto a fila de PDF corre).
+  let atrasar = true;
+  const atrasaLista = async (route) => { if (atrasar && route.request().method() === 'GET' && /order=/.test(route.request().url())) await espera(6000); await route.fallback(); };
+  const daLista = (u) => u.hostname === SUPABASE_HOST && u.pathname === '/rest/v1/pedidos';
+  await Q.page.route(daLista, atrasaLista);
+  stub.limpa();
+  await poeLocal(Q.page, kPdf, [{ pedido: PED(3), ri: r12.id, caminho: r12.pdf.caminho, de: r12.guardadoEm, em: new Date().toISOString(), por: 'Escritório Teste', pdf: b64('%PDF-1.4 VELHO') }]);
+  await online(Q.page);
+  await ateQue(async () => ((await filaPdf(Q.page)).length === 0 ? true : null), 10000);
+  await espera(1500);
+  ok(fs.readFileSync(ficheiro(r12.pdf.caminho)).equals(antes12), '12: o PDF guardado no Storage não foi substituído pelo da fila');
+  ok(!stub.registo.some((x) => /^\/storage\/v1\/object\/relatorios\//.test(x.caminho) && x.metodo === 'POST'), '12: o PDF velho nem sequer subiu', stub.registo.filter((x) => /storage/.test(x.caminho)));
+  ok((await filaPdf(Q.page)).length === 0, '12: e saiu da fila (é de antes da alteração feita no outro aparelho)', await filaPdf(Q.page));
+  const pdf12 = (await pedido(PED(3))).dados.ris[0].pdf;
+  ok(pdf12.caminho === pdfOutro.caminho && pdf12.de === pdfOutro.de && pdf12.por === pdfOutro.por, '12: o pedido continua com o pdf do outro aparelho', pdf12);
+  atrasar = false; await espera(6000);
+
+  // 13. O mais novo decide-se pelo que o servidor tem (a versão do relatório), não pelo relógio de cada aparelho: um pdf
+  // de uma versão antiga com a data no futuro (relógio adiantado) não impede o PDF da versão atual.
+  await bd.sql(`update pedidos set versao = versao + 1, dados = jsonb_set(dados, '{ris,0,pdf}', '${JSON.stringify({ caminho: r12.pdf.caminho, de: 'versao-antiga', em: '2999-01-01T00:00:00.000Z', por: 'Relógio adiantado' })}'::jsonb) where id = '${PED(3)}'`);
+  await Q.page.reload(); await Q.page.waitForLoadState('networkidle');
+  await Q.page.waitForSelector('#sheetWrap .acao');
+  await poeLocal(Q.page, kPdf, [{ pedido: PED(3), ri: r12.id, caminho: `${PED(3)}/relogio.pdf`, de: 'outro-aparelho', em: new Date().toISOString(), por: 'Escritório Teste', pdf: b64('%PDF-1.4 RELOGIO') }]);
+  await online(Q.page);
+  const p13 = await ateQue(async () => { const x = await pedido(PED(3)); return x.dados.ris[0].pdf.de === 'outro-aparelho' ? x : null; }, 12000);
+  const cam13 = p13 ? p13.dados.ris[0].pdf.caminho : '';
+  ok(p13 && cam13.startsWith(`${PED(3)}/relogio-`) && fs.existsSync(ficheiro(cam13)) && fs.readFileSync(ficheiro(cam13)).toString('latin1').includes('RELOGIO'), '13: o PDF da versão atual sobe e o pedido passa a indicá-lo', p13 && p13.dados.ris[0].pdf);
+  ok(fs.readFileSync(ficheiro(r12.pdf.caminho)).equals(antes12), '13: o ficheiro antigo ficou como estava');
+
+  // 14. Só as alterações à espera (pedidos, fichas, «não entrou», «Sim, enviei») podem apagar os PDF da fila; o que se
+  // grava ao entrar (a cópia da conta, a passagem dos envios antigos) nunca os apaga.
+  const V = await entrar(CONTAS.escritorio);
+  await poeLocal(V.page, chaveFila(CONTAS.escritorio, 'conflitos'), [{ id: PED(3), doc: {}, versao: 1, eventos: [], em: new Date().toISOString(), erro: 'conflito' }]);
+  await poeLocal(V.page, kPdf, [{ pedido: PED(3), ri: 'riESPACO', caminho: `${PED(3)}/espaco.pdf`, de: 'x', em: new Date().toISOString(), por: 'Teste', pdf: 'A'.repeat(4000) }]);
+  // Sem a cópia da conta nem as cópias de leitura (que se apagariam primeiro e dariam lugar): só o PDF pode dar espaço.
+  await V.page.evaluate((k) => { localStorage.removeItem(k); Object.keys(localStorage).filter((x) => /^registo-(cache-|links)/.test(x)).forEach((x) => localStorage.removeItem(x)); }, chaveFila(CONTAS.escritorio, 'eu'));
+  await poeLocal(V.page, 'registo-envios', [{ id: 'envio-inventado', passo: '', pedido: null, em: new Date().toISOString() }]);
+  await enche(V.page, 110); // cabe o teste de espaço do supabase-js (uns 80), não cabe a cópia da conta (uns 130)
+  await V.page.reload(); await V.page.waitForLoadState('networkidle');
+  await V.page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome).catch(() => {});
+  await espera(1000);
+  const fp14 = await leLocal(V.page, kPdf);
+  ok(fp14 && fp14.length === 1, '14: ao entrar com pouco espaço, o PDF da fila não foi apagado', fp14 && fp14.length);
+  await V.page.evaluate(([a, b]) => { localStorage.removeItem('enchimento'); localStorage.removeItem(a); localStorage.removeItem(b); localStorage.removeItem('registo-envios'); }, [chaveFila(CONTAS.escritorio, 'conflitos'), kPdf]);
+
+  // 15. Quando uma alteração apaga os PDF da fila, avisa sempre, mesmo que só caiba depois de apagar também a cópia.
+  const W = await entrar(CONTAS.escritorio);
+  await abrePedido(W.page, 3);
+  await W.ctx.setOffline(true); await espera(200);
+  await poeLocal(W.page, kPdf, [{ pedido: PED(3), ri: 'riY', caminho: `${PED(3)}/y.pdf`, de: 'x', em: new Date().toISOString(), por: 'T', pdf: 'A'.repeat(50) }]);
+  await poeLocal(W.page, kCopia, { t: new Date().toISOString(), d: ['x'.repeat(60000)] });
+  await enche(W.page, 300);
+  await W.page.click('#sheetWrap button:has-text("Mudar ação")');
+  await formularioPronto(W.page, '#t-acao');
+  await W.page.fill('#t-acao', 'Ação sem espaço nenhum');
+  await W.page.click('#t-ok');
+  await W.page.waitForSelector('#t-acao', { state: 'detached', timeout: 5000 }).catch(() => {});
+  const fila15 = await leLocal(W.page, chaveFila(CONTAS.escritorio, 'fila'));
+  ok(fila15 && fila15.some((x) => x.id === PED(3) && x.doc.proximaAcao === 'Ação sem espaço nenhum'), '15: a alteração ficou na fila', fila15 && fila15.map((x) => x.id));
+  ok((await leLocal(W.page, kPdf)) === null, '15: o PDF da fila saiu');
+  const t15 = await esperaToast(W.page, /PDF/, 3000);
+  const bar15 = await W.page.$eval('#offBar', (b) => b.innerText).catch(() => '');
+  ok(/PDF/.test(t15) || /PDF/.test(bar15), '15: e a página avisa que os PDF foram apagados', [t15, bar15]);
+  await W.page.evaluate(() => localStorage.removeItem('enchimento'));
+  await W.ctx.setOffline(false);
+
   await espera(200);
-  for (const [nomeC, cx] of [['escritório', E.ctx], ['técnico', T.ctx], ['sem rede', O.ctx], ['assinado', Q.ctx], ['fila', R.ctx]]) ok(cx.erros.length === 0, `sem erros de JavaScript (${nomeC})`, cx.erros);
+  for (const [nomeC, cx] of [['escritório', E.ctx], ['técnico', T.ctx], ['sem rede', O.ctx], ['assinado', Q.ctx], ['fila', R.ctx], ['entrar sem espaço', V.ctx], ['aviso do espaço', W.ctx]]) ok(cx.erros.length === 0, `sem erros de JavaScript (${nomeC})`, cx.erros);
   ok(E.ctx.consola.every((m) => /status of (400|403|404|413|415)/.test(m)), 'na consola só as recusas esperadas', E.ctx.consola);
   await fim();
 } catch (e) { await rebentou(e); }
