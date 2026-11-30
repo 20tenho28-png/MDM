@@ -1,0 +1,172 @@
+/* Registo: ficha de equipamento criada a partir do relatório de intervenção (RI), tarefa 3.3 do plano.
+   Chromium com o Supabase simulado por um Postgres local (website/tests/registo/), dados inventados.
+   No RI do PED0002 (cliente «Cliente Fictício Beta», ainda sem ficha na base de dados):
+   1. Um toque em «Criar ficha» cria o equipamento na ficha do cliente com marca, modelo, série e gás (e carga, local e
+      data de instalação), ligado ao pedido e ao n.º do RI; a base de dados (tabela clientes, versão 1 depois do insert)
+      tem-no, o aviso diz «Ficha criada» e o botão passa a «Atualizar ficha».
+   2. A mesma série num segundo RI do mesmo cliente (escrita com minúsculas e espaços) atualiza em vez de duplicar:
+      continua um só equipamento, com o modelo novo e duas intervenções (o histórico).
+   3. «Desfazer» tira o equipamento criado; o que já lá estava fica.
+   4. Sem n.º de série: avisa «Sem n.º de série: pode ficar repetido» e cria um equipamento novo de cada vez.
+   5. A ficha do cliente lista os equipamentos (marca e modelo, série, gás) com a data da última intervenção.
+   6. Sem rede: o toque fica na fila do aparelho (nada chega à base de dados) e grava-se quando a rede volta.
+   7. O técnico também o faz (e fica o email dele como quem gravou).
+   Sem erros de JavaScript.
+   Uso: node website/tests/registo-equipamento.mjs (ou website/tests/registo/correr.sh). */
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED } from './registo/comum.mjs';
+
+const CLI = 'cliente ficticio beta';
+const ficha = async () => (await bd.json(`select versao, atualizado_por, dados from clientes where id = '${CLI}'`))[0] || null;
+const equips = async () => ((await ficha()) || { dados: {} }).dados.equipamentos || [];
+const fila = (page) => page.evaluate(() => {
+  const k = Object.keys(localStorage).find((x) => /^registo-fila-clientes:/.test(x));
+  return k ? JSON.parse(localStorage.getItem(k)) : [];
+});
+const toast = (page) => page.$eval('#toast', (x) => (x.hidden ? '' : x.innerText));
+
+// Abre o RI do PED0002 (o botão «Relatório» do cartão) e espera pelo painel dos equipamentos.
+async function abreRI(page, novo) {
+  await page.goto(page.url().replace(/#.*$/, '') + '#p/' + PED(2));
+  await page.waitForSelector('#sheetWrap button:has-text("Mudar ação")');
+  await page.click(novo ? '#sheetWrap button:text-is("Novo relatório")' : '#sheetWrap button:text-is("Relatório")');
+  await page.waitForSelector('#riEquip:not([hidden])');
+}
+// Escreve uma linha de equipamento (a linha n, a partir de 0; junta-a se ainda não existe).
+async function linha(page, n, v) {
+  while ((await page.$$('#riEquip .ri-eq')).length <= n) await page.click('#riEqMais');
+  for (const [campo, valor] of Object.entries(v)) await page.fill(`#riEquip .ri-eq:nth-of-type(${n + 1}) [data-eq="${campo}"]`, valor);
+}
+const botao = (n) => `#riEquip .ri-eq:nth-of-type(${n + 1}) .ri-eq-ficha`;
+async function guardaEFecha(page) {
+  await page.click('#riGuardar');
+  await page.waitForFunction(() => /Guardado a/.test(document.getElementById('riBarEstado').textContent), null, { timeout: 8000 });
+  await page.click('#riFechar');
+  await page.waitForSelector('#riWrap', { state: 'hidden' });
+}
+
+try {
+  await prepara('registo-equipamento');
+  const ctx = await aparelho();
+  const page = await abre(ctx, '#p/' + PED(2));
+  await entra(page, CONTAS.escritorio);
+  await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await page.waitForSelector('#sheetWrap button:has-text("Mudar ação")');
+  await page.waitForLoadState('networkidle');
+  page.on('dialog', (d) => d.accept());
+
+  // 1. Um toque cria a ficha.
+  await abreRI(page, false);
+  ok(await page.$('#riEquip') !== null, '1: o RI tem o painel dos equipamentos');
+  await linha(page, 0, { marca: 'Daikin', modelo: 'FTXM25R', serie: 'SN-0001-AB', gas: 'R32', carga: '0,75', local: 'Sala', instaladoEm: '2024-05-10' });
+  ok((await page.textContent(botao(0))).trim() === 'Criar ficha', '1: o botão diz «Criar ficha»', await page.textContent(botao(0)));
+  ok((await ficha()) === null, '1: antes do toque o cliente ainda não tem ficha na base de dados');
+  await page.click(botao(0));
+  let e = await ateQue(async () => { const x = await equips(); return x.length ? x : null; }) || [];
+  ok(e.length === 1, '1: um toque cria um equipamento na ficha do cliente', e);
+  const a = e[0] || {};
+  ok(a.marca === 'Daikin' && a.modelo === 'FTXM25R' && a.serie === 'SN-0001-AB' && a.gas === 'R32', '1: com marca, modelo, série e gás', a);
+  ok(a.carga === '0,75' && a.local === 'Sala' && a.instaladoEm === '2024-05-10', '1: e carga, local e data de instalação', a);
+  ok(a.pedido === PED(2) && Array.isArray(a.intervencoes) && a.intervencoes.length === 1 && a.intervencoes[0].pedido === PED(2) && a.intervencoes[0].riId, '1: ligado ao pedido e ao RI', a);
+  ok(/Ficha criada/.test(await toast(page)), '1: o aviso diz «Ficha criada»', await toast(page));
+  ok(/Desfazer/.test(await toast(page)), '1: o aviso tem «Desfazer»');
+  ok((await page.textContent(botao(0))).trim() === 'Atualizar ficha', '1: o botão passa a «Atualizar ficha»', await page.textContent(botao(0)));
+  ok((await ficha()).atualizado_por === CONTAS.escritorio.email, '1: gravado com o email do escritório');
+  // Atualizar a mesma linha não duplica.
+  await page.fill('#riEquip .ri-eq:nth-of-type(1) [data-eq="local"]', 'Quarto');
+  await page.click(botao(0));
+  e = await ateQue(async () => { const x = await equips(); return x[0] && x[0].local === 'Quarto' ? x : null; }) || await equips();
+  ok(e.length === 1 && e[0].local === 'Quarto' && e[0].intervencoes.length === 1, '1: tocar outra vez na mesma linha atualiza (um equipamento, uma intervenção)', e);
+  await guardaEFecha(page);
+
+  // 2. A mesma série noutro RI atualiza.
+  await abreRI(page, true);
+  await linha(page, 0, { marca: 'Daikin', modelo: 'FTXM25R-2', serie: ' sn 0001-ab ', gas: 'R32' });
+  ok((await page.textContent(botao(0))).trim() === 'Atualizar ficha', '2: com a mesma série (minúsculas e espaços) o botão diz «Atualizar ficha»', await page.textContent(botao(0)));
+  await page.click(botao(0));
+  e = await ateQue(async () => { const x = await equips(); return x[0] && x[0].modelo === 'FTXM25R-2' ? x : null; }) || await equips();
+  ok(e.length === 1, '2: a mesma série não duplica', e.length);
+  ok(e[0] && e[0].modelo === 'FTXM25R-2' && e[0].marca === 'Daikin' && e[0].local === 'Quarto', '2: atualiza o modelo e mantém o resto', e[0]);
+  ok(e[0] && e[0].intervencoes.length === 2, '2: guarda o histórico das duas intervenções', e[0] && e[0].intervencoes);
+  ok(/Ficha atualizada/.test(await toast(page)), '2: o aviso diz «Ficha atualizada»', await toast(page));
+
+  // 3. Desfazer.
+  await linha(page, 1, { marca: 'Mitsubishi', modelo: 'MSZ-AP25', serie: 'SN-0002', gas: 'R32' });
+  await page.click(botao(1));
+  e = await ateQue(async () => { const x = await equips(); return x.length === 2 ? x : null; }) || await equips();
+  ok(e.length === 2, '3: segundo equipamento criado', e.length);
+  await page.click('#toast button:has-text("Desfazer")');
+  e = await ateQue(async () => { const x = await equips(); return x.length === 1 ? x : null; }) || await equips();
+  ok(e.length === 1 && e[0].serie === 'SN-0001-AB', '3: «Desfazer» tira o equipamento criado e fica o que lá estava', e);
+  ok((await page.textContent(botao(1))).trim() === 'Criar ficha', '3: o botão volta a «Criar ficha»', await page.textContent(botao(1)));
+
+  // 4. Sem série.
+  await linha(page, 2, { marca: 'Midea', modelo: 'Xtreme', gas: 'R32' });
+  ok(/Sem n\.º de série: pode ficar repetido/.test(await page.$eval('#riEquip .ri-eq:nth-of-type(3)', (x) => x.innerText)), '4: a linha sem série avisa que pode ficar repetido');
+  await page.click(botao(2));
+  e = await ateQue(async () => { const x = await equips(); return x.length === 2 ? x : null; }) || await equips();
+  ok(e.length === 2 && e[1].marca === 'Midea', '4: sem série cria o equipamento', e);
+  ok(/Sem n\.º de série: pode ficar repetido/.test(await toast(page)), '4: o aviso diz «Sem n.º de série: pode ficar repetido»', await toast(page));
+  await guardaEFecha(page);
+  await abreRI(page, true);
+  await linha(page, 0, { marca: 'Midea', modelo: 'Xtreme', gas: 'R32' });
+  await page.click(botao(0));
+  e = await ateQue(async () => { const x = await equips(); return x.length === 3 ? x : null; }) || await equips();
+  ok(e.length === 3, '4: sem série, outro RI cria um equipamento novo (pode ficar repetido)', e.length);
+  await guardaEFecha(page);
+
+  // 5. A ficha do cliente lista-os.
+  await page.click('#sheetWrap #sheetSub button.lk');
+  await page.waitForSelector('#sheetWrap h3:has-text("Equipamentos instalados")');
+  const tabela = await page.$eval('#sheetWrap .block:has(h3:text-is("Equipamentos instalados")) table', (t) => t.innerText);
+  ok(/Daikin FTXM25R-2/.test(tabela) && /SN-0001-AB/.test(tabela) && /R32/.test(tabela), '5: a ficha lista marca e modelo, série e gás', tabela);
+  ok(/Midea Xtreme/.test(tabela), '5: e os sem série', tabela);
+  const hoje = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Lisbon' });
+  const [aa, mm, dd] = hoje.split('-');
+  ok(tabela.includes(`${dd}/${mm}/${aa.slice(2)}`), '5: com a data da última intervenção', tabela);
+  const kpi = await page.$eval('#sheetWrap .kpis', (x) => x.innerText);
+  ok(/Equipamentos\s*3/i.test(kpi.replace(/\n/g, ' ')), '5: o cartão «Equipamentos» conta 3', kpi);
+  await page.click('#btnClose');
+
+  // 6. Sem rede.
+  await abreRI(page, true);
+  const antes = (await equips()).length, v0 = (await ficha()).versao;
+  await ctx.setOffline(true);
+  await espera(200);
+  await linha(page, 0, { marca: 'Samsung', modelo: 'Wind-Free', serie: 'SN-OFF-1', gas: 'R32' });
+  await page.click(botao(0));
+  await page.waitForFunction(() => /Sem rede/.test(document.getElementById('toast').innerText), null, { timeout: 5000 }).catch(() => {});
+  ok(/Sem rede/.test(await toast(page)), '6: sem rede o aviso diz que fica neste aparelho', await toast(page));
+  const f = await fila(page);
+  ok(f.length === 1 && f[0].k === CLI && f[0].patch.equipamentos.some((x) => x.serie === 'SN-OFF-1'), '6: a fila do aparelho tem o equipamento', f);
+  ok((await equips()).length === antes && (await ficha()).versao === v0, '6: nada chegou à base de dados', [(await equips()).length, (await ficha()).versao]);
+  ok((await page.textContent(botao(0))).trim() === 'Atualizar ficha', '6: o botão já diz «Atualizar ficha»');
+  await ctx.setOffline(false);
+  e = await ateQue(async () => { const x = await equips(); return x.some((y) => y.serie === 'SN-OFF-1') ? x : null; }, 12000) || await equips();
+  ok(e.length === antes + 1 && e.some((y) => y.serie === 'SN-OFF-1'), '6: com a rede de volta grava-se', e.map((y) => y.serie));
+  const f2 = await ateQue(async () => ((await fila(page)).length === 0 ? [] : null), 6000) || await fila(page);
+  ok(f2.length === 0, '6: a fila fica vazia', f2.length);
+  await guardaEFecha(page).catch(() => {});
+
+  // 7. O técnico.
+  const ct = await aparelho();
+  const pt = await abre(ct, '#p/' + PED(2));
+  await entra(pt, CONTAS.tecnico);
+  await pt.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.tecnico.nome);
+  await pt.waitForSelector('#sheetWrap button:text-is("Novo relatório"), #sheetWrap button:text-is("Relatório")');
+  await pt.waitForLoadState('networkidle');
+  pt.on('dialog', (d) => d.accept());
+  await pt.click('#sheetWrap button:text-is("Novo relatório"), #sheetWrap button:text-is("Relatório")');
+  await pt.waitForSelector('#riEquip:not([hidden])');
+  const n0 = (await equips()).length;
+  await linha(pt, 0, { marca: 'Gree', modelo: 'Pular', serie: 'SN-TEC-1', gas: 'R32' });
+  await pt.click(botao(0));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n0 + 1 ? x : null; }) || await equips();
+  ok(e.length === n0 + 1 && e.some((y) => y.serie === 'SN-TEC-1' && y.marca === 'Gree'), '7: o técnico cria a ficha do equipamento', e.map((y) => y.serie));
+  ok((await ficha()).atualizado_por === CONTAS.tecnico.email, '7: gravado com o email do técnico', (await ficha()).atualizado_por);
+
+  await espera(200);
+  ok(ctx.erros.length === 0 && ct.erros.length === 0, 'sem erros de JavaScript', [...ctx.erros, ...ct.erros]);
+  const consola = [...ctx.consola, ...ct.consola].filter((m) => !/net::ERR_(INTERNET_DISCONNECTED|BLOCKED_BY_CLIENT|FAILED)/.test(m));
+  ok(consola.length === 0, 'sem erros na consola além das falhas de rede provocadas', consola);
+  await fim();
+} catch (e) { await rebentou(e); }

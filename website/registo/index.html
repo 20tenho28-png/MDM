@@ -1139,6 +1139,16 @@ html.tecnico #rail-prazos,html.tecnico #folhaMargem,html.tecnico #folhaModoCusto
 .ri-ajuda input{min-height:40px;font-size:16px;padding:0 6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 .ri-ajuda input[type=number]{width:64px}
 .ri-ajuda[hidden]{display:none}
+.ri-equip{padding:8px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));background:var(--surface);border-bottom:1px solid var(--line);font-size:14px;max-height:42vh;overflow:auto}
+.ri-equip[hidden]{display:none}
+.ri-eq-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ri-eq-h b{font-size:14px}
+.ri-eq{margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:10px;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px 10px;align-items:end}
+.ri-eq label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.ri-eq input{min-height:40px;font-size:16px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);min-width:0;width:100%}
+.ri-eq .ri-eq-ac{display:flex;gap:8px;align-items:center;flex-wrap:wrap;grid-column:1/-1}
+.ri-eq .ri-eq-ficha[hidden]{display:none}
+.ri-eq .ri-eq-aviso{font-size:12.5px;color:var(--muted)}
 .ri-bloq{font-weight:600;color:var(--ink)}
 .acao .ri-lst{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:4px}
 .acao .ri-lst .btn{margin-left:10px;flex:0 0 auto}
@@ -1221,7 +1231,7 @@ html[data-disp=estreito] .ri-pg{zoom:.95}
   body.a-imprimir-ri .ri-pg *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body.a-imprimir-ri > *:not(#riWrap){display:none!important}
   body.a-imprimir-ri #riWrap{position:static;display:block;background:#fff}
-  body.a-imprimir-ri #riWrap .folha-bar,body.a-imprimir-ri #riWrap .ri-ajuda,body.a-imprimir-ri .ri-limpar{display:none!important}
+  body.a-imprimir-ri #riWrap .folha-bar,body.a-imprimir-ri #riWrap .ri-ajuda,body.a-imprimir-ri #riWrap .ri-equip,body.a-imprimir-ri .ri-limpar{display:none!important}
   body.a-imprimir-ri #riWrap .folha-palco{padding:0;overflow:visible}
   body.a-imprimir-ri .ri-pg{box-shadow:none;margin:0;zoom:1!important}
   body.a-imprimir-ri .ri-pg input.rf{background:transparent!important}
@@ -1798,6 +1808,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
     </div>
   </div>
   <div class="ri-ajuda" id="riAjuda"></div>
+  <div class="ri-equip" id="riEquip" hidden></div>
   <div class="folha-palco"><article class="ri-pg" id="riPg" aria-label="Relatório de intervenção"></article></div>
 </div>
 <div class="folha-wrap" id="folhaWrap" hidden>
@@ -4485,7 +4496,10 @@ if (!Element.prototype.replaceChildren) {
       campo('ct-fim','Fim ou renovação', inp('ct-fim', ct.fim, {type:'date'})),
       campo('ct-valor','Valor anual s/IVA (€)', inp('ct-valor', ct.valor != null ? String(ct.valor).replace('.', ',') : '', {inputmode:'decimal'})));
     // Equipamentos
-    const eqRows = equip.map((e, i) => h('tr',null, h('td',null, e.tipo || ''), h('td',null, [e.marca, e.modelo].filter(Boolean).join(' ')), h('td',{class:'sub'}, e.local || ''), h('td',{class:'sub', style:'white-space:nowrap'}, e.instaladoEm ? `${ddmm(e.instaladoEm)}/${e.instaladoEm.slice(2, 4)}` : ''),
+    // A última intervenção: a mais recente das que o relatório de intervenção junta (equipamentos criados a partir do RI).
+    const ultimaInterv = e => (e.intervencoes || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data)))[0] || null;
+    const eqRows = equip.map((e, i) => h('tr',null, h('td',null, e.tipo || ''), h('td',null, [e.marca, e.modelo].filter(Boolean).join(' ')), h('td',{class:'sub'}, e.serie || ''), h('td',{class:'sub'}, [e.gas, e.carga ? e.carga + ' kg' : ''].filter(Boolean).join(' · ')), h('td',{class:'sub'}, e.local || ''), h('td',{class:'sub', style:'white-space:nowrap'}, e.instaladoEm ? `${ddmm(e.instaladoEm)}/${e.instaladoEm.slice(2, 4)}` : ''),
+      h('td',{class:'sub', style:'white-space:nowrap'}, (ui => ui && ui.data ? (ui.pedido && rows.some(r => r.id === ui.pedido) ? h('button',{class:'lk', type:'button', style:'background:none;border:0;padding:0;font:inherit;color:var(--ink);cursor:pointer', title:'Abrir o pedido', onclick:() => openSheet(ui.pedido)}, `${ddmm(ui.data)}/${String(ui.data).slice(2, 4)}`) : `${ddmm(ui.data)}/${String(ui.data).slice(2, 4)}`) : '')(ultimaInterv(e))),
       h('td',null, canWrite ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => guardarCliente(c.k, {equipamentos: equip.filter((_, j) => j !== i)}, 'Equipamento retirado', {equipamentos: f.equipamentos || null}, `Equipamento retirado: ${[e.tipo, e.marca, e.modelo].filter(Boolean).join(' ')}`)}, 'Tirar') : null)));
     const eqForm = canWrite ? h('div',{class:'fields', style:'margin-top:10px'},
       campo('e-tipo','Tipo', sel('e-tipo', EQUIP_TIPOS.map(t => [t, t]), 'Split')), campo('e-marca','Marca', inp('e-marca', '', {placeholder:'Mitsubishi Electric, Daikin, Midea…'})),
@@ -4497,7 +4511,7 @@ if (!Element.prototype.replaceChildren) {
         guardarCliente(c.k, {equipamentos: [...equip, e]}, 'Equipamento juntado', {equipamentos: f.equipamentos || null}, `Equipamento juntado: ${[e.tipo, e.marca, e.modelo].filter(Boolean).join(' ')}`);
       }}, 'Juntar equipamento'))) : null;
     const equipBloco = h('div',{class:'block'}, h('h3',null, 'Equipamentos instalados'),
-      equip.length ? h('div',{class:'tw'}, h('table',null, h('thead',null, h('tr',null, h('th',null,'Tipo'), h('th',null,'Marca e modelo'), h('th',null,'Onde'), h('th',null,'Instalado'), h('th',null,''))), h('tbody',null, eqRows))) : h('p',{class:'hint'}, 'Ainda sem equipamentos registados. As faturas de instalação dizem o que lá está; junta-os aqui para a manutenção saber o que vai encontrar.'),
+      equip.length ? h('div',{class:'tw'}, h('table',null, h('thead',null, h('tr',null, h('th',null,'Tipo'), h('th',null,'Marca e modelo'), h('th',null,'Série'), h('th',null,'Gás'), h('th',null,'Onde'), h('th',null,'Instalado'), h('th',null,'Última intervenção'), h('th',null,''))), h('tbody',null, eqRows))) : h('p',{class:'hint'}, 'Ainda sem equipamentos registados. As faturas de instalação dizem o que lá está; junta-os aqui para a manutenção saber o que vai encontrar.'),
       eqForm);
     // Histórico: pedidos, faturas, recibos
     const hist = [];
@@ -6270,6 +6284,7 @@ if (!Element.prototype.replaceChildren) {
       orcSim: false, orcNao: false, orcNum: '', obs: ['', '', '', '', '', ''],
       taxaSim: true, taxaNao: false, mat1: '', mat2: '', mat3: '', tempo: '', km: '',
       concluidaNao: false, concluidaSim: false, assTec: '', cliNome: '', assCli: '', cliObs: ['', '', ''], descricao: '',
+      equip: [],
     };
   }
   // base: a página anterior do mesmo dia (continuação): leva o cabeçalho, o cliente, os técnicos e a deslocação.
@@ -6631,7 +6646,86 @@ if (!Element.prototype.replaceChildren) {
         h('footer',{class:'ri-pfoot'},
           h('div',null, 'Soc. Com. por quotas | Capital Social 100.000 € | C.R.C. de Loures N.º 20 423 | N.º Fiscal 502 644 761 | Alvará de Construção N.º 49930'),
           h('div',null, 'Loja: Edifício Vila do Oriente | Alameda dos Oceanos | N.º 108 A | 1990-426 Lisboa - Telef.: 21 893 50 50 • mdmassist@mdmassist.com'))));
-    riCalcHoras(); riEstado();
+    riCalcHoras(); riEstado(); renderRiEquip();
+  }
+
+  /* Equipamentos do RI (tarefa 3.3): só no ecrã (não vão para o papel). Cada linha tem marca, modelo, série, gás, carga,
+     instalação e onde; «Criar ficha» (ou «Atualizar ficha») põe-na na ficha do cliente (equipamentos, o mesmo sítio da
+     ficha) com um toque, ligada ao pedido e ao n.º do RI, com «Desfazer». Mesmo cliente e mesma série (sem contar
+     espaços, hífenes nem maiúsculas) é o mesmo equipamento: atualiza e acrescenta a intervenção ao histórico. Sem série,
+     cria sempre um novo (avisa). Grava por guardarCliente: com versão e, sem rede, na fila de fichas do aparelho. */
+  const RI_GASES = ['R32', 'R410A', 'R454B', 'R290', 'R134a', 'R407C', 'R22', 'R744'];
+  const RI_EQ_CAMPOS = [['marca', 'Marca', 'Daikin, Midea'], ['modelo', 'Modelo', ''], ['serie', 'N.º de série', ''], ['gas', 'Gás', 'R32'], ['carga', 'Carga (kg)', '0,75'], ['local', 'Onde está', 'sala, quarto'], ['instaladoEm', 'Instalado em', '']];
+  const serieChave = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const riEqTxt = v => String(v == null ? '' : v).trim();
+  const riEqUsavel = e => !!(riEqTxt(e.marca) || riEqTxt(e.modelo) || riEqTxt(e.serie));
+  const riEqAchar = (lista, e) => {
+    if (e.fichaId) { const i = lista.findIndex(x => x.id === e.fichaId); if (i >= 0) return i; }
+    const s = serieChave(e.serie); return s ? lista.findIndex(x => serieChave(x.serie) === s) : -1;
+  };
+  const riEqCliente = (r, d) => chaveCli((d && d.cliente) || r.cliente || '');
+  // O texto do botão (e se aparece) e o aviso da linha, a partir do que está escrito agora.
+  function riEqBotao(e, btn, aviso) {
+    const r = rows.find(x => x.id === riId), usa = riEqUsavel(e);
+    if (btn) {
+      const k = r ? riEqCliente(r, riDoc()) : '', lista = (k && fichas[k] && fichas[k].equipamentos) || [];
+      btn.hidden = !usa; btn.textContent = riEqAchar(lista, e) >= 0 ? 'Atualizar ficha' : 'Criar ficha';
+    }
+    if (aviso) aviso.textContent = usa && !riEqTxt(e.serie) ? 'Sem n.º de série: pode ficar repetido' : '';
+  }
+  function renderRiEquip() {
+    const box = F('riEquip'), d = riDoc(); if (!box) return;
+    if (!d || riVista) { box.hidden = true; return; }
+    const eqs = d.equip || (d.equip = []), pode = riPode();
+    if (!eqs.length && !pode) { box.hidden = true; return; }
+    const linhas = eqs.map((e, i) => {
+      const ins = {}, btn = h('button',{class:'btn btn-sm ri-eq-ficha', type:'button', onclick:() => riEqFicha(i)}), aviso = h('span',{class:'ri-eq-aviso'});
+      const campos = RI_EQ_CAMPOS.map(([c, l, ph]) => h('label',null, l, ins[c] = h('input',{'data-eq': c, value: e[c] == null ? '' : String(e[c]), placeholder: ph || null, type: c === 'instaladoEm' ? 'date' : null,
+        list: c === 'gas' ? 'riGases' : null, inputmode: c === 'carga' ? 'decimal' : null, readonly: pode ? null : true, 'aria-label': l + ' do equipamento ' + (i + 1),
+        oninput: ev => { e[c] = ev.target.value; riMuda(); riEqBotao(e, btn, aviso); }})));
+      riEqBotao(e, btn, aviso);
+      return h('section',{class:'ri-eq'}, campos,
+        h('div',{class:'ri-eq-ac'}, canWrite ? btn : null, aviso, pode ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { eqs.splice(i, 1); riMuda(); renderRiEquip(); }}, 'Tirar da lista') : null));
+    });
+    fill(box, h('div',{class:'ri-eq-h'}, h('b',null, 'Equipamentos desta intervenção'),
+        pode ? h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'riEqMais', onclick:() => { eqs.push({marca: '', modelo: '', serie: '', gas: '', carga: '', local: '', instaladoEm: ''}); renderRiEquip(); const c = box.querySelector('.ri-eq:last-of-type input'); if (c) c.focus(); }}, '+ Equipamento') : null,
+        h('span',{class:'ri-eq-aviso'}, 'Só no ecrã, não vai no papel. «Criar ficha» põe o equipamento na ficha do cliente.')),
+      linhas, h('datalist',{id:'riGases'}, RI_GASES.map(g => h('option',{value:g}))));
+    box.hidden = false;
+  }
+  async function riEqFicha(i) {
+    const r = rows.find(x => x.id === riId), d = riDoc(); if (!r || !d || !canWrite || riVista) return;
+    const e = (d.equip || [])[i]; if (!e) return;
+    if (!riEqUsavel(e)) { toast('Indica pelo menos a marca, o modelo ou o n.º de série.'); return; }
+    const k = riEqCliente(r, d); if (!k) { toast('Falta o cliente no relatório.'); return; }
+    const campos = {}; ['marca', 'modelo', 'serie', 'gas', 'carga', 'local', 'instaladoEm'].forEach(c => { if (riEqTxt(e[c])) campos[c] = riEqTxt(e[c]); });
+    if (['marca', 'modelo', 'serie', 'gas', 'carga', 'local'].some(c => /[\u2014\u2013]/.test(campos[c] || ''))) { toast('Sem travessões: usa vírgulas ou parênteses.'); return; }
+    const antes = ((fichas[k] || {}).equipamentos || []).slice(), lista = antes.slice();
+    const interv = {data: d.dataInicio || today(), pedido: r.id, ri: d.num || null, riId: d.id};
+    const j = riEqAchar(antes, e), fichaIdAntes = e.fichaId || null; let reg;
+    if (j >= 0) {
+      reg = Object.assign({}, antes[j], campos); if (antes[j].serie) reg.serie = antes[j].serie; // a série guardada manda (a de agora só difere em espaços ou maiúsculas)
+      if (!reg.id) reg.id = 'eq' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      reg.intervencoes = (reg.intervencoes || []).filter(x => x.riId !== d.id).concat([interv]);
+      lista[j] = reg;
+    } else {
+      reg = Object.assign({id: 'eq' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)}, campos, {pedido: r.id, ri: d.num || null, criadoEm: today(), intervencoes: [interv]});
+      lista.push(reg);
+    }
+    const nome = [campos.marca, campos.modelo].filter(Boolean).join(' ') || campos.serie, verbo = j >= 0 ? 'atualizada' : 'criada';
+    const linhaHist = `Ficha de equipamento ${verbo} a partir do relatório de intervenção: ${nome}${campos.serie ? ' (série ' + campos.serie + ')' : ''}`;
+    const gravou = await guardarCliente(k, {equipamentos: lista}, null, {equipamentos: antes.length ? antes : null}, linhaHist);
+    if (!gravou) return;
+    e.fichaId = reg.id; if (riD && riD.id === d.id) riMuda();
+    renderRiEquip();
+    const naFila = cliFilaLe().some(x => x.k === k);
+    const avisos = [naFila ? 'Sem rede: fica guardado neste aparelho e grava quando houver rede.' : '', campos.serie ? '' : 'Sem n.º de série: pode ficar repetido.'].filter(Boolean).join(' ');
+    toast(`Ficha ${verbo}: ${nome}.${avisos ? ' ' + avisos : ''}`, {label:'Desfazer', fn: async () => {
+      if (await guardarCliente(k, {equipamentos: antes.length ? antes : null}, 'Ficha desfeita', {equipamentos: lista}, `Ficha de equipamento desfeita: ${nome}`)) {
+        if (fichaIdAntes) e.fichaId = fichaIdAntes; else delete e.fichaId;
+        if (riId === r.id) renderRiEquip();
+      }
+    }});
   }
   function riSelo() {
     const NS = 'http://www.w3.org/2000/svg', el = (t, a, txt) => { const e = document.createElementNS(NS, t); Object.keys(a || {}).forEach(k => e.setAttribute(k, a[k])); if (txt) e.textContent = txt; return e; };
