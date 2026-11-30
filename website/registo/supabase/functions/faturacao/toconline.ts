@@ -78,7 +78,7 @@ const ADAPTADOR = {
   },
   // por confirmar na tarefa 1.4
   lerRenovacao(j: any): { access_token: string; refresh_token?: string; expires_in: number } {
-    return { access_token: j.access_token, refresh_token: j.refresh_token, expires_in: Number(j.expires_in) || 3600 };
+    return { access_token: j.access_token, refresh_token: j.refresh_token, expires_in: Math.min(Math.max(Number.isFinite(Number(j.expires_in)) ? Number(j.expires_in) : 3600, 60), 86400) };
   },
   // por confirmar na tarefa 1.4: procurar cliente pelo NIF.
   procurarCliente: (nif: string) => `/api/customers?filter[tax_registration_number]=${encodeURIComponent(nif)}`,
@@ -133,6 +133,8 @@ const ID_VALIDO = /^[A-Za-z0-9_-]{1,64}$/;
 export const idValido = (id: unknown): boolean => typeof id === 'string' && ID_VALIDO.test(id);
 function idOuNulo(v: unknown): string | null {
   if (v === null || v === undefined) return null;
+  // Só texto ou inteiro não negativo: true, listas ou objetos não são um identificador.
+  if (typeof v !== 'string' && !(typeof v === 'number' && Number.isSafeInteger(v) && v >= 0)) return null;
   const s = String(v);
   return ID_VALIDO.test(s) ? s : null;
 }
@@ -186,7 +188,17 @@ export function criaFaturacao(cfg: Config, deps: Deps) {
     'O TOConline não confirmou o documento. Confirme no TOConline se foi criado antes de tentar outra vez.', estado, true);
 
   // Renova o acesso. «daSemente»: começar pelo refresh token inicial dos segredos (primeira vez, ou nova autorização).
+  // Na renovação ainda nada foi criado no TOConline: um erro inesperado (segredo com caracteres inválidos, resposta
+  // estranha, base de dados) é um erro certo de credenciais, e a chave do pedido pode ser libertada.
   async function renova(atual: Tokens | null, daSemente: boolean): Promise<Tokens> {
+    try { return await renovaSemRede(atual, daSemente); }
+    catch (e) {
+      if (e instanceof ErroFaturacao) throw e;
+      console.error('faturacao: erro inesperado a renovar o acesso', e);
+      throw new ErroFaturacao('credenciais', MENSAGENS.credenciais, null, false);
+    }
+  }
+  async function renovaSemRede(atual: Tokens | null, daSemente: boolean): Promise<Tokens> {
     const refresh = daSemente ? cfg.refreshInicial : atual?.refresh_token || cfg.refreshInicial;
     if (!refresh) throw new ErroFaturacao('credenciais', 'Falta autorizar a ligação ao TOConline (segredo TOCONLINE_REFRESH_TOKEN).');
     const semente = daSemente || !atual ? (cfg.refreshInicial ? await resumo(cfg.refreshInicial) : null) : (atual.semente ?? null);
@@ -263,7 +275,7 @@ export function criaFaturacao(cfg: Config, deps: Deps) {
         j = await lerJson(r);
       } catch {
         // A ligação caiu a meio do corpo: num pedido que cria, o documento pode ter ficado criado.
-        throw new ErroFaturacao('sem_rede', MENSAGENS.sem_rede, r.status, cria && r.ok);
+        throw new ErroFaturacao('sem_rede', MENSAGENS.sem_rede, r.status, cria && (r.ok || (r.status >= 500 && r.status !== 503)));
       }
       if (!r.ok) {
         const e = erroDe(r.status, j);
@@ -326,7 +338,9 @@ export function criaFaturacao(cfg: Config, deps: Deps) {
     } catch (e) {
       // Só um erro conhecido e certo (recusa clara, ou falha antes de criar) liberta a chave. Sem resposta clara a meio
       // da criação, ou com um erro inesperado, o documento pode ter ficado criado: a chave fica presa.
-      if (e instanceof ErroFaturacao && !e.incerto) await idempotencia.libertar(chave);
+      if (e instanceof ErroFaturacao && !e.incerto) {
+        try { await idempotencia.libertar(chave); } catch (le) { console.error('faturacao: não foi possível libertar a chave', chave, le); }
+      }
       throw e;
     }
     const aviso = 'Documento criado no TOConline, mas não ficou registado localmente. Não volte a faturar: confirme no TOConline.';

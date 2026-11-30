@@ -767,6 +767,7 @@ test('revisão 3: um erro inesperado antes de criar (segredo com carácter fora 
 
 test('revisão 3: expires_in absurdo não rebenta a gravação dos tokens', async () => {
   const r = relogio(), srv = toconlineFalso(), t = tokensEmMemoria(null), idem = idempotenciaEmMemoria();
+  srv.access = 'at-9';
   const fetch = async (url, init = {}) => (String(url).startsWith(TOKEN_URL) ? json({ access_token: 'at-9', refresh_token: 'rt-9', expires_in: 'Infinity' }) : srv.fetch(url, init));
   const gravar = t.gravar; t.gravar = async (x) => { new Date(x.expira_em).toISOString(); return gravar(x); };
   const f = criaFaturacao(CFG, { fetch, agora: r.agora, dormir: r.dormir, tokens: t, idempotencia: idem });
