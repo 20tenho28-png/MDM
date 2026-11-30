@@ -3915,7 +3915,7 @@ if (!Element.prototype.replaceChildren) {
   function ctlBloco() {
     const seg = ctlSemana(), atual = seg === ctlSemanaAtual(), c = ctlCalcula(seg), pct = ctlPct(c.total[0], c.total[1]);
     const todos = IMP_ORDEM.every(t => imp.por[t]);
-    const hist = (cfgControlo || []).slice(-CTL.mostradas).map(x => `${ddmm(x.semana)}: ${ctlPct(x.total[0], x.total[1]) == null ? '–' : ctlPct(x.total[0], x.total[1]) + ' %'}`);
+    const hist = (cfgControlo || []).slice(-CTL.mostradas).map(x => `${ddmm(x.semana)}: ${ctlPct(x.total[0], x.total[1]) == null ? 'sem números' : ctlPct(x.total[0], x.total[1]) + ' %'}`);
     const linha = x => {
       const l = x.l, t = IMP_TIPOS[x.tipo];
       return h('tr',{class:'ctl-l', 'data-tipo': x.tipo, 'data-num': l.numero, 'data-sit': x.sit},
