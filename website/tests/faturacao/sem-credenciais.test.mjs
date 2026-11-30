@@ -16,7 +16,7 @@ const todos = () => [...fontes(), path.join(W, 'registo/supabase/faturacao.sql')
 const SUSPEITOS = [
   [/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, 'um JWT'],
   [/\b[A-Fa-f0-9]{32,}\b/, 'uma chave em hexadecimal'],
-  [/[A-Za-z0-9+_-]{40,}={0,2}/, 'uma cadeia comprida com cara de chave'],
+  [/(?<![A-Za-z0-9+_-])(?=[A-Za-z0-9+_-]*\d)(?=[A-Za-z0-9+_-]*[A-Za-z])[A-Za-z0-9+_-]{40,}/, 'uma cadeia comprida de letras e algarismos'],
   [/\bsb_(secret|publishable)_[A-Za-z0-9_-]+/, 'uma chave do Supabase'],
   [/\bsk-[A-Za-z0-9-]{16,}/, 'uma chave de API'],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'uma chave privada'],

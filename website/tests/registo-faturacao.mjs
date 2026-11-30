@@ -62,5 +62,5 @@ try {
   console.log('FALHA inesperada: ' + (e.stack || e.message));
 }
 
-console.log(`${oks} verificações certas, ${falhas} falhas`);
+console.log(`registo-faturacao: ${oks} verificações certas, ${falhas} falhadas`);
 process.exit(falhas ? 1 : 0);

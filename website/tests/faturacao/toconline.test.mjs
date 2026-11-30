@@ -402,7 +402,7 @@ function depsFuncao() {
 
 test('função: técnico recebe 403 e não chega ao TOConline', async () => {
   const { srv, deps } = depsFuncao();
-  const r = await trata(pedidoHttp('jwt-tecnico', { acao: 'criar_fatura', ...FATURA('h-1') }), ENV, deps);
+  const r = await trata(pedidoHttp('jwt-tecnico', { acao: 'criar_fatura', ...FATURA('h-1-PED0001') }), ENV, deps);
   assert.equal(r.status, 403);
   const c = await r.json();
   assert.equal(c.ok, false);
@@ -421,7 +421,7 @@ test('função: sem sessão ou com token inválido dá 401', async () => {
 test('função: chefe e escritório faturam; a resposta tem número e PDF', async () => {
   for (const quem of ['jwt-chefe', 'jwt-escritorio']) {
     const { deps } = depsFuncao();
-    const r = await trata(pedidoHttp(quem, { acao: 'criar_fatura', ...FATURA('h-2') }), ENV, deps);
+    const r = await trata(pedidoHttp(quem, { acao: 'criar_fatura', ...FATURA('h-2-PED0001') }), ENV, deps);
     assert.equal(r.status, 200, quem);
     const c = await r.json();
     assert.equal(c.ok, true);
@@ -433,7 +433,7 @@ test('função: chefe e escritório faturam; a resposta tem número e PDF', asyn
 test('função: erro do TOConline volta com código e mensagem curta em português', async () => {
   const { srv, deps } = depsFuncao();
   srv.forcar['POST /api/v1/commercial_sales_documents'] = [422];
-  const r = await trata(pedidoHttp('jwt-chefe', { acao: 'criar_fatura', ...FATURA('h-3') }), ENV, deps);
+  const r = await trata(pedidoHttp('jwt-chefe', { acao: 'criar_fatura', ...FATURA('h-3-PED0001') }), ENV, deps);
   const c = await r.json();
   assert.equal(c.ok, false);
   assert.equal(c.codigo, 'recusado');
