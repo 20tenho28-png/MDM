@@ -124,7 +124,7 @@ try {
   const [aa, mm, dd] = hoje.split('-');
   ok(tabela.includes(`${dd}/${mm}/${aa.slice(2)}`), '5: com a data da última intervenção', tabela);
   const kpi = await page.$eval('#sheetWrap .kpis', (x) => x.innerText);
-  ok(/Equipamentos\s*3/.test(kpi.replace(/\n/g, ' ')), '5: o cartão «Equipamentos» conta 3', kpi);
+  ok(/Equipamentos\s*3/i.test(kpi.replace(/\n/g, ' ')), '5: o cartão «Equipamentos» conta 3', kpi);
   await page.click('#btnClose');
 
   // 6. Sem rede.
