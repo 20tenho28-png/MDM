@@ -17,9 +17,13 @@ const ORC1 = `ORC0001_${ANO}`, ORC2 = `ORC0002_${ANO}`, PAT1 = `034/${ANO}`, PAT
 
 // A folha do pedido, como uma pessoa: Pedidos, a linha, o botão «Folha de obra» (ou «Abrir»).
 async function abreFolha(page, id) {
-  await page.click('#rail-gerir');
-  await page.waitForSelector(`tr.tb-r[data-id="${id}"]`);
-  await page.click(`tr.tb-r[data-id="${id}"] td.tb-cli button`);
+  await espera(300);
+  // Depois de recarregar, o pedido que estava aberto volta aberto.
+  if (await page.$eval('#sheetWrap', (e) => e.hidden)) {
+    await page.click('#rail-gerir');
+    await page.waitForSelector(`tr.tb-r[data-id="${id}"]`);
+    await page.click(`tr.tb-r[data-id="${id}"] td.tb-cli button`);
+  }
   await page.waitForSelector('#sheetWrap .acao button:has-text("Folha de obra"), #sheetWrap .acao button:has-text("Abrir")');
   await page.click('#sheetWrap .acao:has-text("Folha de obra") button');
   await page.waitForSelector('#folhaWrap:not([hidden]) #folha input');
@@ -31,11 +35,14 @@ const fechaFolha = async (page) => { await page.evaluate(() => { if (!document.g
 
 try {
   await prepara('registo-folha');
-  // Dois PAT, para a lista ter de onde escolher (dados inventados).
+  // A numeração das folhas continua num ponto de partida (config «tarifas»), como na produção; dois PAT, para a lista ter
+  // de onde escolher (dados inventados).
+  await bd.sql(`insert into config (chave, valor) values ('tarifas', '{"ultimaFolha":159,"ultimaFolhaAno":${ANO}}')`);
   await bd.sql(`update pedidos set dados = dados || '{"pat":"${PAT1}"}'::jsonb where id = '${PED(3)}';
                 update pedidos set dados = dados || '{"pat":"${PAT2}"}'::jsonb where id = '${PED(5)}'`);
   const ctx = await aparelho({ largura: 1440, altura: 1000 });
   const page = await abre(ctx);
+  page.on('dialog', (d) => d.accept()); // «Fechar mesmo assim?» com alterações por guardar
   await entra(page, CONTAS.escritorio);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
   await page.waitForLoadState('networkidle');
