@@ -52,7 +52,7 @@ function toconlineFalso({ relogio: rel } = {}) {
     access: 'at-1', refresh: 'rt-inicial', proximoAccess: 2, forcar: {}, refreshes: 0,
   };
   const forcado = (rota) => (s.forcar[rota] && s.forcar[rota].length ? s.forcar[rota].shift() : null);
-  s.fetch = async (url, init = {}) => {
+  const base = async (url, init = {}) => {
     const u = new URL(String(url));
     const metodo = (init.method || 'GET').toUpperCase();
     const corpo = init.body ? String(init.body) : '';
@@ -72,7 +72,9 @@ function toconlineFalso({ relogio: rel } = {}) {
     }
     if (!u.toString().startsWith(API)) throw new Error('pedido inesperado para ' + u);
     const rota = metodo + ' ' + u.pathname.replace(/\/\d+$/, '/:id');
-    const f = forcado(rota);
+    let f = forcado(rota);
+    // Modos que tratam o pedido a sério e só depois estragam a resposta (o documento fica criado no servidor).
+    if (['criado-sem-resposta', 'corpo-partido', 'sem-id'].includes(f)) { s.estragar = f; f = null; }
     if (f === 'rede') throw new TypeError('fetch failed');
     if (f === 401 || (h.authorization !== 'Bearer ' + s.access)) return json({ errors: [{ status: '401', title: 'Unauthorized' }] }, 401);
     if (f === 429) return json({ errors: [{ title: 'Too Many Requests' }] }, 429, s.retryAfter ? { 'retry-after': s.retryAfter } : {});
@@ -109,16 +111,25 @@ function toconlineFalso({ relogio: rel } = {}) {
     }
     return json({ errors: [{ detail: 'rota desconhecida ' + rota }] }, 404);
   };
+  s.fetch = async (url, init = {}) => {
+    const r = await base(url, init);
+    const modo = s.estragar;
+    s.estragar = null;
+    if (modo === 'criado-sem-resposta') throw new TypeError('fetch failed');
+    if (modo === 'corpo-partido') return new Response(new ReadableStream({ start(c) { c.error(new TypeError('ligação cortada a meio do corpo')); } }), { status: r.status });
+    if (modo === 'sem-id') return json({}, r.status);
+    return r;
+  };
   return s;
 }
 
 // Uma faturação pronta: tokens válidos por mais uma hora.
-function monta({ tokens, idem, rel } = {}) {
+function monta({ tokens, idem, rel, cfg, dormir } = {}) {
   const r = rel || relogio();
   const srv = toconlineFalso();
   const t = tokens || tokensEmMemoria({ access_token: 'at-1', refresh_token: 'rt-inicial', expira_em: r.t + 3600_000 });
   const i = idem || idempotenciaEmMemoria();
-  const f = criaFaturacao(CFG, { fetch: srv.fetch, agora: r.agora, dormir: r.dormir, tokens: t, idempotencia: i });
+  const f = criaFaturacao({ ...CFG, ...cfg }, { fetch: srv.fetch, agora: r.agora, dormir: dormir || r.dormir, tokens: t, idempotencia: i });
   return { f, srv, rel: r, tokens: t, idem: i };
 }
 
@@ -270,11 +281,13 @@ test('criar fatura: usa o cliente existente e devolve número e PDF', async () =
   assert.equal(String(srv.documentos[0].customer_id), '7');
 });
 
-test('fatura de adiantamento sai com o tipo do adaptador', async () => {
+test('fatura de adiantamento leva a marca de adiantamento; a fatura normal não', async () => {
   const { f, srv } = monta();
-  await f.criarFatura({ ...FATURA('adi-1'), tipo: 'fatura_adiantamento' });
-  assert.equal(srv.documentos.length, 1);
-  assert.ok(srv.documentos[0].document_type);
+  await f.criarFatura({ ...FATURA('adi-1-PED0001'), tipo: 'fatura_adiantamento' });
+  await f.criarFatura(FATURA('nor-1-PED0001'));
+  assert.equal(srv.documentos.length, 2);
+  assert.match(String(srv.documentos[0].notes), /^Adiantamento\b/);
+  assert.doesNotMatch(String(srv.documentos[1].notes ?? ''), /Adiantamento/);
 });
 
 test('idempotência: a mesma chave duas vezes cria uma só fatura', async () => {
@@ -513,4 +526,203 @@ test('lojaSupabase: tokens e chaves pelas tabelas de faturacao.sql, com a chave 
   assert.match(ins.h.prefer, /resolution=ignore-duplicates/);
   const up = pedidos.find((p) => p.metodo === 'POST' && p.u.pathname.endsWith('faturacao_ligacao'));
   assert.match(up.h.prefer, /resolution=merge-duplicates/);
+});
+
+/* ---------- revisão da 2.1: defeitos encontrados, um teste por cada ---------- */
+
+const postsDocumento = (srv) => srv.pedidos.filter((p) => p.metodo === 'POST' && p.caminho.endsWith('commercial_sales_documents')).length;
+const postsRecibo = (srv) => srv.pedidos.filter((p) => p.metodo === 'POST' && p.caminho.endsWith('commercial_sales_receipts')).length;
+
+test('revisão 1: 201 com o corpo cortado a meio prende a chave; repetir não cria segunda fatura', async () => {
+  const { f, srv, idem } = monta();
+  srv.forcar['POST /api/v1/commercial_sales_documents'] = ['corpo-partido'];
+  const e = await erroDe(f.criarFatura(FATURA('fat-corpo-1')));
+  assert.ok(e instanceof ErroFaturacao, 'erro da faturação, não um TypeError solto');
+  assert.equal(e.codigo, 'sem_rede');
+  assert.equal(idem.linhas.get('fat-corpo-1')?.estado, 'em_curso');
+  const e2 = await erroDe(f.criarFatura(FATURA('fat-corpo-1')));
+  assert.match(e2.message, /Confirme no TOConline/);
+  assert.equal(postsDocumento(srv), 1);
+  assert.equal(srv.documentos.length, 1);
+});
+
+test('revisão 1: recibo com o corpo cortado a meio também prende a chave', async () => {
+  const { f, srv } = monta();
+  const a = await f.criarFatura(FATURA('fat-corpo-2'));
+  srv.forcar['POST /api/v1/commercial_sales_receipts'] = ['corpo-partido'];
+  await erroDe(f.registarRecibo({ chave: 'rec-corpo-2', documento_id: a.id, valor: 10 }));
+  await erroDe(f.registarRecibo({ chave: 'rec-corpo-2', documento_id: a.id, valor: 10 }));
+  assert.equal(postsRecibo(srv), 1);
+});
+
+test('revisão 1: um erro inesperado (não da faturação) a meio não liberta a chave', async () => {
+  const tokens = tokensEmMemoria(null);
+  tokens.ler = async () => { throw new RangeError('erro inesperado no armazém'); };
+  const { f, idem } = monta({ tokens });
+  const e = await erroDe(f.criarFatura(FATURA('fat-inesperado')));
+  assert.ok(!(e instanceof ErroFaturacao));
+  assert.equal(idem.linhas.get('fat-inesperado')?.estado, 'em_curso');
+});
+
+test('revisão 2: 500 durante a criação prende a chave; repetir não volta a enviar', async () => {
+  const { f, srv, idem } = monta();
+  srv.forcar['POST /api/v1/commercial_sales_documents'] = [500];
+  const e = await erroDe(f.criarFatura(FATURA('fat-500-1')));
+  assert.equal(e.codigo, 'desconhecido');
+  assert.equal(idem.linhas.get('fat-500-1')?.estado, 'em_curso');
+  const e2 = await erroDe(f.criarFatura(FATURA('fat-500-1')));
+  assert.match(e2.message, /Confirme no TOConline/);
+  assert.equal(postsDocumento(srv), 1);
+});
+
+test('revisão 2: criado mas a resposta perdeu-se na rede: chave presa, nada repetido', async () => {
+  const { f, srv, idem } = monta();
+  srv.forcar['POST /api/v1/commercial_sales_documents'] = ['criado-sem-resposta'];
+  const e = await erroDe(f.criarFatura(FATURA('fat-perdida')));
+  assert.equal(e.codigo, 'sem_rede');
+  assert.equal(idem.linhas.get('fat-perdida')?.estado, 'em_curso');
+  await erroDe(f.criarFatura(FATURA('fat-perdida')));
+  assert.equal(srv.documentos.length, 1);
+  assert.equal(postsDocumento(srv), 1);
+});
+
+test('revisão 3: falha a gravar a chave depois de criar: devolve o documento com aviso', async () => {
+  const idem = idempotenciaEmMemoria();
+  idem.concluir = async () => { throw new Error('base de dados em baixo'); };
+  const { f, srv } = monta({ idem });
+  const erros = [];
+  const consola = console.error;
+  console.error = (...a) => erros.push(a.join(' '));
+  let r;
+  try { r = await f.criarFatura(FATURA('fat-concluir')); } finally { console.error = consola; }
+  assert.equal(r.numero, 'FT 2026/1');
+  assert.equal(r.id, '500');
+  assert.match(r.aviso, /Documento criado no TOConline, mas não ficou registado localmente/);
+  assert.equal(srv.documentos.length, 1);
+  assert.ok(erros.length >= 1, 'fica registado no registo da função');
+});
+
+test('revisão 3: sem rede para a base de dados é erro da base de dados, não do TOConline', async () => {
+  const loja = lojaSupabase(async () => { throw new TypeError('fetch failed'); }, 'https://projeto.supabase.teste', 'chave-servico-de-teste');
+  const e = await erroDe(loja.idempotencia.reservar('k-rede', 'criar_fatura'));
+  assert.ok(e instanceof ErroFaturacao);
+  assert.equal(e.codigo, 'sem_rede');
+  assert.match(e.message, /base de dados/);
+  assert.doesNotMatch(e.message, /TOConline/);
+});
+
+test('revisão 4: criação com resposta sem id fica incerta (chave presa), não grava «undefined»', async () => {
+  const { f, srv, idem } = monta();
+  srv.forcar['POST /api/v1/commercial_sales_documents'] = ['sem-id'];
+  const e = await erroDe(f.criarFatura(FATURA('fat-sem-id')));
+  assert.match(e.message, /Confirme no TOConline/);
+  assert.equal(idem.linhas.get('fat-sem-id')?.estado, 'em_curso');
+  await erroDe(f.criarFatura(FATURA('fat-sem-id')));
+  assert.equal(postsDocumento(srv), 1);
+});
+
+test('revisão 5: a data da fatura é a de Lisboa, não a de UTC', async () => {
+  // 30/06/2026 às 23:30 UTC já é 1/07/2026 em Lisboa (verão, UTC+1).
+  const rel = relogio(Date.UTC(2026, 5, 30, 23, 30, 0));
+  const { f, srv } = monta({ rel });
+  await f.criarFatura(FATURA('fat-lisboa'));
+  assert.equal(srv.documentos[0].date, '2026-07-01');
+});
+
+test('revisão 6: criar cliente não se repete num 500 e a fatura fica livre para nova tentativa', async () => {
+  const { f, srv, idem } = monta();
+  srv.forcar['POST /api/customers'] = [500];
+  const e = await erroDe(f.criarFatura({ ...FATURA('fat-cli-500'), cliente: { nif: '123456789', nome: 'Cliente Novo de Teste' } }));
+  assert.equal(e.codigo, 'desconhecido');
+  assert.equal(srv.pedidos.filter((p) => p.metodo === 'POST' && p.caminho === '/api/customers').length, 1, 'um só POST de cliente');
+  assert.equal(idem.linhas.has('fat-cli-500'), false, 'a fatura não chegou a ser pedida: a chave fica livre');
+});
+
+test('revisão 6: cliente criado mas a resposta perdeu-se: volta a procurar pelo NIF e usa-o', async () => {
+  const { f, srv } = monta();
+  srv.forcar['POST /api/customers'] = ['criado-sem-resposta'];
+  const r = await f.criarFatura({ ...FATURA('fat-cli-perdido'), cliente: { nif: '123456789', nome: 'Cliente Novo de Teste' } });
+  assert.equal(r.numero, 'FT 2026/1');
+  assert.equal(srv.clientes.filter((c) => c.nif === '123456789').length, 1, 'um só cliente');
+  assert.equal(srv.pedidos.filter((p) => p.metodo === 'POST' && p.caminho === '/api/customers').length, 1);
+});
+
+test('revisão 7: duas renovações ao mesmo tempo: a que perde espera pelos tokens novos da outra', async () => {
+  const rel = relogio();
+  // A gravação dos tokens demora (base de dados): a renovação recusada tem de esperar por ela.
+  const tokens = tokensEmMemoria({ access_token: 'at-1', refresh_token: 'rt-inicial', expira_em: rel.t - 1 });
+  const gravar = tokens.gravar;
+  tokens.gravar = (t) => new Promise((ok) => setTimeout(() => gravar(t).then(ok), 15));
+  const dormir = (ms) => { rel.sonos.push(ms); return new Promise((ok) => setTimeout(ok, 10)); };
+  const { f, srv } = monta({ tokens, rel, dormir });
+  const [a, b] = await Promise.all([
+    f.encontrarOuCriarCliente({ nif: '999999990', nome: 'X' }),
+    f.encontrarOuCriarCliente({ nif: '999999990', nome: 'X' }),
+  ]);
+  assert.equal(a.id, '7');
+  assert.equal(b.id, '7');
+  assert.equal(srv.refreshes, 1);
+});
+
+test('revisão 8: refresh token novo nos segredos substitui o guardado (nova autorização)', async () => {
+  const { createHash } = await import('node:crypto');
+  const resumo = (x) => createHash('sha256').update(x).digest('hex');
+  const rel = relogio();
+  const tokens = tokensEmMemoria({ access_token: 'at-1', refresh_token: 'rt-antigo', expira_em: rel.t + 3600_000, semente: resumo('rt-inicial') });
+  const { f, srv } = monta({ tokens, rel, cfg: { refreshInicial: 'rt-reautorizado' } });
+  srv.refresh = 'rt-reautorizado';
+  await f.encontrarOuCriarCliente({ nif: '999999990', nome: 'X' });
+  assert.equal(srv.refreshes, 1, 'renovou com o segredo novo');
+  assert.equal(tokens.valor.semente, resumo('rt-reautorizado'));
+  // Com o mesmo segredo, não volta a usar a semente (o refresh token já rodou).
+  await f.encontrarOuCriarCliente({ nif: '999999990', nome: 'X' });
+  assert.equal(srv.refreshes, 1);
+});
+
+test('revisão 8: sem semente guardada, o segredo não se sobrepõe aos tokens que já rodaram', async () => {
+  const rel = relogio();
+  const tokens = tokensEmMemoria({ access_token: 'at-1', refresh_token: 'rt-inicial', expira_em: rel.t + 3600_000 });
+  const { f, srv } = monta({ tokens, rel, cfg: { refreshInicial: 'rt-outro' } });
+  await f.encontrarOuCriarCliente({ nif: '999999990', nome: 'X' });
+  assert.equal(srv.refreshes, 0);
+});
+
+test('revisão 8: a semente vai para a base de dados e volta', async () => {
+  let linha = null;
+  const fetch = async (url, init = {}) => {
+    const metodo = (init.method || 'GET').toUpperCase();
+    if (metodo === 'POST') { linha = JSON.parse(init.body); return new Response(null, { status: 201 }); }
+    return json(linha ? [linha] : []);
+  };
+  const loja = lojaSupabase(fetch, 'https://projeto.supabase.teste', 'chave-servico-de-teste');
+  await loja.tokens.gravar({ access_token: 'a', refresh_token: 'r', expira_em: Date.UTC(2026, 10, 30, 12), semente: 'resumo-de-teste' });
+  assert.equal((await loja.tokens.ler()).semente, 'resumo-de-teste');
+});
+
+test('revisão 10: cliente em falta, sem NIF ou linhas mal feitas dão 400, não 500', async () => {
+  for (const cliente of [undefined, null, 'texto', { nome: 'Sem NIF' }]) {
+    const { srv, deps } = depsFuncao();
+    const r = await trata(pedidoHttp('jwt-chefe', { acao: 'criar_fatura', ...FATURA('h-4-PED0001'), cliente }), ENV, deps);
+    assert.equal(r.status, 400, JSON.stringify(cliente));
+    assert.equal((await r.json()).codigo, 'pedido_invalido');
+    assert.equal(srv.pedidos.length, 0);
+    assert.equal(deps.idempotencia.linhas.size, 0, 'nem chega a reservar a chave');
+  }
+  const { deps } = depsFuncao();
+  const r = await trata(pedidoHttp('jwt-chefe', { acao: 'criar_fatura', ...FATURA('h-5-PED0001'), linhas: [{ descricao: 'x' }] }), ENV, deps);
+  assert.equal(r.status, 400);
+});
+
+test('revisão 11: identificadores de documento só com letras, algarismos, hífen e sublinhado', async () => {
+  for (const id of ['.', '..', '../customers', 'a/b', '']) {
+    const { srv, deps } = depsFuncao();
+    const r = await trata(pedidoHttp('jwt-chefe', { acao: 'documento', id }), ENV, deps);
+    assert.equal(r.status, 400, id);
+    const r2 = await trata(pedidoHttp('jwt-chefe', { acao: 'recibo', chave: 'rec-ids-PED0001', documento_id: id, valor: 1 }), ENV, deps);
+    assert.equal(r2.status, 400, id);
+    assert.equal(srv.pedidos.length, 0);
+  }
+  const { f } = monta();
+  const e = await erroDe(f.obterDocumento('..'));
+  assert.equal(e.codigo, 'recusado');
 });
