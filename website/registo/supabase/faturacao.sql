@@ -20,6 +20,9 @@ create table if not exists public.faturacao_ligacao (
   atualizado_em timestamptz not null default now(),
   constraint faturacao_ligacao_uma_linha check (id = 1)
 );
+-- semente: resumo (SHA-256) do refresh token inicial que deu origem aos tokens; se o segredo TOCONLINE_REFRESH_TOKEN
+-- mudar (nova autorização no TOConline), a função recomeça por ele.
+alter table public.faturacao_ligacao add column if not exists semente text;
 
 create table if not exists public.faturacao_pedidos (
   chave text primary key,

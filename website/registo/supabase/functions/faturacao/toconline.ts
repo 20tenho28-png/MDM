@@ -37,7 +37,9 @@ export class ErroFaturacao extends Error {
   }
 }
 
-export interface Tokens { access_token: string; refresh_token: string; expira_em: number }
+// semente: resumo (SHA-256) do refresh token inicial dos segredos que deu origem a estes tokens; se o segredo mudar
+// (nova autorização), a função recomeça por ele.
+export interface Tokens { access_token: string; refresh_token: string; expira_em: number; semente?: string | null }
 export interface ArmazemTokens { ler(): Promise<Tokens | null>; gravar(t: Tokens): Promise<void> }
 export interface Reserva { novo: boolean; acao: string; estado: 'em_curso' | 'feito'; resultado: unknown }
 export interface ArmazemIdempotencia {
@@ -94,10 +96,11 @@ const ADAPTADOR = {
       },
     };
   },
-  lerClienteCriado: (j: any): string => String(j?.data?.id ?? j?.id),
+  lerClienteCriado: (j: any): string | null => idOuNulo(j?.data?.id ?? j?.id),
   // por confirmar na tarefa 1.4: documento de venda. A fatura de adiantamento sai como FT com a nota de adiantamento;
   // falta confirmar se o TOConline tem um campo próprio para o adiantamento.
   criarDocumento: '/api/v1/commercial_sales_documents',
+  // A marca do adiantamento é a nota a começar por «Adiantamento» (por confirmar na tarefa 1.4).
   corpoDocumento(p: PedidoFatura, clienteId: string, hoje: string) {
     return {
       document_type: 'FT',
@@ -107,7 +110,7 @@ const ADAPTADOR = {
       lines: p.linhas.map((l) => ({ item_type: 'Service', description: l.descricao, quantity: l.quantidade, unit_price: l.preco_unitario, tax_percentage: l.taxa_iva })),
     };
   },
-  lerDocumento: (j: any) => ({ id: String(j?.id ?? j?.data?.id), numero: (j?.document_no ?? j?.data?.attributes?.document_no ?? null) as string | null }),
+  lerDocumento: (j: any) => ({ id: idOuNulo(j?.id ?? j?.data?.id), numero: (j?.document_no ?? j?.data?.attributes?.document_no ?? null) as string | null }),
   documento: (id: string) => `/api/v1/commercial_sales_documents/${encodeURIComponent(id)}`,
   // por confirmar na tarefa 1.4: ligação para o PDF.
   pdf: (id: string) => `/api/url_for_print/${encodeURIComponent(id)}?filter[type]=Document`,
@@ -125,6 +128,28 @@ const ADAPTADOR = {
 };
 /* ============================================ FIM DO ADAPTADOR ============================================ */
 
+// Identificadores do TOConline que entram em caminhos: só letras, algarismos, hífen e sublinhado (nada de «..» nem «/»).
+const ID_VALIDO = /^[A-Za-z0-9_-]{1,64}$/;
+export const idValido = (id: unknown): boolean => typeof id === 'string' && ID_VALIDO.test(id);
+function idOuNulo(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  const s = String(v);
+  return ID_VALIDO.test(s) ? s : null;
+}
+
+// Data de hoje em Lisboa (AAAA-MM-DD): é a data que vai na fatura.
+export function dataLisboa(ms: number): string {
+  const partes = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ms));
+  const v = (t: string) => partes.find((x) => x.type === t)?.value ?? '';
+  return `${v('year')}-${v('month')}-${v('day')}`;
+}
+
+async function resumo(texto: string): Promise<string> {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texto));
+  return Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+const ESPERAS_RENOVACAO_MS = [250, 500, 1000];
 const MARGEM_MS = 60_000;
 const RECUOS_MS = [500, 1000, 2000];
 const TETO_ESPERA_MS = 10_000;
@@ -156,30 +181,44 @@ function repete(cria: boolean, estado: number): boolean {
 
 export function criaFaturacao(cfg: Config, deps: Deps) {
   const { agora, dormir, tokens, idempotencia } = deps;
-  const hoje = () => new Date(agora()).toISOString().slice(0, 10);
+  const hoje = () => dataLisboa(agora());
+  const incerto = (estado: number | null = null) => new ErroFaturacao('desconhecido',
+    'O TOConline não confirmou o documento. Confirme no TOConline se foi criado antes de tentar outra vez.', estado, true);
 
-  async function renova(atual: Tokens | null): Promise<Tokens> {
-    const refresh = atual?.refresh_token || cfg.refreshInicial;
+  // Renova o acesso. «daSemente»: começar pelo refresh token inicial dos segredos (primeira vez, ou nova autorização).
+  async function renova(atual: Tokens | null, daSemente: boolean): Promise<Tokens> {
+    const refresh = daSemente ? cfg.refreshInicial : atual?.refresh_token || cfg.refreshInicial;
     if (!refresh) throw new ErroFaturacao('credenciais', 'Falta autorizar a ligação ao TOConline (segredo TOCONLINE_REFRESH_TOKEN).');
+    const semente = daSemente || !atual ? (cfg.refreshInicial ? await resumo(cfg.refreshInicial) : null) : (atual.semente ?? null);
     const p = ADAPTADOR.pedidoRenovacao(cfg, refresh);
     const r = await chama(cfg.tokenUrl, { method: 'POST', headers: p.headers, body: p.body }, false);
     if (!r.ok) {
-      // Outro pedido pode ter renovado ao mesmo tempo (o refresh token muda a cada renovação): usa o que ficou guardado.
-      const outro = await tokens.ler();
-      if (outro && outro.access_token !== atual?.access_token && outro.expira_em - agora() > MARGEM_MS) return outro;
+      // Outro pedido pode estar a renovar ao mesmo tempo (o refresh token muda a cada renovação): espera um pouco pelos
+      // tokens que ele grava antes de dar a ligação por perdida.
+      for (let i = 0; i <= ESPERAS_RENOVACAO_MS.length; i++) {
+        const outro = await tokens.ler();
+        if (outro && outro.access_token !== atual?.access_token && outro.expira_em - agora() > MARGEM_MS) return outro;
+        if (i < ESPERAS_RENOVACAO_MS.length) await dormir(ESPERAS_RENOVACAO_MS[i]);
+      }
       if (r.status === 400 || r.status === 401 || r.status === 403) throw new ErroFaturacao('credenciais', MENSAGENS.credenciais, r.status);
-      throw erroDe(r.status, await lerJson(r));
+      let j: any = null;
+      try { j = await lerJson(r); } catch { /* sem corpo */ }
+      throw erroDe(r.status, j);
     }
-    const j = ADAPTADOR.lerRenovacao(await lerJson(r));
-    const novo: Tokens = { access_token: j.access_token, refresh_token: j.refresh_token || refresh, expira_em: agora() + j.expires_in * 1000 };
+    let j;
+    try { j = ADAPTADOR.lerRenovacao(await lerJson(r)); } catch { throw new ErroFaturacao('sem_rede', MENSAGENS.sem_rede); }
+    if (!j.access_token) throw new ErroFaturacao('credenciais', MENSAGENS.credenciais, r.status);
+    const novo: Tokens = { access_token: j.access_token, refresh_token: j.refresh_token || refresh, expira_em: agora() + j.expires_in * 1000, semente };
     await tokens.gravar(novo);
     return novo;
   }
 
   async function acesso(forcar = false): Promise<string> {
     const t = await tokens.ler();
+    // Segredo novo (nova autorização no TOConline): recomeça por ele. Sem semente guardada não se sabe, e fica o que há.
+    if (t && t.semente && cfg.refreshInicial && t.semente !== (await resumo(cfg.refreshInicial))) return (await renova(t, true)).access_token;
     if (!forcar && t && t.expira_em - agora() > MARGEM_MS) return t.access_token;
-    return (await renova(t)).access_token;
+    return (await renova(t, !t)).access_token;
   }
 
   // Um pedido HTTP com as repetições. Devolve a resposta (de qualquer estado); falha de rede esgotada dá sem_rede.
@@ -219,7 +258,13 @@ export function criaFaturacao(cfg: Config, deps: Deps) {
         body: corpo ? JSON.stringify(corpo) : undefined,
       }, cria);
       if (r.status === 401 && !renovou) { renovou = true; continue; }
-      const j = await lerJson(r);
+      let j: any;
+      try {
+        j = await lerJson(r);
+      } catch {
+        // A ligação caiu a meio do corpo: num pedido que cria, o documento pode ter ficado criado.
+        throw new ErroFaturacao('sem_rede', MENSAGENS.sem_rede, r.status, cria && r.ok);
+      }
       if (!r.ok) {
         const e = erroDe(r.status, j);
         e.incerto = cria && r.status >= 500 && r.status !== 503;
@@ -232,10 +277,25 @@ export function criaFaturacao(cfg: Config, deps: Deps) {
   async function encontrarOuCriarCliente(c: Cliente): Promise<{ id: string; criado: boolean }> {
     const nif = String(c.nif || '').replace(/\s+/g, '');
     if (!nif) throw new ErroFaturacao('recusado', 'O cliente não tem NIF.');
-    const ids = ADAPTADOR.lerClientes(await api('GET', ADAPTADOR.procurarCliente(nif)));
+    const procura = async () => ADAPTADOR.lerClientes(await api('GET', ADAPTADOR.procurarCliente(nif)));
+    const ids = await procura();
     if (ids.length) return { id: ids[0], criado: false };
-    const j = await api('POST', ADAPTADOR.criarCliente, ADAPTADOR.corpoCliente({ ...c, nif }));
-    return { id: ADAPTADOR.lerClienteCriado(j), criado: true };
+    // Criar um cliente é uma criação: não se repete às cegas. Se ficar a dúvida, volta a procurar pelo NIF; uma nova
+    // tentativa também começa por procurar, por isso a dúvida aqui nunca prende a chave da fatura.
+    let erro: ErroFaturacao;
+    try {
+      const id = ADAPTADOR.lerClienteCriado(await api('POST', ADAPTADOR.criarCliente, ADAPTADOR.corpoCliente({ ...c, nif }), true));
+      if (id) return { id, criado: true };
+      erro = incerto();
+    } catch (e) {
+      if (!(e instanceof ErroFaturacao && e.incerto)) throw e;
+      erro = e;
+    }
+    let depois: string[] = [];
+    try { depois = await procura(); } catch { /* fica o erro da criação */ }
+    if (depois.length) return { id: depois[0], criado: true };
+    erro.incerto = false;
+    throw erro;
   }
 
   async function pdfDe(id: string): Promise<string | null> {
@@ -243,14 +303,16 @@ export function criaFaturacao(cfg: Config, deps: Deps) {
   }
 
   async function obterDocumento(id: string): Promise<Documento> {
-    const d = ADAPTADOR.lerDocumento(await api('GET', ADAPTADOR.documento(String(id))));
+    if (!idValido(id)) throw new ErroFaturacao('recusado', 'Identificador de documento inválido.');
+    const d = ADAPTADOR.lerDocumento(await api('GET', ADAPTADOR.documento(id)));
+    if (!d.id) throw new ErroFaturacao('desconhecido', 'O TOConline não devolveu o documento.');
     return { id: d.id, numero: d.numero, pdf: await pdfDe(d.id) };
   }
 
   /* A chave de idempotência à volta de um pedido que cria um documento. «criar» devolve o resultado logo que o
      TOConline confirma a criação (isso fica guardado antes de mais nada); «completar» junta o resto (PDF), e uma falha
      aí já não liberta a chave. */
-  async function comChave<T extends object>(chave: string, acao: string, criar: () => Promise<T>, completar: (r: T) => Promise<T>): Promise<T & { repetido?: boolean }> {
+  async function comChave<T extends object>(chave: string, acao: string, criar: () => Promise<T>, completar: (r: T) => Promise<T>): Promise<T & { repetido?: boolean; aviso?: string }> {
     if (!chave || typeof chave !== 'string') throw new ErroFaturacao('recusado', 'Falta a chave do pedido.');
     const reserva = await idempotencia.reservar(chave, acao);
     if (!reserva.novo) {
@@ -262,23 +324,29 @@ export function criaFaturacao(cfg: Config, deps: Deps) {
     try {
       feito = await criar();
     } catch (e) {
-      // Sem resposta clara a meio da criação: o documento pode ter ficado criado. A chave fica presa para não se criar
-      // outro; com uma recusa clara (ou uma falha antes de criar) liberta-se para se poder tentar de novo.
-      if (!(e instanceof ErroFaturacao && e.incerto)) await idempotencia.libertar(chave);
+      // Só um erro conhecido e certo (recusa clara, ou falha antes de criar) liberta a chave. Sem resposta clara a meio
+      // da criação, ou com um erro inesperado, o documento pode ter ficado criado: a chave fica presa.
+      if (e instanceof ErroFaturacao && !e.incerto) await idempotencia.libertar(chave);
       throw e;
     }
-    await idempotencia.concluir(chave, feito);
+    const aviso = 'Documento criado no TOConline, mas não ficou registado localmente. Não volte a faturar: confirme no TOConline.';
+    let registado = true;
+    try { await idempotencia.concluir(chave, feito); } catch (e) { registado = false; console.error('faturacao: documento criado mas a chave não ficou gravada', chave, feito, e); }
     const completo = await completar(feito);
-    if (completo !== feito) await idempotencia.concluir(chave, completo);
-    return completo;
+    if (registado && completo !== feito) {
+      try { await idempotencia.concluir(chave, completo); } catch (e) { console.error('faturacao: não foi possível juntar o PDF à chave', chave, e); }
+    }
+    return registado ? completo : { ...completo, aviso };
   }
 
   async function criarFatura(p: PedidoFatura): Promise<Documento> {
-    if (!Array.isArray(p.linhas) || !p.linhas.length) throw new ErroFaturacao('recusado', 'A fatura não tem linhas.');
+    const invalido = pedidoFaturaInvalido(p);
+    if (invalido) throw new ErroFaturacao('recusado', invalido);
     const acao = p.tipo === 'fatura_adiantamento' ? 'criar_fatura_adiantamento' : 'criar_fatura';
     return comChave<Documento>(p.chave, acao, async () => {
       const cliente = await encontrarOuCriarCliente(p.cliente);
       const d = ADAPTADOR.lerDocumento(await api('POST', ADAPTADOR.criarDocumento, ADAPTADOR.corpoDocumento(p, cliente.id, hoje()), true));
+      if (!d.id) throw incerto();
       return { id: d.id, numero: d.numero, pdf: null };
     }, async (d) => {
       let numero = d.numero;
@@ -287,10 +355,11 @@ export function criaFaturacao(cfg: Config, deps: Deps) {
     });
   }
 
-  async function registarRecibo(p: PedidoRecibo): Promise<{ id: string; numero: string | null; repetido?: boolean }> {
-    if (!p.documento_id || !(Number(p.valor) > 0)) throw new ErroFaturacao('recusado', 'O recibo precisa do documento e de um valor.');
+  async function registarRecibo(p: PedidoRecibo): Promise<{ id: string; numero: string | null; repetido?: boolean; aviso?: string }> {
+    if (!idValido(p.documento_id) || !(Number(p.valor) > 0)) throw new ErroFaturacao('recusado', 'O recibo precisa do documento e de um valor.');
     return comChave(p.chave, 'registar_recibo', async () => {
       const d = ADAPTADOR.lerDocumento(await api('POST', ADAPTADOR.criarRecibo, ADAPTADOR.corpoRecibo(p, hoje()), true));
+      if (!d.id) throw incerto();
       return { id: d.id, numero: d.numero };
     }, async (r) => r);
   }
@@ -304,21 +373,33 @@ export function lojaSupabase(f: typeof fetch, supabaseUrl: string, chaveServico:
   const base = supabaseUrl.replace(/\/+$/, '') + '/rest/v1/';
   const h = (prefer?: string) => ({ apikey: chaveServico, authorization: 'Bearer ' + chaveServico, 'content-type': 'application/json', ...(prefer ? { prefer } : {}) });
   async function pede(metodo: string, caminho: string, corpo?: unknown, prefer?: string): Promise<any> {
-    const r = await f(base + caminho, { method: metodo, headers: h(prefer), body: corpo === undefined ? undefined : JSON.stringify(corpo) });
+    let r: Response;
+    try {
+      r = await f(base + caminho, { method: metodo, headers: h(prefer), body: corpo === undefined ? undefined : JSON.stringify(corpo) });
+    } catch {
+      throw new ErroFaturacao('sem_rede', 'Sem ligação à base de dados da faturação. Tente outra vez daqui a pouco.');
+    }
     if (!r.ok) throw new ErroFaturacao('desconhecido', `Falhou a base de dados da faturação (${r.status}).`, r.status);
-    return r.status === 204 ? null : lerJson(r);
+    try {
+      return r.status === 204 ? null : await lerJson(r);
+    } catch {
+      throw new ErroFaturacao('sem_rede', 'Sem ligação à base de dados da faturação. Tente outra vez daqui a pouco.');
+    }
   }
   const eq = (v: string) => 'eq.' + encodeURIComponent(v);
 
   const tokens: ArmazemTokens = {
     async ler() {
-      const l = await pede('GET', 'faturacao_ligacao?id=eq.1&select=access_token,refresh_token,expira_em');
+      const l = await pede('GET', 'faturacao_ligacao?id=eq.1&select=access_token,refresh_token,expira_em,semente');
       const t = Array.isArray(l) ? l[0] : null;
-      return t && t.refresh_token ? { access_token: t.access_token || '', refresh_token: t.refresh_token, expira_em: t.expira_em ? Date.parse(t.expira_em) : 0 } : null;
+      return t && t.refresh_token
+        ? { access_token: t.access_token || '', refresh_token: t.refresh_token, expira_em: t.expira_em ? Date.parse(t.expira_em) : 0, semente: t.semente ?? null }
+        : null;
     },
     async gravar(t) {
       await pede('POST', 'faturacao_ligacao?on_conflict=id',
-        { id: 1, access_token: t.access_token, refresh_token: t.refresh_token, expira_em: new Date(t.expira_em).toISOString(), atualizado_em: new Date().toISOString() },
+        { id: 1, access_token: t.access_token, refresh_token: t.refresh_token, expira_em: new Date(t.expira_em).toISOString(), semente: t.semente ?? null,
+          atualizado_em: new Date().toISOString() },
         'resolution=merge-duplicates,return=minimal');
     },
   };
@@ -340,6 +421,26 @@ export function lojaSupabase(f: typeof fetch, supabaseUrl: string, chaveServico:
     },
   };
   return { tokens, idempotencia };
+}
+
+/* ---------------------------------------- validação dos pedidos ---------------------------------------- */
+
+function clienteInvalido(c: any): string | null {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return 'Falta o cliente.';
+  if (typeof c.nif !== 'string' || !/^\d{9}$/.test(c.nif.replace(/\s+/g, ''))) return 'O cliente não tem um NIF de 9 algarismos.';
+  if (typeof c.nome !== 'string' || !c.nome.trim()) return 'O cliente não tem nome.';
+  return null;
+}
+
+function pedidoFaturaInvalido(p: any): string | null {
+  const c = clienteInvalido(p?.cliente);
+  if (c) return c;
+  if (!Array.isArray(p.linhas) || !p.linhas.length) return 'A fatura não tem linhas.';
+  for (const l of p.linhas) {
+    if (!l || typeof l.descricao !== 'string' || !l.descricao.trim()) return 'Há uma linha sem descrição.';
+    if (![l.quantidade, l.preco_unitario, l.taxa_iva].every((n) => typeof n === 'number' && Number.isFinite(n))) return 'Há uma linha sem quantidade, preço ou IVA.';
+  }
+  return null;
 }
 
 /* -------------------------------------------- a função HTTP -------------------------------------------- */
@@ -398,6 +499,14 @@ export async function trata(req: Request, env: Ambiente, deps: DepsFuncao): Prom
   if ((acao === 'criar_fatura' || acao === 'recibo') && (typeof corpo.chave !== 'string' || corpo.chave.length < 8 || corpo.chave.length > 200)) {
     return falha(400, 'pedido_invalido', 'Falta a chave do pedido (entre 8 e 200 caracteres).');
   }
+
+  if (acao === 'criar_fatura') {
+    const invalido = pedidoFaturaInvalido(corpo);
+    if (invalido) return falha(400, 'pedido_invalido', invalido);
+  }
+  if (acao === 'cliente' && clienteInvalido(corpo.cliente)) return falha(400, 'pedido_invalido', clienteInvalido(corpo.cliente) as string);
+  if (acao === 'documento' && !idValido(corpo.id)) return falha(400, 'pedido_invalido', 'Identificador de documento inválido.');
+  if (acao === 'recibo' && (!idValido(corpo.documento_id) || !(Number(corpo.valor) > 0))) return falha(400, 'pedido_invalido', 'O recibo precisa do documento e de um valor.');
 
   const falta = ['TOCONLINE_API_URL', 'TOCONLINE_TOKEN_URL', 'TOCONLINE_CLIENT_ID', 'TOCONLINE_CLIENT_SECRET'].filter((k) => !env[k]);
   if (!deps.tokens || !deps.idempotencia) { if (!env.SUPABASE_SERVICE_ROLE_KEY) falta.push('SUPABASE_SERVICE_ROLE_KEY'); }

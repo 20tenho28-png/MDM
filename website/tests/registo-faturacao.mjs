@@ -22,6 +22,8 @@ async function recusado(papel, claims, q) {
 
 try {
   bd.repoe();
+  const cols = await bd.json(`select column_name from information_schema.columns where table_name = 'faturacao_ligacao' and column_name = 'semente'`);
+  ok(cols.length === 1, 'faturacao_ligacao tem a coluna semente (nova autorização)');
   const rls = await bd.json(`select relname, relrowsecurity from pg_class where relname in ('faturacao_ligacao', 'faturacao_pedidos') order by relname`);
   ok(rls.length === 2 && rls.every((r) => r.relrowsecurity), 'as duas tabelas existem com RLS ligada', rls);
 

@@ -146,7 +146,7 @@ async function erroDe(p) {
 
 test('usa o acesso guardado enquanto não está perto de expirar', async () => {
   const { f, srv } = monta();
-  await f.obterDocumento(500).catch(() => {});
+  await f.obterDocumento('500').catch(() => {});
   assert.equal(srv.refreshes, 0);
   assert.equal(srv.pedidos[0].h.authorization, 'Bearer at-1');
 });
@@ -508,7 +508,7 @@ test('lojaSupabase: tokens e chaves pelas tabelas de faturacao.sql, com a chave 
   const loja = lojaSupabase(fetch, 'https://projeto.supabase.teste', 'chave-servico-de-teste');
   assert.equal(await loja.tokens.ler(), null);
   await loja.tokens.gravar({ access_token: 'a', refresh_token: 'r', expira_em: Date.UTC(2026, 10, 30, 12) });
-  assert.deepEqual(await loja.tokens.ler(), { access_token: 'a', refresh_token: 'r', expira_em: Date.UTC(2026, 10, 30, 12) });
+  assert.deepEqual(await loja.tokens.ler(), { access_token: 'a', refresh_token: 'r', expira_em: Date.UTC(2026, 10, 30, 12), semente: null });
   const r1 = await loja.idempotencia.reservar('k-1', 'criar_fatura');
   assert.equal(r1.novo, true);
   const r2 = await loja.idempotencia.reservar('k-1', 'criar_fatura');
