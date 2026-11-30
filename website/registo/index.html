@@ -6825,6 +6825,9 @@ if (!Element.prototype.replaceChildren) {
     const lista = riLista(r).slice(), pg = riPagina(lista, riD), desbloq = !!riD._desbloq;
     const doc = Object.assign({}, JSON.parse(JSON.stringify(riD)), {pag: String(pg.pag), de: String(pg.de), guardadoEm: new Date().toISOString(), totalMin: riTotalMin(riD)});
     delete doc._desbloq;
+    // O pdf registado entretanto (fila do aparelho, outro aparelho) não se perde: o do relatório já guardado conta se for mais novo.
+    const ant = (riLista(r).find(x => x.id === doc.id) || {}).pdf;
+    if (ant && (!doc.pdf || String(ant.em) > String(doc.pdf.em))) doc.pdf = ant;
     const i = lista.findIndex(x => x.id === doc.id), nova = i < 0;
     if (nova) lista.push(doc); else lista[i] = doc;
     const novo = JSON.parse(JSON.stringify(r)); delete novo.id;
@@ -6844,6 +6847,7 @@ if (!Element.prototype.replaceChildren) {
       if (riId !== id0 || !riD || riD.id !== doc.id) return true; // fechou entretanto
       // O mesmo objeto (os campos e as assinaturas no ecrã escrevem nele); o que se escreveu durante a gravação fica por guardar.
       ['pag', 'de', 'guardadoEm', 'totalMin'].forEach(k => { riD[k] = doc[k]; });
+      if (doc.pdf) riD.pdf = doc.pdf;
       delete riD._desbloq;
       riSujo = riVer !== ver0;
       if (desbloq || nova) renderRI(); else { riEstado(); renderRiAjuda(); }
@@ -7090,23 +7094,37 @@ if (!Element.prototype.replaceChildren) {
     } catch (e) { return eRede(e) ? 'rede' : 'Não foi possível guardar o PDF. Tenta outra vez.'; }
   }
   // O pedido fica com o pdf no RI e a nota no histórico (a versão do pedido que está no aparelho; sem rede, na fila dele).
-  function pdfRegista(e, silencio) {
+  async function pdfRegista(e, silencio) {
     const r = rows.find(x => x.id === e.pedido); if (!r) return false;
-    const lista = riLista(r).slice(), i = lista.findIndex(x => x.id === e.ri); if (i < 0) return true; // o relatório já não existe
+    const lista = riLista(r).slice(), i = lista.findIndex(x => x.id === e.ri); if (i < 0) return !conflitoDoPedido(e.pedido); // o relatório já não existe
+    if (lista[i].pdf && String(lista[i].pdf.em) > String(e.em)) return true; // já há um PDF mais novo: este não o troca
     const x = lista[i], pgn = riPagina(lista, x);
     const novo = JSON.parse(JSON.stringify(r)); delete novo.id; delete novo.ri;
     lista[i] = Object.assign({}, x, {pdf: {caminho: e.caminho, em: e.em, por: e.por, de: e.de}});
     novo.ris = lista;
     novo.historico = (novo.historico || []).slice(-60);
     novo.historico.push(nota(`PDF do relatório de intervenção de ${dmaDe(x.dataInicio)}${pgn.de > 1 ? ` (pág. ${pgn.pag})` : ''} guardado`));
-    return gravar(r.id, novo, 'PDF do relatório guardado', {manter: true, erro: m => { if (!silencio) toast(m); }});
+    const feito = await gravar(r.id, novo, 'PDF do relatório guardado', {manter: true, erro: m => { if (!silencio) toast(m); }});
+    if (feito && riId === e.pedido && riD && riD.id === e.ri && (!riD.pdf || String(riD.pdf.em) <= String(e.em))) riD.pdf = lista[i].pdf;
+    return feito;
+  }
+  // O pedido está em «não entrou» (conflito por resolver): o que se queria gravar nele espera.
+  const conflitoDoPedido = id => conflitosLe().some(c => c.tipo !== 'ficha' && c.id === id);
+  // Um PDF da fila é obsoleto se o relatório já tem um mais novo, se o relatório mudou noutro aparelho depois de ele sair, ou
+  // se já não existe (e o pedido não está em conflito).
+  function pdfObsoleto(x) {
+    const r = rows.find(y => y.id === x.pedido); if (!r) return false;
+    const ri = riLista(r).find(y => y.id === x.ri);
+    if (!ri) return !conflitoDoPedido(x.pedido);
+    return !!((ri.pdf && String(ri.pdf.em) > String(x.em)) || (ri.guardadoEm && x.de && ri.guardadoEm !== x.de));
   }
   // A fila de PDF do aparelho: um por relatório, o mais recente (com o PDF em base64, uns 20 a 60 KB).
   function pdfFilaLe() { return eu ? localLe('fila-pdfs', []) : []; }
   function pdfEnfileira(e, u8) {
     const l = pdfFilaLe().filter(x => !(x.pedido === e.pedido && x.ri === e.ri));
     l.push(Object.assign({}, e, {pdf: pdfB64(u8)}));
-    return guardaFila('fila-pdfs', l);
+    // Só cabe se houver espaço (ou se se tirarem as cópias de outras contas): nunca apaga a cópia para usar sem rede.
+    return localGuarda('fila-pdfs', l) || (tiraCopiasDeOutros() && localGuarda('fila-pdfs', l));
   }
   const pdfNaFila = (r, x) => pdfFilaLe().find(y => y.pedido === r.id && y.ri === x.id) || null;
   let pdfAEnviar = false, pdfVezes = 0;
@@ -7116,10 +7134,14 @@ if (!Element.prototype.replaceChildren) {
     try {
       if (await sessaoPronta(6000) !== 'ok') return;
       for (const x of pdfFilaLe()) {
+        const tira = () => guardaFila('fila-pdfs', pdfFilaLe().filter(y => !(y.pedido === x.pedido && y.ri === x.ri && y.em === x.em)));
+        if (conflitoDoPedido(x.pedido)) continue; // o pedido espera por ser resolvido (em «Ver»): o PDF fica na fila
+        if (!rows.some(y => y.id === x.pedido)) { falhou = true; continue; } // o pedido ainda não foi lido
+        if (pdfObsoleto(x)) { tira(); continue; }
         const res = await pdfSobe(x.caminho, pdfDeB64(x.pdf));
         if (res === 'rede') { falhou = true; break; }
         if (res !== 'ok') { falhou = true; continue; } // sem autorização ou outro erro: fica na fila (a barra de cima conta-o)
-        if (await pdfRegista(x, true)) { guardaFila('fila-pdfs', pdfFilaLe().filter(y => !(y.pedido === x.pedido && y.ri === x.ri && y.em === x.em))); feitos++; }
+        if (await pdfRegista(x, true)) { tira(); feitos++; }
         else falhou = true; // o pedido estava ocupado ou mudou: tenta outra vez daqui a pouco
       }
     } catch (e) { falhou = true; } finally { pdfAEnviar = false; }
@@ -7175,19 +7197,24 @@ if (!Element.prototype.replaceChildren) {
     if (canal === 'email' ? !c.email : !c.tel) { toast(canal === 'email' ? 'Falta o email do cliente no pedido.' : 'Falta o telemóvel do cliente no pedido.'); return; }
     if (pdfNaFila(r, x)) { toast('O PDF ainda não seguiu: espera pela rede e prepara o envio depois.'); return; }
     if (!x.pdf) { toast('Guarda primeiro o PDF do relatório.'); return; }
+    if (x.pdf.de !== x.guardadoEm) { toast('O PDF é de antes da última alteração (por exemplo, da assinatura do cliente): abre o relatório e carrega em «Guardar PDF» antes de preparar o envio.'); return; }
     if (semRede()) { toast('Sem rede: o link do relatório só se cria com rede.'); return; }
     const w = canal === 'whatsapp' ? pdfJanela() : null;
     const {data, error} = await sb.storage.from('relatorios').createSignedUrl(x.pdf.caminho, 7 * 24 * 3600);
     if (error || !data) { pdfFechaJanela(w); toast(error && eRede(error) ? 'Sem rede: o link do relatório só se cria com rede.' : 'Não foi possível criar o link do relatório.'); return; }
     const nome = agPrimeiroNome(r), dia = dmaDe(x.dataInicio), assin = String(segCfg().assinatura || 'MDM Assistência Técnica').trim();
     const corpo = `Segue o relatório da intervenção de ${dia}:\n${data.signedUrl}\n\nO link fica disponível durante 7 dias; se precisar de outra cópia, diga-nos.`;
-    if (canal === 'whatsapp') pdfPoeLink(w, `https://wa.me/${c.tel}?text=${encodeURIComponent(`Olá${nome ? ' ' + nome : ''},\n\n${corpo}`)}`);
-    else abrirLink(`mailto:${c.email}?subject=${encodeURIComponent('Relatório da intervenção da MDM')}&body=${encodeURIComponent(`Olá${nome ? ' ' + nome : ''},\n\n${corpo}\n\n${assin}`)}`);
-    const atual = rows.find(y => y.id === r.id) || r;
-    const novo = JSON.parse(JSON.stringify(atual)); delete novo.id;
-    novo.historico = (novo.historico || []).slice(-60);
-    novo.historico.push(nota(`Relatório preparado para envio (rascunho) por ${canal === 'email' ? 'email' : 'WhatsApp'}: relatório de ${dia}`));
-    await gravar(r.id, novo, 'Rascunho preparado: carrega em enviar na tua aplicação', {manter: true, erro: m => toast(m)});
+    const registar = async () => {
+      const atual = rows.find(y => y.id === r.id) || r;
+      const novo = JSON.parse(JSON.stringify(atual)); delete novo.id;
+      novo.historico = (novo.historico || []).slice(-60);
+      novo.historico.push(nota(`Relatório preparado para envio (rascunho) por ${canal === 'email' ? 'email' : 'WhatsApp'}: relatório de ${dia}`));
+      await gravar(r.id, novo, 'Rascunho preparado: carrega em enviar na tua aplicação', {manter: true, erro: m => toast(m)});
+    };
+    if (canal === 'whatsapp') { pdfPoeLink(w, `https://wa.me/${c.tel}?text=${encodeURIComponent(`Olá${nome ? ' ' + nome : ''},\n\n${corpo}`)}`); await registar(); return; }
+    // O email abre depois de esperar pela rede, fora do toque: por isso o rascunho abre num toque novo, no botão do aviso.
+    const mailto = `mailto:${c.email}?subject=${encodeURIComponent('Relatório da intervenção da MDM')}&body=${encodeURIComponent(`Olá${nome ? ' ' + nome : ''},\n\n${corpo}\n\n${assin}`)}`;
+    toast('Link do relatório pronto (vale 7 dias).', {label: 'Abrir o email', fn: () => { abrirLink(mailto); registar(); }});
   }
   // O cartão do RI no pedido: a partir da visita marcada; numa reparação ou manutenção (o trabalho pequeno do próprio
   // dia), logo desde o pedido novo.
@@ -10529,6 +10556,11 @@ if (!Element.prototype.replaceChildren) {
   function guardaFila(k, v) {
     if (localGuarda(k, v)) return true;
     if (tiraCopiasDeOutros() && localGuarda(k, v)) return true;
+    // As alterações de pedidos e fichas valem mais do que os PDF à espera (que se podem refazer) e do que as cópias de leitura.
+    if (k !== 'fila-pdfs' && localLe('fila-pdfs', []).length) {
+      localTira('fila-pdfs'); renderOff();
+      if (localGuarda(k, v)) { espacoAviso('Pouco espaço neste aparelho: os PDF feitos sem rede foram apagados para guardar as alterações. Guarda-os outra vez quando houver rede.'); return true; }
+    }
     for (const c of ['cache-painel', 'cache-agenda', 'cache-seg', 'cache-base']) {
       localTira(c);
       if (localGuarda(k, v)) { espacoAviso('Pouco espaço neste aparelho: a cópia para usar sem rede foi apagada para guardar as alterações.'); return true; }
@@ -11006,16 +11038,17 @@ if (!Element.prototype.replaceChildren) {
   // «Sair» avisa de tudo o que ainda não está na base de dados (as filas desta conta e o que não entrou) antes de o
   // apagar, e sai mesmo deste aparelho, também sem rede.
   F('btnSair').addEventListener('click', async () => {
-    const np = filaLe().length + cliFilaLe().length, ne = envFila().length, nc = conflitosLe().length, partes = [];
+    const np = filaLe().length + cliFilaLe().length, ne = envFila().length, nc = conflitosLe().length, npdf = pdfFilaLe().length, partes = [];
     // Os custos e as margens de cálculos de orçamento guardados só neste aparelho (sem rede, ou a base de dados não respondeu).
     const pc = privLocal(), ncalc = Object.keys(pc).filter(k => pc[k] && pc[k].pendente).length;
     if (np) partes.push(`${np} ${np === 1 ? 'alteração feita sem rede que ainda não foi enviada' : 'alterações feitas sem rede que ainda não foram enviadas'}`);
     if (ne) partes.push(`${ne} «Sim, enviei» por gravar`);
+    if (npdf) partes.push(`${npdf} ${npdf === 1 ? 'PDF de relatório guardado só neste aparelho que ainda não foi enviado' : 'PDF de relatórios guardados só neste aparelho que ainda não foram enviados'}`);
     if (nc) partes.push(`${nc} ${nc === 1 ? 'alteração que não entrou' : 'alterações que não entraram'} (um colega mudou o mesmo; estão em «Ver», na barra de cima)`);
     if (ncalc) partes.push(`custos e margens de ${ncalc === 1 ? '1 orçamento' : ncalc + ' orçamentos'} guardados só neste aparelho (abre o orçamento com rede para os gravar)`);
     const lista = partes.length > 1 ? partes.slice(0, -1).join(', ') + ' e ' + partes[partes.length - 1] : partes[0];
     if (!confirm(partes.length ? `Há ${lista}. Se saíres, perdem-se. Sair mesmo assim?` : 'Sair do registo neste aparelho?')) return;
-    ['fila', 'fila-clientes', 'envios', 'conflitos', 'eu', 'links', 'calc', 'cache-base', 'cache-seg', 'cache-agenda', 'cache-painel', 'hora-base', 'hora-seg', 'hora-agenda', 'hora-painel'].forEach(localTira);
+    ['fila', 'fila-clientes', 'fila-pdfs', 'envios', 'conflitos', 'eu', 'links', 'calc', 'cache-base', 'cache-seg', 'cache-agenda', 'cache-painel', 'hora-base', 'hora-seg', 'hora-agenda', 'hora-painel'].forEach(localTira);
     try { localStorage.removeItem('registo-ultimo'); localStorage.removeItem('registo-envios'); } catch (e) {}
     sair();
     await sairLocal();

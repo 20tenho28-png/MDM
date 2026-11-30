@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED } from './registo/comum.mjs';
 import { SUPABASE_HOST } from './registo/stub-supabase.mjs';
 
 const pedido = async (id) => (await bd.json(`select versao, atualizado_por, dados from pedidos where id = '${id}'`))[0];
@@ -119,7 +119,11 @@ try {
     ok(/Condomínio Fictício Delta/.test(out) && /Limpeza dos filtros e teste de funcionamento feitos/.test(out) && /Relatório de Intervenção/.test(out), '1: o pdftotext lê o texto do relatório', out.slice(0, 300));
     const info = execFileSync('pdfinfo', [ficheiro(caminho)], { encoding: 'utf8' });
     ok(/Pages:\s+1\b/.test(info) && /Page size:\s+595\.\d+ x 841\.\d+ pts \(A4\)/.test(info), '1: o pdfinfo conta uma página A4', info);
-  } catch (e) { if (e.code !== 'ENOENT') ok(false, '1: o pdftotext/pdfinfo abriram o ficheiro', String(e.message).slice(0, 300)); }
+  } catch (e) {
+    // Sem poppler instalado: aviso bem visível aqui; no CI (variável CI) é falha, porque o CI instala o poppler-utils.
+    if (e.code === 'ENOENT' && !process.env.CI) console.log('AVISO: poppler (pdftotext/pdfinfo) não está instalado; 4 verificações do PDF não correram (instalar: poppler-utils)');
+    else ok(false, '1: o pdftotext/pdfinfo abriram o ficheiro', String(e.message).slice(0, 300));
+  }
   await page.click('#riFechar');
   await page.waitForSelector('#riWrap', { state: 'hidden' });
   await page.waitForSelector('#sheetWrap .ri-lst button:has-text("Abrir o PDF")');
@@ -142,6 +146,11 @@ try {
   stub.limpa(); stub.assinados.length = 0;
   await page.click('#sheetWrap .ri-lst .mais-b');
   await page.click('[role=menuitem]:has-text("Preparar envio por email")');
+  // O email abre num toque novo (o do botão «Abrir o email» do aviso), não depois de esperar pela rede.
+  await page.waitForSelector('#toast:not([hidden]) button:has-text("Abrir o email")');
+  ok((await abertos(page)).length === 1, '3: o email só abre quando se carrega em «Abrir o email»', await abertos(page));
+  ok(!(await pedido(PED(4))).dados.historico.some((x) => /preparado para envio/.test(x.texto)), '3: e o histórico só diz que se preparou depois desse toque');
+  await page.click('#toast button:has-text("Abrir o email")');
   const ab3 = (await esperaAbertos(page, 2)).slice(1);
   ok(ab3.length === 1 && ab3[0].startsWith('mailto:delta@exemplo.invalid?subject='), '3: o email abre para o contacto do pedido', ab3);
   const q = new URL(ab3[0].replace(/^mailto:/, 'mailto://x/')).searchParams;
@@ -267,8 +276,138 @@ try {
   ok((await pedido(PED(4))).dados.historico.length === antesH, '5: o histórico não mudou');
   await O.ctx.setOffline(false);
 
+  // ---- Defeitos da revisão ----
+  const chaveFila = (c, k) => `registo-${k}:${c.email}`;
+  const kPdf = chaveFila(CONTAS.escritorio, 'fila-pdfs');
+  const poeLocal = (pg, k, v) => pg.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [k, v]);
+  const leLocal = (pg, k) => pg.evaluate((k) => { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; }, k);
+  const online = (pg) => pg.evaluate(() => window.dispatchEvent(new Event('online')));
+  const abreRI = async (pg, n, num, obs) => {
+    await abrePedido(pg, n);
+    await cartaoRI(pg).locator('button:has-text("Relatório")').click();
+    await pg.waitForSelector('#riWrap:not([hidden]) #riPg');
+    await pg.fill('input[aria-label="Folha de obra"]', num);
+    await pg.fill('input[aria-label="Observações 1"]', obs);
+  };
+
+  // 6. «Preparar envio» depois de o cliente assinar: o PDF é de antes da assinatura, por isso recusa-se (PED0003).
+  const Q = await entrar(CONTAS.escritorio);
+  await abreRI(Q.page, 3, '14', 'Primeira versão');
+  await Q.page.click('#riPdf');
+  await esperaToast(Q.page, /PDF do relatório guardado/);
+  await Q.page.locator('canvas[aria-label="Assinatura do cliente"]').scrollIntoViewIfNeeded();
+  const cc = await Q.page.locator('canvas[aria-label="Assinatura do cliente"]').boundingBox();
+  await Q.page.mouse.move(cc.x + 10, cc.y + 10); await Q.page.mouse.down(); await Q.page.mouse.move(cc.x + 60, cc.y + 20, { steps: 5 }); await Q.page.mouse.up();
+  await Q.page.click('#riGuardar');
+  await esperaToast(Q.page, /Relatório assinado e guardado/);
+  await Q.page.click('#riFechar');
+  await Q.page.waitForSelector('#riWrap', { state: 'hidden' });
+  await Q.page.waitForSelector('#sheetWrap .ri-lst:has-text("antes da última alteração")');
+  const hist6 = (await pedido(PED(3))).dados.historico.length;
+  await Q.page.click('#sheetWrap .ri-lst .mais-b');
+  await Q.page.click('[role=menuitem]:has-text("Preparar envio por WhatsApp")');
+  const t6 = await esperaToast(Q.page, /Guardar PDF/);
+  ok(/Guardar PDF/.test(t6), '6: com o PDF de antes da assinatura, pede «Guardar PDF» primeiro', t6);
+  ok((await abertos(Q.page)).length === 0 && (await pedido(PED(3))).dados.historico.length === hist6, '6: não abre nada e o histórico não muda', await abertos(Q.page));
+  await Q.page.locator('#sheetWrap .ri-lst button', { hasText: /^Abrir$/ }).click();
+  await Q.page.waitForSelector('#riWrap:not([hidden]) #riPdf');
+  await Q.page.click('#riPdf');
+  await esperaToast(Q.page, /PDF do relatório guardado/);
+  await Q.page.click('#riFechar');
+  await Q.page.waitForSelector('#riWrap', { state: 'hidden' });
+  await Q.page.waitForSelector('#sheetWrap .ri-lst:not(:has-text("antes da última alteração"))');
+  ok(true, '6: depois de «Guardar PDF» outra vez, a linha já não diz «antes da última alteração»');
+
+  // 7. Um PDF antigo na fila (de antes do que já está no Storage) deita-se fora: não substitui o mais novo.
+  const r7 = (await pedido(PED(3))).dados.ris[0];
+  const antes7 = fs.readFileSync(ficheiro(r7.pdf.caminho));
+  const b64 = (t) => Buffer.from(t, 'latin1').toString('base64');
+  await poeLocal(Q.page, kPdf, [{ pedido: PED(3), ri: r7.id, caminho: r7.pdf.caminho, de: r7.guardadoEm, em: '2000-01-01T00:00:00.000Z', por: 'Outro', pdf: b64('%PDF-1.4 OBSOLETO') }]);
+  await online(Q.page);
+  const fv = await ateQue(async () => ((await filaPdf(Q.page)).length === 0 ? [] : null), 10000);
+  ok(fv && fv.length === 0, '7: o PDF obsoleto sai da fila', await filaPdf(Q.page));
+  const dep7 = fs.readFileSync(ficheiro(r7.pdf.caminho));
+  ok(dep7.equals(antes7) && !dep7.toString('latin1').includes('OBSOLETO'), '7: o PDF no Storage não foi substituído pelo obsoleto');
+  ok(JSON.stringify((await pedido(PED(3))).dados.ris[0].pdf) === JSON.stringify(r7.pdf), '7: o pedido continua com o pdf mais novo');
+
+  // 8. Um relatório cujo pedido está em «não entrou» (conflito) não sobe nem sai da fila.
+  const caminhoC = `${PED(3)}/conflito-teste.pdf`;
+  await poeLocal(Q.page, chaveFila(CONTAS.escritorio, 'conflitos'), [{ id: PED(3), doc: {}, versao: 1, eventos: [], em: new Date().toISOString(), erro: 'conflito' }]);
+  await poeLocal(Q.page, kPdf, [{ pedido: PED(3), ri: 'riFANTASMA', caminho: caminhoC, de: 'x', em: new Date().toISOString(), por: 'Teste', pdf: b64('%PDF-1.4 CONFLITO') }]);
+  await online(Q.page);
+  await espera(2500);
+  ok((await filaPdf(Q.page)).length === 1 && !fs.existsSync(ficheiro(caminhoC)), '8: com o pedido em conflito, o PDF fica na fila e não sobe', await filaPdf(Q.page));
+  await Q.page.evaluate(([a, b]) => { localStorage.removeItem(a); localStorage.removeItem(b); }, [chaveFila(CONTAS.escritorio, 'conflitos'), kPdf]);
+
+  // 9. Um PDF registado a partir da fila não desaparece do relatório quando se guarda outra vez com o RI aberto (PED0005).
+  const R = await entrar(CONTAS.escritorio);
+  await abreRI(R.page, 5, '15', 'A');
+  await R.ctx.setOffline(true); await espera(200);
+  await R.page.click('#riPdf');
+  await esperaToast(R.page, /Sem rede: o PDF fica guardado neste aparelho/);
+  await R.ctx.setOffline(false);
+  const p9 = await ateQue(async () => { const x = await pedido(PED(5)); return x.dados.ris && x.dados.ris[0].pdf ? x : null; }, 15000);
+  ok(!!p9 && (await ateQue(async () => (await filaPdf(R.page)).length === 0, 8000)), '9: com a rede de volta o PDF sobe e a fila esvazia', p9 && p9.dados.ris[0].pdf);
+  await R.page.fill('input[aria-label="Observações 2"]', 'B');
+  await R.page.click('#riGuardar');
+  const p9b = await ateQue(async () => { const x = await pedido(PED(5)); return x.dados.ris[0].obs[1] === 'B' ? x : null; }, 10000);
+  ok(p9b && p9b.dados.ris[0].pdf && p9 && p9b.dados.ris[0].pdf.caminho === p9.dados.ris[0].pdf.caminho, '9: guardar outra vez o RI aberto mantém o pdf', p9b && p9b.dados.ris[0].pdf);
+
+  // 10. Sair com um PDF por enviar: avisa e apaga a fila (PED0006).
+  const S = await entrar(CONTAS.escritorio);
+  await abreRI(S.page, 6, '16', 'S');
+  await S.ctx.setOffline(true); await espera(200);
+  await S.page.click('#riPdf');
+  await esperaToast(S.page, /Sem rede: o PDF fica guardado neste aparelho/);
+  await S.page.click('#riFechar');
+  await S.page.waitForSelector('#riWrap', { state: 'hidden' });
+  let aviso = '';
+  S.page.on('dialog', async (d) => { aviso = d.message(); await d.accept(); });
+  ok(!!(await leLocal(S.page, kPdf)), '10: o PDF está na fila antes de sair');
+  await S.page.evaluate(() => document.getElementById('btnSair').click());
+  await ateQue(async () => aviso !== '');
+  ok(/PDF/.test(aviso), '10: sair avisa do PDF que só está neste aparelho', aviso);
+  await espera(500);
+  ok((await leLocal(S.page, kPdf).catch(() => null)) === null, '10: depois de sair a fila de PDF fica apagada');
+
+  // 11. Pouco espaço no aparelho: o PDF nunca apaga a cópia para usar sem rede, e uma alteração do pedido apaga o PDF da fila.
+  const U = await entrar(CONTAS.escritorio);
+  await abrePedido(U.page, 3);
+  await U.page.locator('#sheetWrap .ri-lst button', { hasText: /^Abrir$/ }).click();
+  await U.page.waitForSelector('#riWrap:not([hidden]) #riPdf');
+  const kCopia = chaveFila(CONTAS.escritorio, 'cache-base');
+  await U.page.evaluate((k) => { if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify({ t: new Date().toISOString(), d: ['x'.repeat(6000)] })); }, kCopia);
+  const enche = (pg, livre) => pg.evaluate((livre) => {
+    localStorage.removeItem('enchimento');
+    let tam = 0, passo = 400000;
+    while (passo >= 1) { try { localStorage.setItem('enchimento', 'x'.repeat(tam + passo)); tam += passo; } catch (e) { passo = Math.floor(passo / 2); } }
+    localStorage.setItem('enchimento', 'x'.repeat(Math.max(0, tam - livre)));
+  }, livre);
+  await U.ctx.setOffline(true); await espera(200);
+  await enche(U.page, 1000);
+  await U.page.click('#riPdf');
+  const t11 = await esperaToast(U.page, /Sem espaço/);
+  ok(/Sem espaço neste aparelho: o PDF não ficou guardado/.test(t11) && (await filaPdf(U.page)).length === 0, '11: sem espaço, o PDF diz que não ficou guardado', t11);
+  ok(!!(await leLocal(U.page, kCopia)), '11: e a cópia para usar sem rede não foi apagada por causa do PDF');
+  await U.page.click('#riFechar');
+  await U.page.waitForSelector('#riWrap', { state: 'hidden' });
+  await U.page.evaluate(() => localStorage.removeItem('enchimento'));
+  await poeLocal(U.page, kPdf, [{ pedido: PED(3), ri: 'riX', caminho: `${PED(3)}/x.pdf`, de: 'x', em: new Date().toISOString(), por: 'T', pdf: 'A'.repeat(20000) }]);
+  await enche(U.page, 300);
+  await U.page.click('#sheetWrap button:has-text("Mudar ação")');
+  await formularioPronto(U.page, '#t-acao');
+  await U.page.fill('#t-acao', 'Ação com pouco espaço');
+  await U.page.click('#t-ok');
+  await U.page.waitForSelector('#t-acao', { state: 'detached', timeout: 5000 }).catch(() => {});
+  const fila11 = await leLocal(U.page, chaveFila(CONTAS.escritorio, 'fila'));
+  ok(fila11 && fila11.some((x) => x.id === PED(3) && x.doc.proximaAcao === 'Ação com pouco espaço'), '11: a alteração do pedido ficou na fila', fila11 && fila11.map((x) => x.id));
+  ok((await leLocal(U.page, kPdf)) === null, '11: o PDF da fila saiu para dar lugar à alteração do pedido');
+  ok(!!(await leLocal(U.page, kCopia)), '11: a cópia para usar sem rede ficou');
+  await U.page.evaluate(() => localStorage.removeItem('enchimento'));
+  await U.ctx.setOffline(false);
+
   await espera(200);
-  for (const [nomeC, cx] of [['escritório', E.ctx], ['técnico', T.ctx], ['sem rede', O.ctx]]) ok(cx.erros.length === 0, `sem erros de JavaScript (${nomeC})`, cx.erros);
+  for (const [nomeC, cx] of [['escritório', E.ctx], ['técnico', T.ctx], ['sem rede', O.ctx], ['assinado', Q.ctx], ['fila', R.ctx]]) ok(cx.erros.length === 0, `sem erros de JavaScript (${nomeC})`, cx.erros);
   ok(E.ctx.consola.every((m) => /status of (400|403|404|413|415)/.test(m)), 'na consola só as recusas esperadas', E.ctx.consola);
   await fim();
 } catch (e) { await rebentou(e); }

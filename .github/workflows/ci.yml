@@ -74,6 +74,9 @@ jobs:
           npm init -y > /dev/null
           npm i --no-save playwright
           npx playwright install --with-deps chromium
+      # O poppler (pdftotext, pdfinfo): a suite registo-relatorio confirma que um leitor de PDF a sério abre o PDF do relatório.
+      - name: Install poppler
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
       # O Postgres 16 já vem na imagem do ubuntu-latest (desligado); o correr.sh cria um cluster temporário, liga-o,
       # corre as suites e desliga-o.
       - name: Run the register browser suites
