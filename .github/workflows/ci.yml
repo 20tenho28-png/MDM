@@ -46,3 +46,25 @@ jobs:
         run: python3 website/build.py --check
       - name: Publish the new visual (site/) and check forms and links
         run: python3 website/publica.py
+
+  registo-browser:
+    name: Registo (testes de browser, Postgres local)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # O Playwright fica fora do package.json: instala-se só neste trabalho, numa pasta à parte.
+      - name: Install Playwright and Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y > /dev/null
+          npm i --no-save playwright
+          npx playwright install --with-deps chromium
+      # O Postgres 16 já vem na imagem do ubuntu-latest (desligado); o correr.sh cria um cluster temporário, liga-o,
+      # corre as suites e desliga-o.
+      - name: Run the register browser suites
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+        run: website/tests/registo/correr.sh

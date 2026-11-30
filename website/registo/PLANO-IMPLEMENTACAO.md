@@ -1,0 +1,93 @@
+# Plano de implementação do registo (90 dias), para pessoas e para agentes
+
+Este ficheiro é a lista de tarefas de código do plano de 90 dias e o estado de cada uma. Uma sessão nova (uma pessoa ou um agente) lê primeiro o `LEIA-ME.md`, depois este ficheiro e depois o `AGENTES.md`, que diz passo a passo como se escolhe, entrega, revê e propõe uma tarefa. As regras abaixo são o resumo; no pormenor manda o `AGENTES.md`. O `PLANO-MELHORIAS.md` continua a ser o mapa geral dos módulos; este é o que se faz agora e por que ordem.
+
+Não entram aqui dados de clientes, preços nem credenciais. Este ficheiro não é publicado no site (`publica.py`, `NAO_PUBLICAR`).
+
+## Decisões do dono (29/11/2026)
+
+- A faturação e todos os documentos com preços saem de um programa certificado ligado por API. O registo não emite documentos fiscais.
+- Nenhuma alteração entra em produção sem o OK do dono. O agente deixa o pedido de alteração pronto, com os testes a passar e revisto; quem junta ao ramo principal é o dono.
+- Os agentes trabalham três noites por semana, mais um planeamento semanal.
+- As tarefas agendadas só se ligam depois de a tarefa 0.1 estar feita. Sem testes de browser, nenhuma alteração automática é segura.
+- Logo que a 0.1 esteja feita e revista, ligam-se as tarefas agendadas com troca automática de nível: cada tarefa corre no nível mais barato que a consegue fazer e só sobe pela regra 2.
+- O aspeto e o uso seguem o monday.com e o Odoo: limpo, simples, fácil para quem não é técnico.
+- 30/11/2026: o iPad antigo (iOS 12) deixa de ser suportado. O alvo são os browsers atuais em iPad e computador.
+- 30/11/2026: o dono tem pouco tempo para perguntas. As sessões decidem sozinhas o que se pode desfazer e dizem-no; perguntam só o que não se pode (secção 9 do `AGENTES.md`). As notificações mantêm-se.
+- 30/11/2026: as sessões usam o conjunto completo de skills do Superpowers que está em `.claude/skills/`, da forma que a secção 14 do `AGENTES.md` diz.
+- Primeiro usa-se o registo, depois constrói-se mais. Nada fora desta lista durante os 90 dias.
+
+## Níveis
+
+| Nível | Papel | Faz |
+| --- | --- | --- |
+| 3 | Planeia | Uma vez por semana: revê este ficheiro, reordena pelo que ficou feito ou bloqueado, escreve o relatório para o dono |
+| 2 | Distribui e revê | Parte a tarefa em passos com critério de aceitação, escolhe o nível que executa, revê cada alteração antes de a propor ao dono |
+| 1 | Executa | Tarefas médias: código e testes num ramo próprio |
+| 0 | Executa | Tarefas simples: textos, configuração, correções pequenas |
+
+Que modelo ocupa cada nível decide-se nas tarefas agendadas, não aqui.
+
+## Regras
+
+1. Cada tarefa começa no nível mais baixo que a consegue fazer (coluna «Nível inicial»).
+2. Se o critério de aceitação falhar duas vezes, a tarefa sobe um nível e a razão fica escrita na linha da tarefa.
+3. Quem revê está sempre um nível acima de quem executou.
+4. Se falhar no nível 3, a tarefa fica «Bloqueada» com a razão e passa para a lista do dono. Não se tenta outra vez sozinha.
+5. Uma tarefa de cada vez por sessão. Um ramo e um pedido de alteração por tarefa, em rascunho.
+6. Antes de propor: `python3 website/build.py --check`, `python3 website/publica.py` e os testes de browser do registo, todos a passar.
+7. Ao acabar, a sessão muda o estado da tarefa neste ficheiro, no mesmo pedido de alteração.
+8. Interface: um ecrã por função e uma ação principal por linha; listas e quadros ao estilo do monday.com e do Odoo, com muito espaço, poucas cores e texto curto; o que é secundário fica em «⋯» ou em «Mais». Reutilizam-se os componentes que o registo já tem (Tabela, Quadro, cartões) antes de criar outros. Qualquer ecrã novo ou mudado leva capturas de antes e depois no pedido de alteração, em computador e em iPad.
+
+## O que nunca é automático
+
+- Alterações à base de dados real (SQL no projeto Supabase): cada uma pede a aprovação do dono.
+- Credenciais do programa de faturação e logins da equipa: nunca no código, nos testes nem neste repositório.
+- Documentos fiscais reais: os testes fazem-se com respostas simuladas ou numa empresa de teste.
+- Mensagens a clientes: o sistema só prepara rascunhos.
+- Apagar dados.
+- Juntar ao ramo principal.
+
+## Tarefas
+
+Estados: Por fazer, Em curso, Em revisão, Feita, Bloqueada (com a razão).
+
+| N.º | Tarefa | Nível inicial | Critério de aceitação | Precisa do dono | Estado |
+| --- | --- | --- | --- | --- | --- |
+| 0.1 | Repor os testes de browser do registo no repositório, com dados inventados | 2 | Um só comando corre tudo; correm no CI; apanham um erro posto de propósito | Não | Em revisão: 6 suites a passar, à espera do OK do dono |
+| 0.2 | Cópia semanal da base de dados para a Drive | 1 | Um ficheiro novo por semana e uma reposição testada | Plano pago da base de dados | Por fazer |
+| 0.3 | Retirar o suporte ao iPad antigo: tirar do `build.py --check` as proibições do iOS 12, tirar o bloco SEM-GAP e o teste que o ativa, atualizar o `LEIA-ME.md` | 1 | Os testes de browser passam; a página fica igual em Safari e Chrome atuais (capturas de antes e depois) | Não | Por fazer |
+| 1.1 | Logins e papéis do escritório e dos técnicos | 0 | Cada pessoa entra e vê o seu ecrã | Nomes e emails | Bloqueada: faltam os nomes e os emails |
+| 1.2 | Importar do Excel as folhas de obra abertas, os orçamentos por decidir e os PAT em curso | 1 | As contagens do registo batem com as do Excel | Rever a lista antes de importar | Por fazer |
+| 1.3 | Relatório semanal de controlo: números emitidos no Excel contra pedidos do registo | 1 | Sai todas as semanas a percentagem de pedidos novos que estão no registo com dono, próxima ação e data | Não | Por fazer |
+| 1.4 | Teste da API do programa de faturação: cliente, orçamento, fatura com adiantamento, recibo, guia de transporte | 2 | Os cinco documentos criados numa empresa de teste, ou a lista dos que a API não cria | Credenciais | Bloqueada: faltam as credenciais |
+| 2.1 | Ligação ao programa de faturação num servidor (função), com renovação do acesso e tratamento de erros | 2 | Testes com respostas simuladas; nenhuma credencial no código | Não | Por fazer |
+| 2.2 | Botão «Faturar» a partir da folha de obra | 1 | Folha concluída gera a fatura sem reescrever; sem rede fica em «Por faturar» | Não | Por fazer |
+| 2.3 | Folha de obra: orçamento e PAT escolhidos de lista, estado em lista fechada, data de execução, n.º da fatura | 1 | Não se grava uma folha com um orçamento que não existe | Não | Por fazer |
+| 2.4 | Campos de gases fluorados no relatório de intervenção e no equipamento | 1 | O relatório não fecha sem gás e carga quando houve intervenção no circuito | Confirmar os campos | Por fazer |
+| 2.5 | Guardar o PDF do relatório e preparar o envio ao cliente | 1 | O PDF abre a partir do pedido; o envio fica em rascunho | Não | Por fazer |
+| 3.1 | Técnicos, faltas e férias na agenda | 1 | A sugestão de horas não marca em dias de ausência | Horários e ausências | Por fazer |
+| 3.2 | Lista de contratos e visitas do ano geradas | 2 | Cada contrato tem as visitas do ano na agenda | Autorizar a leitura dos contratos | Por fazer |
+| 3.3 | Ficha de equipamento criada a partir do relatório | 1 | Um toque cria a ficha com marca, modelo, série e gás | Não | Por fazer |
+| 3.4 | Valores por receber por idade e lembretes em rascunho | 1 | Os totais batem com o programa de faturação | Não | Por fazer |
+
+As tarefas 2.x só começam depois da 1.4, e as 3.x depois das 2.x, salvo decisão do dono.
+
+## O que fica com o dono e com o escritório
+
+- Usar o registo todos os dias e fazer a reunião da manhã a partir dele.
+- Fechar ou confirmar os pedidos antigos por confirmar.
+- Pedir ao contabilista as credenciais do programa de faturação e fechar os pontos fiscais em aberto.
+- Aprovar cada alteração à base de dados real e juntar os pedidos de alteração.
+- Testar nos iPads verdadeiros, o antigo e o novo.
+- Ler o relatório semanal e decidir o que está bloqueado.
+
+## Um número por fase
+
+| Fase | Número de sucesso |
+| --- | --- |
+| 1. Um só sítio para os pedidos | 90 % dos pedidos novos da semana estão no registo com dono, próxima ação e data |
+| 2. Do trabalho feito à fatura | Zero trabalhos concluídos há mais de 5 dias úteis sem fatura |
+| 3. Agenda e contratos | 100 % das visitas de contrato devidas no mês estão marcadas ou feitas |
+
+Não se começa a fase seguinte sem o número da anterior cumprido.
