@@ -181,7 +181,7 @@ try {
     return envios.length > antes ? envios.at(-1) : null;
   };
   page = await nova('/index.html', 412);
-  await page.click('.mobile-actions > button');
+  await page.evaluate(() => document.querySelector('.hero-actions [data-quote]').click());
   await page.waitForSelector('#short-dialog[open]');
   ok(!(await page.locator('#quote-dialog').evaluate((d) => d.open)) && /Ligamos-lhe nós/.test(await page.textContent('#short-title')) && await page.locator('#short-call').isHidden()
     && await page.locator('#short-form input[type=checkbox]').count() === 0, '8: «Pedir orçamento» abre a folha «Ligamos-lhe nós.» (não os 4 passos), sem caixa de autorização');
@@ -219,13 +219,53 @@ try {
   ok(e && e.campos['form-name'] === 'orcamento-comercial' && e.campos.triagem === '[P1 · Bomba de calor]' && e.campos.servico === 'Instalação: Bombas de calor', '8: numa página de serviço o pedido leva o serviço', e && e.campos);
   await page.context().close();
   page = await nova('/en/index.html', 412);
-  await page.click('.mobile-actions > button');
+  await page.evaluate(() => document.querySelector('.hero-actions [data-quote]').click());
   await page.waitForSelector('#short-dialog[open]');
   await page.click('[data-need="Manutenção"]');
   await page.fill('input[name="short-name"]', 'John Smith');
   await page.fill('input[name="short-phone"]', '+44 7911 123456');
   e = await curto(page);
   ok(e && e.campos.triagem === '[P2 · Manutenção preventiva]' && e.campos.mensagem.includes('Língua do site: inglês') && /Request received/.test(await page.textContent('#short-done')), '8: em inglês envia o mesmo, em português para a equipa', e && e.campos);
+  await page.context().close();
+  // 9. pedido rápido na página inicial: só o telefone, no topo e na barra fixa; avaliações Google
+  const rapido = async (pg, sel) => {
+    const antes = envios.length;
+    await pg.click(sel + ' button[type=submit]');
+    await pg.waitForFunction((s) => document.querySelector(s + ' .quick-status').textContent.trim() !== '' && !document.querySelector(s + ' button[type=submit]').disabled, sel, { timeout: 8000 });
+    return envios.length > antes ? envios.at(-1) : null;
+  };
+  page = await nova('/index.html', 412);
+  const topo = await page.locator('.hero .quick-call').boundingBox();
+  ok(topo && topo.y + topo.height <= 693, '9: o pedido rápido cabe no primeiro ecrã do telemóvel (693 px)', topo);
+  ok(await page.locator('.hero .g-badge').isVisible() && /4,3/.test(await page.textContent('.hero .g-badge')) && await page.locator('.mobile-actions').isHidden(), '9: selo Google 4,3 no topo; a barra antiga não aparece na página inicial');
+  await page.fill('#quick-phone', '9123');
+  e = await rapido(page, '.hero .quick-call');
+  ok(!e && /9 dígitos/.test(await page.textContent('.hero .quick-status')), '9: telefone curto não envia e diz porquê', e);
+  await page.fill('#quick-phone', '912 345 678');
+  falhar = true;
+  e = await rapido(page, '.hero .quick-call');
+  ok(e && /Não foi possível enviar/.test(await page.textContent('.hero .quick-status')), '9: um envio que falha mostra o aviso', e);
+  falhar = false;
+  const e9 = await rapido(page, '.hero .quick-call');
+  ok(e9 && e9.campos['form-name'] === 'orcamento-comercial' && CAMPOS.every((c) => c in e9.campos) && Object.keys(e9.campos).every((c) => CAMPOS.includes(c))
+    && e9.campos.telefone === '912 345 678' && e9.campos.nome === '' && e9.campos.triagem === '[P5 · Avaliação técnica]' && e9.campos['bot-field'] === ''
+    && e.campos.subject === e9.campos.subject && /ligar 912 345 678/.test(e9.campos.subject), '9: vai para «orcamento-comercial» com os campos de sempre e a mesma referência ao reenviar', e9 && e9.campos);
+  ok(/Recebido\. Ligamos-lhe no dia útil seguinte\. Referência \d{6}-\d{4}-[0-9A-F]{4}\./.test(await page.textContent('.hero .quick-status')) && await page.locator('.hero .quick-row').isHidden(), '9: confirmação com a referência no lugar do campo');
+  await page.context().close();
+  page = await nova('/index.html', 412);
+  ok(!(await page.evaluate(() => document.body.classList.contains('quick-bar-on'))), '9: a barra fixa fica escondida enquanto o pedido do topo se vê');
+  await page.evaluate(() => document.getElementById('avaliacoes').scrollIntoView());
+  await page.waitForFunction(() => document.body.classList.contains('quick-bar-on'), null, { timeout: 4000 }).catch(() => {});
+  await page.waitForTimeout(400);
+  ok(await page.locator('.quick-bar').isVisible() && await page.getAttribute('.quick-bar .quick-tel', 'href') === 'tel:+351218935050', '9: ao descer aparece a barra com o telefone e o botão de ligar');
+  await page.fill('#quick-phone-bar', '218 935 050');
+  e = await rapido(page, '.quick-bar .quick-call');
+  ok(e && e.campos.telefone === '218 935 050' && e.campos['form-name'] === 'orcamento-comercial', '9: a barra fixa envia o mesmo pedido', e && e.campos);
+  await page.context().close();
+  page = await nova('/en/index.html', 412);
+  await page.fill('#quick-phone', '+44 7911 123456');
+  e = await rapido(page, '.hero .quick-call');
+  ok(e && e.campos.mensagem.includes('Língua do site: inglês') && /We will call you on the next working day/.test(await page.textContent('.hero .quick-status')) && /4\.3/.test(await page.textContent('.hero .g-badge')), '9: em inglês envia o mesmo, em português para a equipa', e && e.campos);
   await page.context().close();
 } finally {
   await browser.close();
