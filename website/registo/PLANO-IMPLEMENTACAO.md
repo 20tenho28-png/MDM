@@ -1,6 +1,6 @@
 # Plano de implementação do registo (90 dias), para pessoas e para agentes
 
-Este ficheiro é a lista de tarefas de código do plano de 90 dias e o estado de cada uma. Uma sessão nova (uma pessoa ou um agente) lê primeiro o `LEIA-ME.md`, depois este ficheiro, pega na primeira tarefa «Por fazer» que não esteja bloqueada e segue as regras abaixo. O `PLANO-MELHORIAS.md` continua a ser o mapa geral dos módulos; este é o que se faz agora e por que ordem.
+Este ficheiro é a lista de tarefas de código do plano de 90 dias e o estado de cada uma. Uma sessão nova (uma pessoa ou um agente) lê primeiro o `LEIA-ME.md`, depois este ficheiro e depois o `AGENTES.md`, que diz passo a passo como se escolhe, entrega, revê e propõe uma tarefa. As regras abaixo são o resumo; no pormenor manda o `AGENTES.md`. O `PLANO-MELHORIAS.md` continua a ser o mapa geral dos módulos; este é o que se faz agora e por que ordem.
 
 Não entram aqui dados de clientes, preços nem credenciais. Este ficheiro não é publicado no site (`publica.py`, `NAO_PUBLICAR`).
 
