@@ -302,6 +302,22 @@ tr.imp-l.ja td{color:var(--ink-2)}
 .imp-tag.rep{color:var(--warn)}
 .imp-pe,.imp-conf{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 14px;border-top:1px solid var(--line);background:var(--sunk)}
 .imp-conf{flex-direction:column;align-items:stretch}.imp-conf p{margin:0;font-size:14px}
+.ctl{border-top:1px solid var(--line);padding:18px 14px 6px;display:flex;flex-direction:column;gap:14px}
+.ctl-topo{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.ctl-topo h3{margin:0;font-size:15px}
+.ctl-nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ctl-sem{font-size:14px;color:var(--ink-2);min-width:18ch;text-align:center}
+.ctl-grande{display:flex;flex-direction:column;gap:2px}
+.ctl-num{font-size:34px;font-weight:600;line-height:1.1;color:var(--warn);font-variant-numeric:tabular-nums}
+.ctl-num.ok{color:var(--good)}
+.ctl-tipos{display:flex;flex-direction:column;max-width:420px}
+.ctl-tipo{display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.ctl-tipo span:last-child{font-variant-numeric:tabular-nums;color:var(--ink-2)}
+.ctl-lista{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.ctl-lista td.ref{white-space:nowrap}
+.ctl-ck{width:20px;height:20px;accent-color:var(--accent);vertical-align:middle}
+.ctl-ac{white-space:nowrap}
+.ctl-pe{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding-bottom:8px}
 html.tecnico #impSec{display:none!important}
 .mes-chip{font-family:var(--font-mono);font-size:12.5px;border:1px solid var(--line);border-radius:999px;padding:3px 10px;display:inline-flex;gap:6px;align-items:center}
 .mes-chip.falta{border-style:dashed;color:var(--warn)}
@@ -3740,13 +3756,14 @@ if (!Element.prototype.replaceChildren) {
   // ----- Estado do bloco -----
   const imp = {por: {}, desm: new Set(), msg: '', confirma: false, aCorrer: null};
   // Os números que o registo já tem, por tipo: «orc» (num e orçamento do registo), «fo» (folha e folhaExcel), «pat».
+  // Cada tipo é um Map de «número/ano» para os pedidos que o têm (o controlo da semana precisa deles; a importação só usa has).
   function impNoRegisto() {
-    const s = {orc: new Set(), fo: new Set(), pat: new Set()};
-    const junta = (c, x, re, inv) => { const m = re.exec(x || ''); if (m) s[c].add(`${Number(m[1])}/${m[2]}`); };
+    const s = {orc: new Map(), fo: new Map(), pat: new Map()};
+    const junta = (c, x, re, r) => { const m = re.exec(x || ''); if (!m) return; const k = `${Number(m[1])}/${m[2]}`, l = s[c].get(k) || []; if (l.indexOf(r) < 0) l.push(r); s[c].set(k, l); };
     rows.forEach(r => {
-      junta('orc', r.num, /^ORC(\d+)_(\d{4})$/); junta('orc', r.orcamento && r.orcamento.num, /^ORC(\d+)_(\d{4})$/);
-      junta('fo', r.folha && r.folha.num, /^(\d+)\s*\/\s*(\d{4})$/); junta('fo', r.folhaExcel, /^(\d+)\s*\/\s*(\d{4})$/);
-      junta('pat', r.pat, /(\d+)\s*\/\s*(\d{4})/);
+      junta('orc', r.num, /^ORC(\d+)_(\d{4})$/, r); junta('orc', r.orcamento && r.orcamento.num, /^ORC(\d+)_(\d{4})$/, r);
+      junta('fo', r.folha && r.folha.num, /^(\d+)\s*\/\s*(\d{4})$/, r); junta('fo', r.folhaExcel, /^(\d+)\s*\/\s*(\d{4})$/, r);
+      junta('pat', r.pat, /(\d+)\s*\/\s*(\d{4})/, r);
     });
     return s;
   }
@@ -3817,11 +3834,122 @@ if (!Element.prototype.replaceChildren) {
     renderImportar(); toast(imp.msg);
   }
 
+  // A escolha das linhas é uma só (imp.desm): as caixas da lista da importação e as do controlo da semana acompanham-na.
+  function impSincroniza() {
+    document.querySelectorAll('#impBody input[data-uid]').forEach(c => { c.checked = !imp.desm.has(c.dataset.uid); });
+    impAtualizaBotao();
+  }
   function impAtualizaBotao() {
     const b = F('impBtn'); if (!b) return;
     const n = impMarcados(impClassifica());
     b.textContent = `Importar ${n} ${n === 1 ? 'pedido' : 'pedidos'}`; b.disabled = !n || !!imp.aCorrer;
   }
+  /* ---------- Controlo da semana ----------
+     A medida da fase 1: dos números emitidos no Excel numa semana, quantos estão no registo com dono, próxima ação e data.
+     Só lê o que já está carregado (os Excel e o registo) e, em «Guardar a semana», escreve uma linha em config; nunca
+     escreve em pedidos. As regras estão todas em CTL, para se mudarem num sítio. */
+  const CTL = {
+    chave: 'controlo_semanal',                                       // a linha de config com o histórico
+    alvo: 90,                                                        // a partir daqui (em %) o número fica verde
+    fechados: ['resolvido', 'faturado', 'perdido'],                  // um pedido fechado não precisa de próxima ação
+    campos: [['dono', 'dono'], ['proximaAcao', 'próxima ação'], ['dataProximaAcao', 'data da próxima ação']], // o que tem de estar preenchido
+    nomes: {orc: 'Orçamentos', fo: 'Folhas de obra', pat: 'PAT'},
+    guardadas: 26,                                                   // semanas que ficam no histórico
+    mostradas: 8,                                                    // semanas que se mostram debaixo do número
+    fuso: 'Europe/Lisbon',                                           // a semana vai de segunda a domingo, hora de Lisboa
+  };
+  const MESES_CTL = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  let cfgControlo = null, cfgControloV = 0;
+  const ctl = {semana: null, msg: '', aGuardar: false}; // semana: segunda-feira (AAAA-MM-DD) escolhida, ou null para a última completa
+  const ctlHoje = () => new Intl.DateTimeFormat('en-CA', {timeZone: CTL.fuso, year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date());
+  const ctlSegunda = s => { const [y, m, d] = s.split('-').map(Number); return addDays(s, -((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7)); };
+  const ctlSemanaAtual = () => ctlSegunda(ctlHoje());
+  const ctlSemana = () => ctl.semana || addDays(ctlSemanaAtual(), -7);
+  function ctlRotulo(seg) {
+    const [y1, m1, d1] = seg.split('-').map(Number), [y2, m2, d2] = addDays(seg, 6).split('-').map(Number);
+    if (y1 !== y2) return `${d1} de ${MESES_CTL[m1 - 1]} de ${y1} a ${d2} de ${MESES_CTL[m2 - 1]} de ${y2}`;
+    return m1 === m2 ? `${d1} a ${d2} de ${MESES_CTL[m1 - 1]} de ${y1}` : `${d1} de ${MESES_CTL[m1 - 1]} a ${d2} de ${MESES_CTL[m2 - 1]} de ${y1}`;
+  }
+  const ctlFalta = r => CTL.fechados.indexOf(r.estado) >= 0 ? [] : CTL.campos.filter(c => !String(r[c[0]] == null ? '' : r[c[0]]).trim()).map(c => c[1]);
+  const ctlPct = (c, e) => e ? Math.round(100 * c / e) : null;
+  const ctlTxt = (c, e) => e ? `${c} de ${e} · ${ctlPct(c, e)} %` : '0 de 0';
+  // As contas de uma semana: por tipo [completos, emitidos], as linhas que faltam e as linhas do Excel sem data.
+  function ctlCalcula(seg) {
+    const reg = impNoRegisto(), dom = addDays(seg, 6), por = {orc: [0, 0], fo: [0, 0], pat: [0, 0]}, falta = [];
+    let semData = 0;
+    IMP_ORDEM.filter(t => imp.por[t]).forEach(t => imp.por[t].linhas.forEach(l => {
+      if (!l.dataPedido) { semData++; return; }
+      if (l.dataPedido < seg || l.dataPedido > dom) return;
+      por[t][1]++;
+      const achados = (reg[t].get(l.chave) || []).map(r => ({r, falta: ctlFalta(r)})).sort((a, b) => a.falta.length - b.falta.length);
+      if (achados.length && !achados[0].falta.length) { por[t][0]++; return; }
+      falta.push(achados.length ? {l, tipo: t, sit: 'incompleto', falta: achados[0].falta, pedido: achados[0].r.id} : {l, tipo: t, sit: 'fora', emCurso: !!impEstado(t, l.estadoN)});
+    }));
+    const total = [0, 0]; IMP_ORDEM.forEach(t => { total[0] += por[t][0]; total[1] += por[t][1]; });
+    return {por, total, falta, semData};
+  }
+  function ctlEntrada(seg, c) { return {semana: seg, orc: c.por.orc.slice(), fo: c.por.fo.slice(), pat: c.por.pat.slice(), total: c.total.slice(), em: new Date().toISOString(), por: eu ? eu.email : null}; }
+  // Guarda a semana na lista de config (as últimas CTL.guardadas, uma por semana), só se a versão ainda for a que se leu.
+  async function ctlGuardar() {
+    if (ctl.aGuardar || !sb || !canWrite) return;
+    if (semRede()) { ctl.msg = 'Sem rede: só se guarda com rede.'; renderImportar(); toast(ctl.msg); return; }
+    const seg = ctlSemana(), entrada = ctlEntrada(seg, ctlCalcula(seg));
+    ctl.aGuardar = true; ctl.msg = '';
+    try {
+      for (let tent = 0; tent < 3; tent++) {
+        const r1 = await sb.from('config').select('valor,versao').eq('chave', CTL.chave).maybeSingle();
+        if (r1.error) throw r1.error;
+        const atual = r1.data, lista = atual && Array.isArray(atual.valor) ? atual.valor : [];
+        const nova = lista.filter(x => x && x.semana !== seg).concat([entrada]).sort((a, b) => String(a.semana).localeCompare(String(b.semana))).slice(-CTL.guardadas);
+        const r2 = atual
+          ? await sb.from('config').update({valor: nova, versao: atual.versao + 1, atualizado_por: eu.email}).eq('chave', CTL.chave).eq('versao', atual.versao).select('versao')
+          : await sb.from('config').insert({chave: CTL.chave, valor: nova, atualizado_por: eu.email}).select('versao');
+        if (r2.error) { if (!atual && /duplicate|unique|23505/i.test(r2.error.message || '')) continue; throw r2.error; }
+        if (!r2.data || !r2.data.length) continue;
+        cfgControlo = nova; cfgControloV = r2.data[0].versao; ctl.msg = 'Semana guardada.'; ctl.aGuardar = false; renderImportar(); toast(ctl.msg); return;
+      }
+      ctl.msg = 'Outra pessoa guardou ao mesmo tempo. Tenta outra vez.'; carregar();
+    } catch (e) { ctl.msg = msgErro(e, 'Sem rede: só se guarda com rede.', 'Não foi possível guardar a semana.'); }
+    ctl.aGuardar = false; renderImportar(); toast(ctl.msg);
+  }
+  function ctlBloco() {
+    const seg = ctlSemana(), atual = seg === ctlSemanaAtual(), c = ctlCalcula(seg), pct = ctlPct(c.total[0], c.total[1]);
+    const todos = IMP_ORDEM.every(t => imp.por[t]);
+    const hist = (cfgControlo || []).slice(-CTL.mostradas).map(x => `${ddmm(x.semana)}: ${ctlPct(x.total[0], x.total[1]) == null ? 'sem números' : ctlPct(x.total[0], x.total[1]) + ' %'}`);
+    const linha = x => {
+      const l = x.l, t = IMP_TIPOS[x.tipo];
+      return h('tr',{class:'ctl-l', 'data-tipo': x.tipo, 'data-num': l.numero, 'data-sit': x.sit},
+        h('td',{class:'ref'}, l.numero, h('div',{class:'sub'}, CTL.nomes[x.tipo])),
+        h('td',null, l.cliente || h('span',{class:'sub'}, '(sem cliente)')),
+        h('td',null, x.sit === 'fora' ? 'Fora do registo' : 'Falta: ' + x.falta.join(', ')),
+        h('td',{class:'ctl-ac'}, x.sit === 'incompleto' ? h('a',{class:'ctl-abrir', href:'#p/' + x.pedido}, 'Abrir o pedido')
+          : x.emCurso ? h('label',{class:'check'}, h('input',{type:'checkbox', class:'ctl-ck', 'data-uid': l.uid, checked: imp.desm.has(l.uid) ? null : true, disabled: imp.aCorrer || !canWrite ? true : null,
+              'aria-label':`Escolher ${t.singular} ${l.numero} para importar`, onchange: ev => { if (ev.target.checked) imp.desm.delete(l.uid); else imp.desm.add(l.uid); impSincroniza(); }}), ' Importar')
+          : h('span',{class:'sub'}, 'fechado no Excel')));
+    };
+    return h('div',{class:'ctl', id:'ctl'},
+      h('div',{class:'ctl-topo'}, h('h3',null, 'Controlo da semana'),
+        h('div',{class:'ctl-nav'},
+          h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'ctlAnt', onclick:() => { ctl.semana = addDays(seg, -7); ctl.msg = ''; renderImportar(); }}, '‹ semana anterior'),
+          h('span',{class:'ctl-sem', id:'ctlSemana'}, ctlRotulo(seg) + (atual ? ' (em curso)' : '')),
+          h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'ctlSeg', disabled: atual ? true : null, onclick:() => { const n = addDays(seg, 7); ctl.semana = n >= ctlSemanaAtual() ? ctlSemanaAtual() : n; ctl.msg = ''; renderImportar(); }}, 'semana seguinte ›'))),
+      h('div',{class:'ctl-grande'},
+        h('div',{class:'ctl-num' + (pct != null && pct >= CTL.alvo ? ' ok' : ''), id:'ctl-total'}, ctlTxt(c.total[0], c.total[1])),
+        h('div',{class:'sub'}, `dos números emitidos no Excel nesta semana estão no registo, com dono, próxima ação e data (objetivo: ${CTL.alvo} %)`)),
+      h('div',{class:'ctl-tipos'}, IMP_ORDEM.filter(t => imp.por[t]).map(t => h('div',{class:'ctl-tipo', id:'ctl-' + t}, h('span',null, CTL.nomes[t]), h('span',null, ctlTxt(c.por[t][0], c.por[t][1]))))),
+      c.semData ? h('p',{class:'hint', id:'ctl-sem-data'}, `${c.semData} ${c.semData === 1 ? 'linha sem data' : 'linhas sem data'} (não entram na conta).`) : null,
+      c.falta.length
+        ? h('div',null, h('p',{class:'hint'}, `O que falta corrigir: ${c.falta.length}`),
+          h('div',{class:'ctl-lista tw'}, h('table',null,
+            h('thead',null, h('tr',null, h('th',null, 'Número'), h('th',null, 'Cliente'), h('th',null, 'O que falta'), h('th',null, ''))),
+            h('tbody',null, c.falta.map(linha)))))
+        : h('p',{class:'hint'}, c.total[1] ? 'Nada em falta nesta semana.' : 'Sem números emitidos nesta semana.'),
+      h('div',{class:'ctl-pe'},
+        h('span',{class:'hint', id:'ctlHist'}, hist.length ? 'Semanas guardadas: ' + hist.join(' · ') : 'Ainda não há semanas guardadas.'),
+        canWrite ? h('button',{class:'btn btn-sm', type:'button', id:'ctlGuardar', disabled: todos && !ctl.aGuardar ? null : true, title: todos ? '' : 'Carrega os três ficheiros para guardar a semana', onclick:ctlGuardar}, 'Guardar a semana') : null),
+      h('p',{class:'hint', id:'ctlMsg', role:'status'}, ctl.msg || (todos ? '' : 'Para guardar a semana, carrega os três ficheiros (orçamentos, folhas de obra e PAT).')));
+  }
+
   function renderImportar() {
     const sec = F('impSec'), box = F('impBody'); if (!sec || !box) return;
     const pode = !!eu && !souTecnico() && status === 'ok';
@@ -3845,7 +3973,7 @@ if (!Element.prototype.replaceChildren) {
             const ja = x.sit === 'ja', est = (ESTADOS[x.estado] || ESTADOS.novo).l;
             return h('tr',{class:'imp-l' + (ja ? ' ja' : ''), 'data-tipo': g.tipo},
               h('td',{class:'imp-c'}, ja ? null : h('input',{type:'checkbox', class:'imp-ck', checked: imp.desm.has(x.l.uid) ? null : true, disabled: imp.aCorrer ? true : null, 'aria-label':`Importar ${t.singular} ${x.l.numero}`,
-                onchange: ev => { if (ev.target.checked) imp.desm.delete(x.l.uid); else imp.desm.add(x.l.uid); impAtualizaBotao(); }})),
+                'data-uid': x.l.uid, onchange: ev => { if (ev.target.checked) imp.desm.delete(x.l.uid); else imp.desm.add(x.l.uid); impSincroniza(); }})),
               h('td',{class:'ref'}, x.l.numero),
               h('td',null, x.l.cliente || h('span',{class:'sub'}, '(sem cliente)'), x.l.servico ? h('div',{class:'sub imp-serv'}, x.l.servico) : null),
               h('td',null, (x.l.estadoTxt || '(em branco)') + ' → ' + est,
@@ -3862,7 +3990,7 @@ if (!Element.prototype.replaceChildren) {
       : h('div',{class:'imp-pe'}, h('span',{class:'hint', id:'impProgresso'}, imp.aCorrer ? `A importar ${imp.aCorrer.feitos} de ${imp.aCorrer.total}…` : 'Nada se grava antes de confirmares.'),
         h('button',{class:'btn', type:'button', id:'impBtn', disabled: !n || imp.aCorrer ? true : null, onclick:() => { if (impMarcados(impClassifica())) { imp.confirma = true; renderImportar(); } }}, `Importar ${n} ${n === 1 ? 'pedido' : 'pedidos'}`));
     fill(box, h('div',{class:'imp-topo'}, canWrite ? [input, drop] : h('p',{class:'hint'}, 'Só quem pode gravar importa pedidos.'), h('p',{class:'hint imp-msg', id:'impMsg', role:'status'}, imp.msg)),
-      grupos.map(bloco), rodape);
+      grupos.length ? ctlBloco() : null, grupos.map(bloco), rodape);
     box.querySelectorAll('.imp-lista').forEach(x => { if (guardado[x.dataset.tipo]) x.scrollTop = guardado[x.dataset.tipo]; });
   }
 
@@ -10297,7 +10425,7 @@ if (!Element.prototype.replaceChildren) {
       const desdeE = typeof res.e0 === 'number' ? Math.min(e0, res.e0) : e0;
       const locais = new Map(rows.map(r => [r.id, r]));
       rows = comFila(p.data.map(r => { const l = locais.get(r.id); if (l && l._escrita > desdeE && (l._versao || 0) > r.versao) return l; const x = {id: r.id, ...r.dados, _versao: r.versao}; delete x._escrita; delete x._pendente; return x; }));
-      if (!c.error) for (const x of c.data) { if (x.chave === 'prazos') { cfgPrazos = x.valor; cfgPrazosVersao = x.versao; } if (x.chave === 'clientes') cfgClientes = x.valor || {}; if (x.chave === 'tarifas') cfgTarifas = x.valor || null; if (x.chave === 'ri') cfgRi = x.valor || null; if (x.chave === 'seguimentos') { cfgSeg = x.valor || null; cfgSegVersao = x.versao; } if (x.chave === 'seguimentos_motor') segMotor = x.valor || null; if (x.chave === 'agenda') cfgAgenda = x.valor || null; if (x.chave === 'colunas') TB_PED.cfg = x.valor || null; if (x.chave === 'colunas_clientes') TB_CLI.cfg = x.valor || null; if (x.chave === 'probabilidades') cfgProb = x.valor || null; if (x.chave === 'orcamento' && x.versao >= cfgOrcVersao) { cfgOrc = x.valor || null; cfgOrcVersao = x.versao; } if (x.chave === 'orcamento_numero' && x.versao >= cfgOrcNumV) { cfgOrcNum = x.valor || null; cfgOrcNumV = x.versao; } if (x.chave === 'objetivos') cfgObjetivos = x.valor || null; }
+      if (!c.error) for (const x of c.data) { if (x.chave === 'prazos') { cfgPrazos = x.valor; cfgPrazosVersao = x.versao; } if (x.chave === 'clientes') cfgClientes = x.valor || {}; if (x.chave === 'tarifas') cfgTarifas = x.valor || null; if (x.chave === 'ri') cfgRi = x.valor || null; if (x.chave === 'seguimentos') { cfgSeg = x.valor || null; cfgSegVersao = x.versao; } if (x.chave === 'seguimentos_motor') segMotor = x.valor || null; if (x.chave === 'agenda') cfgAgenda = x.valor || null; if (x.chave === 'colunas') TB_PED.cfg = x.valor || null; if (x.chave === 'colunas_clientes') TB_CLI.cfg = x.valor || null; if (x.chave === 'probabilidades') cfgProb = x.valor || null; if (x.chave === 'orcamento' && x.versao >= cfgOrcVersao) { cfgOrc = x.valor || null; cfgOrcVersao = x.versao; } if (x.chave === 'orcamento_numero' && x.versao >= cfgOrcNumV) { cfgOrcNum = x.valor || null; cfgOrcNumV = x.versao; } if (x.chave === 'objetivos') cfgObjetivos = x.valor || null; if (x.chave === CTL.chave) { cfgControlo = Array.isArray(x.valor) ? x.valor : []; cfgControloV = x.versao; } }
       if (!c.error) { const mt = c.data.find(x => x.chave === 'orcamento_motor'); cfgMotor = mt ? mt.valor || null : null; cfgMotorV = mt ? mt.versao : 0; }
       if (ft.error) { if (/relation|does not exist|schema cache/i.test(ft.error.message || '')) fatTabela = false; }
       else { fatTabela = true; const novo = {}; for (const x of ft.data) if (x.dados && x.dados.mes) novo[x.dados.mes] = x.dados; faturacao = novo; if (!faturacao[fatMes]) fatMes = ''; }
@@ -10383,7 +10511,7 @@ if (!Element.prototype.replaceChildren) {
     if (!F('folhaWrap').hidden) fecharFolha(true);
     if (!F('riWrap').hidden) fecharRI(true);
     document.documentElement.classList.remove('tecnico');
-    sessao = null; eu = null; rows = []; faturacao = {}; cfgClientes = {}; fichas = {}; pn = null; sg = null; segTabela = null; cfgSeg = null; segMotor = null; sgCorreu = false; sgEdit = null; agTabela = null; cfgAgenda = null; agTec = []; agMarc = []; agConf = {}; agPor = []; agLinks = {}; agSel = null; agAcao = null; agCfgSujo = false; cfgOrc = null; cfgOrcVersao = 0; cfgOrcNum = null; cfgOrcNumV = 0; ocEd = null; ocSujo = false; canWrite = false; status = 'loading'; ligado = false;
+    sessao = null; eu = null; rows = []; faturacao = {}; cfgClientes = {}; fichas = {}; pn = null; sg = null; segTabela = null; cfgSeg = null; segMotor = null; sgCorreu = false; sgEdit = null; agTabela = null; cfgAgenda = null; agTec = []; agMarc = []; agConf = {}; agPor = []; agLinks = {}; agSel = null; agAcao = null; agCfgSujo = false; cfgControlo = null; cfgControloV = 0; imp.por = {}; imp.desm = new Set(); ctl.semana = null; ctl.msg = ''; cfgOrc = null; cfgOrcVersao = 0; cfgOrcNum = null; cfgOrcNumV = 0; ocEd = null; ocSujo = false; canWrite = false; status = 'loading'; ligado = false;
     semRedeDe = null; copiaParcial = null; copiaLenta = false; sessaoN++;
     Object.keys(frescas).forEach(k => { frescas[k] = null; }); Object.keys(aLer).forEach(k => { aLer[k] = 0; });
     F_LOGIN(); erroLogin(''); renderOff();
