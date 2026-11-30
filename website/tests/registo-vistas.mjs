@@ -38,7 +38,12 @@ try {
     const r = stub.registo.filter((x) => x.caminho.startsWith(`/rest/v1/${v}?`));
     ok(r.length > 0 && r.every((x) => x.status === 200), `0: a página leu ${v} sem erro`, r.map((x) => [x.status, x.erro]));
   }
-  ok(stub.registo.some((x) => x.caminho === '/rest/v1/rpc/seg_correr' && x.status === 200), '0: a tarefa do dia (seg_correr) correu ao abrir');
+  // A página só corre a tarefa do dia a partir das 07:00 (hora do aparelho); antes disso não a deve chamar.
+  const correuSeg = stub.registo.some((x) => x.caminho === '/rest/v1/rpc/seg_correr' && x.status === 200);
+  const chamouSeg = stub.registo.some((x) => x.caminho === '/rest/v1/rpc/seg_correr');
+  const horaAparelho = await C.page.evaluate(() => new Date().getHours());
+  if (horaAparelho >= 7) ok(correuSeg, '0: a tarefa do dia (seg_correr) correu ao abrir');
+  else ok(!chamouSeg, '0: antes das 07:00 a página não chama a tarefa do dia (seg_correr)', horaAparelho);
 
   // Números.
   let txt = await vista(C.page, 'painel');

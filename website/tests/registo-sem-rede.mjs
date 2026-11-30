@@ -81,7 +81,10 @@ try {
   stub.cortado = true;
   stub.limpa();
   await mudarAcao(page, 'Ação com a rede fraca');
-  ok(stub.registo.some((r) => /guardar_pedido/.test(r.caminho) && r.cortado), '2: o guardar_pedido saiu e caiu por rede', stub.registo.map((r) => r.caminho));
+  // Duas ordens possíveis, as duas certas: ou o guardar_pedido sai e cai, ou uma leitura de fundo (a agenda, o recarregar)
+  // cai primeiro, a página passa a contar-se sem rede e põe a mudança na fila sem tentar. Em nenhuma chega ao stub.
+  ok(stub.registo.some((r) => r.cortado), '2: pelo menos um pedido ao Supabase caiu por rede', stub.registo.map((r) => r.caminho));
+  ok(!stub.registo.some((r) => /guardar_pedido/.test(r.caminho) && r.status === 200), '2: nenhuma gravação chegou ao stub', stub.registo.filter((r) => /guardar_pedido/.test(r.caminho)).map((r) => r.status));
   f = await fila(page);
   ok(f.length === 1 && f[0].id === PED(2) && f[0].doc.proximaAcao === 'Ação com a rede fraca', '2: a mudança ficou na fila do aparelho', f.map((x) => x.id));
   p = await pedido(PED(2));
