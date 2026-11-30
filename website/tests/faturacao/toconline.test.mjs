@@ -726,3 +726,73 @@ test('revisão 11: identificadores de documento só com letras, algarismos, híf
   const e = await erroDe(f.obterDocumento('..'));
   assert.equal(e.codigo, 'recusado');
 });
+
+/* Segunda revisão (nível 3): defeitos que as correções da primeira revisão abriram. */
+const quebrado = (status) => new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"err')); c.error(new TypeError('ligação cortada a meio do corpo')); } }), { status });
+
+test('revisão 3: 500 com o corpo cortado ao criar prende a chave; repetir não volta a enviar', async () => {
+  const r = relogio(), srv = toconlineFalso(), idem = idempotenciaEmMemoria();
+  let primeira = true;
+  const fetch = async (url, init = {}) => {
+    if (primeira && (init.method || '').toUpperCase() === 'POST' && String(url).includes('commercial_sales_documents')) { primeira = false; await srv.fetch(url, init); return quebrado(500); }
+    return srv.fetch(url, init);
+  };
+  const f = criaFaturacao(CFG, { fetch, agora: r.agora, dormir: r.dormir, tokens: tokensEmMemoria({ access_token: 'at-1', refresh_token: 'rt-inicial', expira_em: r.t + 3600_000 }), idempotencia: idem });
+  await erroDe(f.criarFatura(FATURA('fat-500-partido')));
+  assert.equal(idem.linhas.get('fat-500-partido')?.estado, 'em_curso');
+  await erroDe(f.criarFatura(FATURA('fat-500-partido')));
+  assert.equal(postsDocumento(srv), 1);
+});
+
+test('revisão 3: 4xx com o corpo cortado ao criar liberta a chave (recusa clara)', async () => {
+  const r = relogio(), srv = toconlineFalso(), idem = idempotenciaEmMemoria();
+  let primeira = true;
+  const fetch = async (url, init = {}) => {
+    if (primeira && (init.method || '').toUpperCase() === 'POST' && String(url).includes('commercial_sales_documents')) { primeira = false; return quebrado(422); }
+    return srv.fetch(url, init);
+  };
+  const f = criaFaturacao(CFG, { fetch, agora: r.agora, dormir: r.dormir, tokens: tokensEmMemoria({ access_token: 'at-1', refresh_token: 'rt-inicial', expira_em: r.t + 3600_000 }), idempotencia: idem });
+  await erroDe(f.criarFatura(FATURA('fat-422-partido')));
+  assert.equal(idem.linhas.has('fat-422-partido'), false);
+});
+
+test('revisão 3: um erro inesperado antes de criar (segredo com carácter fora do Latin-1) não prende a chave', async () => {
+  const { f, srv, idem } = monta({ tokens: tokensEmMemoria(null), cfg: { clientSecret: 'seg€' } });
+  const e = await erroDe(f.criarFatura(FATURA('fat-btoa')));
+  assert.ok(e instanceof ErroFaturacao);
+  assert.equal(e.codigo, 'credenciais');
+  assert.equal(idem.linhas.has('fat-btoa'), false);
+  assert.equal(postsDocumento(srv), 0);
+});
+
+test('revisão 3: expires_in absurdo não rebenta a gravação dos tokens', async () => {
+  const r = relogio(), srv = toconlineFalso(), t = tokensEmMemoria(null), idem = idempotenciaEmMemoria();
+  const fetch = async (url, init = {}) => (String(url).startsWith(TOKEN_URL) ? json({ access_token: 'at-9', refresh_token: 'rt-9', expires_in: 'Infinity' }) : srv.fetch(url, init));
+  const gravar = t.gravar; t.gravar = async (x) => { new Date(x.expira_em).toISOString(); return gravar(x); };
+  const f = criaFaturacao(CFG, { fetch, agora: r.agora, dormir: r.dormir, tokens: t, idempotencia: idem });
+  const res = await f.criarFatura(FATURA('fat-inf'));
+  assert.ok(res.id);
+  assert.ok(Number.isFinite(t.valor.expira_em));
+});
+
+test('revisão 3: ids que não são texto nem inteiro (true, [\"abc\"]) não contam como documento criado', async () => {
+  for (const mau of [true, ['abc']]) {
+    const r = relogio(), srv = toconlineFalso(), idem = idempotenciaEmMemoria();
+    const fetch = async (url, init = {}) => {
+      if ((init.method || '').toUpperCase() === 'POST' && String(url).includes('commercial_sales_documents')) { await srv.fetch(url, init); return json({ id: mau, document_no: 'FT X' }, 201); }
+      return srv.fetch(url, init);
+    };
+    const f = criaFaturacao(CFG, { fetch, agora: r.agora, dormir: r.dormir, tokens: tokensEmMemoria({ access_token: 'at-1', refresh_token: 'rt-inicial', expira_em: r.t + 3600_000 }), idempotencia: idem });
+    await erroDe(f.criarFatura(FATURA('fat-id-' + String(mau))));
+    assert.notEqual(idem.linhas.get('fat-id-' + String(mau))?.estado, 'feito');
+  }
+});
+
+test('revisão 3: se libertar a chave falhar, o erro original do TOConline chega a quem chamou', async () => {
+  const idem = idempotenciaEmMemoria();
+  idem.libertar = async () => { throw new Error('base de dados em baixo'); };
+  const { f, srv } = monta({ idem });
+  srv.forcar['POST /api/v1/commercial_sales_documents'] = [422];
+  const e = await erroDe(f.criarFatura(FATURA('fat-lib')));
+  assert.equal(e.codigo, 'recusado');
+});
