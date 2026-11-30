@@ -366,7 +366,8 @@ try {
   await R.page.fill('input[aria-label="Observações 2"]', 'B');
   await R.page.click('#riGuardar');
   const p7 = await ateQue(async () => { const x = await pedido(PED(5)); return x.dados.ris[0].obs[1] === 'B' ? x : null; }, 10000);
-  ok(p7 && JSON.stringify(p7.dados.ris[0].pdf) === JSON.stringify(pdfAtrasado), '7: guardar o relatório mantém o pdf gravado no pedido (não compara relógios)', p7 && p7.dados.ris[0].pdf);
+  const igualPdf = (a, b) => !!a && !!b && ['caminho', 'de', 'em', 'por'].every((k) => a[k] === b[k]);
+  ok(p7 && igualPdf(p7.dados.ris[0].pdf, pdfAtrasado), '7: guardar o relatório mantém o pdf gravado no pedido (não compara relógios)', p7 && p7.dados.ris[0].pdf);
 
   // 8. Registar o PDF parte da linha do pedido na página e compara a versão: uma alteração gravada noutro aparelho entre
   // o envio do PDF e o registo não se perde; a página lê outra vez e tenta uma vez mais.
@@ -388,12 +389,13 @@ try {
   const pdf8 = p8.dados.ris[0].pdf;
   outro = `update pedidos set versao = versao + 1, dados = jsonb_set(jsonb_set(dados, '{ris,0,guardadoEm}', '"outro-aparelho"'), '{ris,0,obs,0}', '"Do outro aparelho"') where id = '${PED(5)}'`;
   stub.limpa();
+  await R.page.waitForSelector('#toast', { state: 'hidden', timeout: 10000 }).catch(() => {});
   await R.page.click('#riPdf');
-  const t8b = await esperaToast(R.page, /não ficou no relatório|alterou|PDF do relatório guardado/);
+  const t8b = await esperaToast(R.page, /não ficou no relatório|alterou/);
   await espera(500);
   const p8b = await pedido(PED(5));
   ok(/O PDF ficou guardado, mas não ficou no relatório/.test(t8b) && /Guardar PDF/.test(t8b), '8: com o relatório mudado noutro aparelho, diz que o PDF ficou guardado sem ficar no relatório e para carregar outra vez em «Guardar PDF»', t8b);
-  ok(p8b.dados.ris[0].obs[0] === 'Do outro aparelho' && p8b.dados.ris[0].guardadoEm === 'outro-aparelho' && JSON.stringify(p8b.dados.ris[0].pdf) === JSON.stringify(pdf8), '8: o relatório do outro aparelho fica, com o pdf que já tinha', p8b.dados.ris[0]);
+  ok(p8b.dados.ris[0].obs[0] === 'Do outro aparelho' && p8b.dados.ris[0].guardadoEm === 'outro-aparelho' && igualPdf(p8b.dados.ris[0].pdf, pdf8), '8: o relatório do outro aparelho fica, com o pdf que já tinha', p8b.dados.ris[0]);
   await R.page.unroute(doEnvio, noEnvio);
   await R.page.click('#riFechar');
   await R.page.waitForSelector('#riWrap', { state: 'hidden' });
