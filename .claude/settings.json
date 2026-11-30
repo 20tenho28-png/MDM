@@ -1,5 +1,11 @@
 {
   "env": {
     "SUPERPOWERS_DISABLE_TELEMETRY": "1"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(gh api -X PUT repos/20tenho28-png/MDM/pulls/*/merge *)",
+      "Bash(gh api -X POST repos/20tenho28-png/MDM/pulls/*/ccr/ready_for_review*)"
+    ]
   }
 }
