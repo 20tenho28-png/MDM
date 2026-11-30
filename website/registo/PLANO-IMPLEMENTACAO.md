@@ -8,6 +8,7 @@ Não entram aqui dados de clientes, preços nem credenciais. Este ficheiro não 
 
 - A faturação e todos os documentos com preços saem de um programa certificado ligado por API. O registo não emite documentos fiscais.
 - Nenhuma alteração entra em produção sem o OK do dono. O agente deixa o pedido de alteração pronto, com os testes a passar e revisto; quem junta ao ramo principal é o dono.
+- 30/11/2026: junta-se quando está verde. O dono autoriza a sessão a juntar sozinha um pedido de alteração de uma tarefa do plano quando cumpre todas as condições da secção 11 do `AGENTES.md`; avisa o dono por notificação a cada junção. Substitui a decisão anterior. Continua a ser do dono o que está em «O que nunca é automático».
 - Os agentes trabalham três noites por semana, mais um planeamento semanal.
 - As tarefas agendadas só se ligam depois de a tarefa 0.1 estar feita. Sem testes de browser, nenhuma alteração automática é segura.
 - Logo que a 0.1 esteja feita e revista, ligam-se as tarefas agendadas com troca automática de nível: cada tarefa corre no nível mais barato que a consegue fazer e só sobe pela regra 2.
@@ -46,7 +47,7 @@ Que modelo ocupa cada nível decide-se nas tarefas agendadas, não aqui.
 - Documentos fiscais reais: os testes fazem-se com respostas simuladas ou numa empresa de teste.
 - Mensagens a clientes: o sistema só prepara rascunhos.
 - Apagar dados.
-- Juntar ao ramo principal.
+- Juntar ao ramo principal um pedido de alteração que não cumpra as condições da secção 11 do `AGENTES.md` (por exemplo, um que traga SQL ainda por aplicar no projeto real).
 
 ## Tarefas
 
@@ -58,7 +59,7 @@ Estados: Por fazer, Em curso, Em revisão, Feita, Bloqueada (com a razão).
 | 0.2 | Cópia semanal da base de dados para a Drive | 1 | Um ficheiro novo por semana e uma reposição testada | Plano pago da base de dados | Por fazer |
 | 0.3 | Retirar o suporte ao iPad antigo: tirar do `build.py --check` as proibições do iOS 12, tirar o bloco SEM-GAP e o teste que o ativa, atualizar o `LEIA-ME.md` | 1 | Os testes de browser passam; a página fica igual em Safari e Chrome atuais (capturas de antes e depois) | Não | Feita (pedido n.º 63, junto a 30/11/2026) |
 | 1.1 | Logins e papéis do escritório e dos técnicos | 0 | Cada pessoa entra e vê o seu ecrã | Nomes e emails | Bloqueada: faltam os nomes e os emails |
-| 1.2 | Importar do Excel as folhas de obra abertas, os orçamentos por decidir e os PAT em curso | 1 | As contagens do registo batem com as do Excel | Rever a lista antes de importar | Em revisão: executada no nível 1, sem subida de nível |
+| 1.2 | Importar do Excel as folhas de obra abertas, os orçamentos por decidir e os PAT em curso | 1 | As contagens do registo batem com as do Excel | Rever a lista antes de importar | Feita (pedido n.º 64, junto a 30/11/2026) |
 | 1.3 | Relatório semanal de controlo: números emitidos no Excel contra pedidos do registo | 1 | Sai todas as semanas a percentagem de pedidos novos que estão no registo com dono, próxima ação e data | Não | Por fazer |
 | 1.4 | Teste da API do programa de faturação: cliente, orçamento, fatura com adiantamento, recibo, guia de transporte | 2 | Os cinco documentos criados numa empresa de teste, ou a lista dos que a API não cria | Credenciais | Bloqueada: faltam as credenciais |
 | 2.1 | Ligação ao programa de faturação num servidor (função), com renovação do acesso e tratamento de erros | 2 | Testes com respostas simuladas; nenhuma credencial no código | Não | Por fazer |
@@ -78,7 +79,7 @@ As tarefas 2.x só começam depois da 1.4, e as 3.x depois das 2.x, salvo decis�
 - Usar o registo todos os dias e fazer a reunião da manhã a partir dele.
 - Fechar ou confirmar os pedidos antigos por confirmar.
 - Pedir ao contabilista as credenciais do programa de faturação e fechar os pontos fiscais em aberto.
-- Aprovar cada alteração à base de dados real e juntar os pedidos de alteração.
+- Aprovar cada alteração à base de dados real e juntar os pedidos de alteração que a sessão não pode juntar sozinha.
 - Testar nos iPads verdadeiros, o antigo e o novo.
 - Ler o relatório semanal e decidir o que está bloqueado.
 

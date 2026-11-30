@@ -126,7 +126,7 @@ Uma sessão nunca fica à espera de resposta: ou decide, ou bloqueia e termina.
 
 Nenhuma sessão, em nenhum nível, por nenhuma razão:
 
-- junta ao ramo principal, aprova um pedido de alteração ou o tira de rascunho sem o dono pedir;
+- junta ao ramo principal, aprova um pedido de alteração ou o tira de rascunho fora das condições de «Juntar quando está verde» (secção 11);
 - altera a base de dados real, ou corre SQL no projeto real;
 - usa, pede, escreve ou regista credenciais;
 - cria documentos fiscais reais, ou chama o programa de faturação fora de uma empresa de teste;
@@ -146,6 +146,18 @@ Se uma tarefa só se cumprir quebrando um destes pontos, a tarefa está bloquead
 - Nas notas, sempre: que nível executou e se houve subida de nível; suposições feitas; SQL que precisa de aprovação do dono para ir ao projeto real; o que ficou por fazer ou por verificar.
 - No mesmo pedido, a linha da tarefa no plano passa a «Em revisão».
 - Depois de aberto, a sessão acompanha o CI. CI vermelho corrige-se na causa; não se reenvia vazio para tentar outra vez.
+
+### Juntar quando está verde (decisão do dono, 30/11/2026)
+
+A sessão junta sozinha o pedido de alteração de uma tarefa do plano ao ramo principal só quando tudo isto se verifica:
+
+1. Todas as verificações do GitHub estão verdes na última versão do ramo, e o GitHub diz que não há conflitos.
+2. A própria sessão correu os três comandos da secção 7 nessa versão, com a saída à vista, e reviu o diff inteiro um nível acima de quem executou.
+3. O pedido não traz SQL que ainda falte aplicar no projeto real. Se trouxer, fica para o dono: o código chegava à produção antes da base de dados.
+4. O pedido não toca em nada da secção 10, nem em regras fiscais, preços, textos para clientes ou em quem vê o quê (secção 9). Se tocar, fica para o dono.
+5. Não há comentário do dono por responder no pedido.
+
+Como se junta: tira-se de rascunho, junta-se com «squash» e fica a ligação no relatório. A seguir, notificação ao dono com o número do pedido e o que mudou numa frase. O ramo de trabalho volta a partir do ramo principal antes da tarefa seguinte. Se uma condição falhar, o pedido fica em rascunho e o relatório diz qual falhou.
 
 ## 12. O que dizer ao dono no fim
 
@@ -182,7 +194,7 @@ Há dois tipos de sessão, e as skills não se usam da mesma maneira nos dois.
 | `systematic-debugging` | Quando um teste ou um comando falha e a causa não é óbvia, antes de uma segunda correção. |
 | `requesting-code-review`, `receiving-code-review` | Na revisão da secção 7. |
 | `verification-before-completion` | Antes de dizer que algo está feito. |
-| `finishing-a-development-branch` | Só a opção de pedido de alteração, em rascunho. Nunca juntar, nunca deitar fora o ramo. |
+| `finishing-a-development-branch` | Só a opção de pedido de alteração, em rascunho. Juntar só pela secção 11; nunca deitar fora o ramo. |
 | `diagnosing-superpowers`, `writing-skills`, `using-superpowers` | Só a pedido do dono. |
 
 Quando uma skill e este manual não disserem o mesmo, manda este manual. Onde a skill manda perguntar ou esperar pela pessoa, a sessão agendada aplica a secção 9 e segue. Nenhuma skill autoriza nada da secção 10.
