@@ -80,7 +80,7 @@ Nada se propõe ao dono sem tudo isto feito pela própria sessão, com a saída 
 4. Ler o diff inteiro, linha a linha, contra esta lista:
    - Faz o que o critério de aceitação pede, e só isso.
    - Tem teste novo ou ajustado que falharia sem a alteração. Confirmar desfazendo a alteração numa cópia e vendo o teste falhar.
-   - Respeita a secção 6: ES2018, versão, papéis, sem rede, rascunhos.
+   - Respeita a secção 6: versão, papéis, sem rede, rascunhos.
    - Não baixa a segurança: nenhuma regra de RLS afrouxada, nenhuma tabela nova sem RLS, nenhuma função aberta a `anon` sem razão escrita.
    - Não tem credenciais, dados reais, nem texto com travessões.
    - Um ecrã novo ou mudado cumpre a secção 8 e tem capturas de antes e depois, em computador e em iPad.

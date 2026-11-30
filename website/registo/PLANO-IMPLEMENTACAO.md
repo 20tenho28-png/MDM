@@ -54,9 +54,9 @@ Estados: Por fazer, Em curso, Em revisão, Feita, Bloqueada (com a razão).
 
 | N.º | Tarefa | Nível inicial | Critério de aceitação | Precisa do dono | Estado |
 | --- | --- | --- | --- | --- | --- |
-| 0.1 | Repor os testes de browser do registo no repositório, com dados inventados | 2 | Um só comando corre tudo; correm no CI; apanham um erro posto de propósito | Não | Em revisão: 6 suites a passar, à espera do OK do dono |
+| 0.1 | Repor os testes de browser do registo no repositório, com dados inventados | 2 | Um só comando corre tudo; correm no CI; apanham um erro posto de propósito | Não | Feita (pedido n.º 62, junto a 30/11/2026) |
 | 0.2 | Cópia semanal da base de dados para a Drive | 1 | Um ficheiro novo por semana e uma reposição testada | Plano pago da base de dados | Por fazer |
-| 0.3 | Retirar o suporte ao iPad antigo: tirar do `build.py --check` as proibições do iOS 12, tirar o bloco SEM-GAP e o teste que o ativa, atualizar o `LEIA-ME.md` | 1 | Os testes de browser passam; a página fica igual em Safari e Chrome atuais (capturas de antes e depois) | Não | Por fazer |
+| 0.3 | Retirar o suporte ao iPad antigo: tirar do `build.py --check` as proibições do iOS 12, tirar o bloco SEM-GAP e o teste que o ativa, atualizar o `LEIA-ME.md` | 1 | Os testes de browser passam; a página fica igual em Safari e Chrome atuais (capturas de antes e depois) | Não | Em revisão: executada no nível 1, sem subida de nível |
 | 1.1 | Logins e papéis do escritório e dos técnicos | 0 | Cada pessoa entra e vê o seu ecrã | Nomes e emails | Bloqueada: faltam os nomes e os emails |
 | 1.2 | Importar do Excel as folhas de obra abertas, os orçamentos por decidir e os PAT em curso | 1 | As contagens do registo batem com as do Excel | Rever a lista antes de importar | Por fazer |
 | 1.3 | Relatório semanal de controlo: números emitidos no Excel contra pedidos do registo | 1 | Sai todas as semanas a percentagem de pedidos novos que estão no registo com dono, próxima ação e data | Não | Por fazer |
