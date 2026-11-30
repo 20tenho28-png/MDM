@@ -286,6 +286,23 @@ details.dados[open] summary{margin-bottom:10px}
 .drop.on{border-color:var(--accent);background:var(--sunk);background:color-mix(in srgb,var(--accent) 6%,var(--surface))}
 .drop b{color:var(--accent)}
 .meses-l{display:flex;flex-wrap:wrap;gap:6px}
+.imp-topo{padding:14px;display:flex;flex-direction:column;gap:10px}
+.imp-msg{min-height:1.2em}
+.imp-bloco{border-top:1px solid var(--line)}
+.imp-cab{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;padding:14px 14px 8px}
+.imp-cab h3{margin:0;font-size:15px}
+.imp-conta{font-family:var(--font-mono);font-size:12.5px;color:var(--ink-2);flex-basis:100%}
+.imp-lista{max-height:420px;overflow:auto;border-top:1px solid var(--line)}
+.imp-lista td.imp-c,.imp-lista th.imp-c{width:44px;padding-right:0}
+.imp-lista td.ref{white-space:nowrap}.imp-lista td:nth-child(3){min-width:24ch}.imp-tags{margin-top:3px}
+.imp-ck{width:20px;height:20px;accent-color:var(--accent)}
+tr.imp-l.ja td{color:var(--ink-2)}
+.imp-serv{max-width:44ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imp-tag{display:inline-block;margin:0 6px 2px 0;font-size:11.5px;color:var(--ink-2);border:1px solid var(--line);border-radius:999px;padding:0 8px;white-space:nowrap}
+.imp-tag.rep{color:var(--warn)}
+.imp-pe,.imp-conf{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 14px;border-top:1px solid var(--line);background:var(--sunk)}
+.imp-conf{flex-direction:column;align-items:stretch}.imp-conf p{margin:0;font-size:14px}
+html.tecnico #impSec{display:none!important}
 .mes-chip{font-family:var(--font-mono);font-size:12.5px;border:1px solid var(--line);border-radius:999px;padding:3px 10px;display:inline-flex;gap:6px;align-items:center}
 .mes-chip.falta{border-style:dashed;color:var(--warn)}
 .mes-chip button{background:none;border:0;padding:0;cursor:pointer;color:var(--ink-2);font-size:14px;line-height:1}
@@ -1718,6 +1735,11 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
         </section>
       </div>
     </div>
+    <section aria-labelledby="h-imp" id="impSec" style="margin-top:22px" hidden>
+      <div class="sec-h"><h2 id="h-imp">Importar do Excel</h2></div>
+      <p class="note">Carrega os três Excel da equipa (orçamentos, folhas de obra e PAT) e vê a lista antes de importar. Só entra o que está em curso: orçamentos «Enviado», folhas «Aberta» ou «Concluído» e os PAT por fechar. Cada linha vira um pedido «por confirmar» (o relógio fica parado até a confirmares). Um número que já está no registo não entra outra vez. Os ficheiros não ficam guardados em lado nenhum, só os pedidos.</p>
+      <div class="panel" id="impBody"></div>
+    </section>
     <section aria-labelledby="h-obj" style="margin-top:22px">
       <div class="sec-h"><h2 id="h-obj">Objetivos de faturação</h2></div>
       <div class="panel sgc" id="objCfg"></div>
@@ -3559,6 +3581,291 @@ if (!Element.prototype.replaceChildren) {
   F('fatMes').addEventListener('change', e => { fatMes = e.target.value; renderFatDocs(); });
   F('fatQ').addEventListener('input', e => { fatQ = e.target.value; renderFatDocs(); });
 
+  /* ---------- Importar do Excel (Definições › Prazos e exportar) ----------
+     Os três Excel da equipa (orçamentos, folhas de obra, PAT) entram no registo de uma vez, como pedidos «por confirmar»
+     (sem relógio), depois de a pessoa rever a lista no ecrã. Lê-se o .xlsx aqui mesmo, sem biblioteca: um .xlsx é um zip
+     (diretório central, entradas «stored» ou «deflate» com DecompressionStream) com XML dentro. Nada se grava antes de
+     confirmar, e os ficheiros não ficam guardados em lado nenhum: só os pedidos, pela gravação normal (gravar). */
+  // As decisões do dono, num só sítio para se mudarem com facilidade. As chaves dos estados do Excel vão sem acentos, em
+  // minúsculas e sem espaços a mais (impNorm).
+  const IMP_TIPOS = {
+    orc: {nome:'Orçamentos', singular:'orçamento', cabeca:'orc', entram:{enviado:'espera_cliente'}},
+    fo:  {nome:'Folhas de obra', singular:'folha de obra', cabeca:'fo', entram:{aberta:'em_execucao', concluido:'por_faturar'}},
+    pat: {nome:'PAT em curso', singular:'PAT', cabeca:'pat',
+          fecham:['fechado sem emissao', 'cliente suspendeu processo'], // o resto entra
+          entram:{'por agendar':'visita_por_marcar', 'visita efectuada':'orcamento_por_fazer', 'visita efetuada':'orcamento_por_fazer', 'orcamento elaborado':'orcamento_por_fazer',
+                  'orcamento enviado':'espera_cliente', 'orcamento executado':'espera_cliente'},
+          desconhecido:'novo'},
+  };
+  const IMP_ORDEM = ['orc', 'fo', 'pat'];
+  const IMP_ACAO = 'Confirmar os dados importados do Excel';
+  const IMP_ORIGEM = 'outro';
+  const impNorm = s => String(s == null ? '' : s).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  // O estado que o registo dá a uma linha do Excel, ou null quando já está fechada no Excel (não entra).
+  function impEstado(tipo, estadoN) {
+    const t = IMP_TIPOS[tipo];
+    if (t.fecham) return t.fecham.indexOf(estadoN) >= 0 ? null : (t.entram[estadoN] || t.desconhecido);
+    return t.entram[estadoN] || null;
+  }
+
+  // ----- O zip e o XML -----
+  async function impInflar(dados) {
+    if (typeof DecompressionStream !== 'function') throw new Error('este navegador não sabe descomprimir; usa o Safari ou o Chrome atuais');
+    return new Uint8Array(await new Response(new Blob([dados]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  }
+  // Devolve ler(nome) -> texto da entrada (ou null se não existir) e a lista de nomes.
+  function impZip(buf) {
+    const b = new Uint8Array(buf), dv = new DataView(buf);
+    let fim = -1;
+    for (let i = b.length - 22; i >= Math.max(0, b.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { fim = i; break; }
+    if (fim < 0) throw new Error('não é um ficheiro Excel (.xlsx)');
+    const n = dv.getUint16(fim + 10, true), entradas = {};
+    let p = dv.getUint32(fim + 16, true);
+    for (let k = 0; k < n; k++) {
+      if (p + 46 > b.length || dv.getUint32(p, true) !== 0x02014b50) throw new Error('o zip está incompleto');
+      const nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
+      entradas[new TextDecoder().decode(b.subarray(p + 46, p + 46 + nl))] = {metodo: dv.getUint16(p + 10, true), tam: dv.getUint32(p + 20, true), desloca: dv.getUint32(p + 42, true)};
+      p += 46 + nl + el + cl;
+    }
+    const ler = async nome => {
+      const e = entradas[nome]; if (!e) return null;
+      const o = e.desloca, dados = b.subarray(o + 30 + dv.getUint16(o + 26, true) + dv.getUint16(o + 28, true), o + 30 + dv.getUint16(o + 26, true) + dv.getUint16(o + 28, true) + e.tam);
+      if (e.metodo === 0) return new TextDecoder('utf-8').decode(dados);
+      if (e.metodo === 8) return new TextDecoder('utf-8').decode(await impInflar(dados));
+      throw new Error('o zip usa uma compressão que não conheço');
+    };
+    return {ler, nomes: Object.keys(entradas)};
+  }
+  function impXml(texto) {
+    const d = new DOMParser().parseFromString(texto, 'application/xml');
+    if (d.getElementsByTagName('parsererror').length) throw new Error('o XML do Excel não se lê');
+    return d;
+  }
+  const impEls = (no, nome) => Array.prototype.slice.call(no.getElementsByTagNameNS('*', nome));
+  const impTextoT = no => impEls(no, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join('');
+  const impCol = ref => { let n = 0; for (const c of /^[A-Za-z]+/.exec(ref)[0].toUpperCase()) n = n * 26 + c.charCodeAt(0) - 64; return n - 1; };
+  // Uma folha: lista de linhas, cada uma uma lista por coluna (texto, ou número quando a célula é número; vazio = undefined).
+  function impFolha(doc, partilhadas) {
+    return impEls(doc, 'row').map(row => {
+      const cels = []; let seq = 0;
+      impEls(row, 'c').forEach(c => {
+        const ref = c.getAttribute('r'), col = ref && /^[A-Za-z]+/.test(ref) ? impCol(ref) : seq, t = c.getAttribute('t');
+        seq = col + 1;
+        let v;
+        if (t === 'inlineStr') v = impTextoT(c);
+        else {
+          const ve = impEls(c, 'v')[0]; if (!ve) return;
+          const raw = ve.textContent;
+          v = t === 's' ? partilhadas[Number(raw)] : (t === 'str' || t === 'e') ? raw : t === 'b' ? (raw === '1' ? 'verdadeiro' : 'falso') : Number(raw);
+        }
+        if (v != null && v !== '' && !(typeof v === 'number' && Number.isNaN(v))) cels[col] = v;
+      });
+      return cels;
+    });
+  }
+  // As folhas de um .xlsx pela ordem do livro: [{nome, linhas}].
+  async function impXlsx(buf) {
+    const z = impZip(buf);
+    const ss = await z.ler('xl/sharedStrings.xml');
+    const partilhadas = ss ? impEls(impXml(ss), 'si').map(si => impTextoT(si)) : [];
+    const wb = await z.ler('xl/workbook.xml'), rl = await z.ler('xl/_rels/workbook.xml.rels');
+    if (!wb) throw new Error('não tem xl/workbook.xml');
+    const alvos = {};
+    if (rl) impEls(impXml(rl), 'Relationship').forEach(r => { const t = r.getAttribute('Target') || ''; alvos[r.getAttribute('Id')] = t.charAt(0) === '/' ? t.slice(1) : 'xl/' + t; });
+    const folhas = [];
+    let i = 0;
+    for (const s of impEls(impXml(wb), 'sheet')) {
+      i++;
+      const rid = s.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || s.getAttribute('r:id');
+      const txt = await z.ler(alvos[rid] || `xl/worksheets/sheet${i}.xml`);
+      if (txt) folhas.push({nome: s.getAttribute('name') || '', linhas: impFolha(impXml(txt), partilhadas)});
+    }
+    return folhas;
+  }
+
+  // ----- O que cada linha quer dizer -----
+  const impTxt = v => v == null ? '' : String(v).trim();
+  // Data do Excel: número de série, ou texto DD-MM-AAAA, DD/MM/AAAA ou AAAA-MM-DD; devolve AAAA-MM-DD ou null.
+  function impData(v) {
+    if (v == null || v === '') return null;
+    const valida = (a, m, d) => { const x = new Date(Date.UTC(a, m - 1, d)); return x.getUTCFullYear() === a && x.getUTCMonth() === m - 1 && x.getUTCDate() === d ? `${a}-${pad(m)}-${pad(d)}` : null; };
+    const serie = n => n > 20000 && n < 80000 ? new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 86400000).toISOString().slice(0, 10) : null;
+    if (typeof v === 'number') return serie(v);
+    const s = impTxt(v);
+    let m = /^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4}|\d{2})(?!\d)/.exec(s);
+    if (m) return valida(m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]), Number(m[2]), Number(m[1]));
+    m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (m) return valida(Number(m[1]), Number(m[2]), Number(m[3]));
+    return /^\d{5}$/.test(s) ? serie(Number(s)) : null;
+  }
+  // Reconhece o tipo de ficheiro pelo cabeçalho («Nº ORC», «Nº FO», «Nº PAT» nas primeiras linhas, em qualquer coluna) e
+  // devolve {tipo, linhas, invalidas}, ou null.
+  function impReconhece(folhas) {
+    for (const f of folhas) {
+      for (let hi = 0; hi < Math.min(10, f.linhas.length); hi++) {
+        const cab = f.linhas[hi] || [];
+        let tipo = null, cNum = -1;
+        cab.forEach((c, j) => { const m = /^no?(orc|fo|pat)$/.exec(impNorm(c).replace(/[^a-z0-9]/g, '')); if (m && !tipo) { tipo = m[1]; cNum = j; } });
+        if (!tipo) continue;
+        const col = {}, achar = (chave, ok) => cab.forEach((c, j) => { if (col[chave] == null && ok(impNorm(c))) col[chave] = j; });
+        achar('data', t => t === 'data'); achar('envio', t => t.indexOf('data de envio') === 0); achar('cliente', t => t === 'cliente');
+        achar('servico', t => t === 'servico' || t.indexOf('designacao') === 0); achar('estado', t => t === 'estado');
+        achar('obs', t => t.indexOf('observ') === 0); achar('visita', t => t === 'visita');
+        const ano0 = cab.map(c => /^(19|20)\d\d$/.test(impTxt(c)) ? Number(impTxt(c)) : null).filter((a, j) => a && j < cNum)[0] || null;
+        let ano = ano0, invalidas = 0;
+        const linhas = [];
+        for (let i = hi + 1; i < f.linhas.length; i++) {
+          const r = f.linhas[i] || [], cheias = r.reduce((n, c) => c != null && impTxt(c) !== '' ? n + 1 : n, 0);
+          if (!cheias) continue;
+          if (cheias === 1 && r.some(c => /^(19|20)\d\d$/.test(impTxt(c)))) { ano = Number(impTxt(r.find(c => c != null))); continue; }
+          const bruto = impTxt(r[cNum]); if (!bruto) continue;
+          const m = /^(\d+)\s*[\/\-]\s*(\d{4})$/.exec(bruto), s = /^\d+$/.test(bruto) ? bruto : null;
+          const dataPedido = impData(r[col.data]);
+          const n = m ? Number(m[1]) : s ? Number(s) : NaN, a = m ? Number(m[2]) : (ano || (dataPedido ? Number(dataPedido.slice(0, 4)) : new Date().getFullYear()));
+          if (!Number.isInteger(n)) { invalidas++; continue; }
+          const estadoTxt = impTxt(r[col.estado]), cheio = n => String(n).padStart(4, '0');
+          linhas.push({uid: `${tipo}:${i}`, tipo, n, ano: a, chave: `${n}/${a}`,
+            numero: tipo === 'orc' ? `${cheio(n)}/${a}` : tipo === 'pat' && m ? bruto.replace(/\s+/g, '') : `${n}/${a}`,
+            cliente: impTxt(r[col.cliente]), servico: impTxt(r[col.servico]), obs: impTxt(r[col.obs]), estadoTxt, estadoN: impNorm(estadoTxt),
+            dataPedido, dataEnvio: col.envio != null ? impData(r[col.envio]) : null, visita: col.visita != null && r[col.visita] != null ? (impData(r[col.visita]) || impTxt(r[col.visita])) : ''});
+        }
+        const vezes = {}; linhas.forEach(l => { vezes[l.chave] = (vezes[l.chave] || 0) + 1; });
+        linhas.forEach(l => { l.repetido = vezes[l.chave] > 1; });
+        return {tipo, linhas, invalidas};
+      }
+    }
+    return null;
+  }
+
+  // ----- Estado do bloco -----
+  const imp = {por: {}, desm: new Set(), msg: '', confirma: false, aCorrer: null};
+  // Os números que o registo já tem, por tipo: «orc» (num e orçamento do registo), «fo» (folha e folhaExcel), «pat».
+  function impNoRegisto() {
+    const s = {orc: new Set(), fo: new Set(), pat: new Set()};
+    const junta = (c, x, re, inv) => { const m = re.exec(x || ''); if (m) s[c].add(`${Number(m[1])}/${m[2]}`); };
+    rows.forEach(r => {
+      junta('orc', r.num, /^ORC(\d+)_(\d{4})$/); junta('orc', r.orcamento && r.orcamento.num, /^ORC(\d+)_(\d{4})$/);
+      junta('fo', r.folha && r.folha.num, /^(\d+)\s*\/\s*(\d{4})$/); junta('fo', r.folhaExcel, /^(\d+)\s*\/\s*(\d{4})$/);
+      junta('pat', r.pat, /(\d+)\s*\/\s*(\d{4})/);
+    });
+    return s;
+  }
+  // Cada linha do Excel fica «importar», «ja» (já no registo) ou «fechado» (fechada no Excel, não entra).
+  function impClassifica() {
+    const reg = impNoRegisto();
+    return IMP_ORDEM.filter(t => imp.por[t]).map(t => {
+      const itens = imp.por[t].linhas.map(l => {
+        const estado = impEstado(t, l.estadoN);
+        return {l, estado, sit: !estado ? 'fechado' : reg[t].has(l.chave) ? 'ja' : 'importar'};
+      });
+      return {tipo: t, itens, por: imp.por[t]};
+    });
+  }
+  const impContas = g => { const c = s => g.itens.filter(x => x.sit === s).length; return `No Excel: ${g.itens.length} · A importar: ${c('importar')} · Já no registo: ${c('ja')} · Fechados no Excel: ${c('fechado')}`; };
+  const impMarcados = grupos => grupos.reduce((n, g) => n + g.itens.filter(x => x.sit === 'importar' && !imp.desm.has(x.l.uid)).length, 0);
+
+  async function impLer(files) {
+    if (!files.length) return;
+    if (sb && semRede()) { imp.msg = 'Sem rede: só se importa com rede.'; renderImportar(); toast(imp.msg); return; }
+    const avisos = [];
+    for (const f of files) {
+      try {
+        const r = impReconhece(await impXlsx(await lerFicheiro(f)));
+        if (!r) { avisos.push(`${f.name}: não reconheci o ficheiro (procuro a coluna «Nº ORC», «Nº FO» ou «Nº PAT» nas primeiras linhas).`); continue; }
+        imp.por[r.tipo] = {ficheiro: f.name, invalidas: r.invalidas, linhas: r.linhas};
+        [...imp.desm].forEach(u => { if (u.indexOf(r.tipo + ':') === 0) imp.desm.delete(u); });
+      } catch (e) { avisos.push(`${f.name}: não consegui ler o ficheiro (${(e && e.message) || 'formato desconhecido'}).`); }
+    }
+    imp.msg = avisos.join(' '); imp.confirma = false;
+    renderImportar();
+    if (avisos.length) toast(avisos[0]);
+  }
+
+  // O pedido novo, com os mesmos campos que o formulário «Novo pedido» (criar/lerDados) e porConfirmar ligado.
+  function impDoc(l, estado) {
+    const agora = new Date().toISOString(), dono = meuNome(), p = sugerirP({}).p;
+    const tipo = IMP_TIPOS[l.tipo], orc = l.tipo === 'orc';
+    return {
+      cliente: l.cliente || 'Cliente por indicar', contacto: null, localidade: null, tipo: null, origem: IMP_ORIGEM, unidades: null, dataImposta: false, prioridade: p,
+      descricao: [l.servico, l.obs ? 'Observações: ' + l.obs : '', l.visita ? 'Visita no Excel: ' + l.visita : ''].filter(Boolean).join('\n') || null,
+      dataPedido: l.dataPedido, pasta: null, notas: null, canal: canalDe({origem: IMP_ORIGEM, contacto: ''}), contactoNome: null,
+      num: orc ? `ORC${String(l.n).padStart(4, '0')}_${l.ano}` : null, seq: orc ? l.n : null, ano: orc ? l.ano : null, valor: null, dataEnvio: orc ? l.dataEnvio : null,
+      ...(l.tipo === 'pat' ? {pat: l.numero} : {}), ...(l.tipo === 'fo' ? {folhaExcel: l.numero} : {}),
+      estado, entrouNoEstado: agora, criado: agora, dono, proximaAcao: IMP_ACAO, dataProximaAcao: today(), prioridadeEntrada: p,
+      acumuladoH: 0, seguimentos: 0, escalado: false, porConfirmar: true, ultimoContacto: agora,
+      historico: [nota(`Importado do Excel (${tipo.singular} n.º ${l.numero}) · estado no Excel: ${l.estadoTxt || 'em branco'}`)],
+    };
+  }
+  async function impImportar() {
+    if (imp.aCorrer || !sb || !canWrite) return;
+    if (semRede()) { imp.confirma = false; imp.msg = 'Sem rede: só se importa com rede.'; renderImportar(); toast(imp.msg); return; }
+    const lista = [];
+    impClassifica().forEach(g => g.itens.forEach(x => { if (x.sit === 'importar' && !imp.desm.has(x.l.uid)) lista.push(x); }));
+    if (!lista.length) return;
+    imp.aCorrer = {feitos: 0, total: lista.length}; imp.confirma = false; imp.msg = ''; renderImportar();
+    let feitos = 0, parou = '';
+    for (const x of lista) {
+      const id = nextPedido();
+      const gravou = await gravar(id, impDoc(x.l, x.estado), `${id} importado`, {manter: true});
+      if (!gravou) { parou = 'Parou num pedido que não ficou gravado.'; break; }
+      if (!rows.some(r => r.id === id)) { parou = 'A ligação falhou: o resto não foi importado.'; break; } // ficou na fila do aparelho
+      feitos++; imp.aCorrer.feitos = feitos;
+      const t = F('impProgresso'); if (t) t.textContent = `A importar ${feitos} de ${lista.length}…`;
+    }
+    imp.aCorrer = null;
+    imp.msg = `${feitos} ${feitos === 1 ? 'pedido importado' : 'pedidos importados'}, por confirmar (o relógio está parado até os confirmares).` + (parou ? ' ' + parou : '');
+    renderImportar(); toast(imp.msg);
+  }
+
+  function impAtualizaBotao() {
+    const b = F('impBtn'); if (!b) return;
+    const n = impMarcados(impClassifica());
+    b.textContent = `Importar ${n} ${n === 1 ? 'pedido' : 'pedidos'}`; b.disabled = !n || !!imp.aCorrer;
+  }
+  function renderImportar() {
+    const sec = F('impSec'), box = F('impBody'); if (!sec || !box) return;
+    const pode = !!eu && !souTecnico() && status === 'ok';
+    sec.hidden = !pode;
+    if (!pode) { fill(box); return; }
+    const guardado = {}; box.querySelectorAll('.imp-lista').forEach(x => { guardado[x.dataset.tipo] = x.scrollTop; });
+    const grupos = impClassifica(), n = impMarcados(grupos);
+    const input = h('input',{type:'file', id:'impInput', multiple:true, accept:'.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', style:'display:none', onchange: ev => { impLer([...ev.target.files]); ev.target.value = ''; }});
+    const drop = h('div',{class:'drop', id:'impDrop', role:'button', tabindex:'0', onclick:() => input.click(), onkeydown: ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); input.click(); } },
+      ondragover: ev => { ev.preventDefault(); drop.classList.add('on'); }, ondragleave: () => drop.classList.remove('on'),
+      ondrop: ev => { ev.preventDefault(); drop.classList.remove('on'); impLer([...ev.dataTransfer.files].filter(f => /\.xlsx$/i.test(f.name))); }},
+      h('b',null, 'Escolher os ficheiros Excel'), ' · arrasta para aqui ou toca para escolher. Podes juntar os três de uma vez (orçamentos, folhas de obra e PAT).');
+    const bloco = g => {
+      const t = IMP_TIPOS[g.tipo], em = g.itens.filter(x => x.sit !== 'fechado');
+      return h('div',{class:'imp-bloco', id:'imp-' + g.tipo},
+        h('div',{class:'imp-cab'}, h('h3',null, t.nome), h('span',{class:'sub'}, g.por.ficheiro), h('div',{class:'imp-conta', id:'imp-conta-' + g.tipo}, impContas(g)),
+          g.por.invalidas ? h('span',{class:'hint alert'}, `${g.por.invalidas} ${g.por.invalidas === 1 ? 'linha sem número válido ficou de fora' : 'linhas sem número válido ficaram de fora'}.`) : null),
+        em.length ? h('div',{class:'imp-lista tw', 'data-tipo': g.tipo}, h('table',null,
+          h('thead',null, h('tr',null, h('th',{class:'imp-c'}, ''), h('th',null, 'Número'), h('th',null, 'Cliente'), h('th',null, 'No Excel → no registo'))),
+          h('tbody',null, em.map(x => {
+            const ja = x.sit === 'ja', est = (ESTADOS[x.estado] || ESTADOS.novo).l;
+            return h('tr',{class:'imp-l' + (ja ? ' ja' : ''), 'data-tipo': g.tipo},
+              h('td',{class:'imp-c'}, ja ? null : h('input',{type:'checkbox', class:'imp-ck', checked: imp.desm.has(x.l.uid) ? null : true, disabled: imp.aCorrer ? true : null, 'aria-label':`Importar ${t.singular} ${x.l.numero}`,
+                onchange: ev => { if (ev.target.checked) imp.desm.delete(x.l.uid); else imp.desm.add(x.l.uid); impAtualizaBotao(); }})),
+              h('td',{class:'ref'}, x.l.numero),
+              h('td',null, x.l.cliente || h('span',{class:'sub'}, '(sem cliente)'), x.l.servico ? h('div',{class:'sub imp-serv'}, x.l.servico) : null),
+              h('td',null, (x.l.estadoTxt || '(em branco)') + ' → ' + est,
+                h('div',{class:'imp-tags'}, ja ? h('span',{class:'imp-tag ja'}, 'Já no registo') : null,
+                  x.l.repetido ? h('span',{class:'imp-tag rep'}, 'número repetido no Excel') : null,
+                  g.tipo === 'pat' && !IMP_TIPOS.pat.entram[x.l.estadoN] && !ja ? h('span',{class:'imp-tag rep'}, 'estado novo, entra como Novo') : null)));
+          })))) : h('p',{class:'hint', style:'padding:0 14px 12px'}, 'Nada em curso neste ficheiro.'));
+    };
+    const rodape = !grupos.length ? null : imp.confirma
+      ? h('div',{class:'imp-conf', id:'impConfirma', role:'alertdialog', 'aria-label':'Confirmar a importação'},
+        h('p',null, h('b',null, `Criar ${n} ${n === 1 ? 'pedido' : 'pedidos'} por confirmar?`), ' Ficam marcados «por confirmar» (o relógio fica parado), com a próxima ação «', IMP_ACAO, '». Não se apaga nem se muda nenhum pedido que já existe.'),
+        h('div',{class:'row-end'}, h('button',{class:'btn btn-ghost', type:'button', id:'impNao', onclick:() => { imp.confirma = false; renderImportar(); }}, 'Cancelar'),
+          h('button',{class:'btn', type:'button', id:'impSim', onclick:impImportar}, `Sim, importar ${n}`)))
+      : h('div',{class:'imp-pe'}, h('span',{class:'hint', id:'impProgresso'}, imp.aCorrer ? `A importar ${imp.aCorrer.feitos} de ${imp.aCorrer.total}…` : 'Nada se grava antes de confirmares.'),
+        h('button',{class:'btn', type:'button', id:'impBtn', disabled: !n || imp.aCorrer ? true : null, onclick:() => { if (impMarcados(impClassifica())) { imp.confirma = true; renderImportar(); } }}, `Importar ${n} ${n === 1 ? 'pedido' : 'pedidos'}`));
+    fill(box, h('div',{class:'imp-topo'}, canWrite ? [input, drop] : h('p',{class:'hint'}, 'Só quem pode gravar importa pedidos.'), h('p',{class:'hint imp-msg', id:'impMsg', role:'status'}, imp.msg)),
+      grupos.map(bloco), rodape);
+    box.querySelectorAll('.imp-lista').forEach(x => { if (guardado[x.dataset.tipo]) x.scrollTop = guardado[x.dataset.tipo]; });
+  }
+
 
   /* ---------- Clientes: não perder nenhum ---------- */
   // Junta os clientes da faturação (SAF-T) e do registo, calcula o ritmo de cada um e quem precisa de contacto.
@@ -4582,7 +4889,7 @@ if (!Element.prototype.replaceChildren) {
       ['painel', renderOrigem], ['painel', renderAtividade], ['prazos', renderPrazos], ['prazos', renderEquipa], ['faturacao', renderFaturacao],
       ['clientes contactos', renderClientes], ['prazos', renderExport], ['pipeline', () => renderPipeline(all)], ['seguimentos', renderSeg], ['prazos', renderSegCfg],
       ['agenda', renderAgenda], ['agenda prazos', renderAgCfg], ['hoje', () => renderInicio(all)], ['prazos', renderProb], ['painel', renderDash],
-      ['prazos', renderObjCfg], ['prazos', renderOrcCfg]];
+      ['prazos', renderObjCfg], ['prazos', renderOrcCfg], ['prazos', renderImportar]];
     const agora = fila.filter(x => x[0].split(' ').indexOf(tab) >= 0), depois = fila.filter(x => agora.indexOf(x) < 0);
     agora.forEach(x => x[1]());
     porDesenhar = depois; desenhoGeracao++;
