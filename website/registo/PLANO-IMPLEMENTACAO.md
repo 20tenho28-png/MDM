@@ -65,7 +65,7 @@ Estados: Por fazer, Em curso, Em revisão, Feita, Bloqueada (com a razão).
 | 1.4 | Teste da API do programa de faturação: cliente, orçamento, fatura com adiantamento, recibo, guia de transporte | 2 | Os cinco documentos criados numa empresa de teste, ou a lista dos que a API não cria | Credenciais | Bloqueada: faltam as credenciais |
 | 2.1 | Ligação ao programa de faturação num servidor (função), com renovação do acesso e tratamento de erros | 2 | Testes com respostas simuladas; nenhuma credencial no código | Não | Por fazer |
 | 2.2 | Botão «Faturar» a partir da folha de obra | 1 | Folha concluída gera a fatura sem reescrever; sem rede fica em «Por faturar» | Não | Por fazer |
-| 2.3 | Folha de obra: orçamento e PAT escolhidos de lista, estado em lista fechada, data de execução, n.º da fatura | 1 | Não se grava uma folha com um orçamento que não existe | Não | Por fazer |
+| 2.3 | Folha de obra: orçamento e PAT escolhidos de lista, estado em lista fechada, data de execução, n.º da fatura | 1 | Não se grava uma folha com um orçamento que não existe | Não | Em revisão: executada no nível 1, sem subida de nível |
 | 2.4 | Campos de gases fluorados no relatório de intervenção e no equipamento | 1 | O relatório não fecha sem gás e carga quando houve intervenção no circuito | Confirmar os campos | Por fazer |
 | 2.5 | Guardar o PDF do relatório e preparar o envio ao cliente | 1 | O PDF abre a partir do pedido; o envio fica em rascunho | Não | Por fazer |
 | 3.1 | Técnicos, faltas e férias na agenda | 1 | A sugestão de horas não marca em dias de ausência | Horários e ausências | Por fazer |

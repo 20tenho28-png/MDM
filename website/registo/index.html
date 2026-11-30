@@ -407,6 +407,14 @@ body.app-on .col{background:var(--sunk)}
 .f-linha4{display:grid;grid-template-columns:28mm 1fr 46mm 38mm;gap:2mm;margin-top:2mm;font-weight:700;font-size:9pt;align-items:baseline}
 .f-linha4 label{display:flex;gap:1.5mm;align-items:baseline;white-space:nowrap}
 .f-linha4 input{font-weight:400}
+.f-linha4.sem-fat{grid-template-columns:28mm 1fr 46mm}
+.f-linha5{display:grid;grid-template-columns:1fr 38mm 46mm;gap:2mm;margin-top:2mm;font-weight:700;font-size:9pt;align-items:baseline}
+.f-linha5 label,.f-linha4 label{position:relative}
+.f-linha5 label{display:flex;gap:1.5mm;align-items:baseline;white-space:nowrap}
+.f-linha5 input,.f-linha5 select{font-weight:400}
+.f-err{position:absolute;left:0;top:100%;z-index:2;margin-top:.3mm;padding:0 1mm;background:#fff;color:#B00020;font:400 7.5pt Arial,sans-serif;white-space:nowrap}
+.f-err[hidden]{display:none}
+.f-linha4:has(.f-err:not([hidden])),.f-linha5:has(.f-err:not([hidden])){margin-bottom:3.5mm}
 .f-corpo{position:relative;min-height:122mm;border:1px solid var(--fb);margin-top:1.5mm}
 .f-corpo .f-v{position:absolute;top:0;bottom:0;border-left:1px solid var(--fb);pointer-events:none}
 .f-tab{width:100%;border-collapse:collapse;table-layout:fixed;position:relative}
@@ -450,6 +458,7 @@ body.app-on .col{background:var(--sunk)}
   body.a-imprimir .folha{box-shadow:none;margin:0;transform:none!important}
   .folha input:not([type=radio]):not([type=checkbox]),.folha textarea,.folha select{background:transparent!important;border-color:transparent!important;-webkit-appearance:none;appearance:none;padding-left:0}
   .folha .so-ecra{display:none!important}
+  .folha input[list]::-webkit-calendar-picker-indicator{display:none!important}
   .folha .so-print{display:inline!important}
   .folha .f-tab tr.vazio{display:none}
 }
@@ -5971,6 +5980,7 @@ if (!Element.prototype.replaceChildren) {
       num: proximaFolha(), numProv: true, emissao: today(), cliente: r.cliente || '', morada,
       refInterna: [r.id, r.num].filter(Boolean).join(' · '), pedidoPor: f.contacto ? `Exmo(a). Sr(a). ${contacto}` : contacto,
       local: tarifa('desl', zona)[1], instalacao: '', pat: r.pat || '', fatura: r.fatura || '',
+      orcamento: /^ORC\d+_\d{4}$/.test(r.num || '') ? r.num : (r.orcamento && r.orcamento.num) || '', estado: 'aberta', dataExecucao: '',
       trabalhos: `Execução dos seguintes trabalhos nas v/Instalações${morada ? ' na ' + morada.replace(/\n/g, ', ') : ''}:` + (linhasDesc.length ? '\n' + linhasDesc.map(x => /^[-•]/.test(x) ? x : '- ' + x).join('\n') : ''),
       linhas: [
         {g:'mo', ref:'Hora_Técnico', desc:'Mão de obra: técnico', qtd:'', custo:25, venda:null},
@@ -5995,6 +6005,7 @@ if (!Element.prototype.replaceChildren) {
     const r = rows.find(x => x.id === id); if (!r) return;
     folId = id; fol = r.folha ? JSON.parse(JSON.stringify(r.folha)) : folhaNova(r); folSujo = !r.folha; folModo = posVisita(r) ? (souTecnico() ? 'debito' : 'custos') : 'visita';
     folSugerido = fol.numProv ? fol.num : null; // o provisório: se ficar igual, guardar com rede reserva o definitivo
+    if (!FOL_ESTADOS.some(e => e[0] === fol.estado)) fol.estado = 'aberta'; // as folhas de antes não têm estado
     F('folhaWrap').hidden = false; document.body.style.overflow = 'hidden';
     renderFolha();
   }
@@ -6004,6 +6015,40 @@ if (!Element.prototype.replaceChildren) {
     if (!forcar) folhasFinaliza(); // um provisório que esperava por esta folha fechada (forcar: a sair da conta)
   }
 
+  // O estado da folha, numa lista fechada. O técnico não vê nada de faturação: sem «Faturada» (e sem o n.º da fatura).
+  const FOL_ESTADOS = [['aberta', 'Aberta'], ['concluida', 'Concluída'], ['faturada', 'Faturada'], ['cancelada', 'Cancelada']];
+  const folNorm = x => String(x == null ? '' : x).toUpperCase().replace(/\s+/g, '');
+  // Os orçamentos (r.num «ORC0073_2026» e orcamento.num, feito na app) ou os PAT que existem no registo: primeiro os do
+  // pedido da folha, depois os do mesmo cliente, depois os outros (os mais recentes primeiro). Vem de `rows`, por isso
+  // também funciona sem rede.
+  function folhaOpcoes(r, campo) {
+    const vistos = new Map(), cli = chaveCli(r.cliente || '');
+    const valores = x => campo === 'orcamento' ? [/^ORC\d+_\d{4}$/.test(x.num || '') ? x.num : null, x.orcamento && x.orcamento.num] : [x.pat];
+    for (const x of rows) for (const v of valores(x)) { const t = String(v || '').trim(); if (t && !vistos.has(folNorm(t))) vistos.set(folNorm(t), {v: t, r: x}); }
+    const grupo = o => o.r.id === r.id ? 0 : chaveCli(o.r.cliente || '') === cli && cli ? 1 : 2;
+    return [...vistos.values()].sort((a, b) => grupo(a) - grupo(b) || b.v.localeCompare(a.v, 'pt', {numeric: true}));
+  }
+  // Antes de gravar: um orçamento ou um PAT escrito à mão tem de existir no registo (vazio pode). O que a folha já tinha
+  // gravado fica (vem de antes, do Excel). Devolve o campo que falha (e põe a mensagem junto dele), ou null.
+  function folhaValida(r) {
+    let falha = null;
+    for (const [campo, msg] of [['orcamento', 'Esse orçamento não existe no registo.'], ['pat', 'Esse PAT não existe no registo.']]) {
+      const v = String(fol[campo] || '').trim(), err = document.getElementById('f-err-' + campo);
+      const achou = !v || folhaOpcoes(r, campo).find(o => folNorm(o.v) === folNorm(v)) || (r.folha && folNorm(r.folha[campo]) === folNorm(v) && { v: r.folha[campo] });
+      if (achou && v) { fol[campo] = achou.v; const el = document.getElementById('f-' + campo); if (el) el.value = achou.v; }
+      if (err) { err.hidden = !!achou; err.textContent = achou ? '' : msg; }
+      if (!achou && !falha) falha = campo;
+    }
+    return falha;
+  }
+  // Um campo de texto com a lista do registo (datalist: escreve-se e filtra, ou escolhe-se).
+  function campoLista(chave, r, label) {
+    const el = campoF(chave, {label, cls: 'auto'});
+    el.id = 'f-' + chave; el.setAttribute('list', 'f-lista-' + chave); el.setAttribute('autocomplete', 'off');
+    const err = h('span', {class: 'f-err no-print', id: 'f-err-' + chave, role: 'alert', hidden: true});
+    el.addEventListener('input', () => { err.hidden = true; });
+    return [el, h('datalist', {id: 'f-lista-' + chave}, folhaOpcoes(r, chave).map(o => h('option', {value: o.v, label: `${o.r.cliente || ''} · ${o.r.id}`}))), err];
+  }
   function campoF(chave, extra) {
     const multi = extra && extra.multi;
     const el = h(multi ? 'textarea' : 'input', {class: (extra && extra.cls) || '', rows: multi ? 1 : null, value: multi ? null : (fol[chave] == null ? '' : String(fol[chave])), 'aria-label': (extra && extra.label) || chave, disabled: canWrite ? null : true, type: extra && extra.type || null,
@@ -6105,11 +6150,17 @@ if (!Element.prototype.replaceChildren) {
       h('div',{class:'f-dados'},
         h('span',{class:'l'}, 'Ref. Interna :'), campoF('refInterna', {label:'Referência interna', cls:'auto'}),
         h('span',{class:'l'}, 'Pedido por:'), campoF('pedidoPor', {label:'Pedido por', cls:'auto'})),
-      h('div',{class:'f-linha4'},
+      h('div',{class:'f-linha4' + (souTecnico() ? ' sem-fat' : '')},
         h('label',null, 'Local:', campoF('local', {label:'Local', cls:'auto'})),
         h('label',null, 'Instalação:', campoF('instalacao', {label:'Instalação'})),
-        h('label',null, 'PAT Nº', campoF('pat', {label:'PAT', cls:'auto'})),
-        h('label',null, 'Factura Nº', campoF('fatura', {label:'Fatura', cls:'auto'}))),
+        h('label',null, 'PAT Nº', campoLista('pat', r, 'PAT')),
+        souTecnico() ? null : h('label',null, 'Factura Nº', (() => { const e = campoF('fatura', {label:'Fatura', cls:'auto'}); e.id = 'f-fatura'; return e; })())),
+      h('div',{class:'f-linha5'},
+        h('label',null, 'Orçamento Nº', campoLista('orcamento', r, 'Orçamento')),
+        h('label',null, 'Estado:', h('select',{id:'f-estado', class:'so-ecra', 'aria-label':'Estado da folha', disabled: canWrite ? null : true, onchange: ev => { fol.estado = ev.target.value; F('folhaEstadoPrint').textContent = (FOL_ESTADOS.find(e => e[0] === fol.estado) || [])[1] || ''; folSujo = true; marcaEstado(); }},
+            FOL_ESTADOS.filter(e => !(souTecnico() && e[0] === 'faturada' && fol.estado !== 'faturada')).map(([k, l]) => h('option',{value:k, selected: fol.estado === k ? true : null}, l))),
+          h('span',{class:'so-print', id:'folhaEstadoPrint'}, (FOL_ESTADOS.find(e => e[0] === fol.estado) || [])[1] || '')),
+        h('label',null, 'Execução:', h('input',{type:'date', id:'f-dataExecucao', class:'so-ecra', value: fol.dataExecucao || '', 'aria-label':'Data de execução', disabled: canWrite ? null : true, oninput: ev => { fol.dataExecucao = ev.target.value; F('folhaExecPrint').textContent = pontos(ev.target.value); folSujo = true; marcaEstado(); }}), h('span',{class:'so-print', id:'folhaExecPrint'}, fol.dataExecucao ? pontos(fol.dataExecucao) : ''))),
       h('div',{class:'f-corpo'}, ['27mm', '112mm', '135mm', '159mm'].map(x => h('i',{class:'f-v', style:`left:${x}`, 'aria-hidden':'true'})), h('table',{class:'f-tab'},
         h('colgroup',null, h('col',{class:'c1'}), h('col',{class:'c2'}), h('col',{class:'c3'}), h('col',{class:'c4'}), h('col',{class:'c5'})),
         h('thead',null, h('tr',null, h('th',null,'Referência'), h('th',null,'Designação'), h('th',null,'Quantidade'), h('th',null, 'Preço Unitário', folModo === 'debito' ? h('span',{class:'so-ecra'}, ' (venda)') : null), h('th',null,'Preço total'))),
@@ -6142,6 +6193,8 @@ if (!Element.prototype.replaceChildren) {
   async function guardarFolha(imprimir) {
     let r = rows.find(x => x.id === folId); if (!r || !fol) return;
     if (!canWrite) { if (imprimir) imprimirFolha(); return; }
+    const mau = folhaValida(r); // o orçamento e o PAT têm de existir no registo (vazio pode)
+    if (mau) { toast(mau === 'pat' ? 'Esse PAT não existe no registo.' : 'Esse orçamento não existe no registo.'); const el = document.getElementById('f-' + mau); if (el) foca(el, true); return; }
     let num = String(fol.num || '').trim(), prov = !!fol.numProv;
     if (!/^\d+\/\d{4}$/.test(num)) { toast('O número da folha segue o formato 160/2026. Na primeira folha, continua a numeração do Excel.'); return; }
     // O provisório desta folha (o sugerido, ou o que já se guardou sem rede e pode estar no papel) não se compara com os
