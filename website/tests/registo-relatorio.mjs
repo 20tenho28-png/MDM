@@ -60,6 +60,12 @@ async function esperaToast(page, re, ms = 8000) {
 }
 const ficheiro = (c) => path.join(stub.pasta || '', 'relatorios', c);
 
+// «Abrir o PDF» está no «⋯» do relatório (um só botão à vista por linha, AGENTES secção 8).
+async function abrePdfMenu(pg) {
+  await pg.click('#sheetWrap .ri-lst .mais-b');
+  await pg.click('[role=menuitem]:has-text("Abrir o PDF")');
+}
+
 try {
   await prepara('registo-relatorio');
   // O contacto do PED0004 passa a ter também um email, para o rascunho por email (dados inventados).
@@ -129,11 +135,14 @@ try {
   }
   await page.click('#riFechar');
   await page.waitForSelector('#riWrap', { state: 'hidden' });
-  await page.waitForSelector('#sheetWrap .ri-lst button:has-text("Abrir o PDF")');
-  ok(true, '1: o pedido mostra «Abrir o PDF»');
+  await page.waitForSelector('#sheetWrap .ri-lst .mais-b');
+  ok(!(await page.$('#sheetWrap .ri-lst button:has-text("Abrir o PDF")')), '1: «Abrir o PDF» não é um segundo botão à vista na linha');
+  await page.click('#sheetWrap .ri-lst .mais-b');
+  ok(!!(await page.$('[role=menuitem]:has-text("Abrir o PDF")')), '1: o «⋯» do relatório tem «Abrir o PDF»');
+  await page.keyboard.press('Escape');
 
   // 2. Abrir o PDF.
-  await page.click('#sheetWrap .ri-lst button:has-text("Abrir o PDF")');
+  await abrePdfMenu(page);
   const ab = await esperaAbertos(page, 1);
   ok(ab.length === 1 && new RegExp(`^https://${SUPABASE_HOST}/storage/v1/object/sign/relatorios/${PED(4)}/${nome}\\?token=`).test(ab[0]), '2: abre um link assinado do Supabase para o PDF', ab);
   const assin = stub.assinados.filter((x) => x.nome === caminho);
@@ -190,7 +199,7 @@ try {
   stub.limpa();
   await T.page.click('#riPdf');
   const t4 = await esperaToast(T.page, /PDF do relatório guardado/);
-  ok(/PDF do relatório guardado/.test(t4), '4: o técnico guarda o PDF (a regra deixa-o gravar e substituir)', t4);
+  ok(/PDF do relatório guardado/.test(t4), '4: o técnico guarda o PDF (a regra deixa-o gravar)', t4);
   const up4 = stub.registo.filter((r) => /^\/storage\/v1\/object\/relatorios\//.test(r.caminho));
   ok(up4.length === 1 && up4[0].status === 200 && up4[0].email === CONTAS.tecnico.email, '4: o envio ao Storage foi com a sessão do técnico', up4);
   const p4 = await ateQue(async () => { const x = await pedido(PED(4)); return x.dados.ris[0].pdf.por === CONTAS.tecnico.nome ? x : null; });
@@ -226,7 +235,7 @@ try {
   const bk = await bd.json(`select id, public from storage.buckets where id = 'relatorios'`);
   ok(bk.length === 1 && bk[0].public === false, '4: o bucket «relatorios» é privado', bk);
   const pol = await bd.json(`select cmd from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'relatorios:%' order by cmd`);
-  ok(JSON.stringify(pol.map((x) => x.cmd)) === JSON.stringify(['INSERT', 'SELECT', 'UPDATE']), '4: só há regras de ler, gravar e substituir (ninguém apaga)', pol);
+  ok(JSON.stringify(pol.map((x) => x.cmd)) === JSON.stringify(['INSERT', 'SELECT']), '4: só há regras de ler e gravar (ninguém substitui nem apaga)', pol);
 
   // Ajudas para o que fica no aparelho (as filas são por conta: registo-<fila>:<email>).
   const chaveFila = (c, k) => `registo-${k}:${c.email}`;
@@ -286,9 +295,11 @@ try {
   await O.page.click('[role=menuitem]:has-text("Preparar envio por email")');
   const t5c = await esperaToast(O.page, /Sem rede: o link do relatório só se cria com rede/);
   ok(/Sem rede: o link do relatório só se cria com rede/.test(t5c), '5: com o PDF já no Storage, sem rede também não se cria o link', t5c);
-  await O.page.click('#sheetWrap .ri-lst button:has-text("Abrir o PDF")');
+  const n5 = await O.page.evaluate(() => window.__abertos.length);
+  await abrePdfMenu(O.page);
   const t5d = await esperaToast(O.page, /Sem rede: o PDF abre-se com rede/);
   ok(/Sem rede: o PDF abre-se com rede/.test(t5d), '5: o PDF guardado no Storage só abre com rede', t5d);
+  ok(await O.page.evaluate(() => window.__abertos.length) === n5, '5: sem rede, «Abrir o PDF» não abre nenhuma janela em branco');
   ok((await pedido(PED(4))).dados.historico.length === antesH, '5: o histórico não mudou');
   await O.ctx.setOffline(false);
 
@@ -408,7 +419,7 @@ try {
   await bd.sql(`update pedidos set versao = versao + 1, dados = jsonb_set(dados, '{ris,0,pdf}', '${JSON.stringify({ caminho: velho, de: 'outro-aparelho', em: '2026-01-01T10:00:00.000Z', por: 'Antes' })}'::jsonb) where id = '${PED(5)}'`);
   await R.page.reload(); await R.page.waitForLoadState('networkidle');
   await abrePedido(R.page, 5);
-  await R.page.click('#sheetWrap .ri-lst button:has-text("Abrir o PDF")');
+  await abrePdfMenu(R.page);
   const ab9 = (await esperaAbertos(R.page, 1))[0] || '';
   const lido9 = ab9 ? await R.page.evaluate(async (u) => (await fetch(u)).text(), ab9) : '';
   ok(ab9.includes(`/storage/v1/object/sign/relatorios/${velho}?token=`) && /ANTIGO/.test(lido9), '9: o PDF do caminho antigo abre-se com um link assinado', [ab9, lido9.slice(0, 20)]);
