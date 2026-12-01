@@ -18,6 +18,7 @@ Não entram aqui dados de clientes, preços nem credenciais. Este ficheiro não 
 - 30/11/2026: as sessões usam o conjunto completo de skills do Superpowers que está em `.claude/skills/`, da forma que a secção 14 do `AGENTES.md` diz.
 - 30/11/2026: piloto automático. As tarefas que não precisam de nada do dono avançam já, sem esperar pela 1.4 nem pelo número da fase anterior: 2.1, 2.3, 2.5 e 3.3, testadas contra respostas simuladas do programa de faturação. Quando chegarem as credenciais, a 1.4 confirma tudo contra o programa verdadeiro.
 - 01/12/2026: a sessão aplica sozinha no projeto real o SQL de um pedido de alteração revisto e com as verificações verdes, incluindo o que apaga ou muda dados; confirma o resultado com uma consulta e avisa o dono. O plano do Supabase é o gratuito, sem cópias automáticas: antes de SQL que apaga ou muda dados, a sessão guarda uma cópia das linhas afetadas. Substitui a regra de pedir aprovação a cada alteração.
+- 01/12/2026: o programa de faturação (TOConline) e a contabilidade ficam parados por agora. As tarefas 1.4, 2.2 e 3.4 passam a «Em pausa», a função da 2.1 fica no repositório sem ser publicada, e os pontos fiscais e o pedido de credenciais ao contabilista saem da lista do dono. Não se pergunta por eles até o dono os retomar.
 - Primeiro usa-se o registo, depois constrói-se mais. Nada fora desta lista durante os 90 dias.
 
 ## Níveis
@@ -63,16 +64,16 @@ Estados: Por fazer, Em curso, Em revisão, Feita, Bloqueada (com a razão).
 | 1.1 | Logins e papéis do escritório e dos técnicos | 0 | Cada pessoa entra e vê o seu ecrã | Nomes e emails | Em curso: três contas de chefe criadas e autorizadas a 30/11/2026; faltam o escritório e os técnicos (nomes, emails e papel) |
 | 1.2 | Importar do Excel as folhas de obra abertas, os orçamentos por decidir e os PAT em curso | 1 | As contagens do registo batem com as do Excel | Rever a lista antes de importar | Feita (pedido n.º 64, junto a 30/11/2026) |
 | 1.3 | Relatório semanal de controlo: números emitidos no Excel contra pedidos do registo | 1 | Sai todas as semanas a percentagem de pedidos novos que estão no registo com dono, próxima ação e data | Não | Feita (pedido n.º 67, junto a 30/11/2026) |
-| 1.4 | Teste da API do programa de faturação: cliente, orçamento, fatura com adiantamento, recibo, guia de transporte | 2 | Os cinco documentos criados numa empresa de teste, ou a lista dos que a API não cria | Credenciais | Bloqueada: faltam as credenciais |
+| 1.4 | Teste da API do programa de faturação: cliente, orçamento, fatura com adiantamento, recibo, guia de transporte | 2 | Os cinco documentos criados numa empresa de teste, ou a lista dos que a API não cria | Credenciais | Em pausa: faturação e contabilidade paradas por decisão do dono (01/12/2026) |
 | 2.1 | Ligação ao programa de faturação num servidor (função), com renovação do acesso e tratamento de erros | 2 | Testes com respostas simuladas; nenhuma credencial no código | Não | Feita contra respostas simuladas (pedido n.º 73, junto a 01/12/2026; SQL aplicado); falta a confirmação da 1.4 e publicar a função |
-| 2.2 | Botão «Faturar» a partir da folha de obra | 1 | Folha concluída gera a fatura sem reescrever; sem rede fica em «Por faturar» | Não | Por fazer |
+| 2.2 | Botão «Faturar» a partir da folha de obra | 1 | Folha concluída gera a fatura sem reescrever; sem rede fica em «Por faturar» | Não | Em pausa: faturação e contabilidade paradas por decisão do dono (01/12/2026) |
 | 2.3 | Folha de obra: orçamento e PAT escolhidos de lista, estado em lista fechada, data de execução, n.º da fatura | 1 | Não se grava uma folha com um orçamento que não existe | Não | Feita (pedido n.º 72, junto a 30/11/2026) |
 | 2.4 | Campos de gases fluorados no relatório de intervenção e no equipamento | 1 | O relatório não fecha sem gás e carga quando houve intervenção no circuito | Confirmar os campos | Por fazer |
 | 2.5 | Guardar o PDF do relatório e preparar o envio ao cliente | 1 | O PDF abre a partir do pedido; o envio fica em rascunho | Não | Feita (pedido n.º 73, junto a 01/12/2026; SQL aplicado) |
 | 3.1 | Técnicos, faltas e férias na agenda | 1 | A sugestão de horas não marca em dias de ausência | Horários e ausências | Por fazer |
 | 3.2 | Lista de contratos e visitas do ano geradas | 2 | Cada contrato tem as visitas do ano na agenda | Autorizar a leitura dos contratos | Por fazer |
 | 3.3 | Ficha de equipamento criada a partir do relatório | 1 | Um toque cria a ficha com marca, modelo, série e gás | Não | Feita (pedido n.º 71, junto a 30/11/2026) |
-| 3.4 | Valores por receber por idade e lembretes em rascunho | 1 | Os totais batem com o programa de faturação | Não | Por fazer |
+| 3.4 | Valores por receber por idade e lembretes em rascunho | 1 | Os totais batem com o programa de faturação | Não | Em pausa: faturação e contabilidade paradas por decisão do dono (01/12/2026) |
 
 As tarefas 2.x só começam depois da 1.4, e as 3.x depois das 2.x, salvo decisão do dono. Decisão de 30/11/2026: 2.1, 2.3, 2.5 e 3.3 avançam já.
 
@@ -80,7 +81,6 @@ As tarefas 2.x só começam depois da 1.4, e as 3.x depois das 2.x, salvo decis�
 
 - Usar o registo todos os dias e fazer a reunião da manhã a partir dele.
 - Fechar ou confirmar os pedidos antigos por confirmar.
-- Pedir ao contabilista as credenciais do programa de faturação e fechar os pontos fiscais em aberto.
 - Juntar os pedidos de alteração que a sessão não pode juntar sozinha.
 - Testar nos iPads verdadeiros, o antigo e o novo.
 - Ler o relatório semanal e decidir o que está bloqueado.
