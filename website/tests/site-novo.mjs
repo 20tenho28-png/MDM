@@ -271,6 +271,20 @@ try {
   e = await rapido(page, '.hero .quick-call');
   ok(e && e.campos.mensagem.includes('Língua do site: inglês') && /We will call you on the next working day/.test(await page.textContent('.hero .quick-status')) && /4\.3/.test(await page.textContent('.hero .g-badge')), '9: em inglês envia o mesmo, em português para a equipa', e && e.campos);
   await page.context().close();
+  // 10. menus do cabeçalho: abrem ao tocar, um de cada vez, fecham com Esc; no telemóvel dentro do menu
+  page = await nova('/servicos/manutencao.html', 1280);
+  await page.click('.nav-item:nth-of-type(1) .nav-drop');
+  ok(await page.locator('#nav-p1').isVisible() && await page.locator('#nav-p1 a[href="/servicos/ar-condicionado.html"]').isVisible() && await page.getAttribute('#nav-p1 a[href="/servicos/manutencao.html"]', 'aria-current') === 'page', '10: «Soluções» abre os cinco serviços e marca a página atual');
+  await page.click('.nav-item:nth-of-type(2) .nav-drop');
+  ok(await page.locator('#nav-p2').isVisible() && await page.locator('#nav-p1').isHidden() && await page.locator('#nav-p2 a[href="/obras.html"]').isVisible(), '10: abrir «Obras realizadas» fecha «Soluções»');
+  await page.keyboard.press('Escape');
+  ok(await page.locator('#nav-p2').isHidden() && await page.evaluate(() => document.activeElement.classList.contains('nav-drop')), '10: Esc fecha o menu e devolve o foco ao botão');
+  await page.context().close();
+  page = await nova('/en/obras.html', 390);
+  await page.click('.menu-toggle');
+  await page.click('.nav-item:nth-of-type(3) .nav-drop');
+  ok(await page.locator('#nav-p3 a[href="/en/#avaliacoes"]').isVisible() && await page.locator('#nav-p3 a[href="/en/#certificacoes"]').isVisible(), '10: no telemóvel, «About MDM» abre dentro do menu, com avaliações e certificações em inglês');
+  await page.context().close();
 } finally {
   await browser.close();
   servidor.close();

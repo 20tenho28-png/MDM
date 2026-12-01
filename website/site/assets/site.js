@@ -148,3 +148,20 @@ qa('.mdm-mapa__btn[data-map-src]').forEach(btn=>btn.addEventListener('click',()=
  frame.loading='lazy';frame.referrerPolicy='no-referrer-when-downgrade';frame.allowFullscreen=true;
  btn.replaceWith(frame);frame.focus();
 }));
+
+/* Menus do cabeçalho (Soluções, Obras, A MDM): abrem ao tocar ou ao passar o rato no computador; um de cada vez;
+   fecham com Esc, ao clicar fora ou ao escolher uma ligação. */
+(()=>{
+ const drops=[...document.querySelectorAll('.nav-drop')];if(!drops.length)return;
+ const close=(except)=>drops.forEach(b=>{if(b!==except)b.setAttribute('aria-expanded','false');});
+ drops.forEach(b=>{
+  const item=b.closest('.nav-item');
+  b.addEventListener('click',e=>{e.stopPropagation();const hovering=matchMedia('(min-width:761px) and (hover:hover)').matches&&item.matches(':hover');const open=hovering||b.getAttribute('aria-expanded')!=='true';close(b);b.setAttribute('aria-expanded',String(open));});
+  item.addEventListener('mouseenter',()=>{if(matchMedia('(min-width:761px) and (hover:hover)').matches){close(b);b.setAttribute('aria-expanded','true');}});
+  item.addEventListener('mouseleave',()=>{if(matchMedia('(min-width:761px) and (hover:hover)').matches)b.setAttribute('aria-expanded','false');});
+  item.addEventListener('focusout',e=>{if(!item.contains(e.relatedTarget)&&matchMedia('(min-width:761px)').matches)b.setAttribute('aria-expanded','false');});
+  item.querySelectorAll('.nav-panel a').forEach(a=>a.addEventListener('click',()=>b.setAttribute('aria-expanded','false')));
+ });
+ document.addEventListener('click',e=>{if(!e.target.closest('.nav-item'))close();});
+ document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const open=drops.find(b=>b.getAttribute('aria-expanded')==='true');if(open){close();open.focus();}});
+})();
