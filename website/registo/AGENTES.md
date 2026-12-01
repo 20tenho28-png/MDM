@@ -127,7 +127,7 @@ Uma sessão nunca fica à espera de resposta: ou decide, ou bloqueia e termina.
 Nenhuma sessão, em nenhum nível, por nenhuma razão:
 
 - junta ao ramo principal, aprova um pedido de alteração ou o tira de rascunho fora das condições de «Juntar quando está verde» (secção 11);
-- altera a base de dados real, ou corre SQL no projeto real;
+- corre no projeto real SQL que não venha de um pedido de alteração revisto e com as verificações verdes (secção 11), ou apaga ou muda dados sem guardar antes uma cópia das linhas afetadas;
 - usa, pede, escreve ou regista credenciais;
 - cria documentos fiscais reais, ou chama o programa de faturação fora de uma empresa de teste;
 - envia mensagens a clientes ou a fornecedores;
@@ -143,7 +143,7 @@ Se uma tarefa só se cumprir quebrando um destes pontos, a tarefa está bloquead
 - Um ramo por tarefa: `plano/<n.º>-<duas-ou-três-palavras>`. Em rascunho.
 - Título: `Registo: <o que muda para quem usa> (tarefa <n.º>)`.
 - Corpo, com os cabeçalhos do modelo do repositório: o que faz e porquê; como foi testado, com a saída resumida dos três comandos; capturas, se houver ecrã; notas para quem revê.
-- Nas notas, sempre: que nível executou e se houve subida de nível; suposições feitas; SQL que precisa de aprovação do dono para ir ao projeto real; o que ficou por fazer ou por verificar.
+- Nas notas, sempre: que nível executou e se houve subida de nível; suposições feitas; SQL para o projeto real (a sessão aplica-o antes de juntar, pela secção 11); o que ficou por fazer ou por verificar.
 - No mesmo pedido, a linha da tarefa no plano passa a «Em revisão».
 - Depois de aberto, a sessão acompanha o CI. CI vermelho corrige-se na causa; não se reenvia vazio para tentar outra vez.
 
@@ -153,7 +153,7 @@ A sessão junta sozinha o pedido de alteração de uma tarefa do plano ao ramo p
 
 1. Todas as verificações do GitHub estão verdes na última versão do ramo, e o GitHub diz que não há conflitos.
 2. A própria sessão correu os três comandos da secção 7 nessa versão, com a saída à vista, e reviu o diff inteiro um nível acima de quem executou.
-3. O pedido não traz SQL que ainda falte aplicar no projeto real. Se trouxer, fica para o dono: o código chegava à produção antes da base de dados.
+3. O SQL do pedido, se o houver, já está aplicado no projeto real (decisão do dono de 01/12/2026): com as verificações verdes, a sessão aplica-o, confirma o resultado com uma consulta e só depois junta, para o código nunca chegar à produção antes da base de dados. Antes de SQL que apaga ou muda dados, guarda uma cópia das linhas afetadas.
 4. O pedido não toca em nada da secção 10, nem em regras fiscais, preços, textos para clientes ou em quem vê o quê (secção 9). Se tocar, fica para o dono.
 5. Não há comentário do dono por responder no pedido.
 
