@@ -281,9 +281,10 @@ try {
   ok(await page.locator('#nav-p2').isHidden() && await page.evaluate(() => document.activeElement.classList.contains('nav-drop')), '10: Esc fecha o menu e devolve o foco ao botão');
   await page.context().close();
   page = await nova('/en/obras.html', 390);
-  await page.click('.menu-toggle');
   await page.click('.nav-item:nth-of-type(3) .nav-drop');
-  ok(await page.locator('#nav-p3 a[href="/en/#avaliacoes"]').isVisible() && await page.locator('#nav-p3 a[href="/en/#certificacoes"]').isVisible(), '10: no telemóvel, «About MDM» abre dentro do menu, com avaliações e certificações em inglês');
+  const cartao = await page.locator('#nav-p3').boundingBox();
+  ok(await page.locator('#nav-p3 a[href="/en/#avaliacoes"]').isVisible() && await page.locator('#nav-p3 a[href="/en/#certificacoes"]').isVisible() && cartao && cartao.x >= 0 && cartao.x + cartao.width <= 390, '10: no telemóvel, a faixa de baixo desliza e «About MDM» abre um cartão dentro do ecrã, em inglês', cartao);
+  ok(await page.locator('.header .nav-phone').isVisible() && await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '10: no telemóvel, o telefone fica à vista na faixa de baixo, sem a página fugir para o lado');
   await page.context().close();
 } finally {
   await browser.close();

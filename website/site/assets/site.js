@@ -154,9 +154,15 @@ qa('.mdm-mapa__btn[data-map-src]').forEach(btn=>btn.addEventListener('click',()=
 (()=>{
  const drops=[...document.querySelectorAll('.nav-drop')];if(!drops.length)return;
  const close=(except)=>drops.forEach(b=>{if(b!==except)b.setAttribute('aria-expanded','false');});
+ // No telemóvel a faixa de baixo desliza para o lado: o cartão abre por baixo do botão tocado, sem sair do ecrã.
+ const place=b=>{const panel=b.nextElementSibling,hd=b.closest('.header');if(!panel||!hd||!matchMedia('(max-width:760px)').matches)return;
+  const hr=hd.getBoundingClientRect(),br=b.getBoundingClientRect(),w=Math.min(350,hr.width-32);
+  const x=br.left-hr.left,l=Math.max(16,Math.min(x,hr.width-16-w));
+  panel.style.setProperty('--px',Math.round(l)+'px');panel.style.borderTopLeftRadius=Math.abs(l-x)<1?'0':'12px';};
+ document.querySelector('.header nav')?.addEventListener('scroll',()=>{const o=drops.find(x=>x.getAttribute('aria-expanded')==='true');if(o)place(o);},{passive:true});
  drops.forEach(b=>{
   const item=b.closest('.nav-item');
-  b.addEventListener('click',e=>{e.stopPropagation();const hovering=matchMedia('(min-width:761px) and (hover:hover)').matches&&item.matches(':hover');const open=hovering||b.getAttribute('aria-expanded')!=='true';close(b);b.setAttribute('aria-expanded',String(open));});
+  b.addEventListener('click',e=>{e.stopPropagation();const hovering=matchMedia('(min-width:761px) and (hover:hover)').matches&&item.matches(':hover');const open=hovering||b.getAttribute('aria-expanded')!=='true';close(b);b.setAttribute('aria-expanded',String(open));if(open)place(b);});
   item.addEventListener('mouseenter',()=>{if(matchMedia('(min-width:761px) and (hover:hover)').matches){close(b);b.setAttribute('aria-expanded','true');}});
   item.addEventListener('mouseleave',()=>{if(matchMedia('(min-width:761px) and (hover:hover)').matches)b.setAttribute('aria-expanded','false');});
   item.addEventListener('focusout',e=>{if(!item.contains(e.relatedTarget)&&matchMedia('(min-width:761px)').matches)b.setAttribute('aria-expanded','false');});
