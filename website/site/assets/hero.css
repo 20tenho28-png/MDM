@@ -177,7 +177,7 @@
  .quick-bar .quick-status:empty{min-height:0}
  .consent{bottom:84px}
  .hero-immersive .hero-proof{flex-wrap:wrap}
- .hero-heat-pump{--hero-mobile-photo-height:clamp(150px,calc(100svh - 580px),46vw)}
+ .hero-heat-pump{--hero-mobile-photo-height:clamp(150px,calc(100svh - 580px),45vw)}
  .hero-immersive .hero-copy>.hero-proof{margin-top:18px;padding-top:14px}
  .hero-immersive h1{margin-bottom:0}
  .hero-immersive .hero-copy>.hero-intro{margin-top:22px}

@@ -115,11 +115,11 @@ dialog{padding:0;border:0;width:min(760px,calc(100% - 32px));max-height:calc(100
 
 /* Cabeçalho em duas faixas (todas as páginas). Em cima: logótipo, «Pedir orçamento» e língua. Em baixo: os menus
    (ao abrir, um cartão branco em lista) e o telefone. No telemóvel a faixa de baixo desliza para o lado. */
-.header{--hd:#0b1a33;background:linear-gradient(180deg,var(--hd) 0 var(--r1),#ffffff24 var(--r1) calc(var(--r1) + 1px),var(--hd) 0);--r1:88px;border-bottom:0;color:#fff;backdrop-filter:none}
+.header{--hd:#0b1a33;--ln:#26354f;background:linear-gradient(180deg,var(--hd) 0 var(--r1),var(--ln) var(--r1) calc(var(--r1) + 2px),var(--hd) 0);--r1:88px;border-bottom:2px solid var(--ln);color:#fff;backdrop-filter:none}
 .header .menu-toggle{display:none}
-.header .wrap.nav{height:auto;display:grid;grid-template-columns:1fr auto auto;grid-template-rows:var(--r1) 64px;gap:0 28px;align-items:center}
+.header .wrap.nav{height:auto;display:grid;grid-template-columns:1fr auto auto;grid-template-rows:calc(var(--r1) + 2px) 64px;gap:0 28px;align-items:center}
 .header .wrap.nav>.brand{grid-column:1;grid-row:1;justify-self:start;display:flex}
-.header .wrap.nav>.brand img{width:auto;height:46px;display:block}
+.header .wrap.nav>.brand img{width:auto;height:40px;display:block}
 .header .wrap.nav>.btn{grid-column:2;grid-row:1;margin:0;min-height:48px;padding:0 26px;border-radius:999px;font-size:1rem;font-weight:700;display:inline-flex;align-items:center;gap:10px}
 .header .wrap.nav :is(a,button):focus-visible{outline:2px solid #fff;outline-offset:3px}
 .header .wrap.nav>.language-switch{grid-column:3;grid-row:1;margin:0;display:flex}
@@ -134,7 +134,8 @@ dialog{padding:0;border:0;width:min(760px,calc(100% - 32px));max-height:calc(100
 .header .nav-drop::after{content:"";width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-3px) rotate(45deg)}
 .header .wrap.nav>nav .nav-drop[aria-expanded="true"]{background:#fff;color:var(--hd)}
 .header .nav-drop[aria-expanded="true"]::after{transform:translateY(2px) rotate(-135deg)}
-.header .wrap.nav>nav>.nav-plain:hover,.header .nav-drop:hover:not([aria-expanded="true"]),.header .wrap.nav>nav>.nav-plain[aria-current="page"]{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:8px}
+.header .wrap.nav>nav>.nav-plain:hover,.header .wrap.nav>nav .nav-drop:hover:not([aria-expanded="true"]){background:#15243f}
+.header .wrap.nav>nav>.nav-plain[aria-current="page"]{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:8px}
 .header .nav-panel{display:none;position:absolute;top:100%;left:0;z-index:30;width:350px;background:#fff;border-radius:0 12px 12px 12px;box-shadow:0 18px 40px #0b1a3340;padding:10px 24px}
 .header .nav-drop[aria-expanded="true"]+.nav-panel{display:block}
 .header .nav-panel a{display:block;padding:15px 0;color:var(--hd);font-size:1.125rem;font-weight:600;line-height:1.3;text-decoration:none}
@@ -150,8 +151,8 @@ html{scroll-padding-top:172px}
 @media(max-width:1000px) and (min-width:761px){.header .nav-phone small{display:none}.header .wrap.nav>nav .nav-drop,.header .wrap.nav>nav>.nav-plain{padding:0 14px;font-size:1.125rem}.header .wrap.nav>nav{margin-left:-14px}}
 @media(max-width:760px){
  .header{--r1:64px}
- .header .wrap.nav{grid-template-columns:1fr auto auto;grid-template-rows:var(--r1) 52px;gap:0 14px;width:100%;padding:0 16px;box-sizing:border-box}
- .header .wrap.nav>.brand img{height:32px}
+ .header .wrap.nav{grid-template-columns:1fr auto auto;grid-template-rows:calc(var(--r1) + 2px) 52px;gap:0 14px;width:100%;padding:0 16px;box-sizing:border-box}
+ .header .wrap.nav>.brand img{height:26px}
  .header .wrap.nav>.btn{min-height:42px;padding:0 16px;font-size:.875rem}
  .header .language-switch a{font-size:.9375rem;gap:6px}
  .header .language-switch a::after{width:18px;height:18px}
@@ -170,7 +171,7 @@ html{scroll-padding-top:172px}
 }
 @media(max-width:370px){
  .header .wrap.nav{gap:0 10px;padding:0 12px}
- .header .wrap.nav>.brand img{height:27px}
+ .header .wrap.nav>.brand img{height:22px}
  .header .wrap.nav>.btn{padding:0 12px;font-size:.8125rem}
  .header .language-switch a::after{display:none}
  .header .wrap.nav>nav{margin-left:-12px;max-width:calc(100% + 12px - 132px)}
