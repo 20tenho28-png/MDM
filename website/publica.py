@@ -62,6 +62,10 @@ def publica():
 
 def confere():
     problemas = []
+    # o SQL e as funções do servidor (registo/supabase, com functions/faturacao) nunca se publicam
+    for f in OUT.rglob("*"):
+        if f.suffix in {".sql", ".ts"} or f.name == "supabase":
+            problemas.append(f"{f.relative_to(OUT).as_posix()}: ficheiro do servidor no site publicado")
     form = (OUT / "formularios.html").read_text(encoding="utf-8") if (OUT / "formularios.html").exists() else ""
     for nome in FORMULARIOS:
         m = re.search(rf'<form name="{nome}"[^>]*data-netlify="true"[^>]*>(.*?)</form>', form, re.S)

@@ -15,9 +15,18 @@
    - Tempo real: aceita o websocket do canal, responde ao phx_join com as mesmas ligações postgres_changes (a página fica
      «SUBSCRIBED») e aos heartbeats. Não envia mudanças (a página recarrega sozinha depois de gravar).
 
+   - Storage (/storage/v1/object): enviar um ficheiro (POST, com x-upsert), criar um link assinado (POST object/sign/<bucket>/<ficheiro>,
+     com expiresIn) e abri-lo (GET object/sign/...?token=, sem sessão, como o link que o cliente recebe). O acesso passa
+     pelas regras RLS de storage.objects (relatorios.sql) com o papel e as claims da sessão; o limite de tamanho e o tipo
+     do bucket também se aplicam. Os ficheiros ficam numa pasta temporária (stub.pasta/<bucket>/<ficheiro>); stub.assinados
+     guarda cada link criado ({bucket, nome, expiresIn, token}).
+
    stub.registo guarda cada pedido tratado ({metodo, caminho, status, papel, email, erro, linhas}); stub.cortado = true faz cair todos os
    pedidos ao Supabase como sem rede (além do context.setOffline do Playwright). */
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { sql as sqlBd } from './bd.mjs';
 
 export const SUPABASE_HOST = 'kfhxlrikqjynvjdtywuc.supabase.co';
@@ -130,7 +139,8 @@ export function criaStub({ sql = sqlBd } = {}) {
   const tokens = new Map(); // refresh_token → user
   const funcoes = new Map(); // nome → [{args: [{nome, tipo}], retset, ret}]
   const chaves = new Map(); // tabela → colunas da chave primária
-  const stub = { registo: [], cortado: false, atraso: 0, sockets: new Set() };
+  const stub = { registo: [], cortado: false, atraso: 0, sockets: new Set(), pasta: null, assinados: [] };
+  const links = new Map(); // token → {bucket, nome, ate}
 
   const utilizador = (u) => ({ id: u.id, aud: 'authenticated', role: 'authenticated', email: u.email, email_confirmed_at: '2026-01-01T00:00:00Z',
     phone: '', app_metadata: { provider: 'email', providers: ['email'] }, user_metadata: {}, identities: [], created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' });
@@ -262,6 +272,64 @@ export function criaStub({ sql = sqlBd } = {}) {
     return { status: 404, corpo: { code: 'not_found', msg: `O stub não conhece ${metodo} ${p}`, message: `O stub não conhece ${metodo} ${p}` } };
   }
 
+
+  // O Storage: enviar, assinar e abrir por link assinado. Devolve {status, corpo} (JSON) ou {status, bruto, tipo} (ficheiro).
+  async function armazem(metodo, url, headers, buf, quem) {
+    const resto = url.pathname.replace(/^\/storage\/v1\/object\/?/, '');
+    const erro = (status, msg, nome) => ({ status, corpo: { statusCode: String(status), error: nome || 'error', message: msg } });
+    const ficheiro = (bucket, nome) => path.join(stub.pasta, bucket, nome);
+    const seguro = (nome) => !nome.split('/').some((x) => x === '..' || x === '.' || x === '');
+    // Link assinado aberto (GET): sem sessão, vale o token.
+    let m = /^sign\/([^/]+)\/(.+)$/.exec(resto);
+    if (m && metodo === 'GET') {
+      const t = links.get(url.searchParams.get('token') || '');
+      const nome = decodeURIComponent(m[2]);
+      if (!t || t.bucket !== m[1] || t.nome !== nome) return erro(400, 'Invalid token', 'InvalidJWT');
+      if (t.ate < Date.now()) return erro(400, 'exp claim timestamp check failed', 'InvalidJWT');
+      if (!fs.existsSync(ficheiro(t.bucket, t.nome))) return erro(404, 'Object not found', 'not_found');
+      return { status: 200, bruto: fs.readFileSync(ficheiro(t.bucket, t.nome)), tipo: 'application/pdf' };
+    }
+    if (!stub.pasta) stub.pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'mdm-storage-'));
+    // Criar o link assinado (POST): o objeto tem de ser legível pela sessão (RLS).
+    if (m && metodo === 'POST') {
+      const bucket = m[1], nome = decodeURIComponent(m[2]);
+      const { expiresIn } = JSON.parse(buf.toString('utf8') || '{}');
+      if (!seguro(nome) || !(expiresIn > 0)) return erro(400, 'Invalid request', 'invalid_request');
+      const vistos = await comoPapel(quem.papel, quem.claims, agrega(`select name from storage.objects where bucket_id = ${lit(bucket)} and name = ${lit(nome)}`));
+      if (!vistos.length) return erro(404, 'Object not found', 'not_found');
+      const token = 'tk-' + randomUUID();
+      links.set(token, { bucket, nome, ate: Date.now() + expiresIn * 1000 });
+      stub.assinados.push({ bucket, nome, expiresIn, token });
+      return { status: 200, corpo: { signedURL: `/object/sign/${bucket}/${nome.split('/').map(encodeURIComponent).join('/')}?token=${token}` } };
+    }
+    // Enviar (POST, ou PUT para substituir): as regras de storage.objects decidem.
+    m = /^([^/]+)\/(.+)$/.exec(resto);
+    if (m && (metodo === 'POST' || metodo === 'PUT')) {
+      const bucket = m[1], nome = decodeURIComponent(m[2]);
+      if (!seguro(nome)) return erro(400, 'Invalid key', 'invalid_key');
+      const b = JSON.parse((await sql(`select coalesce(json_agg(t), '[]'::json) from (select file_size_limit, allowed_mime_types from storage.buckets where id = ${lit(bucket)}) t;`)).trim());
+      if (!b.length) return erro(404, 'Bucket not found', 'Bucket not found');
+      const tipo = String(headers['content-type'] || '').split(';')[0];
+      if (b[0].file_size_limit && buf.length > b[0].file_size_limit) return erro(413, 'The object exceeded the maximum allowed size', 'Payload too large');
+      if (b[0].allowed_mime_types && !b[0].allowed_mime_types.includes(tipo)) return erro(415, 'mime type ' + tipo + ' is not supported', 'invalid_mime_type');
+      const upsert = metodo === 'PUT' || String(headers['x-upsert']).toLowerCase() === 'true';
+      const meta = JSON.stringify({ size: buf.length, mimetype: tipo });
+      const conflito = upsert ? ' on conflict (bucket_id, name) do update set metadata = excluded.metadata, updated_at = now()' : '';
+      try {
+        const linhas = await comoPapel(quem.papel, quem.claims, `with w as (insert into storage.objects (bucket_id, name, owner, metadata) values (${lit(bucket)}, ${lit(nome)}, auth.uid(), ${lit(meta)}::jsonb)${conflito} returning id) ${agrega('select id from w')}`);
+        if (!linhas.length) return erro(403, 'new row violates row-level security policy', 'Unauthorized');
+      } catch (e) {
+        if (e.code === '42501') return erro(403, 'new row violates row-level security policy', 'Unauthorized');
+        if (e.code === '23505') return erro(409, 'The resource already exists', 'Duplicate');
+        throw e;
+      }
+      fs.mkdirSync(path.dirname(ficheiro(bucket, nome)), { recursive: true });
+      fs.writeFileSync(ficheiro(bucket, nome), buf);
+      return { status: 200, corpo: { Id: randomUUID(), Key: `${bucket}/${nome}` } };
+    }
+    return erro(404, `O stub não conhece ${metodo} ${url.pathname}`, 'not_found');
+  }
+
   async function trata(route) {
     const req = route.request();
     const url = new URL(req.url());
@@ -276,6 +344,7 @@ export function criaStub({ sql = sqlBd } = {}) {
     try {
       if (url.pathname.startsWith('/auth/v1/')) r = await auth(metodo, url, headers, req.postData());
       else if (url.pathname.startsWith('/rest/v1/')) r = await rest(metodo, url, headers, req.postData(), quem);
+      else if (url.pathname.startsWith('/storage/v1/object')) r = await armazem(metodo, url, headers, req.postDataBuffer() || Buffer.alloc(0), quem);
       else r = { status: 404, corpo: { message: `O stub não conhece ${url.pathname}` } };
     } catch (e) {
       const status = e.status || statusDe(e.code, quem.papel);
@@ -283,6 +352,7 @@ export function criaStub({ sql = sqlBd } = {}) {
     }
     stub.registo.push({ metodo, caminho: decodeURIComponent(url.pathname + url.search), status: r.status, papel: quem.papel, email: quem.claims.email || null,
       erro: r.status >= 400 && r.corpo ? r.corpo.message : undefined, linhas: Array.isArray(r.corpo) ? r.corpo.length : undefined });
+    if (r.bruto) return route.fulfill({ status: r.status, headers: { ...cors, 'content-type': r.tipo }, body: r.bruto });
     const h = { ...cors, 'content-type': 'application/json; charset=utf-8' };
     if (Array.isArray(r.corpo)) h['content-range'] = r.corpo.length ? `0-${r.corpo.length - 1}/*` : '*/*';
     // .single(): o PostgREST devolve o objeto, ou 406 se não houver exatamente uma linha.
@@ -313,5 +383,7 @@ export function criaStub({ sql = sqlBd } = {}) {
     await context.routeWebSocket((u) => u.hostname === SUPABASE_HOST, socket);
   };
   stub.limpa = () => { stub.registo.length = 0; };
+  // Os ficheiros do Storage de teste (pasta temporária) e os links assinados; a suite chama isto no fim.
+  stub.limpaArmazem = () => { if (stub.pasta) fs.rmSync(stub.pasta, { recursive: true, force: true }); stub.pasta = null; stub.assinados.length = 0; links.clear(); };
   return stub;
 }
