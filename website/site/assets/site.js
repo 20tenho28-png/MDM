@@ -171,3 +171,12 @@ qa('.mdm-mapa__btn[data-map-src]').forEach(btn=>btn.addEventListener('click',()=
  document.addEventListener('click',e=>{if(!e.target.closest('.nav-item'))close();});
  document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const open=drops.find(b=>b.getAttribute('aria-expanded')==='true');if(open){close();open.focus();}});
 })();
+
+/* Tema claro / escuro: o botão do cabeçalho troca e guarda a escolha neste aparelho. */
+(()=>{
+ const root=document.documentElement,btns=[...document.querySelectorAll('.theme-toggle')];if(!btns.length)return;
+ const sync=()=>btns.forEach(b=>b.setAttribute('aria-pressed',String(root.dataset.theme==='dark')));
+ if(!root.dataset.theme)root.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+ sync();
+ btns.forEach(b=>b.addEventListener('click',()=>{root.dataset.theme=root.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('mdm-tema',root.dataset.theme)}catch(e){}sync();}));
+})();

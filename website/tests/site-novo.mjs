@@ -286,6 +286,20 @@ try {
   ok(await page.locator('#nav-p3 a[href="/en/#avaliacoes"]').isVisible() && await page.locator('#nav-p3 a[href="/en/#certificacoes"]').isVisible() && cartao && cartao.x >= 0 && cartao.x + cartao.width <= 390, '10: no telemóvel, a faixa de baixo desliza e «About MDM» abre um cartão dentro do ecrã, em inglês', cartao);
   ok(await page.locator('.header .nav-phone').isVisible() && await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '10: no telemóvel, o telefone fica à vista na faixa de baixo, sem a página fugir para o lado');
   await page.context().close();
+  // 11. tema claro / escuro: segue o sistema, o botão troca e a escolha fica guardada
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
+    const pg = await ctx.newPage();
+    await pg.goto(B + '/servicos/manutencao.html');
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark' && await pg.getAttribute('.theme-toggle', 'aria-pressed') === 'true', '11: sem escolha, segue o tema escuro do sistema');
+    const fundoEscuro = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await pg.click('.theme-toggle');
+    const fundoClaro = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'light' && fundoClaro !== fundoEscuro && await pg.getAttribute('.theme-toggle', 'aria-pressed') === 'false', '11: o botão passa para o tema claro', [fundoEscuro, fundoClaro]);
+    await pg.goto(B + '/en/obras.html');
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'light' && await pg.getAttribute('.theme-toggle', 'aria-label') === 'Dark theme', '11: a escolha fica guardada noutras páginas (e o botão está em inglês)');
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   servidor.close();
