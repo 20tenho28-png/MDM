@@ -67,7 +67,7 @@ try {
   execFileSync('python3', ['build.py'], { cwd: W, stdio: 'ignore', env: { ...process.env, MDM_OUT: PUB, MDM_PRECOS_FICHEIRO: TESTE } });
   const sitio = estatico(PUB); await ouve(sitio);
   const B = `http://127.0.0.1:${sitio.address().port}`;
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+  const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
   async function nova(url, { largura = 1280, js = true, cores = undefined } = {}) {
     const telemovel = largura < 640;
     const ctx = await browser.newContext({ viewport: { width: largura, height: telemovel ? 740 : 900 }, isMobile: telemovel, hasTouch: telemovel,

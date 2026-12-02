@@ -25,7 +25,8 @@ CSS e JS do site/ (a página fica igual; os ficheiros em site/ não mudam):
 Um conteúdo novo dá um nome novo, por isso /assets/b/* fica um ano em cache (netlify.toml). /assets/*.css e *.js
 continuam publicados com o nome de sempre, sem cache longa.
 
-Uso, a partir de website/:  python3 publica.py   (MDM_OUT=pasta para publicar noutro sítio)
+Uso, a partir de website/:  python3 publica.py   (MDM_OUT=pasta para publicar noutro sítio: só apaga uma pasta que ele ou o
+build.py geraram, com o ficheiro .gerado-por-build, uma pasta vazia ou nova, ou o public/ de sempre)
 O site antigo (build.py, src/) continua no repositório: a página da equipa e a skill «ORÇAMENTO MDM» usam os dados
 (data/), as contas (netlify/lib/) e as letras (assets/fonts/) dele. README.md, «Visual novo».
 """
@@ -45,6 +46,46 @@ CAMPOS = ["form-name", "subject", "pagina", "triagem", "potencia", "estimativa",
           "mensagem", "bot-field"]
 FORMULARIOS = ["orcamento", "orcamento-comercial"]
 FORA = ("/api/", "/gestao", "/en/gestao")   # do servidor antigo; o site trata o 404
+# ficheiro que cada pasta gerada leva, o mesmo do build.py: ao gerar de novo, só se apaga uma pasta com ele (limpa_saida),
+# e o build.py --check a seguir ao publica.py, na mesma pasta, também a reconhece
+MARCA_SAIDA = ".gerado-por-build"
+FONTES = (SITE, ROOT / "equipa", ROOT / "registo", ROOT / "marcar", ROOT / "assets", ROOT / "data")
+
+
+def saida_antiga(p):
+    """public/ publicado antes de haver MARCA_SAIDA (num clone antigo): só com nomes que o publica.py escreve, e com a página inicial."""
+    if p != ROOT / "public":
+        return False
+    nomes = {x.name for x in SITE.iterdir()} | {"equipa", "registo", "marcar", "assets", "_headers", "robots.txt"}
+    tem = {x.name for x in p.iterdir()}
+    return tem <= nomes and {"index.html", "assets"} <= tem
+
+
+def limpa_saida():
+    """Apaga a saída anterior, só se for uma pasta que o publica.py ou o build.py geraram (com MARCA_SAIDA), vazia ou o public/ antigo.
+    MDM_OUT aceita qualquer caminho, e um engano (MDM_OUT=., MDM_OUT=~) apagaria o site ou a pasta pessoal: pára antes.
+    As mesmas recusas do build.py (limpa_saida)."""
+    p, casa = OUT, Path.home().resolve()
+    porque = ""
+    if p == Path(p.anchor) or p == casa or p in casa.parents:
+        porque = "é a raiz do disco ou a pasta pessoal"
+    elif p == ROOT or p in ROOT.parents:
+        porque = "é a pasta do site ou uma pasta acima dela"
+    elif ".git" in p.parts:
+        porque = "fica dentro de uma pasta .git"
+    elif any(p == d or d in p.parents for d in FONTES):
+        porque = "fica dentro das fontes do site (site/, equipa/, registo/, marcar/, assets/ ou data/)"
+    elif p.exists() and not p.is_dir():
+        porque = "não é uma pasta"
+    elif p.exists() and any((p / x).exists() for x in ("build.py", "publica.py", "data", ".git")):
+        porque = "tem build.py, publica.py, data/ ou .git: parece código, não um site gerado"
+    elif p.exists() and any(p.iterdir()) and not (p / MARCA_SAIDA).is_file() and not saida_antiga(p):
+        porque = f"não está vazia e não tem o ficheiro {MARCA_SAIDA}, que o publica.py e o build.py deixam nas pastas que geram"
+    if porque:
+        raise SystemExit(f"publica.py: não apago {p}: {porque}. MDM_OUT tem de ser uma pasta nova, vazia ou já gerada pelo "
+                         "publica.py ou pelo build.py. Escolha outra pasta, ou apague esta à mão se tiver a certeza.")
+
+
 PACOTES = "assets/b"   # CSS e JS com o resumo do conteúdo no nome (cache de um ano, netlify.toml)
 FOLHAS = re.compile(r'<link rel="stylesheet" href="/assets/[\w-]+\.css">(?:\s*<link rel="stylesheet" href="/assets/[\w-]+\.css">)*')
 FOLHA = re.compile(r'<link rel="stylesheet" href="/assets/([\w-]+\.css)">')
@@ -183,9 +224,12 @@ def empacota():
 
 
 def publica():
+    limpa_saida()
     if OUT.exists():
         shutil.rmtree(OUT)
     shutil.copytree(SITE, OUT, ignore=lambda pasta, nomes: [n for n in nomes if n in NAO_PUBLICAR])
+    (OUT / MARCA_SAIDA).write_text("Pasta gerada pelo publica.py do site da MDM. Ao gerar de novo, o publica.py e o build.py só "
+                                   "apagam uma pasta com este ficheiro.\n", encoding="utf-8")
     shutil.copytree(ROOT / "equipa", OUT / "equipa")
     # registo de pedidos da equipa (registo/, uso interno): só a app; o LEIA-ME e o SQL do Supabase ficam no repositório
     shutil.copytree(ROOT / "registo", OUT / "registo", ignore=lambda pasta, nomes: [n for n in nomes if n in NAO_PUBLICAR or n == "supabase"])

@@ -691,6 +691,8 @@ p.oe-pot-r{margin:8px 0 0}
 .sg-faltas{display:flex;flex-wrap:wrap;gap:6px 14px}
 .toast button{font:inherit;font-weight:600;background:none;border:0;color:var(--bg);text-decoration:underline;margin-left:12px;padding:0;cursor:pointer}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;z-index:60;max-width:calc(100% - 32px);box-sizing:border-box}
+.versao-nova{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));z-index:61;display:flex;align-items:center;gap:12px;background:var(--accent);color:var(--on-accent);padding:6px 6px 6px 16px;border-radius:10px;font-size:14px;max-width:calc(100% - 32px);box-sizing:border-box;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.versao-nova button{font:inherit;font-weight:600;background:var(--on-accent);color:var(--accent);border:0;border-radius:8px;padding:0 14px;min-height:40px;cursor:pointer;flex:none}
 @media (prefers-reduced-motion:no-preference){.card,.chip,.btn,.tab,.kpi{transition:background-color .12s ease,color .12s ease}}
 /* ===== Layout tipo gestor de candidaturas: barra lateral, filtros numa linha, tabela com ações rápidas ===== */
 :root{--rail:#1C2B35}
@@ -1957,6 +1959,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
 </div>
 
 <div class="toast" id="toast" role="status" hidden></div>
+<div class="versao-nova" id="versaoNova" role="status" hidden><span>Há uma versão nova do registo</span><button type="button" id="versaoRecarregar">Recarregar</button></div>
 <div class="procura" id="procura" role="dialog" aria-modal="true" aria-label="Procurar" hidden><div class="procura-c"><div class="procura-h"><input id="procQ" type="search" placeholder="Nome, telefone, PED, ORC, NIF, localidade" aria-label="Procurar" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn btn-ghost" type="button" id="procFechar">Fechar</button></div><div class="procura-r" id="procRes"></div></div></div>
 <div class="sel-bar" id="selBar" role="toolbar" aria-label="Pedidos escolhidos" hidden><b id="selConta"></b><button class="btn btn-ghost btn-sm" type="button" id="selDono">Mudar dono</button><button class="btn btn-ghost btn-sm" type="button" id="selData">Mudar data</button><button class="btn btn-ghost btn-sm" type="button" id="selSair">Cancelar</button></div>
 <div class="enviei" id="enviei" role="alertdialog" aria-labelledby="envieiTxt" hidden><span id="envieiTxt"></span><span class="enviei-b"><button class="btn btn-ghost btn-sm" type="button" id="envieiNao">Ainda não</button><button class="btn btn-sm" type="button" id="envieiSim">Sim, enviei</button></span></div>
@@ -10666,6 +10669,31 @@ if (!Element.prototype.replaceChildren) {
   renderAll();
   // Os prazos andam com o relógio: redesenha a cada 5 minutos quando nada está aberto para edição.
   setInterval(() => { if (sessao && status === 'ok') renderAll(); }, 300000);
+
+  /* ---------- Versão nova do registo ----------
+  // O service worker só troca a página numa abertura nova: um aparelho que deixa a app aberta (o iPad em memória) corre o
+  // index.html velho durante dias, a ler e a gravar na base de dados já mudada. Por isso, ao voltar ao primeiro plano e de
+  // 10 em 10 minutos com rede, vai-se buscar o index.html (sem cache) e compara-se com o que arrancou. Se mudou, uma
+  // faixa pequena oferece «Recarregar»: a página nunca recarrega sozinha (podia haver um formulário a meio). Sem rede não
+  // se pede nada, e um erro fica sem aviso. A versão que corre é a do primeiro pedido bom, logo no arranque. */
+  let versaoCorre = '', versaoAVer = false;
+  const versaoDe = t => { let x = 5381; for (let i = 0; i < t.length; i++) x = ((x * 33) ^ t.charCodeAt(i)) | 0; return t.length + ':' + x; };
+  async function versaoVe() {
+    if (versaoAVer || !navigator.onLine || !F('versaoNova') || !F('versaoNova').hidden) return;
+    versaoAVer = true;
+    try {
+      const r = await fetch(new URL('index.html', location.href).href, {cache: 'no-store'});
+      const t = r.ok ? await r.text() : '';
+      if (!/<title>Registo MDM<\/title>/.test(t)) return; // erro, ou outra página (Wi-Fi com entrada): ignora
+      const v = versaoDe(t);
+      if (!versaoCorre) versaoCorre = v;
+      else if (v !== versaoCorre) F('versaoNova').hidden = false;
+    } catch (e) {} finally { versaoAVer = false; }
+  }
+  F('versaoRecarregar').addEventListener('click', () => { location.reload(); });
+  if (document.readyState === 'complete') versaoVe(); else window.addEventListener('load', versaoVe);
+  setInterval(() => { if (!document.hidden) versaoVe(); }, 600000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) versaoVe(); });
 
   /* ---------- Supabase: sessão, dados e tempo real ---------- */
   const F_LOGIN = () => { F('login').hidden = false; F('app').hidden = true; document.body.classList.remove('app-on'); };

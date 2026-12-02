@@ -49,7 +49,7 @@ const servidor = http.createServer((req, res) => {
 });
 await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
 const B = `http://127.0.0.1:${servidor.address().port}`;
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 
 try {
   async function nova(url, largura = 1280) {

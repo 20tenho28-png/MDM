@@ -47,7 +47,7 @@ const atraso = {};   // acao -> ms
 const falhaUma = {};  // acao -> true: a próxima resposta dessa ação é um 500
 const corta = {};     // acao -> true: o pedido dessa ação falha sem ligação, até se apagar
 let semSenha = 0;     // pedidos que chegaram sem senha
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 async function nova(w = 1440, { semScript = false } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: 900 } });
   const page = await ctx.newPage();
