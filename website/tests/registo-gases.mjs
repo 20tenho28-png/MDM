@@ -11,6 +11,10 @@
       recusada; com gás e carga o PDF sobe e o cliente assina. Os valores gravam-se em pedidos.dados.ris[].equip[].
    4. «Fechar o trabalho»: não fecha com uma linha de circuito sem carga (diz qual) e fecha depois de completa; a pergunta
       do formulário (Não por omissão; Sim pede o gás e a carga e põe a linha no RI de hoje).
+   4b. Duas páginas do mesmo dia: «Fechar o trabalho» e «Instalação feita» olham para todas as páginas por assinar; o
+      formulário põe os dados na linha escolhida (de qualquer página) e não cria linhas sem nome. Perto das 5 t o número
+      mostrado não chega a 5,00; «1.000,5» kg são mil quilos e meio; carga ou quantidade negativa não serve.
+      O técnico preenche os campos e a porta aplica-se-lhe.
    5. Ficha de equipamento (riEqFicha): o gás, a carga e os dados da intervenção (adicionado, recuperado, origem, fugas,
       técnico, t CO2e) entram em equipamentos[].intervencoes[]; tocar outra vez não duplica; «Desfazer» repõe; sem rede
       fica na fila do aparelho e grava-se depois. A ficha do cliente mostra a t CO2e e a verificação de fugas.
@@ -129,6 +133,12 @@ try {
   await gasCarga('R999', '1');
   t = await co2();
   ok(/PAG desconhecido/.test(t) && !/\d t CO2e/.test(t), '2: um gás desconhecido diz «PAG desconhecido» e não calcula', t);
+  await gasCarga('R32', '7,407');
+  t = await co2();
+  ok(/4,99 t CO2e/.test(t) && !/5,00/.test(t) && !/verificação de fugas/.test(t), '2: perto das 5 t o número mostrado não chega a 5,00 sem a verificação (R32 7,407 kg dá 4,99)', t);
+  await gasCarga('R744', '1.000,5');
+  t = await co2();
+  ok(/1,00 t CO2e/.test(t), '2: «1.000,5» kg conta como mil quilos e meio, não como 1 kg', t);
   await gasCarga('', '');
   ok((await co2()) === '', '2: sem gás nem carga a linha não diz nada', await co2());
 
@@ -164,6 +174,20 @@ try {
   await page.click('#riGuardar');
   const t3d = await esperaToast(page, /Relatório guardado/);
   ok(/falta a carga do equipamento 1/.test(t3d) && !/falta o gás/.test(t3d), '3: só com o gás, a mensagem diz só a carga', t3d);
+  // Valores sem sentido: a carga negativa não conta como «falta»; quantidades negativas avisam e não deixam fechar.
+  await page.fill(campo(0, 'carga'), '-1');
+  const fneg = await page.$eval(`${EQ(0)} .ri-eq-falta`, (x) => x.innerText).catch(() => '');
+  ok(/carga tem de ser maior que zero/i.test(fneg) && !/Falta: carga/.test(fneg), '3: com carga negativa a linha diz que tem de ser maior que zero (e não «falta»)', fneg);
+  await page.click('#riGuardar');
+  const t3e = await esperaToast(page, /maior que zero/);
+  ok(/a carga do equipamento 1 \(Daikin FTXM25R\) tem de ser maior que zero/.test(t3e) && !/falta a carga/.test(t3e), '3: «Guardar» diz que a carga tem de ser maior que zero', t3e);
+  await page.fill(campo(0, 'carga'), '0,5'); await page.fill(campo(0, 'fgAdic'), '-3');
+  const fneg2 = await page.$eval(`${EQ(0)} .ri-eq-falta`, (x) => x.innerText).catch(() => '');
+  ok(/quantidade adicionada não pode ser negativa/i.test(fneg2), '3: uma quantidade adicionada negativa é recusada na linha', fneg2);
+  await page.fill(campo(0, 'fgRecup'), '9'); await page.fill(campo(0, 'fgAdic'), '');
+  const co2r = await page.$eval(`${EQ(0)} .ri-eq-co2`, (x) => x.innerText).catch(() => '');
+  ok(/recuperada é maior que a carga/i.test(co2r), '3: uma quantidade recuperada maior que a carga avisa (não bloqueia)', co2r);
+  await page.fill(campo(0, 'fgRecup'), ''); await page.fill(campo(0, 'carga'), '');
   // «Guardar e imprimir» pergunta antes de imprimir.
   const perguntas = [];
   page.removeAllListeners('dialog');
@@ -321,6 +345,70 @@ try {
   const l43 = ri43 && (ri43.equip || [])[0];
   ok(l43 && l43.circuito === true && l43.gas === 'R32' && l43.carga === '0,75' && l43.marca === 'Fujitsu' && l43.fgTec === 'Escritório Teste', '4: com o gás e a carga fecha e a linha vai para o RI de hoje', l43);
 
+  // 4c. Duas páginas do mesmo dia (PED0001 passa a em execução): a porta olha para todos os relatórios por assinar e o
+  // formulário põe os dados na linha escolhida, não numa linha sem nome de outra página.
+  await bd.sql(`update pedidos set dados = jsonb_set(dados, '{estado}', '"em_execucao"') where id = '${PED(1)}'`);
+  await recarrega(page, CONTAS.escritorio.nome);
+  await abreRI(page, 1, false);
+  await linha(page, 0, { marca: 'Carrier', modelo: 'P1', serie: 'SN-PAG-1', gas: 'R32' });
+  await page.click(CIRC(0, 'sim'));
+  await guardaRI(page); await fechaRI(page);
+  await bd.sql(`update pedidos set dados = jsonb_set(dados, '{ris}', (dados->'ris') || jsonb_build_array(((dados->'ris'->0) - 'equip' - 'pdf') || jsonb_build_object('id', 'ri-pag2-teste', 'equip', '[]'::jsonb))) where id = '${PED(1)}'`);
+  await recarrega(page, CONTAS.escritorio.nome);
+  await abrePedido(page, 1);
+  const v1 = await pedido(1);
+  ok((v1.dados.ris || []).length === 2 && v1.dados.ris[1].equip.length === 0, '4: o pedido tem duas páginas do mesmo dia, a segunda sem equipamentos', (v1.dados.ris || []).length);
+  // «Instalação feita: RI assinado» também não passa com o circuito por completar numa das páginas.
+  await page.click('#sheetWrap button:has-text("Instalação feita: RI assinado")');
+  await page.waitForSelector('#t-ok');
+  await page.click('#t-ok');
+  const eT = await page.waitForSelector('#t-err:not([hidden])').then((x) => x.innerText()).catch(() => '');
+  ok(/falta a carga do equipamento 1/.test(eT) && /Carrier P1/.test(eT), '4: «Instalação feita: RI assinado» recusa um relatório com o circuito por completar', eT);
+  ok((await pedido(1)).versao === v1.versao && (await pedido(1)).dados.estado === 'em_execucao', '4: e o pedido não mudou', (await pedido(1)).dados.estado);
+  await page.click('#sheetWrap .tform .row-end button:has-text("Voltar")');
+  await page.click('#btnFecharT');
+  await formularioPronto(page, '#fc-feito');
+  await page.fill('#fc-feito', 'Troca de compressor.');
+  await page.check('input[name="fc-estado"][value="concluido"]');
+  await page.click('#t-ok');
+  const e4c = await page.waitForSelector('#t-err:not([hidden])').then((x) => x.innerText()).catch(() => '');
+  ok(/falta a carga do equipamento 1/.test(e4c) && /Carrier P1/.test(e4c), '4: com «Não» no formulário, a página 1 por completar impede de fechar (a porta olha para todas as páginas)', e4c);
+  ok((await pedido(1)).versao === v1.versao && (await pedido(1)).dados.estado === 'em_execucao', '4: o pedido não mudou', (await pedido(1)).dados.estado);
+  await page.check('input[name="fc-circuito"][value="sim"]');
+  const ops = await page.$$eval('#fc-fg-eq option', (o) => o.map((x) => x.textContent));
+  ok(ops.length === 2 && /Carrier P1/.test(ops[1]), '4: o formulário lista as linhas dos relatórios de hoje por assinar (as das duas páginas)', ops);
+  await page.fill('#fc-fg [data-eq="gas"]', 'R32'); await page.fill('#fc-fg [data-eq="carga"]', '1');
+  await page.click('#t-ok');
+  const e4d = await page.waitForSelector('#t-err:not([hidden])').then((x) => x.innerText()).catch(() => '');
+  ok(/marca, o modelo ou o n\.º de série/.test(e4d), '4: «Outro equipamento» sem marca, modelo nem série não cria uma linha sem nome', e4d);
+  ok((await pedido(1)).versao === v1.versao, '4: e nada se gravou', (await pedido(1)).versao);
+  await page.selectOption('#fc-fg-eq', '0:0');
+  ok((await page.inputValue('#fc-fg [data-eq="gas"]')) === 'R32', '4: escolhida a linha, o gás dela passa para o formulário');
+  await page.fill('#fc-fg [data-eq="carga"]', '0,75');
+  await page.click('#t-ok');
+  const p4c = await ateQue(async () => { const x = await pedido(1); return x.dados.estado !== 'em_execucao' ? x : null; });
+  ok(p4c && p4c.dados.estado !== 'em_execucao', '4: com a linha escolhida e a carga o trabalho fecha', p4c && p4c.dados.estado);
+  const q0 = p4c && p4c.dados.ris[0].equip[0], q1 = p4c && p4c.dados.ris[1];
+  ok(q0 && q0.marca === 'Carrier' && q0.gas === 'R32' && q0.carga === '0,75' && q0.circuito === true && !!q0.fgTec, '4: os dados vão para a linha escolhida (Carrier P1 da página 1)', q0);
+  ok(q1 && (q1.equip || []).length === 0, '4: e a página 2 não ganha uma linha sem nome', q1 && q1.equip);
+
+  // G. O técnico preenche os campos dos gases (não são custos) e a porta aplica-se-lhe também.
+  const T = await entrar(CONTAS.tecnico);
+  await abreRI(T.page, 2, true);
+  await linha(T.page, 0, { marca: 'Gree', modelo: 'Pular', serie: 'SN-GAS-T', gas: 'R32' });
+  await T.page.click(CIRC(0, 'sim'));
+  ok(await T.page.$(`${EQ(0)} .ri-eq-fg`) !== null && await T.page.$(campo(0, 'fgAdic')) !== null, 'G: o técnico vê o bloco dos gases');
+  await T.page.fill(campo(0, 'fgAdic'), '0,3');
+  await T.page.click('#riGuardar');
+  const tT = await esperaToast(T.page, /falta a carga/);
+  ok(/falta a carga do equipamento 1/.test(tT), 'G: a porta aplica-se ao técnico e diz o que falta', tT);
+  await T.page.fill(campo(0, 'carga'), '0,6');
+  await guardaRI(T.page);
+  const rT = (await pedido(2)).dados.ris.find((x) => (x.equip || []).some((e) => e.serie === 'SN-GAS-T'));
+  ok(rT && rT.equip[0].fgAdic === '0,3' && rT.equip[0].carga === '0,6' && rT.equip[0].circuito === true, 'G: o técnico grava os campos', rT && rT.equip);
+  ok(!/custo|margem/i.test(await T.page.textContent(EQ(0))), 'G: o painel do técnico não tem custos nem margens');
+  await fechaRI(T.page);
+
   // 8. Ecrã: papel e iPad.
   const I = await entrar(CONTAS.escritorio, { largura: 820, altura: 1180, tatil: true });
   await abreRI(I.page, 2, true);
@@ -342,8 +430,8 @@ try {
   await I.page.evaluate(() => document.body.classList.remove('a-imprimir-ri'));
 
   await espera(200);
-  ok(E.ctx.erros.length === 0 && I.ctx.erros.length === 0, 'sem erros de JavaScript', [...E.ctx.erros, ...I.ctx.erros]);
-  const consola = [...E.ctx.consola, ...I.ctx.consola].filter((m) => !/net::ERR_(INTERNET_DISCONNECTED|BLOCKED_BY_CLIENT|FAILED)/.test(m));
+  ok(E.ctx.erros.length === 0 && I.ctx.erros.length === 0 && T.ctx.erros.length === 0, 'sem erros de JavaScript', [...E.ctx.erros, ...I.ctx.erros, ...T.ctx.erros]);
+  const consola = [...E.ctx.consola, ...I.ctx.consola, ...T.ctx.consola].filter((m) => !/net::ERR_(INTERNET_DISCONNECTED|BLOCKED_BY_CLIENT|FAILED)/.test(m));
   ok(consola.length === 0, 'sem erros na consola além das falhas de rede provocadas', consola);
   await fim();
 } catch (e) { await rebentou(e); }
