@@ -6464,6 +6464,9 @@ if (!Element.prototype.replaceChildren) {
   async function guardarFolha(imprimir) {
     let r = rows.find(x => x.id === folId); if (!r || !fol) return;
     if (!canWrite) { if (imprimir) imprimirFolha(); return; }
+    // Nada mudou desde a última gravação: não há versão nova nem linha no histórico (como no RI), imprime-se na mesma.
+    // O provisório com rede segue, porque dá lugar ao número definitivo.
+    if (r.folha && !(fol.numProv && !semRede()) && cliNorm(fol) === cliNorm(r.folha)) { folSujo = false; marcaEstado(); if (imprimir) imprimirFolha(); return; }
     const mau = folhaValida(r); // o orçamento e o PAT têm de existir no registo (vazio pode)
     if (mau) { toast(mau === 'pat' ? 'Esse PAT não existe no registo.' : 'Esse orçamento não existe no registo.'); const el = document.getElementById('f-' + mau); if (el) foca(el, true); return; }
     let num = String(fol.num || '').trim(), prov = !!fol.numProv;
@@ -6499,7 +6502,7 @@ if (!Element.prototype.replaceChildren) {
     // no histórico (como em folhasFinaliza). Sem rede, só se o número mudou à mão (e o RI continua provisório).
     const passou = velho && (num !== velho || !prov) ? folhaProvPassa(novo, velho, num, prov) : '';
     novo.historico = (novo.historico || []).slice(-60);
-    novo.historico.push(nota(primeira ? `Folha de obra ${num} aberta${prov ? ' (n.º provisório, sem rede)' : ''}` : `Folha de obra ${num} atualizada${novo.folha.totalDebito ? ` (${eur2(novo.folha.totalDebito)} a debitar)` : ''}${passou ? '; ' + passou : ''}`));
+    novo.historico.push(nota(primeira ? `Folha de obra ${num} aberta${prov ? ' (n.º provisório, sem rede)' : ''}` : `Folha de obra ${num} atualizada${novo.folha.totalDebito && folModo !== 'visita' ? ` (${eur2(novo.folha.totalDebito)} a debitar)` : ''}${passou ? '; ' + passou : ''}`));
     const id0 = r.id, msg = primeira ? `Folha de obra ${num} guardada` : passou && !prov ? (num === velho ? `Folha de obra ${num}: número confirmado` : `Folha de obra ${num} (era a provisória ${velho})`) : 'Folha de obra guardada';
     if (await gravar(r.id, novo, msg, {erro: m => toast(m)})) {
       if (!fol || folId !== id0) return; // a folha fechou entretanto (a sessão acabou, por exemplo)

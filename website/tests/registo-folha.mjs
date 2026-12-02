@@ -7,6 +7,7 @@
      e fatura em dados.folha; recarregar a página e abrir outra vez mostra o mesmo.
    - O técnico não vê o campo da fatura (nem a opção «Faturada») e a folha que grava mantém a fatura que lá estava.
    - Na impressão os valores saem em texto simples (o estado e a data de execução em .so-print).
+   - Guardar sem mudar nada não grava versão nova nem linha no histórico, e a folha «Para a visita» não fala em débito.
    - Nenhum erro de JavaScript nem na consola.
    Uso: node website/tests/registo-folha.mjs (ou website/tests/registo/correr.sh). */
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
@@ -142,6 +143,32 @@ try {
   p = await ateQue(async () => { const x = await pedido(id); return x && x.versao >= 4 ? x : null; });
   ok(p && p.dados.folha.dataExecucao === '2020-01-02' && p.dados.folha.orcamento === ORC1 && p.dados.folha.fatura === `FT 7/${ANO}`,
     '8: o técnico grava e a fatura que lá estava fica intacta', p && p.dados.folha);
+
+  // 9. Guardar sem mudar nada não grava versão nova nem linha no histórico (imprime na mesma); na folha «Para a visita»
+  // a linha do histórico não fala em débito, porque nada se debita ao cliente numa folha de visita.
+  const id2 = PED(2);
+  await page.click('#btnClose'); // fecha o pedido que ficou aberto (o do técnico mudou-o entretanto)
+  await abreFolha(page, id2);
+  await page.evaluate(() => { window.__imp = 0; window.print = () => { window.__imp++; }; });
+  await page.click('#folhaImprimir');
+  p = await ateQue(async () => { const x = await pedido(id2); return x && x.dados.folha ? x : null; });
+  ok(p && p.dados.folha && p.versao === 2, '9: a primeira vez grava a folha (versão 2)', p && [p.versao, !!p.dados.folha]);
+  const v9 = p.versao, h9 = p.dados.historico.length;
+  ok(/^Folha de obra \d+\/\d{4} aberta/.test(p.dados.historico[h9 - 1].texto), '9: o histórico regista a abertura da folha', p.dados.historico[h9 - 1]);
+  await page.click('#folhaImprimir');
+  await espera(700);
+  await page.click('#folhaGuardar');
+  await espera(700);
+  p = await pedido(id2);
+  ok(p.versao === v9 && p.dados.historico.length === h9, '9: «Guardar e imprimir» e «Guardar» sem mudar nada não gravam versão nova nem linha no histórico', [p.versao, v9, p.dados.historico.length, h9]);
+  ok(await page.evaluate(() => window.__imp) === 2, '9: e o «Guardar e imprimir» imprime na mesma', await page.evaluate(() => window.__imp));
+  await page.fill('input[aria-label="Observações"], textarea[aria-label="Observações"]', 'Chave na receção (teste)');
+  await page.click('#folhaGuardar');
+  p = await ateQue(async () => { const x = await pedido(id2); return x && x.versao > v9 ? x : null; });
+  ok(p && p.versao === v9 + 1 && p.dados.folha.observacoes === 'Chave na receção (teste)', '9: mudar um campo grava uma versão nova', p && [p.versao, p.dados.folha.observacoes]);
+  const ult9 = p ? p.dados.historico[p.dados.historico.length - 1].texto : '';
+  ok(/^Folha de obra \d+\/\d{4} atualizada$/.test(ult9), '9: a linha do histórico da folha de visita não fala em débito', ult9);
+  await fechaFolha(page);
 
   ok(ctx.erros.length === 0 && ctxT.erros.length === 0, 'sem erros de JavaScript', [ctx.erros, ctxT.erros]);
   ok(ctx.consola.length === 0 && ctxT.consola.length === 0, 'sem erros na consola', [ctx.consola, ctxT.consola]);
