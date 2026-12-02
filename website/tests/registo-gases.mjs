@@ -15,9 +15,13 @@
       formulário põe os dados na linha escolhida (de qualquer página) e não cria linhas sem nome. Perto das 5 t o número
       mostrado não chega a 5,00; «1.000,5» kg são mil quilos e meio; carga ou quantidade negativa não serve.
       O técnico preenche os campos e a porta aplica-se-lhe.
+   4d. Dois aparelhos: com o formulário «Fechar o trabalho» aberto, outro aparelho tira uma linha, muda o gás e a carga ou
+      o cliente assina. Os dados vão para o equipamento escolhido (não para o que ficou no lugar dele), o gás e a carga
+      gravados não se escrevem por cima, um RI assinado não muda e o técnico certificado da linha fica.
    5. Ficha de equipamento (riEqFicha): o gás, a carga e os dados da intervenção (adicionado, recuperado, origem, fugas,
       técnico, t CO2e) entram em equipamentos[].intervencoes[]; tocar outra vez não duplica; «Desfazer» repõe; sem rede
-      fica na fila do aparelho e grava-se depois. A ficha do cliente mostra a t CO2e e a verificação de fugas.
+      fica na fila do aparelho e grava-se depois. A ficha do cliente mostra a t CO2e e a verificação de fugas (com a data
+      quando é mais antiga que a última intervenção).
    6. Sem rede o RI guarda os campos novos na fila do aparelho e grava-os depois.
    7. O PDF do cliente leva o bloco «Gases fluorados» só quando há intervenção no circuito (uma página A4, sem custos).
    8. Ecrã: o bloco novo não aparece no papel (#riEquip escondido ao imprimir) e, no iPad, os campos têm 16 px e os botões
@@ -392,6 +396,107 @@ try {
   ok(q0 && q0.marca === 'Carrier' && q0.gas === 'R32' && q0.carga === '0,75' && q0.circuito === true && !!q0.fgTec, '4: os dados vão para a linha escolhida (Carrier P1 da página 1)', q0);
   ok(q1 && (q1.equip || []).length === 0, '4: e a página 2 não ganha uma linha sem nome', q1 && q1.equip);
 
+  // 4d. Dois aparelhos: o formulário «Fechar o trabalho» aberto num, o RI mudado noutro. A escolha do equipamento não é
+  // uma posição na lista: volta a procurar-se ao guardar, e um RI assinado entretanto não se toca.
+  const B = await entrar(CONTAS.chefe);
+  B.page.on('dialog', (d) => d.accept());
+  const nConsola = E.ctx.consola.length; // o servidor recusa por conflito as gravações com o pedido desatualizado (400)
+  const erroForm = (p) => p.$eval('#t-err', (x) => (x.hidden ? '' : x.innerText)).catch(() => '');
+  // Carrega em «Guardar» até o pedido mudar de estado ou aparecer um erro que não seja o do conflito (que recarrega).
+  async function guardaFecho(p, n, re) {
+    for (let k = 0; k < 3; k++) {
+      await p.evaluate(() => { const x = document.getElementById('t-err'); if (x) x.hidden = true; }); // o erro da tentativa anterior
+      await p.click('#t-ok');
+      const fim = await ateQue(async () => { const e = await erroForm(p); if (e && !/Alguém alterou/.test(e)) return e; const x = await pedido(n); return x.dados.estado !== 'em_execucao' ? 'fechou' : null; }, 6000);
+      if (fim && (fim === 'fechou' || !re || re.test(fim))) return fim;
+      await espera(800);
+    }
+    return erroForm(p);
+  }
+  async function abreFecho(p, n) {
+    await abrePedido(p, n);
+    await p.click('#btnFecharT');
+    await formularioPronto(p, '#fc-feito');
+    await p.fill('#fc-feito', 'Carga de gás no Daikin.');
+    await p.check('input[name="fc-estado"][value="concluido"]');
+    await p.check('input[name="fc-circuito"][value="sim"]');
+  }
+  // i. B tira da lista a primeira linha: os dados vão para o Daikin escolhido, não para a linha que ficou no lugar dele.
+  await bd.sql(`update pedidos set dados = jsonb_set(dados, '{estado}', '"em_execucao"') where id = '${PED(5)}'`);
+  await recarrega(page, CONTAS.escritorio.nome);
+  await abreRI(page, 5, false);
+  await linha(page, 0, { marca: 'Mitsubishi', modelo: 'MSZ', serie: 'SN-2A-M', gas: 'R410A', carga: '2,1' });
+  await linha(page, 1, { marca: 'Daikin', modelo: 'FTXM', serie: 'SN-2A-D' });
+  await linha(page, 2, { marca: 'Fujitsu', modelo: 'ASY', serie: 'SN-2A-F', gas: 'R32', carga: '1,2' });
+  await guardaRI(page); await fechaRI(page);
+  await abreFecho(page, 5);
+  await page.selectOption('#fc-fg-eq', '0:1');
+  await page.fill('#fc-fg [data-eq="gas"]', 'R32'); await page.fill('#fc-fg [data-eq="carga"]', '0,75');
+  await recarrega(B.page, CONTAS.chefe.nome);
+  await abreRI(B.page, 5, false);
+  await B.page.click(`${EQ(0)} button:has-text("Tirar da lista")`);
+  await guardaRI(B.page); await fechaRI(B.page);
+  const r5 = await guardaFecho(page, 5);
+  const p5 = await pedido(5), l5 = (p5.dados.ris[0].equip || []);
+  const dk5 = l5.find((x) => x.marca === 'Daikin') || {}, fj5 = l5.find((x) => x.marca === 'Fujitsu') || {};
+  ok(r5 === 'fechou' && dk5.circuito === true && dk5.gas === 'R32' && dk5.carga === '0,75', '4d: com a lista mudada noutro aparelho, os dados vão para o equipamento escolhido (Daikin)', [r5, l5]);
+  ok(fj5.carga === '1,2' && fj5.circuito === undefined && l5.length === 2, '4d: e o equipamento que ficou no lugar dele (Fujitsu) não muda', l5);
+  // ii. B muda o gás e a carga da linha escolhida: não se grava por cima; o formulário mostra os valores novos.
+  await bd.sql(`update pedidos set dados = jsonb_set(dados, '{estado}', '"em_execucao"') where id = '${PED(6)}'`);
+  await recarrega(page, CONTAS.escritorio.nome);
+  await abreRI(page, 6, false);
+  await linha(page, 0, { marca: 'Daikin', modelo: 'FTXM', serie: 'SN-2B-D' });
+  await page.fill('input[aria-label="Técnico responsável"]', 'Técnico Teste');
+  await page.click(CIRC(0, 'sim'));
+  await page.click('#riGuardar');
+  await page.waitForFunction(() => /Guardado a/.test(document.getElementById('riBarEstado').textContent), null, { timeout: 8000 });
+  await fechaRI(page);
+  await abreFecho(page, 6);
+  await page.selectOption('#fc-fg-eq', '0:0');
+  ok((await page.inputValue('#fc-fg [data-eq="fgTec"]')) === 'Técnico Teste', '4d: escolhida a linha, o técnico certificado dela passa para o formulário (não o de quem fecha)', await page.inputValue('#fc-fg [data-eq="fgTec"]'));
+  await page.fill('#fc-fg [data-eq="gas"]', 'R32'); await page.fill('#fc-fg [data-eq="carga"]', '0,75');
+  await recarrega(B.page, CONTAS.chefe.nome);
+  await abreRI(B.page, 6, false);
+  await B.page.fill(campo(0, 'gas'), 'R32'); await B.page.fill(campo(0, 'carga'), '0,9');
+  await guardaRI(B.page); await fechaRI(B.page);
+  const v6 = await pedido(6);
+  const e6 = await guardaFecho(page, 6, /mudaram noutro aparelho/);
+  ok(/mudaram noutro aparelho/.test(e6), '4d: o gás ou a carga mudados noutro aparelho não se escrevem por cima e o formulário diz porquê', e6);
+  ok((await pedido(6)).dados.ris[0].equip[0].carga === '0,9' && (await pedido(6)).dados.estado === 'em_execucao', '4d: a carga gravada (0,9) fica e o pedido não fecha', (await pedido(6)).dados.ris[0].equip[0]);
+  ok((await page.inputValue('#fc-fg [data-eq="carga"]')) === '0,9', '4d: o formulário mostra agora a carga gravada', await page.inputValue('#fc-fg [data-eq="carga"]'));
+  const r6 = await guardaFecho(page, 6);
+  const l6 = (await pedido(6)).dados.ris[0].equip[0];
+  ok(r6 === 'fechou' && l6.carga === '0,9' && l6.circuito === true && l6.fgTec === 'Técnico Teste', '4d: guardando outra vez fecha, e o técnico certificado da linha fica', [r6, l6, v6.versao]);
+  // iii. O cliente assina o RI noutro aparelho: o fecho não escreve no RI assinado nem cria uma página nova.
+  await bd.sql(`update pedidos set dados = jsonb_set(dados, '{estado}', '"em_execucao"') where id = '${PED(6)}'`);
+  await recarrega(page, CONTAS.escritorio.nome);
+  await abreFecho(page, 6);
+  await page.selectOption('#fc-fg-eq', '0:0');
+  await page.fill('#fc-fg [data-eq="carga"]', '1');
+  await recarrega(B.page, CONTAS.chefe.nome);
+  await abreRI(B.page, 6, false);
+  await traco(B.page, 'Assinatura do cliente');
+  await B.page.click('#riGuardar');
+  await ateQue(async () => !!(await pedido(6)).dados.ris[0].assCli);
+  const vs = await pedido(6);
+  ok(!!vs.dados.ris[0].assCli, '4d: o cliente assinou o RI no outro aparelho');
+  const e6s = await guardaFecho(page, 6, /assinado/);
+  const ps = await pedido(6);
+  ok(/assinado/.test(e6s), '4d: o fecho recusa escrever num relatório que o cliente já assinou e diz porquê', e6s);
+  ok(ps.dados.ris.length === vs.dados.ris.length && ps.dados.ris[0].equip[0].carga === '0,9' && ps.dados.estado === 'em_execucao' && ps.versao === vs.versao, '4d: o RI assinado não mudou, não há página nova e o pedido não fecha', [ps.versao, vs.versao, ps.dados.ris.length, ps.dados.ris[0].equip[0]]);
+  await page.click('#sheetWrap .tform .row-end button:has-text("Voltar")');
+  const conflitos = E.ctx.consola.splice(nConsola);
+  ok(conflitos.every((m) => /status of 400/.test(m)), '4d: na consola só as recusas por conflito que o teste provocou', conflitos);
+  // A ficha do cliente: a última verificação de fugas mais antiga que a última intervenção leva a data.
+  await bd.sql(`update clientes set dados = jsonb_set(dados, '{equipamentos,0,intervencoes}', '[{"data":"2025-01-10","circuito":true,"fugas":"sim","fugasRes":"sem"},{"data":"2025-06-10","circuito":true,"fugas":"nao"}]'::jsonb) where id = '${CLI}'`);
+  await recarrega(page, CONTAS.escritorio.nome);
+  await abrePedido(page, 2);
+  await page.click('#sheetWrap #sheetSub button.lk');
+  await page.waitForSelector('#sheetWrap h3:has-text("Equipamentos instalados")');
+  const tabF = await page.$eval('#sheetWrap .block:has(h3:text-is("Equipamentos instalados")) table tbody tr', (x) => x.innerText.replace(/\s+/g, ' '));
+  ok(/10\/06\/25/.test(tabF) && /fugas: sem fugas em 10\/01\/2025/.test(tabF), '5: uma verificação de fugas mais antiga que a última intervenção mostra a data dela', tabF);
+  await page.click('#btnClose');
+
   // G. O técnico preenche os campos dos gases (não são custos) e a porta aplica-se-lhe também.
   const T = await entrar(CONTAS.tecnico);
   await abreRI(T.page, 2, true);
@@ -430,8 +535,8 @@ try {
   await I.page.evaluate(() => document.body.classList.remove('a-imprimir-ri'));
 
   await espera(200);
-  ok(E.ctx.erros.length === 0 && I.ctx.erros.length === 0 && T.ctx.erros.length === 0, 'sem erros de JavaScript', [...E.ctx.erros, ...I.ctx.erros, ...T.ctx.erros]);
-  const consola = [...E.ctx.consola, ...I.ctx.consola, ...T.ctx.consola].filter((m) => !/net::ERR_(INTERNET_DISCONNECTED|BLOCKED_BY_CLIENT|FAILED)/.test(m));
+  ok(E.ctx.erros.length === 0 && I.ctx.erros.length === 0 && T.ctx.erros.length === 0 && B.ctx.erros.length === 0, 'sem erros de JavaScript', [...E.ctx.erros, ...I.ctx.erros, ...T.ctx.erros, ...B.ctx.erros]);
+  const consola = [...E.ctx.consola, ...I.ctx.consola, ...T.ctx.consola, ...B.ctx.consola].filter((m) => !/net::ERR_(INTERNET_DISCONNECTED|BLOCKED_BY_CLIENT|FAILED)/.test(m));
   ok(consola.length === 0, 'sem erros na consola além das falhas de rede provocadas', consola);
   await fim();
 } catch (e) { await rebentou(e); }

@@ -5757,24 +5757,64 @@ if (!Element.prototype.replaceChildren) {
   // «Intervenção no circuito frigorífico» (tarefa 2.4): Não por omissão, para os fluxos de agora ficarem como estão. Sim pede o
   // equipamento (uma linha do relatório de hoje ou outro), o gás, a carga e os campos dos gases fluorados (RI_FG_CAMPOS); ao
   // guardar, juntam-se às linhas do relatório de hoje (confirmarFechar), que não fecha sem o gás e a carga.
-  let fcFg = null; // o que se escreveu no bloco: {e: a linha, k e j: o relatório e a linha escolhidos, ou -1}
+  // A escolha do equipamento não fica como posição na lista: guarda-se o relatório (id), a linha e quem ela é (série, marca,
+  // modelo), e volta a procurar-se ao guardar (outro aparelho pode ter mudado o relatório com o formulário aberto).
+  let fcFg = null; // {e: a linha do formulário, ri: o id do relatório escolhido ('' para outro), j, chave, base: o gás e a carga lidos}
+  const fcChave = x => [serieChave(x.serie), riEqTxt(x.marca).toLowerCase(), riEqTxt(x.modelo).toLowerCase()].join('|');
   function fgFechar(r) {
     // As linhas de todos os relatórios de hoje por assinar (as páginas do mesmo dia); o relatório que o fecho preenche é o último.
-    const hoje = today(), lista = riLista(r), abertos = lista.map((x, k) => x.dataInicio === hoje && !x.assCli ? k : -1).filter(k => k >= 0), ri = lista[abertos[abertos.length - 1]];
-    const e = {fgTec: (meuTecnico() || {}).nome || meuNome()}, estado = fcFg = {e, k: -1, j: -1};
+    const abertosDe = q => { const hoje = today(), lista = riLista(q); return {lista, ks: lista.map((x, k) => x.dataInicio === hoje && !x.assCli ? k : -1).filter(k => k >= 0)}; };
+    const a0 = abertosDe(r), ri = a0.lista[a0.ks[a0.ks.length - 1]];
+    const tec0 = (meuTecnico() || {}).nome || meuNome(), e = {fgTec: tec0}, estado = fcFg = {e, ri: '', j: -1, chave: '', base: null, lidos: {}};
     const ent = (c, l, extra) => h('label',null, l, h('input',Object.assign({'data-eq': c, autocomplete:'off', value: e[c] == null ? '' : e[c], oninput: ev => { e[c] = ev.target.value; }}, extra || {})));
     const novo = h('div',{class:'fc-fg', id:'fc-fg-novo'}, ent('marca', 'Marca'), ent('modelo', 'Modelo'), ent('serie', 'N.º de série'));
     const gc = h('div',{class:'fc-fg'}, ent('gas', 'Gás', {list:'fcGases'}), ent('carga', 'Carga (kg)', {inputmode:'decimal'}), riFgCamposEl(e, true, '', null, 'fcFgTecs'));
+    const poe = (c, v) => { e[c] = v; const el = gc.querySelector(`[data-eq="${c}"]`); if (el) el.value = v; };
+    // Os valores gravados da linha passam para o formulário: o gás e a carga sempre; os campos dos gases quando a linha os tem
+    // (o técnico certificado da linha fica), senão fica o que lá estava (o que veio de outra linha volta ao de omissão).
+    estado.carrega = x => {
+      ['gas', 'carga'].forEach(c => poe(c, riEqTxt(x[c])));
+      RI_FG_CAMPOS.forEach(([c]) => { const v = riEqTxt(x[c]); if (v) poe(c, v); else if (estado.lidos[c] && e[c] === estado.lidos[c]) poe(c, c === 'fgTec' ? tec0 : ''); estado.lidos[c] = v; });
+      estado.base = {gas: riEqTxt(x.gas), carga: riEqTxt(x.carga)};
+    };
+    let op = a0; // a lista de que as opções foram feitas (os valores «k:j» leem-se nela)
     const escolhe = h('select',{id:'fc-fg-eq', 'aria-label':'Equipamento', onchange: ev => {
-      const [k, j] = ev.target.value === '' ? [-1, -1] : ev.target.value.split(':').map(Number); estado.k = k; estado.j = j; novo.hidden = j >= 0;
-      const x = j >= 0 ? (lista[k].equip || [])[j] || {} : {}; ['gas', 'carga'].forEach(c => { e[c] = x[c] || ''; gc.querySelector(`[data-eq="${c}"]`).value = e[c]; });
-    }}, h('option',{value:''}, 'Outro equipamento'), abertos.flatMap(k => (lista[k].equip || []).map((x, j) => h('option',{value: `${k}:${j}`},
-      `${abertos.length > 1 ? 'pág. ' + (lista[k].pag || k + 1) + ', ' : ''}${j + 1}: ${[x.marca, x.modelo].filter(Boolean).join(' ') || x.serie || 'sem nome'}`))));
+      const [k, j] = ev.target.value === '' ? [-1, -1] : ev.target.value.split(':').map(Number), q = k >= 0 ? op.lista[k] : null, x = q ? (q.equip || [])[j] || {} : {};
+      estado.ri = q ? q.id : ''; estado.j = q ? j : -1; estado.chave = q ? fcChave(x) : ''; novo.hidden = !!q;
+      estado.carrega(x);
+    }});
+    // As opções a partir do pedido como está agora (outra vez depois de uma recusa por mudança noutro aparelho).
+    estado.opcoes = () => {
+      op = abertosDe(cur() || r); while (escolhe.firstChild) escolhe.removeChild(escolhe.firstChild);
+      escolhe.append(h('option',{value:''}, 'Outro equipamento'), ...op.ks.flatMap(k => (op.lista[k].equip || []).map((x, j) => h('option',{value: `${k}:${j}`},
+        `${op.ks.length > 1 ? 'pág. ' + (op.lista[k].pag || k + 1) + ', ' : ''}${j + 1}: ${[x.marca, x.modelo].filter(Boolean).join(' ') || x.serie || 'sem nome'}`))));
+      const k = op.lista.findIndex(x => x.id === estado.ri), js = k >= 0 && op.ks.indexOf(k) >= 0 ? (op.lista[k].equip || []).map((x, j) => fcChave(x) === estado.chave ? j : -1).filter(j => j >= 0) : [];
+      const j = js.indexOf(estado.j) >= 0 ? estado.j : js.length === 1 ? js[0] : -1;
+      if (j >= 0) { escolhe.value = `${k}:${j}`; estado.j = j; }
+      else { escolhe.value = ''; if (estado.ri) { estado.ri = ''; estado.j = -1; estado.chave = ''; novo.hidden = false; estado.carrega({}); } }
+      return j;
+    };
+    estado.opcoes();
     const bloco = h('div',{class:'fc-sub fields', id:'fc-fg', hidden:true}, h('label',{class:'fc-fg-l'}, 'Equipamento', escolhe), novo, gc,
-      h('datalist',{id:'fcGases'}, RI_GASES.map(g => h('option',{value:g}))), h('datalist',{id:'fcFgTecs'}, riFgTecs(ri || {}).concat([e.fgTec]).filter((x, k, a) => x && a.indexOf(x) === k).map(t => h('option',{value:t}))));
+      h('datalist',{id:'fcGases'}, RI_GASES.map(g => h('option',{value:g}))), h('datalist',{id:'fcFgTecs'}, riFgTecs(ri || {}).concat([tec0]).filter((x, k, a) => x && a.indexOf(x) === k).map(t => h('option',{value:t}))));
     const mostra = () => { bloco.hidden = !((document.querySelector('input[name="fc-circuito"]:checked') || {}).value === 'sim'); };
     return h('div',{class:'block fc-est fc-circ', role:'radiogroup', 'aria-label':'Intervenção no circuito frigorífico'}, h('span',{class:'lbl'}, 'Intervenção no circuito frigorífico'),
       [['nao', 'Não'], ['sim', 'Sim']].map(([k, l]) => h('label',{class:'check'}, h('input',{type:'radio', name:'fc-circuito', value:k, checked: k === 'nao' ? true : null, onchange: mostra}), l)), bloco);
+  }
+  // A escolha do formulário no pedido como está agora: {k, j} (k -1 para outro equipamento) ou {erro}. Um relatório assinado
+  // entretanto não se toca; uma linha que mudou de gás ou de carga noutro aparelho não se escreve por cima.
+  function fcResolve(lista, f) {
+    if (!f.ri) return {k: -1, j: -1};
+    const k = lista.findIndex(x => x.id === f.ri), q = k >= 0 ? lista[k] : null;
+    if (!q || q.assCli || q.dataInicio !== today()) { f.opcoes(); return {erro: 'O relatório do equipamento escolhido já foi assinado pelo cliente ou mudou noutro aparelho: escolhe o equipamento outra vez.'}; }
+    const eqs = q.equip || [], js = eqs.map((x, n) => fcChave(x) === f.chave ? n : -1).filter(n => n >= 0);
+    const j = js.indexOf(f.j) >= 0 ? f.j : js.length === 1 ? js[0] : -1;
+    if (j < 0) { f.opcoes(); return {erro: 'O equipamento escolhido já não está no relatório (mudou noutro aparelho): escolhe-o outra vez.'}; }
+    if (riEqTxt(eqs[j].gas) !== f.base.gas || riEqTxt(eqs[j].carga) !== f.base.carga) {
+      f.opcoes(); f.carrega(eqs[j]);
+      return {erro: 'O gás ou a carga do equipamento escolhido mudaram noutro aparelho: o formulário mostra agora os valores gravados. Confere e guarda outra vez.'};
+    }
+    return {k, j};
   }
   // O texto nas linhas livres das observações do RI (o que não couber junta-se à última). Devolve true quando sobrou texto
   // para a última linha, que então é mais comprida do que cabe no papel (o RI avisa antes de imprimir).
@@ -5787,12 +5827,13 @@ if (!Element.prototype.replaceChildren) {
     ls.forEach((x, k) => { if (k < livres.length) d.obs[livres[k]] = x; else d.obs[livres[livres.length - 1]] += ' ' + x; });
     return ls.length > livres.length;
   }
-  // A linha do circuito do formulário: a escolhida do relatório (só se preenche o que está vazio) ou uma nova.
-  function fcFechaLinha(d, f) {
+  // A linha do circuito do formulário: a escolhida (j) recebe o gás, a carga e os campos dos gases que o formulário traz (o
+  // formulário começa com os valores gravados dela); sem linha escolhida (j -1), uma nova com a marca, o modelo e a série.
+  function fcFechaLinha(d, j, e) {
     const eqs = d.equip || (d.equip = []);
-    let l = f.j >= 0 ? eqs[f.j] : null;
+    let l = j >= 0 ? eqs[j] : null;
     if (!l) { l = {marca: '', modelo: '', serie: '', gas: '', carga: '', local: '', instaladoEm: ''}; eqs.push(l); }
-    ['marca', 'modelo', 'serie', 'gas', 'carga'].concat(RI_FG_CAMPOS.map(c => c[0])).forEach(c => { const v = riEqTxt(f.e[c]); if (v && (f.j < 0 || c === 'gas' || c === 'carga' || c.indexOf('fg') === 0)) l[c] = v; });
+    ['marca', 'modelo', 'serie', 'gas', 'carga'].concat(RI_FG_CAMPOS.map(c => c[0])).forEach(c => { const v = riEqTxt(e[c]); if (v && (j < 0 || ['marca', 'modelo', 'serie'].indexOf(c) < 0)) l[c] = v; });
     l.circuito = true; if (!riEqTxt(l.fgTec)) l.fgTec = riEqTxt(d.tecResp);
   }
   async function confirmarFechar() {
@@ -5832,10 +5873,12 @@ if (!Element.prototype.replaceChildren) {
     // Gases fluorados (tarefa 2.4): a resposta do formulário junta-se às linhas do relatório; sem o gás e a carga, não fecha.
     const circSim = ((document.querySelector('input[name="fc-circuito"]:checked') || {}).value === 'sim') && !!fcFg;
     if (circSim) {
-      if (fcFg.j < 0 && !riEqUsavel(fcFg.e)) { foca(F('fc-fg-novo').querySelector('input')); return erroT('Indica a marca, o modelo ou o n.º de série do equipamento.'); }
+      const alvo = fcResolve(lista, fcFg);
+      if (alvo.erro) return erroT(alvo.erro);
+      if (alvo.k < 0 && !riEqUsavel(fcFg.e)) { foca(F('fc-fg-novo').querySelector('input')); return erroT('Indica a marca, o modelo ou o n.º de série do equipamento.'); }
       // A linha escolhida pode ser de outra página do dia: grava-se nessa, não na do fecho.
-      if (fcFg.j >= 0 && fcFg.k !== i) { const dk = JSON.parse(JSON.stringify(lista[fcFg.k])); fcFechaLinha(dk, fcFg); lista[fcFg.k] = dk; }
-      else fcFechaLinha(d, fcFg);
+      if (alvo.k >= 0 && alvo.k !== i) { const dk = JSON.parse(JSON.stringify(lista[alvo.k])); fcFechaLinha(dk, alvo.j, fcFg.e); lista[alvo.k] = dk; }
+      else fcFechaLinha(d, alvo.j, fcFg.e);
     }
     // Sem o gás e a carga, não fecha: em todos os relatórios por assinar do pedido, não só neste.
     const fgF = fgFaltaRIs(i >= 0 ? lista.map((x, k) => k === i ? d : x) : lista.concat([d]), d);
@@ -7177,10 +7220,11 @@ if (!Element.prototype.replaceChildren) {
     return ris.map((x, k) => { if (x.assCli) return ''; const m = riFgMsg(riFgFalta(x)); return m && (x === d ? m : `Relatório de ${dmaDe(x.dataInicio)} (página ${x.pag || k + 1}): ${m}`); }).filter(Boolean).join(' ');
   }
   // O resultado da última verificação de fugas registada nas intervenções do equipamento («fugas: sem fugas»), ou ''.
+  // Quando é mais antiga que a última intervenção, leva a data («fugas: sem fugas em 10/01/2025»).
   function fgUltimaFuga(e) {
-    const u = (e.intervencoes || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data))).find(x => x.fugasRes || x.fugas === 'sim');
+    const ivs = (e.intervencoes || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data))), u = ivs.find(x => x.fugasRes);
     const t = u && fgOpcao('fgFugasRes', u.fugasRes);
-    return t ? 'fugas: ' + t.charAt(0).toLowerCase() + t.slice(1) : '';
+    return t ? 'fugas: ' + t.charAt(0).toLowerCase() + t.slice(1) + (String(u.data) !== String(ivs[0].data) ? ' em ' + dmaDe(u.data) : '') : '';
   }
   // O que a linha do RI põe no histórico do equipamento (intervencoes[]), só o que foi preenchido; sem resposta, nada.
   function riFgInterv(e) {
