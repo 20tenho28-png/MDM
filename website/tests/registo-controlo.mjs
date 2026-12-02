@@ -11,6 +11,8 @@
    - Marcar uma linha «fora do registo» escolhe-a na lista da importação; uma linha fechada no Excel diz «fechado no Excel».
    - «Guardar a semana» escreve a chave controlo_semanal em config (uma lista, uma entrada por semana, a mesma semana
      substitui), com controlo de versão; só com rede; o histórico mostra as percentagens guardadas.
+   - A mensagem «Semana guardada.» apaga-se quando se carregam ficheiros; o histórico mostra o ano (09/11/26); uma semana sem
+     números emitidos não se guarda (o botão fica desligado e diz porquê); um número repetido no Excel conta uma só vez.
    - Esta parte nunca escreve em pedidos; o técnico não vê o bloco; nenhum erro de JavaScript.
    Uso: node website/tests/registo-controlo.mjs (ou website/tests/registo/correr.sh). */
 import { xlsx, serie } from './registo/xlsx.mjs';
@@ -239,6 +241,45 @@ try {
   await espera(400);
   ok(!(await existe(T, '#ctl')) && !(await existe(T, '#ctlGuardar')) && !(await existe(T, '#impInput')), '10: o técnico não tem o controlo da semana nem a caixa de ficheiros na página');
   ok(ctxT.erros.length === 0 && ctxT.consola.length === 0, 'sem erros no aparelho do técnico', [ctxT.erros, ctxT.consola]);
+
+  // 11. A mensagem «Semana guardada.» não fica velha, e o histórico mostra o ano.
+  await page.click('#ctlGuardar');
+  await page.waitForFunction(() => /Semana guardada/.test((document.getElementById('ctlMsg') || {}).textContent || ''), null, { timeout: 5000 });
+  ok(/02\/11\/26[^·]*100 %/.test((await txt(page, '#ctlHist')) || '') && /09\/11\/26[^·]*40 %/.test((await txt(page, '#ctlHist')) || ''), '11: o histórico mostra o ano (02/11/26, 09/11/26)', await txt(page, '#ctlHist'));
+  await page.setInputFiles('#impInput', FICHEIROS);
+  await page.waitForFunction(() => !/Semana guardada/.test((document.getElementById('ctlMsg') || {}).textContent || ''), null, { timeout: 3000 }).catch(() => {});
+  ok(!/Semana guardada/.test((await txt(page, '#ctlMsg')) || ''), '11: carregar ficheiros outra vez apaga o «Semana guardada.» (os números podem ter mudado)', await txt(page, '#ctlMsg'));
+
+  // 12. Uma semana sem números emitidos não se guarda.
+  const antes12 = await config();
+  await page.click('#ctlAnt');
+  await irParaSemana(page, '26 de outubro');
+  ok((await txt(page, '#ctl-total')) === '0 de 0', '12: a semana de 26 de outubro a 1 de novembro não tem números', await txt(page, '#ctl-total'));
+  ok(await page.$eval('#ctlGuardar', (b) => b.disabled).catch(() => false), '12: o botão «Guardar a semana» fica desligado');
+  ok(/não tem números emitidos/.test((await txt(page, '#ctlMsg')) || ''), '12: e diz porquê', await txt(page, '#ctlMsg'));
+  const depois12 = await config();
+  ok(antes12 && depois12 && depois12.versao === antes12.versao && depois12.valor.length === antes12.valor.length, '12: nada se guardou', [antes12 && antes12.versao, depois12 && depois12.versao]);
+
+  // 13. Um número repetido no Excel conta uma só vez.
+  await page.click('#ctlSeg');
+  await irParaSemana(page, '2 a 8');
+  await page.click('#ctlSeg');
+  await irParaSemana(page, '9 a 15');
+  const orcAntes = await txt(page, '#ctl-orc'), totalAntes = await txt(page, '#ctl-total');
+  const ORC_REPETIDO = xlsx([{ nome: 'Orçamentos', linhas: [
+    ['Data', 'Nº ORC', 'Cliente', 'Serviço', 'Data de Envio', 'Estado', 'Observações'],
+    ['09-11-2026', '0201/2026', 'Cliente Inventado 01', 'Serviço Inventado A', '10-11-2026', 'Enviado', null],
+    ['09-11-2026', '0201/2026', 'Cliente Repetido', 'Serviço Inventado A', null, 'Enviado', null],
+    [serie('2026-11-10'), '0202/2026', 'Cliente Inventado 02', 'Serviço Inventado B', null, 'Enviado', null],
+    ['12-11-2026', '0203/2026', 'Cliente Inventado 03', 'Serviço Inventado C', null, 'Adjudicado', null],
+    ['15-11-2026', '0204/2026', 'Cliente Inventado 04', 'Serviço Inventado D', null, 'Enviado', null],
+  ] }]);
+  await page.setInputFiles('#impInput', [{ name: 'orcamentos-repetidos.xlsx', mimeType: TIPO, buffer: ORC_REPETIDO }]);
+  await page.waitForFunction(() => /Cliente Repetido/.test((document.getElementById('imp-orc') || { innerText: '' }).innerText), null, { timeout: 5000 });
+  ok(/1 de 4/.test((await txt(page, '#ctl-orc')) || '') && (await txt(page, '#ctl-orc')) === orcAntes, '13: o 0201 aparece duas vezes no Excel e conta uma vez: orçamentos 1 de 4', [orcAntes, await txt(page, '#ctl-orc')]);
+  ok((await txt(page, '#ctl-total')) === totalAntes, '13: o total da semana não muda', [totalAntes, await txt(page, '#ctl-total')]);
+
+  ok(ctx.erros.length === 0 && ctx.consola.length === 0, 'sem erros no aparelho do escritório até ao fim', [ctx.erros, ctx.consola]);
 
   await fim();
 } catch (e) { await rebentou(e); }

@@ -1,0 +1,171 @@
+/* Registo: o que um visitante sem sessão (papel anon, a chave publicável que está no código das páginas) alcança na base
+   de dados, e o que a equipa com sessão continua a alcançar. Sem browser: só o Postgres local com os SQL de produção
+   (migracao, papeis, painel, seguimentos, agenda, orcamento-calculo, relatorios, faturacao, site).
+   - anon não tem privilégios nas tabelas do registo nem na vista v_funil_canal: ler e escrever são recusados (42501),
+     não apenas filtrados pela RLS (achado live-db-2);
+   - anon não corre autorizado(), papel(), do_escritorio(), guardar_pedido() nem apagar_pedido(); a equipa continua a
+     correr as funções e a RLS continua a deixá-la ler e escrever (live-db-4);
+   - o que o público precisa continua a funcionar sem sessão: pedido_do_site() (o formulário do site entra no registo, com
+     chave errada é recusado, a mesma referência não duplica) e as três funções das ligações de marcação (live-db-2);
+   - ag_cfg() não dá a configuração da agenda a quem tem sessão mas não está em colaboradores, e a agenda continua a
+     funcionar para a equipa e para o cliente que abre a ligação (live-db-5);
+   - as 11 funções do painel têm search_path fixo (live-db-6);
+   - agenda_links.marcacao_id tem índice e a regra dos colaboradores lê (select auth.jwt()) (live-db-8);
+   - segredos, pedido_do_site(), origem_canal() e v_funil_canal estão no repositório (site.sql), a tabela segredos não é
+     lida nem escrita por ninguém da API, e site.sql pode correr outra vez sem estragar nada (live-db-3).
+   Uso: node website/tests/registo-acessos.mjs (ou website/tests/registo/correr.sh). */
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import * as bd from './registo/bd.mjs';
+
+const W = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+let falhas = 0, oks = 0;
+const ok = (c, msg, extra) => { if (c) oks++; else { falhas++; console.log('FALHA ' + msg + (extra !== undefined ? ' → ' + JSON.stringify(extra) : '')); } };
+
+const EMAILS = { chefe: 'chefe@registo-teste.invalid', escritorio: 'escritorio@registo-teste.invalid', tecnico: 'tecnico@registo-teste.invalid',
+  intruso: 'intruso@registo-teste.invalid' };
+const ANON = ['anon', { role: 'anon' }];
+const equipa = (papel) => ['authenticated', { role: 'authenticated', email: EMAILS[papel] }];
+const como = (papel, claims, q) => bd.sql(`begin; set local role ${papel}; set local request.jwt.claims to '${JSON.stringify(claims)}'; ${q}; commit;`);
+async function recusado(quem, q) {
+  try { await como(...quem, q); return null; } catch (e) { return e.code; }
+}
+
+const TABELAS = ['pedidos', 'clientes', 'colaboradores', 'config', 'eventos', 'faturacao'];
+const CHAVE_TESTE = 'chave-de-teste-inventada-do-site';
+const HASH_TESTE = crypto.createHash('sha256').update(CHAVE_TESTE).digest('hex');
+const PEDIDO_SITE = (chave, ref) => `select public.pedido_do_site('${chave}', '${ref}', 'orcamento', 'Cliente Inventado', '910000000', 'inventado@exemplo.invalid', 'instalacao', 'Lisboa', 'Quero um ar condicionado na sala.')`;
+
+try {
+  bd.repoe();
+
+  // ---------- live-db-2: anon sem privilégios nas tabelas ----------
+  for (const t of [...TABELAS, 'v_funil_canal']) {
+    const p = await bd.json(`select has_table_privilege('anon', 'public.${t}', 'select') as s, has_table_privilege('anon', 'public.${t}', 'insert') as i,
+      has_table_privilege('anon', 'public.${t}', 'update') as u, has_table_privilege('anon', 'public.${t}', 'delete') as d`);
+    ok(p[0] && !p[0].s && !p[0].i && !p[0].u && !p[0].d, `anon não tem privilégios em ${t}`, p);
+  }
+  ok(await recusado(ANON, `select * from public.pedidos`) === '42501', 'anon: ler pedidos é recusado (não só filtrado)');
+  ok(await recusado(ANON, `select * from public.clientes`) === '42501', 'anon: ler clientes é recusado');
+  ok(await recusado(ANON, `select * from public.faturacao`) === '42501', 'anon: ler faturação é recusado');
+  ok(await recusado(ANON, `select * from public.v_funil_canal`) === '42501', 'anon: ler v_funil_canal é recusado');
+  ok(await recusado(ANON, `insert into public.eventos (pedido_id, texto) values ('PED0001_2026', 'x')`) === '42501', 'anon: escrever em eventos é recusado');
+  ok(await recusado(ANON, `update public.config set valor = '{}'::jsonb`) === '42501', 'anon: mudar config é recusado');
+  ok(await recusado(ANON, `delete from public.pedidos`) === '42501', 'anon: apagar pedidos é recusado');
+  const seq = await bd.json(`select has_sequence_privilege('anon', 'public.eventos_id_seq', 'usage') as u`);
+  ok(seq[0] && !seq[0].u, 'anon não usa a sequência dos eventos', seq);
+
+  // a equipa continua a ler e a escrever, com a RLS por cima
+  for (const papel of ['chefe', 'escritorio', 'tecnico']) {
+    const n = (await como(...equipa(papel), `select count(*) from public.pedidos`)).trim();
+    ok(Number(n) > 0, `${papel} lê os pedidos`, n);
+  }
+  ok(await recusado(equipa('chefe'), `insert into public.eventos (pedido_id, texto) values ('PED0001_2026', 'nota da equipa')`) === null, 'a equipa acrescenta eventos');
+  const intruso = (await como(...equipa('intruso'), `select count(*) from public.pedidos`)).trim();
+  ok(intruso === '0', 'quem tem sessão mas não está em colaboradores não vê pedidos', intruso);
+
+  // ---------- live-db-4: funções de apoio e de gravação fechadas a anon ----------
+  for (const f of ['autorizado()', 'papel()', 'do_escritorio()', 'guardar_pedido(text, jsonb, integer, text)', 'apagar_pedido(text)']) {
+    const p = await bd.json(`select has_function_privilege('anon', 'public.${f}', 'execute') as anon, has_function_privilege('authenticated', 'public.${f}', 'execute') as aut`);
+    ok(p[0] && !p[0].anon && p[0].aut, `${f}: anon não corre, authenticated corre`, p);
+  }
+  ok(await recusado(ANON, `select public.autorizado()`) === '42501', 'anon: autorizado() é recusado');
+  ok(await recusado(ANON, `select public.papel()`) === '42501', 'anon: papel() é recusado');
+  ok(await recusado(ANON, `select public.do_escritorio()`) === '42501', 'anon: do_escritorio() é recusado');
+  ok((await como(...equipa('escritorio'), `select public.autorizado(), public.papel(), public.do_escritorio()`)).trim() === 't|escritorio|t', 'o escritório continua autorizado, com o papel certo');
+  ok((await como(...equipa('tecnico'), `select public.autorizado(), public.papel(), public.do_escritorio()`)).trim() === 't|tecnico|f', 'o técnico continua autorizado, sem ser do escritório');
+  const ver = (await como(...equipa('escritorio'), `select public.guardar_pedido('PED_ACESSOS_1', '{"estado":"novo"}'::jsonb, 0, 'teste')`)).trim();
+  ok(ver === '1', 'a equipa continua a gravar pedidos novos pela função', ver);
+
+  // ---------- live-db-2 e live-db-3: o que o público precisa ----------
+  const seg = await bd.json(`select relrowsecurity, has_table_privilege('anon', 'public.segredos', 'select') as a, has_table_privilege('authenticated', 'public.segredos', 'select') as b
+    from pg_class where oid = 'public.segredos'::regclass`);
+  ok(seg.length === 1 && seg[0].relrowsecurity && !seg[0].a && !seg[0].b, 'segredos existe, com RLS e sem privilégios para anon e authenticated', seg);
+  await bd.sql(`insert into public.segredos (nome, hash) values ('site_entrada', '${HASH_TESTE}') on conflict (nome) do update set hash = excluded.hash`);
+  ok(await recusado(ANON, `select * from public.segredos`) === '42501', 'anon não lê segredos');
+  ok(await recusado(equipa('chefe'), `select * from public.segredos`) === '42501', 'nem a equipa lê segredos');
+  ok(await recusado(equipa('chefe'), `insert into public.segredos (nome, hash) values ('x', 'y')`) === '42501', 'nem a equipa escreve em segredos');
+
+  const fn = await bd.json(`select has_function_privilege('anon', 'public.pedido_do_site(text,text,text,text,text,text,text,text,text)', 'execute') as anon,
+    has_function_privilege('authenticated', 'public.pedido_do_site(text,text,text,text,text,text,text,text,text)', 'execute') as aut`);
+  ok(fn[0] && fn[0].anon && fn[0].aut, 'pedido_do_site: o visitante do site (anon) e a equipa com sessão (como no projeto real) correm-na', fn);
+  const antes = Number((await bd.sql(`select count(*) from public.pedidos`)).trim());
+  ok(await recusado(ANON, PEDIDO_SITE('chave-errada', 'REF-1')) === '42501', 'o formulário com chave errada é recusado');
+  ok(Number((await bd.sql(`select count(*) from public.pedidos`)).trim()) === antes, 'a chave errada não cria pedidos');
+  const id1 = (await como(...ANON, PEDIDO_SITE(CHAVE_TESTE, 'REF-SITE-1'))).trim();
+  ok(/^PED\d{4}_\d{4}$/.test(id1), 'o formulário do site, sem sessão, cria um pedido com número do registo', id1);
+  const id2 = (await como(...ANON, PEDIDO_SITE(CHAVE_TESTE, 'REF-SITE-1'))).trim();
+  ok(id2 === id1, 'a mesma referência do site devolve o mesmo pedido, sem duplicar', { id1, id2 });
+  const id3 = (await como(...ANON, PEDIDO_SITE(CHAVE_TESTE, 'REF-SITE-2'))).trim();
+  ok(/^PED\d{4}_\d{4}$/.test(id3) && id3 !== id1, 'outra referência cria outro pedido', { id1, id3 });
+  const ped = await bd.json(`select dados from public.pedidos where id = '${id1}'`);
+  ok(ped.length === 1 && ped[0].dados.estado === 'novo' && ped[0].dados.origem === 'site' && ped[0].dados.cliente === 'Cliente Inventado'
+    && ped[0].dados.canal === 'telefone', 'o pedido do site entra em «novo», com origem «site»', ped);
+  const ev = await bd.json(`select por, estado from public.eventos where pedido_id = '${id1}'`);
+  ok(ev.length === 1 && ev[0].por === 'site', 'fica um evento do site no pedido', ev);
+  const canal = await bd.json(`select canal, pedidos from public.v_funil_canal where canal = 'site'`);
+  ok(canal.length >= 1 && canal.reduce((s, x) => s + Number(x.pedidos), 0) >= 2, 'v_funil_canal conta os pedidos do site', canal);
+  ok((await como(...equipa('escritorio'), `select count(*) from public.v_funil_canal`)).trim() !== '', 'a equipa lê v_funil_canal');
+  ok((await bd.sql(`select public.origem_canal('formulario do site'), public.origem_canal(null), public.origem_canal('WhatsApp')`)).trim() === 'site|sem_origem|whatsapp',
+    'origem_canal() separa os canais');
+
+  // a ligação de marcação (página /marcar/ e o calendário), sem sessão
+  for (const f of ['agenda_link_ver(text)', 'agenda_link_marcar(text,integer)', 'agenda_ical(text)']) {
+    const p = await bd.json(`select has_function_privilege('anon', 'public.${f}', 'execute') as anon`);
+    ok(p[0] && p[0].anon, `${f}: o público continua a poder correr`, p);
+  }
+  const novo = await bd.json(`select id from public.pedidos where dados ->> 'estado' = 'novo' and id = '${id1}'`);
+  const token = (await bd.sql(`select public.ag_link('${novo[0].id}')`)).trim();
+  ok(token.length > 20, 'a equipa cria a ligação de marcação', token);
+  const inv = (await como(...ANON, `select public.agenda_link_ver('token-que-nao-existe')`)).trim();
+  ok(JSON.parse(inv).estado === 'invalida', 'anon: uma ligação desconhecida diz «invalida»', inv);
+  const ver1 = JSON.parse((await como(...ANON, `select public.agenda_link_ver('${token}')`)).trim());
+  ok(ver1.estado === 'ativa' && Array.isArray(ver1.opcoes), 'anon: a ligação certa mostra as opções (a agenda lê a configuração por dentro)', ver1);
+  ok(typeof (await como(...ANON, `select public.agenda_ical('token-que-nao-existe')`)) === 'string', 'anon: agenda_ical responde');
+
+  // ---------- live-db-5: ag_cfg ----------
+  const cfgIntruso = (await como(...equipa('intruso'), `select public.ag_cfg()::text`)).trim();
+  ok(cfgIntruso === '{}', 'ag_cfg: quem não está em colaboradores não recebe a configuração da agenda', cfgIntruso);
+  for (const papel of ['chefe', 'escritorio', 'tecnico']) {
+    const c = JSON.parse((await como(...equipa(papel), `select public.ag_cfg()::text`)).trim());
+    ok(c.partida === 'PN' && c.duracoes, `ag_cfg: ${papel} recebe a configuração da agenda`, c);
+  }
+  ok(await recusado(ANON, `select public.ag_cfg()`) === '42501', 'anon não corre ag_cfg');
+  const sug = (await como(...equipa('escritorio'), `select count(*) from public.agenda_sugerir('${novo[0].id}', 3, 'visita')`)).trim();
+  ok(Number(sug) >= 0, 'a equipa continua a pedir sugestões de agenda', sug);
+  const conf = (await como(...equipa('tecnico'), `select count(*) from public.v_agenda_conflitos`)).trim();
+  ok(conf !== '', 'o técnico continua a ler os conflitos da agenda (usam ag_cfg)', conf);
+
+  // ---------- live-db-6: search_path fixo nas funções do painel ----------
+  const painel = ['data_de', 'instante_de', 'numero_de', 'pascoa', 'dia_util', 'horas_uteis', 'mais_dias_uteis', 'prazos_padrao', 'prazo_de', 'passo_de', 'aguarda_de'];
+  const sp = await bd.json(`select p.proname, p.proconfig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname in (${painel.map((x) => `'${x}'`).join(',')})`);
+  ok(sp.length === painel.length, 'as 11 funções do painel existem', sp.map((x) => x.proname));
+  ok(sp.every((x) => Array.isArray(x.proconfig) && x.proconfig.includes('search_path=public')), 'as 11 funções do painel têm search_path = public', sp.filter((x) => !x.proconfig));
+  const pasc = (await bd.sql(`select public.pascoa(2027), public.dia_util(date '2027-03-26'), public.mais_dias_uteis(date '2026-12-01', 3)`)).trim();
+  ok(pasc === '2027-03-28|f|2026-12-04', 'as funções do painel dão o mesmo resultado', pasc);
+
+  // ---------- live-db-8: índice e regra dos colaboradores ----------
+  const ix = await bd.json(`select indexdef from pg_indexes where tablename = 'agenda_links' and indexdef ~ '\\(marcacao_id\\)'`);
+  ok(ix.length === 1, 'agenda_links tem índice em marcacao_id', ix);
+  const pol = await bd.json(`select qual from pg_policies where tablename = 'colaboradores' and policyname = 'colaboradores: ver a própria conta'`);
+  ok(pol.length === 1 && /\(\s*SELECT auth\.jwt\(\)/i.test(pol[0].qual), 'a regra dos colaboradores usa (select auth.jwt())', pol);
+  const nome = (await como(...equipa('tecnico'), `select nome from public.colaboradores`)).trim();
+  ok(nome !== '', 'a regra dos colaboradores continua a deixar a equipa ler', nome);
+
+  // ---------- live-db-3: site.sql e os SQL todos podem correr outra vez ----------
+  for (const f of ['migracao.sql', 'papeis.sql', 'painel.sql', 'agenda.sql', 'site.sql']) bd.sqlFicheiro(path.join(W, 'registo/supabase', f), 'registo');
+  const depois = await bd.json(`select (select count(*) from public.segredos) as segredos, (select count(*) from public.pedidos where dados ->> 'origem' = 'site') as site`);
+  ok(depois[0].segredos === 1 && depois[0].site === 2, 'correr os SQL outra vez não apaga linhas', depois);
+  ok(await recusado(ANON, `select * from public.pedidos`) === '42501' && await recusado(ANON, `select public.autorizado()`) === '42501'
+    && await recusado(ANON, `select public.ag_cfg()`) === '42501', 'depois de correr outra vez, anon continua fechado');
+  const idDepois = (await como(...ANON, PEDIDO_SITE(CHAVE_TESTE, 'REF-SITE-1'))).trim();
+  ok(idDepois === id1, 'depois de correr outra vez, o formulário do site continua a funcionar', idDepois);
+} catch (e) {
+  falhas++;
+  console.log('FALHA inesperada: ' + (e.stack || e.message));
+}
+
+console.log(`registo-acessos: ${oks} verificações certas, ${falhas} falhadas`);
+process.exit(falhas ? 1 : 0);

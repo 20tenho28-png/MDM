@@ -18,9 +18,10 @@ drop view if exists public.v_cobertura, public.v_tendencia, public.v_perdas, pub
   public.v_catalogo_passos, public.v_config;
 
 -- ---------- Leituras seguras ----------
+-- Todas as funções deste ficheiro levam search_path fixo (public), como as dos outros SQL do registo.
 
 create or replace function public.data_de(t text)
-returns date language plpgsql immutable as $$
+returns date language plpgsql immutable set search_path = public as $$
 begin
   if t is null or t !~ '^\d{4}-\d{2}-\d{2}' then return null; end if;
   return left(t, 10)::date;
@@ -28,7 +29,7 @@ exception when others then return null;
 end $$;
 
 create or replace function public.instante_de(t text)
-returns timestamptz language plpgsql stable as $$
+returns timestamptz language plpgsql stable set search_path = public as $$
 begin
   if t is null or t !~ '^\d{4}-\d{2}-\d{2}' then return null; end if;
   return t::timestamptz;
@@ -36,7 +37,7 @@ exception when others then return null;
 end $$;
 
 create or replace function public.numero_de(t text)
-returns numeric language plpgsql immutable as $$
+returns numeric language plpgsql immutable set search_path = public as $$
 begin
   if t is null or btrim(t) = '' then return null; end if;
   return replace(btrim(t), ',', '.')::numeric;
@@ -46,7 +47,7 @@ end $$;
 -- ---------- Calendário ----------
 
 create or replace function public.pascoa(ano int)
-returns date language sql immutable as $$
+returns date language sql immutable set search_path = public as $$
   with v as (
     select ano % 19 as a, ano / 100 as b, ano % 100 as c
   ), w as (
@@ -64,7 +65,7 @@ returns date language sql immutable as $$
 $$;
 
 create or replace function public.dia_util(dia date)
-returns boolean language sql immutable as $$
+returns boolean language sql immutable set search_path = public as $$
   select extract(isodow from dia) < 6
     and to_char(dia, 'MM-DD') not in ('01-01','04-25','05-01','06-10','06-13','08-15','10-05','11-01','12-01','12-08','12-25')
     and dia not in (public.pascoa(extract(year from dia)::int) - 2, public.pascoa(extract(year from dia)::int), public.pascoa(extract(year from dia)::int) + 60);
@@ -72,7 +73,7 @@ $$;
 
 -- Horas úteis entre dois instantes (hora de Lisboa, 9h às 18h). 0 se b não for depois de a.
 create or replace function public.horas_uteis(a timestamptz, b timestamptz)
-returns numeric language sql stable as $$
+returns numeric language sql stable set search_path = public as $$
   select coalesce(sum(greatest(0, extract(epoch from (
            least(b at time zone 'Europe/Lisbon', x.d + time '18:00') - greatest(a at time zone 'Europe/Lisbon', x.d + time '09:00')
          )) / 3600.0)), 0)::numeric
@@ -83,7 +84,7 @@ $$;
 
 -- O n-ésimo dia útil depois de «dia».
 create or replace function public.mais_dias_uteis(dia date, n int)
-returns date language sql immutable as $$
+returns date language sql immutable set search_path = public as $$
   select d from (
     select x.d, row_number() over (order by x.d) as k
     from generate_series(dia + 1, dia + 30 + n * 2, interval '1 day') g(dd), lateral (select dd::date as d) x
@@ -94,7 +95,7 @@ $$;
 -- ---------- Configuração ----------
 
 create or replace function public.prazos_padrao()
-returns jsonb language sql immutable as $$
+returns jsonb language sql immutable set search_path = public as $$
   select '{"novo":{"P1":4,"P2":9,"P3":18},"visita_por_marcar":{"P1":1,"P2":2,"P3":3},"orcamento_por_fazer":{"P1":1,"P2":2,"P3":3},
            "espera_cliente":{"P1":3,"P2":5,"P3":7},"espera_fornecedor":{"P1":3,"P2":5,"P3":10},"em_execucao":{"P1":2,"P2":10,"P3":15},
            "por_faturar":{"P1":2,"P2":2,"P3":2},"faturado":{"P1":30,"P2":30,"P3":30}}'::jsonb;
@@ -102,7 +103,7 @@ $$;
 
 -- Prazo de um estado para uma prioridade (horas para «novo»; dias úteis ou de calendário para os outros).
 create or replace function public.prazo_de(prazos jsonb, estado text, p text)
-returns numeric language sql immutable as $$
+returns numeric language sql immutable set search_path = public as $$
   select public.numero_de(prazos -> estado ->> coalesce(p, 'P3'));
 $$;
 
@@ -134,7 +135,7 @@ create view public.v_catalogo_passos with (security_invoker = true) as
 
 -- Passo de um pedido (null = fechado). As pausas contam no passo de onde vieram.
 create or replace function public.passo_de(d jsonb, hoje date)
-returns int language plpgsql stable as $$
+returns int language plpgsql stable set search_path = public as $$
 declare
   e text := d ->> 'estado';
   o jsonb := coalesce(d -> 'obra', '{}'::jsonb);
@@ -164,7 +165,7 @@ end $$;
 -- automação está a trabalhar; ainda nenhuma), externo (cliente ou fornecedor, até ao dia da próxima ação). Em v_itens,
 -- um «externo» com o prazo passado passa a «input»: é altura de alguém insistir.
 create or replace function public.aguarda_de(d jsonb, hoje date)
-returns text language sql stable as $$
+returns text language sql stable set search_path = public as $$
   select case
     when d ->> 'aguarda' in ('revisao', 'maquina') then d ->> 'aguarda'
     when d ->> 'estado' in ('espera_cliente', 'espera_fornecedor', 'faturado')

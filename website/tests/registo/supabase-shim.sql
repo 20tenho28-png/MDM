@@ -7,6 +7,7 @@
 --   o PostgREST) e os privilégios que o Supabase dá por omissão no esquema public a esses papéis;
 -- * auth.jwt(), auth.uid() e auth.role(), lidos da definição «request.jwt.claims» que o stub põe em cada pedido (a mesma
 --   que o PostgREST usa);
+-- * o esquema «extensions» com o pgcrypto (digest), como no Supabase;
 -- * auth.users, com palavras-passe de teste em claro, só para o stub responder a «entrar» (o Supabase guarda-as cifradas
 --   e noutro sítio; aqui não há nenhuma palavra-passe verdadeira);
 -- * a publicação supabase_realtime (vazia: o tempo real não corre nos testes, só tem de existir para os ALTER PUBLICATION).
@@ -23,6 +24,11 @@ grant usage on schema public to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+
+-- O pgcrypto no esquema «extensions», onde o Supabase o põe (site.sql usa extensions.digest).
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+grant usage on schema extensions to anon, authenticated, service_role;
 
 create schema if not exists auth;
 grant usage on schema auth to anon, authenticated, service_role;

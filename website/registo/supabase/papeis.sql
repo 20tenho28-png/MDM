@@ -28,7 +28,7 @@ as $$
   where lower(c.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
   limit 1;
 $$;
-revoke all on function public.papel() from public;
+revoke all on function public.papel() from public, anon;
 grant execute on function public.papel() to authenticated;
 
 -- Autorizado e não técnico: chefe ou escritório.
@@ -41,7 +41,7 @@ set search_path = public
 as $$
   select coalesce(public.papel() in ('chefe', 'escritorio'), false);
 $$;
-revoke all on function public.do_escritorio() from public;
+revoke all on function public.do_escritorio() from public, anon;
 grant execute on function public.do_escritorio() to authenticated;
 
 -- Faturação: só chefe e escritório.

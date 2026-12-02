@@ -300,6 +300,7 @@ tr.imp-l.ja td{color:var(--ink-2)}
 .imp-serv{max-width:44ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .imp-tag{display:inline-block;margin:0 6px 2px 0;font-size:11.5px;color:var(--ink-2);border:1px solid var(--line);border-radius:999px;padding:0 8px;white-space:nowrap}
 .imp-tag.rep{color:var(--warn)}
+.imp-tag.duv{white-space:normal;border-radius:10px;padding:1px 8px}
 .imp-pe,.imp-conf{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 14px;border-top:1px solid var(--line);background:var(--sunk)}
 .imp-conf{flex-direction:column;align-items:stretch}.imp-conf p{margin:0;font-size:14px}
 .ctl{border-top:1px solid var(--line);padding:18px 14px 6px;display:flex;flex-direction:column;gap:14px}
@@ -3635,6 +3636,11 @@ if (!Element.prototype.replaceChildren) {
           desconhecido:'novo'},
   };
   const IMP_ORDEM = ['orc', 'fo', 'pat'];
+  // Anos que se aceitam sem olhar duas vezes, contados a partir do ano de hoje: fora deles (ou com o ano do número diferente do
+  // da data) a linha vem por marcar, com a razão, e é a pessoa que decide.
+  const IMP_ANOS = {atras: 5, frente: 1};
+  // Uma célula que diz só «Total», «Totais», «Subtotal» ou «Total geral» é uma linha de somas, não um pedido.
+  const IMP_TOTAL = /^(sub)?(total|totais)( geral| gerais)?:?$/;
   const IMP_ACAO = 'Confirmar os dados importados do Excel';
   const IMP_ORIGEM = 'outro';
   const impNorm = s => String(s == null ? '' : s).normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -3685,6 +3691,7 @@ if (!Element.prototype.replaceChildren) {
   function impFolha(doc, partilhadas) {
     return impEls(doc, 'row').map(row => {
       const cels = []; let seq = 0;
+      cels.linha = Number(row.getAttribute('r')) || 0; // o número da linha no Excel (as linhas vazias podem faltar)
       impEls(row, 'c').forEach(c => {
         const ref = c.getAttribute('r'), col = ref && /^[A-Za-z]+/.test(ref) ? impCol(ref) : seq, t = c.getAttribute('t');
         seq = col + 1;
@@ -3736,7 +3743,7 @@ if (!Element.prototype.replaceChildren) {
     return /^\d{5}$/.test(s) ? serie(Number(s)) : null;
   }
   // Reconhece o tipo de ficheiro pelo cabeçalho («Nº ORC», «Nº FO», «Nº PAT» nas primeiras linhas, em qualquer coluna) e
-  // devolve {tipo, linhas, invalidas}, ou null.
+  // devolve {tipo, linhas, ignoradas}, ou null. As ignoradas são as linhas que ficam de fora, com a linha do Excel, o texto e a razão.
   function impReconhece(folhas) {
     for (const f of folhas) {
       for (let hi = 0; hi < Math.min(10, f.linhas.length); hi++) {
@@ -3749,26 +3756,35 @@ if (!Element.prototype.replaceChildren) {
         achar('servico', t => t === 'servico' || t.indexOf('designacao') === 0); achar('estado', t => t === 'estado');
         achar('obs', t => t.indexOf('observ') === 0); achar('visita', t => t === 'visita');
         const ano0 = cab.map(c => /^(19|20)\d\d$/.test(impTxt(c)) ? Number(impTxt(c)) : null).filter((a, j) => a && j < cNum)[0] || null;
-        let ano = ano0, invalidas = 0;
-        const linhas = [];
+        let ano = ano0;
+        const linhas = [], ignoradas = [], hoje = new Date().getFullYear();
+        const anoFora = y => y < hoje - IMP_ANOS.atras || y > hoje + IMP_ANOS.frente, dmy = d => d.split('-').reverse().join('-');
         for (let i = hi + 1; i < f.linhas.length; i++) {
           const r = f.linhas[i] || [], cheias = r.reduce((n, c) => c != null && impTxt(c) !== '' ? n + 1 : n, 0);
           if (!cheias) continue;
           if (cheias === 1 && r.some(c => /^(19|20)\d\d$/.test(impTxt(c)))) { ano = Number(impTxt(r.find(c => c != null))); continue; }
+          const total = r.find(c => IMP_TOTAL.test(impNorm(c)));
+          if (total != null) { ignoradas.push({linha: r.linha || i + 1, texto: impTxt(total), motivo: 'linha de totais'}); continue; }
           const bruto = impTxt(r[cNum]); if (!bruto) continue;
           const m = /^(\d+)\s*[\/\-]\s*(\d{4})$/.exec(bruto), s = /^\d+$/.test(bruto) ? bruto : null;
           const dataPedido = impData(r[col.data]);
           const n = m ? Number(m[1]) : s ? Number(s) : NaN, a = m ? Number(m[2]) : (ano || (dataPedido ? Number(dataPedido.slice(0, 4)) : new Date().getFullYear()));
-          if (!Number.isInteger(n)) { invalidas++; continue; }
+          if (!Number.isInteger(n)) { ignoradas.push({linha: r.linha || i + 1, texto: bruto, motivo: 'sem número válido'}); continue; }
           const estadoTxt = impTxt(r[col.estado]), cheio = n => String(n).padStart(4, '0');
-          linhas.push({uid: `${tipo}:${i}`, tipo, n, ano: a, chave: `${n}/${a}`,
+          if (!impTxt(r[col.cliente]) && !estadoTxt && !dataPedido) { ignoradas.push({linha: r.linha || i + 1, texto: bruto, motivo: 'sem cliente, estado nem data'}); continue; }
+          const dataEnvio = col.envio != null ? impData(r[col.envio]) : null, duvida = [];
+          if (anoFora(a)) duvida.push(`o ano do número (${a}) está fora do normal`);
+          if (dataPedido && anoFora(Number(dataPedido.slice(0, 4)))) duvida.push(`a data (${dmy(dataPedido)}) está fora do normal`);
+          else if (dataPedido && !anoFora(a) && Number(dataPedido.slice(0, 4)) !== a) duvida.push(`o ano do número (${a}) é diferente do da data (${dmy(dataPedido)})`);
+          if (dataEnvio && anoFora(Number(dataEnvio.slice(0, 4)))) duvida.push(`a data de envio (${dmy(dataEnvio)}) está fora do normal`);
+          linhas.push({duvida, uid: `${tipo}:${i}`, tipo, n, ano: a, chave: `${n}/${a}`,
             numero: tipo === 'orc' ? `${cheio(n)}/${a}` : tipo === 'pat' && m ? bruto.replace(/\s+/g, '') : `${n}/${a}`,
             cliente: impTxt(r[col.cliente]), servico: impTxt(r[col.servico]), obs: impTxt(r[col.obs]), estadoTxt, estadoN: impNorm(estadoTxt),
-            dataPedido, dataEnvio: col.envio != null ? impData(r[col.envio]) : null, visita: col.visita != null && r[col.visita] != null ? (impData(r[col.visita]) || impTxt(r[col.visita])) : ''});
+            dataPedido, dataEnvio, visita: col.visita != null && r[col.visita] != null ? (impData(r[col.visita]) || impTxt(r[col.visita])) : ''});
         }
         const vezes = {}; linhas.forEach(l => { vezes[l.chave] = (vezes[l.chave] || 0) + 1; });
         linhas.forEach(l => { l.repetido = vezes[l.chave] > 1; });
-        return {tipo, linhas, invalidas};
+        return {tipo, linhas, ignoradas};
       }
     }
     return null;
@@ -3800,21 +3816,25 @@ if (!Element.prototype.replaceChildren) {
     });
   }
   const impContas = g => { const c = s => g.itens.filter(x => x.sit === s).length; return `No Excel: ${g.itens.length} · A importar: ${c('importar')} · Já no registo: ${c('ja')} · Fechados no Excel: ${c('fechado')}`; };
+  // As linhas que ficaram de fora, com a linha do Excel e o texto, para a pessoa as encontrar (as primeiras oito).
+  const impIgnoradas = l => `${l.length} ${l.length === 1 ? 'linha ficou' : 'linhas ficaram'} de fora: ` + l.slice(0, 8).map(x => `linha ${x.linha} («${x.texto}», ${x.motivo})`).join('; ') + (l.length > 8 ? `; e mais ${l.length - 8}` : '') + '.';
   const impMarcados = grupos => grupos.reduce((n, g) => n + g.itens.filter(x => x.sit === 'importar' && !imp.desm.has(x.l.uid)).length, 0);
 
   async function impLer(files) {
     if (!files.length) return;
     if (sb && semRede()) { imp.msg = 'Sem rede: só se importa com rede.'; renderImportar(); toast(imp.msg); return; }
-    const avisos = [];
-    for (const f of files) {
+    // Só se leem .xlsx; qualquer outro ficheiro (.xls, .xlsm, .csv) diz porque foi ignorado.
+    const avisos = files.filter(f => !/\.xlsx$/i.test(f.name)).map(f => `${f.name}: só leio ficheiros .xlsx; abre-o no Excel e grava-o como «Pasta de Trabalho do Excel (.xlsx)».`);
+    for (const f of files.filter(f => /\.xlsx$/i.test(f.name))) {
       try {
         const r = impReconhece(await impXlsx(await lerFicheiro(f)));
         if (!r) { avisos.push(`${f.name}: não reconheci o ficheiro (procuro a coluna «Nº ORC», «Nº FO» ou «Nº PAT» nas primeiras linhas).`); continue; }
-        imp.por[r.tipo] = {ficheiro: f.name, invalidas: r.invalidas, linhas: r.linhas};
+        imp.por[r.tipo] = {ficheiro: f.name, ignoradas: r.ignoradas, linhas: r.linhas};
         [...imp.desm].forEach(u => { if (u.indexOf(r.tipo + ':') === 0) imp.desm.delete(u); });
+        r.linhas.forEach(l => { if (l.duvida.length) imp.desm.add(l.uid); }); // anos fora do normal: por marcar até a pessoa ver
       } catch (e) { avisos.push(`${f.name}: não consegui ler o ficheiro (${(e && e.message) || 'formato desconhecido'}).`); }
     }
-    imp.msg = avisos.join(' '); imp.confirma = false;
+    imp.msg = avisos.join(' '); imp.confirma = false; ctl.msg = '';
     renderImportar();
     if (avisos.length) toast(avisos[0]);
   }
@@ -3839,12 +3859,14 @@ if (!Element.prototype.replaceChildren) {
     if (semRede()) { imp.confirma = false; imp.msg = 'Sem rede: só se importa com rede.'; renderImportar(); toast(imp.msg); return; }
     const lista = [];
     impClassifica().forEach(g => g.itens.forEach(x => { if (x.sit === 'importar' && !imp.desm.has(x.l.uid)) lista.push(x); }));
-    if (!lista.length) return;
-    imp.aCorrer = {feitos: 0, total: lista.length}; imp.confirma = false; imp.msg = ''; renderImportar();
+    if (!lista.length) { imp.confirma = false; renderImportar(); return; }
+    imp.aCorrer = {feitos: 0, total: lista.length, parar: false}; imp.confirma = false; imp.msg = ''; ctl.msg = ''; renderImportar();
     let feitos = 0, parou = '';
+    // Cada linha grava sem redesenhar nem avisar (calado): o ecrã e o aviso são uma só vez, no fim. Entre duas linhas vê-se o «Parar».
     for (const x of lista) {
+      if (imp.aCorrer.parar) { parou = 'Parou a pedido: o que falta continua na lista.'; break; }
       const id = nextPedido();
-      const gravou = await gravar(id, impDoc(x.l, x.estado), `${id} importado`, {manter: true});
+      const gravou = await gravar(id, impDoc(x.l, x.estado), `${id} importado`, {manter: true, calado: true});
       if (!gravou) { parou = 'Parou num pedido que não ficou gravado.'; break; }
       if (!rows.some(r => r.id === id)) { parou = 'A ligação falhou: o resto não foi importado.'; break; } // ficou na fila do aparelho
       feitos++; imp.aCorrer.feitos = feitos;
@@ -3852,7 +3874,7 @@ if (!Element.prototype.replaceChildren) {
     }
     imp.aCorrer = null;
     imp.msg = `${feitos} ${feitos === 1 ? 'pedido importado' : 'pedidos importados'}, por confirmar (o relógio está parado até os confirmares).` + (parou ? ' ' + parou : '');
-    renderImportar(); toast(imp.msg);
+    renderAll(); toast(imp.msg);
   }
 
   // A escolha das linhas é uma só (imp.desm): as caixas da lista da importação e as do controlo da semana acompanham-na.
@@ -3880,6 +3902,7 @@ if (!Element.prototype.replaceChildren) {
     fuso: 'Europe/Lisbon',                                           // a semana vai de segunda a domingo, hora de Lisboa
   };
   const MESES_CTL = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const CTL_VAZIA = 'Esta semana não tem números emitidos: não há nada a guardar.';
   let cfgControlo = null, cfgControloV = 0;
   const ctl = {semana: null, msg: '', aGuardar: false}; // semana: segunda-feira (AAAA-MM-DD) escolhida, ou null para a última completa
   const ctlHoje = () => new Intl.DateTimeFormat('en-CA', {timeZone: CTL.fuso, year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date());
@@ -3898,9 +3921,12 @@ if (!Element.prototype.replaceChildren) {
   function ctlCalcula(seg) {
     const reg = impNoRegisto(), dom = addDays(seg, 6), por = {orc: [0, 0], fo: [0, 0], pat: [0, 0]}, falta = [];
     let semData = 0;
+    const vistos = new Set(); // um número repetido no Excel conta uma só vez
     IMP_ORDEM.filter(t => imp.por[t]).forEach(t => imp.por[t].linhas.forEach(l => {
       if (!l.dataPedido) { semData++; return; }
       if (l.dataPedido < seg || l.dataPedido > dom) return;
+      if (vistos.has(t + ':' + l.chave)) return;
+      vistos.add(t + ':' + l.chave);
       por[t][1]++;
       const achados = (reg[t].get(l.chave) || []).map(r => ({r, falta: ctlFalta(r)})).sort((a, b) => a.falta.length - b.falta.length);
       if (achados.length && !achados[0].falta.length) { por[t][0]++; return; }
@@ -3914,7 +3940,8 @@ if (!Element.prototype.replaceChildren) {
   async function ctlGuardar() {
     if (ctl.aGuardar || !sb || !canWrite) return;
     if (semRede()) { ctl.msg = 'Sem rede: só se guarda com rede.'; renderImportar(); toast(ctl.msg); return; }
-    const seg = ctlSemana(), entrada = ctlEntrada(seg, ctlCalcula(seg));
+    const seg = ctlSemana(), c = ctlCalcula(seg), entrada = ctlEntrada(seg, c);
+    if (!c.total[1]) { ctl.msg = CTL_VAZIA; renderImportar(); toast(ctl.msg); return; }
     ctl.aGuardar = true; ctl.msg = '';
     try {
       for (let tent = 0; tent < 3; tent++) {
@@ -3936,7 +3963,7 @@ if (!Element.prototype.replaceChildren) {
   function ctlBloco() {
     const seg = ctlSemana(), atual = seg === ctlSemanaAtual(), c = ctlCalcula(seg), pct = ctlPct(c.total[0], c.total[1]);
     const todos = IMP_ORDEM.every(t => imp.por[t]);
-    const hist = (cfgControlo || []).slice(-CTL.mostradas).map(x => `${ddmm(x.semana)}: ${ctlPct(x.total[0], x.total[1]) == null ? 'sem números' : ctlPct(x.total[0], x.total[1]) + ' %'}`);
+    const hist = (cfgControlo || []).slice(-CTL.mostradas).map(x => `${ddmmaa(x.semana)}: ${ctlPct(x.total[0], x.total[1]) == null ? 'sem números' : ctlPct(x.total[0], x.total[1]) + ' %'}`);
     const linha = x => {
       const l = x.l, t = IMP_TIPOS[x.tipo];
       return h('tr',{class:'ctl-l', 'data-tipo': x.tipo, 'data-num': l.numero, 'data-sit': x.sit},
@@ -3944,7 +3971,7 @@ if (!Element.prototype.replaceChildren) {
         h('td',null, l.cliente || h('span',{class:'sub'}, '(sem cliente)')),
         h('td',null, x.sit === 'fora' ? 'Fora do registo' : 'Falta: ' + x.falta.join(', ')),
         h('td',{class:'ctl-ac'}, x.sit === 'incompleto' ? h('a',{class:'ctl-abrir', href:'#p/' + x.pedido}, 'Abrir o pedido')
-          : x.emCurso ? h('label',{class:'check'}, h('input',{type:'checkbox', class:'ctl-ck', 'data-uid': l.uid, checked: imp.desm.has(l.uid) ? null : true, disabled: imp.aCorrer || !canWrite ? true : null,
+          : x.emCurso ? h('label',{class:'check'}, h('input',{type:'checkbox', class:'ctl-ck', 'data-uid': l.uid, checked: imp.desm.has(l.uid) ? null : true, disabled: imp.aCorrer || imp.confirma || !canWrite ? true : null,
               'aria-label':`Escolher ${t.singular} ${l.numero} para importar`, onchange: ev => { if (ev.target.checked) imp.desm.delete(l.uid); else imp.desm.add(l.uid); impSincroniza(); }}), ' Importar')
           : h('span',{class:'sub'}, 'fechado no Excel')));
     };
@@ -3967,8 +3994,8 @@ if (!Element.prototype.replaceChildren) {
         : h('p',{class:'hint'}, c.total[1] ? 'Nada em falta nesta semana.' : 'Sem números emitidos nesta semana.'),
       h('div',{class:'ctl-pe'},
         h('span',{class:'hint', id:'ctlHist'}, hist.length ? 'Semanas guardadas: ' + hist.join(' · ') : 'Ainda não há semanas guardadas.'),
-        canWrite ? h('button',{class:'btn btn-sm', type:'button', id:'ctlGuardar', disabled: todos && !ctl.aGuardar ? null : true, title: todos ? '' : 'Carrega os três ficheiros para guardar a semana', onclick:ctlGuardar}, 'Guardar a semana') : null),
-      h('p',{class:'hint', id:'ctlMsg', role:'status'}, ctl.msg || (todos ? '' : 'Para guardar a semana, carrega os três ficheiros (orçamentos, folhas de obra e PAT).')));
+        canWrite ? h('button',{class:'btn btn-sm', type:'button', id:'ctlGuardar', disabled: todos && c.total[1] && !ctl.aGuardar ? null : true, title: !todos ? 'Carrega os três ficheiros para guardar a semana' : c.total[1] ? '' : CTL_VAZIA, onclick:ctlGuardar}, 'Guardar a semana') : null),
+      h('p',{class:'hint', id:'ctlMsg', role:'status'}, ctl.msg || (!todos ? 'Para guardar a semana, carrega os três ficheiros (orçamentos, folhas de obra e PAT).' : c.total[1] ? '' : CTL_VAZIA)));
   }
 
   function renderImportar() {
@@ -3981,25 +4008,27 @@ if (!Element.prototype.replaceChildren) {
     const input = h('input',{type:'file', id:'impInput', multiple:true, accept:'.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', style:'display:none', onchange: ev => { impLer([...ev.target.files]); ev.target.value = ''; }});
     const drop = h('div',{class:'drop', id:'impDrop', role:'button', tabindex:'0', onclick:() => input.click(), onkeydown: ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); input.click(); } },
       ondragover: ev => { ev.preventDefault(); drop.classList.add('on'); }, ondragleave: () => drop.classList.remove('on'),
-      ondrop: ev => { ev.preventDefault(); drop.classList.remove('on'); impLer([...ev.dataTransfer.files].filter(f => /\.xlsx$/i.test(f.name))); }},
+      ondrop: ev => { ev.preventDefault(); drop.classList.remove('on'); impLer([...ev.dataTransfer.files]); }},
       h('b',null, 'Escolher os ficheiros Excel'), ' · arrasta para aqui ou toca para escolher. Podes juntar os três de uma vez (orçamentos, folhas de obra e PAT).');
     const bloco = g => {
-      const t = IMP_TIPOS[g.tipo], em = g.itens.filter(x => x.sit !== 'fechado');
+      const t = IMP_TIPOS[g.tipo], em = g.itens.filter(x => x.sit !== 'fechado'), duvidosas = em.filter(x => x.sit === 'importar' && x.l.duvida.length).length;
       return h('div',{class:'imp-bloco', id:'imp-' + g.tipo},
         h('div',{class:'imp-cab'}, h('h3',null, t.nome), h('span',{class:'sub'}, g.por.ficheiro), h('div',{class:'imp-conta', id:'imp-conta-' + g.tipo}, impContas(g)),
-          g.por.invalidas ? h('span',{class:'hint alert'}, `${g.por.invalidas} ${g.por.invalidas === 1 ? 'linha sem número válido ficou de fora' : 'linhas sem número válido ficaram de fora'}.`) : null),
+          g.por.ignoradas.length ? h('span',{class:'hint alert', id:'imp-fora-' + g.tipo}, impIgnoradas(g.por.ignoradas)) : null,
+          duvidosas ? h('span',{class:'hint alert', id:'imp-duvida-' + g.tipo}, `${duvidosas} ${duvidosas === 1 ? 'linha precisa' : 'linhas precisam'} de um olhar (ano ou data fora do normal) e ${duvidosas === 1 ? 'ficou por marcar' : 'ficaram por marcar'}.`) : null),
         em.length ? h('div',{class:'imp-lista tw', 'data-tipo': g.tipo}, h('table',null,
           h('thead',null, h('tr',null, h('th',{class:'imp-c'}, ''), h('th',null, 'Número'), h('th',null, 'Cliente'), h('th',null, 'No Excel → no registo'))),
           h('tbody',null, em.map(x => {
             const ja = x.sit === 'ja', est = (ESTADOS[x.estado] || ESTADOS.novo).l;
             return h('tr',{class:'imp-l' + (ja ? ' ja' : ''), 'data-tipo': g.tipo},
-              h('td',{class:'imp-c'}, ja ? null : h('input',{type:'checkbox', class:'imp-ck', checked: imp.desm.has(x.l.uid) ? null : true, disabled: imp.aCorrer ? true : null, 'aria-label':`Importar ${t.singular} ${x.l.numero}`,
+              h('td',{class:'imp-c'}, ja ? null : h('input',{type:'checkbox', class:'imp-ck', checked: imp.desm.has(x.l.uid) ? null : true, disabled: imp.aCorrer || imp.confirma ? true : null, 'aria-label':`Importar ${t.singular} ${x.l.numero}`,
                 'data-uid': x.l.uid, onchange: ev => { if (ev.target.checked) imp.desm.delete(x.l.uid); else imp.desm.add(x.l.uid); impSincroniza(); }})),
               h('td',{class:'ref'}, x.l.numero),
               h('td',null, x.l.cliente || h('span',{class:'sub'}, '(sem cliente)'), x.l.servico ? h('div',{class:'sub imp-serv'}, x.l.servico) : null),
               h('td',null, (x.l.estadoTxt || '(em branco)') + ' → ' + est,
                 h('div',{class:'imp-tags'}, ja ? h('span',{class:'imp-tag ja'}, 'Já no registo') : null,
                   x.l.repetido ? h('span',{class:'imp-tag rep'}, 'número repetido no Excel') : null,
+                  !ja && x.l.duvida.length ? h('span',{class:'imp-tag rep duv'}, 'confirma: ' + x.l.duvida.join('; ')) : null,
                   g.tipo === 'pat' && !IMP_TIPOS.pat.entram[x.l.estadoN] && !ja ? h('span',{class:'imp-tag rep'}, 'estado novo, entra como Novo') : null)));
           })))) : h('p',{class:'hint', style:'padding:0 14px 12px'}, 'Nada em curso neste ficheiro.'));
     };
@@ -4009,6 +4038,7 @@ if (!Element.prototype.replaceChildren) {
         h('div',{class:'row-end'}, h('button',{class:'btn btn-ghost', type:'button', id:'impNao', onclick:() => { imp.confirma = false; renderImportar(); }}, 'Cancelar'),
           h('button',{class:'btn', type:'button', id:'impSim', onclick:impImportar}, `Sim, importar ${n}`)))
       : h('div',{class:'imp-pe'}, h('span',{class:'hint', id:'impProgresso'}, imp.aCorrer ? `A importar ${imp.aCorrer.feitos} de ${imp.aCorrer.total}…` : 'Nada se grava antes de confirmares.'),
+        imp.aCorrer ? h('button',{class:'btn btn-ghost', type:'button', id:'impParar', disabled: imp.aCorrer.parar ? true : null, onclick: ev => { imp.aCorrer.parar = true; ev.currentTarget.disabled = true; ev.currentTarget.textContent = 'A parar…'; }}, imp.aCorrer.parar ? 'A parar…' : 'Parar') : null,
         h('button',{class:'btn', type:'button', id:'impBtn', disabled: !n || imp.aCorrer ? true : null, onclick:() => { if (impMarcados(impClassifica())) { imp.confirma = true; renderImportar(); } }}, `Importar ${n} ${n === 1 ? 'pedido' : 'pedidos'}`));
     fill(box, h('div',{class:'imp-topo'}, canWrite ? [input, drop] : h('p',{class:'hint'}, 'Só quem pode gravar importa pedidos.'), h('p',{class:'hint imp-msg', id:'impMsg', role:'status'}, imp.msg)),
       grupos.length ? ctlBloco() : null, grupos.map(bloco), rodape);
@@ -5669,7 +5699,8 @@ if (!Element.prototype.replaceChildren) {
   }
 
   // opts.manter: grava sem fechar o formulário aberto na folha do pedido (o orçamento grava por cima, num ecrã à parte);
-  // opts.erro: onde mostrar o erro (senão vai para o formulário aberto ou para baixo).
+  // opts.erro: onde mostrar o erro (senão vai para o formulário aberto ou para baixo);
+  // opts.calado: não mostra a mensagem nem redesenha o ecrã (quem grava muitos de seguida fá-lo uma vez no fim).
   async function gravar(id, doc, msg, opts) {
     if (!sb) return false;
     // O erro vai para o formulário aberto; sem folha aberta (edição na tabela), aparece em baixo.
@@ -5689,7 +5720,7 @@ if (!Element.prototype.replaceChildren) {
       saving = false; if (ok) ok.disabled = false;
       if (!enfileira(id, doc, versao, ultimo ? ultimo.texto : null)) { erroGrav(ESPACO_FILA); return false; }
       if (!(opts && opts.manter)) { trans = null; modo = null; sheetSujo = false; }
-      toast(fora ? 'Sem rede: fica guardado neste aparelho e grava quando houver rede' : (msg || 'Guardado')); renderAll();
+      if (!(opts && opts.calado)) { toast(fora ? 'Sem rede: fica guardado neste aparelho e grava quando houver rede' : (msg || 'Guardado')); renderAll(); }
       if (!fora) filaEnvia();
       return true;
     }
@@ -5701,8 +5732,7 @@ if (!Element.prototype.replaceChildren) {
       const linha = {id, ...doc, _versao: Number(data) || versao + 1, _escrita: ++escritas};
       if (i >= 0) rows[i] = linha; else rows.push(linha);
       if (!(opts && opts.manter)) { trans = null; modo = null; sheetSujo = false; }
-      toast(msg);
-      renderAll();
+      if (!(opts && opts.calado)) { toast(msg); renderAll(); }
       return true;
     } catch (e) {
       const txt = String((e && e.message) || '');
@@ -5710,7 +5740,7 @@ if (!Element.prototype.replaceChildren) {
       if (eRede(e)) {
         if (!enfileira(id, doc, versao, ultimo ? ultimo.texto : null)) { erroGrav(ESPACO_FILA); return false; }
         if (!(opts && opts.manter)) { trans = null; modo = null; sheetSujo = false; }
-        toast('Sem rede: fica guardado neste aparelho e grava quando houver rede'); renderAll();
+        if (!(opts && opts.calado)) { toast('Sem rede: fica guardado neste aparelho e grava quando houver rede'); renderAll(); }
         return true;
       }
       let m = 'Não foi possível guardar. Tenta outra vez.';

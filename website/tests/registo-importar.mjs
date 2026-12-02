@@ -14,10 +14,15 @@
    - Depois, as contas mostram tudo como «Já no registo» (o registo bate com o Excel); recarregar e escolher os mesmos
      ficheiros não importa nada.
    - Um ficheiro que não é Excel dá uma mensagem; sem rede só se importa com rede; o técnico não vê o bloco.
+   - Uma importação grande (60 linhas) não refaz o pedido aberto, não mostra uma mensagem por linha e pode parar-se
+     entre duas linhas (outra, de 20, com os pedidos a demorar); linhas de totais ou sem nada para importar ficam de fora
+     e a lista diz quais (linha e texto), tal como as linhas sem número válido; anos fora do normal (no número, na data ou
+     na data de envio, ou o ano do número diferente do da data) vêm por marcar, com a razão; com o passo de confirmação
+     aberto as caixas ficam desligadas (o número do passo não pode ficar velho); um ficheiro largado que não é .xlsx diz porquê.
    - Nenhum erro de JavaScript nem na consola.
    Uso: node website/tests/registo-importar.mjs (ou website/tests/registo/correr.sh). */
 import { xlsx, serie } from './registo/xlsx.mjs';
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED } from './registo/comum.mjs';
 
 /* ---------- Os três ficheiros inventados ---------- */
 const palavras = { nome: 'Folha2', linhas: [['Palavra'], ['inventada'], ['outra']] };
@@ -65,6 +70,13 @@ const FICHEIROS = [
   { name: 'folhas-inventadas.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: FO },
   { name: 'pat-inventados.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: PAT },
 ];
+
+const TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const xl = (name, buffer) => ({ name, mimeType: TIPO_XLSX, buffer });
+const ANO_REAL = new Date().getFullYear(), FUTURO = ANO_REAL + 5; // nada aqui depende do ano em que o teste corre
+const CAB_PAT = ['Data', 'Nº PAT', 'Cliente', 'Serviço', 'Visita', 'Estado', 'Observações'];
+const patDe = (linhas) => xlsx([{ nome: 'PAT', linhas: [CAB_PAT, ...linhas] }]);
+const linhasPat = (de, n, rot) => Array.from({ length: n }, (_, i) => ['01-09-2026', `${de + i}/2026`, `${rot} ${i + 1}`, 'Serviço Inventado', null, 'Por Agendar', null]);
 
 /* ---------- O que se espera ---------- */
 const CONTAS_ESPERADAS = {
@@ -223,6 +235,111 @@ try {
   ok(/Sem rede: só se importa com rede/.test(await page.textContent('#impMsg')), '7: sem rede diz «Sem rede: só se importa com rede»', await page.textContent('#impMsg'));
   await ctx.setOffline(false);
   ok(await total() === semente + 16, '7: sem rede nada se escreve');
+
+  // 9. Uma importação grande: o pedido aberto não é refeito linha a linha, não há uma mensagem por linha e vê-se o fim numa só.
+  const antes9 = await total();
+  await page.setInputFiles('#impInput', [xl('pat-grande.xlsx', patDe(linhasPat(500, 60, 'Cliente Grande')))]);
+  await page.waitForFunction(() => /A importar: 60/.test((document.getElementById('imp-conta-pat') || {}).textContent || ''), null, { timeout: 5000 });
+  stub.atraso = 60; // cada gravação demora, para dar tempo de abrir o pedido e de o observar
+  await page.click('#impBtn');
+  await page.waitForSelector('#impConfirma');
+  await page.click('#impSim');
+  await page.waitForFunction(() => /A importar [1-9]/.test((document.getElementById('impProgresso') || {}).textContent || ''), null, { timeout: 8000 });
+  await page.evaluate((id) => { location.hash = '#p/' + id; }, PED(2));
+  await page.waitForSelector('#sheetBody details.dados', { state: 'attached' });
+  await page.evaluate(() => {
+    window.__refeito = 0; window.__avisos = [];
+    new MutationObserver((ms) => { ms.forEach((m) => { if (m.removedNodes.length) window.__refeito++; }); }).observe(document.getElementById('sheetBody'), { childList: true });
+    new MutationObserver(() => { window.__avisos.push(document.getElementById('toast').textContent); }).observe(document.getElementById('toast'), { childList: true, characterData: true, subtree: true });
+  });
+  await page.click('#sheetBody details.dados > summary');
+  await espera(150);
+  await page.waitForFunction(() => /60 pedidos importados/.test((document.getElementById('impMsg') || {}).textContent || ''), null, { timeout: 60000 });
+  stub.atraso = 0;
+  const refeito = await page.evaluate(() => window.__refeito), avisos = await page.evaluate(() => window.__avisos);
+  ok(await total() === antes9 + 60, '9: a importação grande criou os 60 pedidos', await total() - antes9);
+  ok(refeito <= 3, '9: durante a importação o pedido aberto não é refeito a cada linha (no máximo 3 vezes)', refeito);
+  ok(!avisos.some((t) => /^PED\d{4}_\d{4} importado$/.test(t)), '9: não há uma mensagem por pedido importado', avisos.filter((t) => /importado/.test(t)).length);
+  ok(avisos.filter((t) => /60 pedidos importados/.test(t)).length >= 1, '9: no fim há uma só mensagem com o resumo');
+  ok(await page.$eval('#sheetBody details.dados', (d) => d.open).catch(() => false), '9: «Dados do pedido», aberto durante a importação, continua aberto');
+  await paraDefinicoes(page);
+
+  // 10. Parar a meio: o botão «Parar» pára entre duas linhas; o que ficou por importar continua na lista.
+  const antes10 = await total();
+  await page.setInputFiles('#impInput', [xl('pat-parar.xlsx', patDe(linhasPat(600, 20, 'Cliente Parar')))]);
+  await page.waitForFunction(() => /A importar: 20/.test((document.getElementById('imp-conta-pat') || {}).textContent || ''), null, { timeout: 5000 });
+  ok(!(await page.$('#impParar')), '10: sem importação a correr não há botão «Parar»');
+  stub.atraso = 150;
+  await page.click('#impBtn');
+  await page.waitForSelector('#impConfirma');
+  await page.click('#impSim');
+  await page.waitForFunction(() => /A importar [1-9]/.test((document.getElementById('impProgresso') || {}).textContent || ''), null, { timeout: 8000 });
+  ok(!!(await page.$('#impParar')), '10: com a importação a correr há um botão «Parar»');
+  await page.click('#impParar');
+  await page.waitForFunction(() => /Parou/.test((document.getElementById('impMsg') || {}).textContent || ''), null, { timeout: 15000 });
+  stub.atraso = 0;
+  const n10 = await total() - antes10;
+  const msg10 = await page.textContent('#impMsg');
+  ok(n10 > 0 && n10 < 20, '10: parou antes do fim, depois de importar alguns', n10);
+  ok(new RegExp(`^${n10} (pedido importado|pedidos importados)`).test(msg10.trim()), '10: a mensagem diz quantos ficaram importados', [n10, msg10]);
+  ok((await page.textContent('#impBtn')).trim() === `Importar ${20 - n10} ${20 - n10 === 1 ? 'pedido' : 'pedidos'}`, '10: o que faltava continua para importar', await page.textContent('#impBtn'));
+  ok(!(await page.$('#impParar')), '10: depois de parar o botão «Parar» desaparece');
+
+  // 11. Linhas de totais e linhas sem nada para importar ficam de fora, e a lista diz quais (como as sem número válido).
+  await page.setInputFiles('#impInput', [xl('pat-totais.xlsx', patDe([
+    ['01-09-2026', '701/2026', 'Cliente Totais 1', 'Serviço Inventado', null, 'Por Agendar', null],
+    ['02-09-2026', '702/2026', 'Cliente Totais 2', 'Serviço Inventado', null, 'Por Agendar', null],
+    [null, 4, 'Total', null, null, null, null],
+    [null, 'abc', 'Cliente Sem Número', null, null, 'Por Agendar', null],
+    [null, 3],
+  ]))]);
+  await page.waitForFunction(() => /A importar: [0-9]/.test((document.getElementById('imp-conta-pat') || {}).textContent || '') && /Totais 1/.test(document.getElementById('imp-pat').innerText), null, { timeout: 5000 });
+  ok(await contaTxt(page, 'pat') === 'No Excel: 2 · A importar: 2 · Já no registo: 0 · Fechados no Excel: 0', '11: a linha de totais e a linha vazia não entram nas contas', await contaTxt(page, 'pat'));
+  const clientes11 = await page.$$eval('tr.imp-l[data-tipo="pat"]', (xs) => xs.map((x) => x.innerText));
+  ok(clientes11.length === 2 && !clientes11.some((t) => /\bTotal\b/.test(t)), '11: nenhum pedido «Total» na lista', clientes11);
+  const fora11 = (await page.textContent('#imp-fora-pat').catch(() => '')) || '';
+  ok(/3 linhas ficaram de fora/.test(fora11), '11: diz quantas linhas ficaram de fora', fora11);
+  ok(/linha 4 \(«Total»/.test(fora11) && /linha 5 \(«abc»/.test(fora11) && /linha 6 \(/.test(fora11), '11: e quais (número da linha no Excel e o texto)', fora11);
+
+  // 12. Anos fora do normal: ficam por marcar, com a razão, e a pessoa decide.
+  await page.setInputFiles('#impInput', [xl('orcamentos-anos.xlsx', xlsx([{ nome: 'Orçamentos', linhas: [
+    ['Data', 'Nº ORC', 'Cliente', 'Serviço', 'Data de Envio', 'Estado', 'Observações'],
+    [`05-10-${ANO_REAL}`, `0801/${ANO_REAL}`, 'Cliente Anos 1', 'Serviço Inventado', null, 'Enviado', null],
+    [`26-11-${ANO_REAL}`, `0802/${FUTURO}`, 'Cliente Anos 2', 'Serviço Inventado', null, 'Enviado', null],
+    [`27-11-${FUTURO}`, `0803/${ANO_REAL}`, 'Cliente Anos 3', 'Serviço Inventado', null, 'Enviado', null],
+    [`10-10-${ANO_REAL - 1}`, `0804/${ANO_REAL}`, 'Cliente Anos 4', 'Serviço Inventado', null, 'Enviado', null],
+    [`15-10-${ANO_REAL}`, `0805/${ANO_REAL}`, 'Cliente Anos 5', 'Serviço Inventado', `16-10-${FUTURO}`, 'Enviado', null],
+  ] }]))]);
+  await page.waitForFunction(() => /Cliente Anos 1/.test((document.getElementById('imp-orc') || { innerText: '' }).innerText), null, { timeout: 5000 });
+  ok(await page.$$eval('tr.imp-l[data-tipo="orc"] input.imp-ck', (xs) => xs.length) === 5, '12: as 5 linhas têm caixa');
+  const marcadas12 = await page.$$eval('tr.imp-l[data-tipo="orc"]', (xs) => xs.filter((x) => x.querySelector('input.imp-ck').checked).map((x) => x.innerText));
+  ok(marcadas12.length === 1 && /Cliente Anos 1/.test(marcadas12[0]), '12: só a linha normal vem marcada (as de ano fora do normal ficam por marcar)', marcadas12);
+  ok((await page.textContent('#impBtn')).trim() === 'Importar 3 pedidos', '12: o botão diz «Importar 3 pedidos» (1 destes orçamentos e os 2 PAT da secção 11)', await page.textContent('#impBtn'));
+  const razoes = await page.$$eval('tr.imp-l[data-tipo="orc"]', (xs) => xs.map((x) => (x.querySelector('.imp-tags') || { innerText: '' }).innerText.replace(/\s+/g, ' ').trim()));
+  ok(razoes[0] === '' && razoes.slice(1).every((t) => /confirma/i.test(t)), '12: as outras 4 dizem porque ficaram por marcar', razoes);
+  ok(razoes.length === 5 && [1, 2, 4].every((i) => razoes[i].indexOf(String(FUTURO)) >= 0) && /diferente/.test(razoes[3]), '12: a razão nomeia o ano ou a data em causa', razoes);
+  ok(/4 linhas/.test((await page.textContent('#imp-duvida-orc').catch(() => '')) || ''), '12: o cabeçalho diz quantas linhas precisam de um olhar');
+  await page.click('tr.imp-l[data-tipo="orc"] input.imp-ck >> nth=1');
+  ok((await page.textContent('#impBtn')).trim() === 'Importar 4 pedidos', '12: a pessoa pode marcar uma delas à mão', await page.textContent('#impBtn'));
+
+  // 13. Com o passo de confirmação aberto as caixas ficam desligadas: o número do passo não fica velho.
+  await page.click('#impBtn');
+  await page.waitForSelector('#impConfirma');
+  const caixas13 = await page.$$eval('#impBody input.imp-ck, #impBody input.ctl-ck', (xs) => ({ n: xs.length, ligadas: xs.filter((x) => !x.disabled).length }));
+  ok(caixas13.n > 0 && caixas13.ligadas === 0, '13: com a confirmação aberta nenhuma caixa se pode mexer', caixas13);
+  ok(/Criar 4 pedidos/.test(await page.textContent('#impConfirma')) && /Sim, importar 4/.test(await page.textContent('#impSim')), '13: o passo diz 4 e o botão também');
+  await page.click('#impNao');
+  await page.waitForFunction(() => !document.getElementById('impConfirma'), null, { timeout: 3000 });
+  ok(await page.$$eval('#impBody input.imp-ck', (xs) => xs.length > 0 && xs.every((x) => !x.disabled)), '13: ao cancelar as caixas voltam a poder mexer-se');
+  ok(await total() === antes10 + n10, '13: nada se escreveu', await total());
+
+  // 14. Um ficheiro largado que não é .xlsx diz porque foi ignorado.
+  await page.evaluate(() => {
+    const dt = new DataTransfer(); dt.items.add(new File(['x'], 'pat-antigo.xls'));
+    document.getElementById('impDrop').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await page.waitForFunction(() => /pat-antigo\.xls/.test((document.getElementById('impMsg') || {}).textContent || ''), null, { timeout: 3000 }).catch(() => {});
+  ok(/pat-antigo\.xls/.test(await page.textContent('#impMsg')) && /\.xlsx/.test(await page.textContent('#impMsg')), '14: um .xls largado na caixa diz que só se leem .xlsx', await page.textContent('#impMsg'));
 
   ok(ctx.erros.length === 0, 'sem erros de JavaScript (escritório)', ctx.erros);
   ok(ctx.consola.length === 0, 'sem erros na consola (escritório)', ctx.consola);
