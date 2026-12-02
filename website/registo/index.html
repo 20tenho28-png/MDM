@@ -158,7 +158,8 @@ main.wrap{padding-block:18px 40px}
 /* Tabelas pequenas */
 .tw{overflow-x:auto}
 /* No ecrã tátil nenhum campo fica abaixo de 16 px: o Safari do iPad aumenta a página ao tocar num campo mais pequeno.
-   A folha de obra é um A4 com o tamanho do papel e fica como está. */
+   O RI e a folha de obra são A4: no papel levam o tamanho do papel (aqui) e no ecrã do iPad passam a 16 px e a linhas de 44 px (ver
+   «@media screen» junto à folha do RI e à folha de obra). */
 @media (pointer:coarse){input:not([type=checkbox]):not([type=radio]),select,textarea{font-size:16px!important}
   .folha input,.folha textarea,.folha select{font-size:inherit!important}.folha .f-tit input{font-size:13pt!important}
   #riPg input{font-size:inherit!important}}
@@ -1278,11 +1279,11 @@ table.ri-t{width:100%;height:100%;border-collapse:collapse;table-layout:fixed;fo
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrapt{overflow:visible}
 :is(html[data-disp=largo],html[data-disp=estreito]) table.ri-t{height:auto}
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-t tbody tr,:is(html[data-disp=largo],html[data-disp=estreito]) .ri-t tfoot td{height:44px}
-:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(1){width:30%!important}
-:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(2){width:18%!important}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(1){width:34%!important}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(2){width:16%!important}
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(3){width:14%!important}
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(4),:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(5){width:12%!important}
-:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(6){width:14%!important}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(6){width:12%!important}
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-mat col:nth-child(1){width:36%!important}
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-mat col:nth-child(2),:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-mat col:nth-child(3),:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-mat col:nth-child(4){width:7%!important}
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-mat col:nth-child(6),:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-mat col:nth-child(7){width:15.5%!important}
@@ -1293,6 +1294,25 @@ table.ri-t{width:100%;height:100%;border-collapse:collapse;table-layout:fixed;fo
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-pg input[type=checkbox]::before{content:"";position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border:1px solid #000;background:#fff;box-sizing:border-box}
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-pg input[type=checkbox]:checked::after{font-size:20px}
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-limpar{font-size:14px;min-height:44px;padding:0 14px;margin-left:8px}
+/* A linha «Tipo de Intervenção»: «Outro» passa para uma linha própria em vez de se espremer até desaparecer. */
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-tipo-row{flex-wrap:wrap;row-gap:2px}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-tipo-row .other{flex:1 1 220px;min-width:220px}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-tipo-row .other input[type=checkbox]{margin-right:-8px}
+/* «Horas a facturar»: a primeira coluna é mais larga e o campo das horas normais nunca fica com menos de 70 px (passa para a linha de baixo). */
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-fth{flex-wrap:wrap;height:auto;min-height:44px}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-fth .cell{flex:1 1 70px;min-width:70px;height:44px}
+/* Linhas com campos curtos (tempo e km): cada campo tem pelo menos 60 px e a linha parte-se se não couber; a matrícula (2 caracteres por campo) fica numa só linha. */
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-bp .ri-row{flex-wrap:wrap}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-bp .ri-row:not(.ri-mat) .ri-ln:not(.ri-sig-c){min-width:60px}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-bp .ri-row.ri-mat{flex-wrap:nowrap}
+/* A assinatura do cliente fica numa linha própria, por baixo de «limpar», para a caixa ter a largura toda. */
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-row-sig .ri-sig-c{flex:1 0 100%}
+/* As assinaturas guardam-se com a forma da caixa do ecrã e no papel esticam-se à caixa do papel: no ecrã a caixa tem a proporção
+   do papel (5 para 1 a do técnico, 6,41 para 1 a do cliente), seja qual for a largura da folha ou o que está ao lado. */
+@supports (aspect-ratio:1/1){
+.ri-bp .ri-ln.ri-sig-c{height:auto;aspect-ratio:6.407/1}
+.ri-sig-l{height:auto;aspect-ratio:5/1}
+}
 /* A folha de obra: o mesmo, sem mexer na grelha do papel. */
 :is(html[data-disp=largo],html[data-disp=estreito]) .folha input:not([type=checkbox]):not([type=radio]),:is(html[data-disp=largo],html[data-disp=estreito]) .folha select{font-size:max(16px,1em)!important;min-height:44px}
 :is(html[data-disp=largo],html[data-disp=estreito]) .folha textarea{font-size:max(16px,1em)!important;min-height:44px}
@@ -1631,7 +1651,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
 <circle cx="670" cy="92" r="11" fill="#0D6788"/><text x="670" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">3</text>
 <text x="610.0" y="112" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Visita marcada</text>
 <text x="610.0" y="127" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">confirmar na véspera</text>
-<text x="610.0" y="139" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">folha até ao dia útil</text>
+<text x="610.0" y="139" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">folha no dia útil seguinte</text>
 <rect x="724" y="90" width="124" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
 <circle cx="846" cy="92" r="11" fill="#0D6788"/><text x="846" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">4</text>
 <text x="786.0" y="112" text-anchor="middle" font-size="11.5" font-weight="700" fill="currentColor">Orçamento por fazer</text>
@@ -6836,7 +6856,7 @@ if (!Element.prototype.replaceChildren) {
             h('div',{class:'ri-box ri-vald'}, h('div',{class:'ri-bh'}, 'Validação pelo cliente:'),
               h('div',{class:'ri-bp'},
                 h('div',{class:'ri-row'}, h('span',null,'Nome (legível):'), h('span',{class:'ri-ln'}, riIn(d, 'cliNome', {label:'Nome do cliente', cli:1}))),
-                h('div',{class:'ri-row'}, h('span',null,'Assinatura: ', limpar('assCli', sigCli)), h('span',{class:'ri-ln ri-sig-c'}, sigCli)),
+                h('div',{class:'ri-row ri-row-sig'}, h('span',null,'Assinatura: ', limpar('assCli', sigCli)), h('span',{class:'ri-ln ri-sig-c'}, sigCli)),
                 h('div',{class:'ri-row'}, h('span',null,'Observações:'), h('span',{class:'ri-ln'}, riIn(d.cliObs, 0, {label:'Observações do cliente', cli:1}))),
                 h('div',{class:'ri-row'}, h('span',{class:'ri-ln'}, riIn(d.cliObs, 1, {label:'Observações do cliente 2', cli:1}))),
                 h('div',{class:'ri-row'}, h('span',{class:'ri-ln'}, riIn(d.cliObs, 2, {label:'Observações do cliente 3', cli:1}))))),

@@ -6,7 +6,8 @@
       números do topo cabem numa linha e a barra de cima não parte.
    3. RI no iPad: só a barra de cima fica fixa; as ferramentas e os equipamentos andam com o relatório.
    4. A barra do próximo passo fica à vista no fundo do pedido, também depois de descer até ao fim.
-   5. RI e folha de obra no ecrã do iPad: campos a 16 px e alvos de toque de 40 px ou mais; no papel (impressão) nada muda.
+   5. RI e folha de obra no ecrã do iPad: campos a 16 px e alvos de toque de 40 px ou mais, sem campos espremidos (60 px de largura),
+      caixas dentro da folha e assinaturas com a proporção do papel; no papel (impressão) nada muda.
    6. Sem travessões (U+2013 e U+2014) no código nem no texto da interface: «1 a 2», «6 a 8», células vazias.
    7. O diagrama do processo: nenhum texto sai da caixa, as frases acabam, o texto lê-se no iPad.
    8. Palavras: «1 atrasado», «1 paga», «Obra» separada do nome do cliente.
@@ -152,18 +153,36 @@ try {
       const largura = await p.evaluate(() => { const g = document.getElementById('riPg'); return Math.round(g.getBoundingClientRect().width); });
       ok(largura > 600, `5: RI ${nome}, a folha continua com a largura do papel`, largura);
 
+      // Os campos editáveis têm largura para escrever (Dia, Mês, Ano e as três partes da matrícula levam 2 a 4 caracteres), as caixas de seleção ficam dentro
+      // da folha e a página não desliza para o lado.
+      const estreitos = await p.$$eval('#riPg input:not([type=checkbox]):not([readonly])', (els) => els.map((e) => ({ a: e.getAttribute('aria-label'), w: Math.round(e.getBoundingClientRect().width) }))
+        .filter((c) => c.w < (/^(Dia|Mês|Ano|Matrícula \d)$/.test(c.a) ? 40 : 60)));
+      ok(estreitos.length === 0, `5: RI ${nome}, nenhum campo editável fica com menos de 60 px de largura (Dia, Mês, Ano e matrícula 40 px)`, estreitos.slice(0, 6));
+      const fora = await p.evaluate(() => { const fl = document.querySelector('#riPg .ri-sheet').getBoundingClientRect(); const pl = document.querySelector('#riWrap .folha-palco');
+        return { cx: [...document.querySelectorAll('#riPg input[type=checkbox]')].filter((e) => e.getBoundingClientRect().right > fl.right + 0.5).length,
+          lado: Math.max(document.documentElement.scrollWidth - document.documentElement.clientWidth, pl.scrollWidth - pl.clientWidth) }; });
+      ok(fora.cx === 0 && fora.lado <= 0, `5: RI ${nome}, as caixas de seleção ficam dentro da folha e a página não desliza para o lado`, fora);
+      // As assinaturas guardam-se com a forma da caixa do ecrã: no ecrã a caixa tem de ter a proporção que tem no papel.
+      const proporcoes = () => [...document.querySelectorAll('#riPg canvas')].map((c) => { const r = c.getBoundingClientRect(); return r.width / r.height; });
+      const sigEcra = await p.evaluate(proporcoes);
+
       // O papel não muda: com o estilo de impressão, os campos têm as medidas do computador.
       await p.evaluate(() => document.body.classList.add('a-imprimir-ri'));
       await p.emulateMedia({ media: 'print' });
       await espera(200);
       const medidasImp = () => document.querySelectorAll('#riPg input') && [...document.querySelectorAll('#riPg input')].map((e) => { const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return [e.type === 'checkbox' ? '-' : parseFloat(cs.fontSize).toFixed(1), Math.round(r.width), Math.round(r.height)].join('x'); });
       const impTablet = await p.evaluate(medidasImp);
+      const sigPapel = await p.evaluate(proporcoes);
+      const dif = sigEcra.map((r, i) => Math.abs(r / sigPapel[i] - 1));
+      ok(sigEcra.length === 2 && dif.every((d) => d < 0.03), `5: RI ${nome}, as caixas das assinaturas têm no ecrã a proporção do papel (no máximo 3 % de diferença)`, { sigEcra, sigPapel });
       if (nome === 'deitado') {
         const C = await entrar(CONTAS.tecnico, PC, false);
         await abrePedido(C.page, 2);
         await C.page.locator('#sheetWrap .acao', { hasText: 'Relatório de intervenção' }).locator('button:has-text("Relatório")').click();
         await C.page.waitForSelector('#riPg input');
         await C.page.click('#riEqMais'); await C.page.click('#riEqMais');
+        const sigPc = await C.page.evaluate(proporcoes);
+        ok(sigPc.length === 2 && sigPc.every((r, i) => Math.abs(r / sigPapel[i] - 1) < 0.03), `5: RI no computador, as caixas das assinaturas têm no ecrã a proporção do papel`, { sigPc, sigPapel });
         await C.page.evaluate(() => document.body.classList.add('a-imprimir-ri'));
         await C.page.emulateMedia({ media: 'print' });
         await espera(200);
