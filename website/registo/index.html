@@ -5733,14 +5733,16 @@ if (!Element.prototype.replaceChildren) {
       h('p',{class:'err', id:'t-err', hidden:true}),
       h('div',{class:'row-end'}, h('button',{class:'btn btn-ghost', type:'button', onclick:sair}, 'Voltar'), h('button',{class:'btn', type:'button', id:'t-ok', onclick:confirmarFechar}, 'Guardar')));
   }
-  // O texto nas linhas livres das observações do RI (o que não couber junta-se à última).
+  // O texto nas linhas livres das observações do RI (o que não couber junta-se à última). Devolve true quando sobrou texto
+  // para a última linha, que então é mais comprida do que cabe no papel (o RI avisa antes de imprimir).
   function riPoeObs(d, texto) {
     const ls = []; let l = '';
     String(texto).replace(/\s+/g, ' ').trim().split(' ').forEach(w => { if (l && (l + ' ' + w).length > 95) { ls.push(l); l = w; } else l = l ? l + ' ' + w : w; });
     if (l) ls.push(l);
     const livres = d.obs.map((o, k) => String(o || '').trim() ? -1 : k).filter(k => k >= 0);
-    if (!livres.length) { d.obs[d.obs.length - 1] += ' · ' + ls.join(' '); return; }
+    if (!livres.length) { d.obs[d.obs.length - 1] += ' · ' + ls.join(' '); return true; }
     ls.forEach((x, k) => { if (k < livres.length) d.obs[livres[k]] = x; else d.obs[livres[livres.length - 1]] += ' ' + x; });
+    return ls.length > livres.length;
   }
   async function confirmarFechar() {
     const r = cur(); if (!r || !trans || !trans.fechar || saving) return;
@@ -5776,7 +5778,7 @@ if (!Element.prototype.replaceChildren) {
       if (!d.horasMao) { const ne = riNormaisExtras(d, hor); d.horasMao = false; d.horasNormais = hhmmDe(ne.n); d.horasExtras = hhmmDe(ne.x); }
     }
     mats.forEach((m, k) => { d.materiais[livresM[k]] = {desc: m.desc, adq: m.origem === 'comprado', stk: m.origem === 'stock', cli: false, qtd: m.qtd, vun: '', vtot: ''}; });
-    riPoeObs(d, feito + (est === 'falta' ? ` Falta: ${falta}.` : est === 'voltar' ? ` É preciso voltar: ${porque}.` : ''));
+    const obsLongas = riPoeObs(d, feito + (est === 'falta' ? ` Falta: ${falta}.` : est === 'voltar' ? ` É preciso voltar: ${porque}.` : ''));
     d.concluidaSim = est === 'concluido'; d.concluidaNao = est !== 'concluido';
     if (i >= 0) lista[i] = d; else lista.push(d);
     const pg = riPagina(lista, d);
@@ -5805,7 +5807,7 @@ if (!Element.prototype.replaceChildren) {
       hist.push(nota(`${ESTADOS[r.estado].l} → ${ESTADOS[para].l} · ${novo.dono}: ${novo.proximaAcao}`));
     } else hist.push(nota(`Próxima ação: ${novo.proximaAcao} (${novo.dono}, ${ddmm(novo.dataProximaAcao)})`));
     fechoFeito = {id: r.id, ri: d.id};
-    if (await gravar(r.id, novo, 'Trabalho fechado: relatório guardado')) return true;
+    if (await gravar(r.id, novo, 'Trabalho fechado: relatório guardado' + (obsLongas ? '. O texto das observações é mais comprido do que cabe no papel: o PDF leva-o todo, e antes de imprimir diz-se o que ficaria cortado.' : ''))) return true;
     fechoFeito = null; return false;
   }
   // Depois de fechar: o relatório fica por assinar, e o cliente assina no RI completo.
@@ -7145,7 +7147,16 @@ if (!Element.prototype.replaceChildren) {
     const m = /^(.*?)\/\d{4}$/.exec(String(d.num || '')), obra = String(m ? m[1] : (d.num || '')).replace(/[^A-Za-z0-9]+/g, '');
     return `relatorio-intervencao-${obra ? 'OB' + obra + '-' : ''}${riSlug(d.cliente)}-${d.dataInicio || today()}${pag > 1 ? '-pag' + pag : ''}`;
   }
+  // Os campos de uma linha que ficariam cortados no papel (o texto é mais largo do que a linha da folha A4).
+  function riCortados() {
+    const box = F('riPg'); if (!box) return [];
+    return Array.from(box.querySelectorAll('input.rf:not([type=checkbox]):not([type=time])')).filter(el => el.value && el.scrollWidth > el.clientWidth + 1)
+      .map(el => { const tr = el.closest('tbody tr'); return el.getAttribute('aria-label') + (tr ? ` (linha ${Array.prototype.indexOf.call(tr.parentNode.children, tr) + 1})` : ''); });
+  }
   function imprimirRI() {
+    // O papel não corta texto em silêncio: o que não cabe na linha diz-se antes (o PDF leva-o todo).
+    const cortados = riCortados();
+    if (cortados.length && !confirm(`Este texto não cabe na linha e ficava cortado no papel: ${cortados.slice(0, 8).join(', ')}${cortados.length > 8 ? ` e mais ${cortados.length - 8}` : ''}. O PDF leva-o todo. Imprimir mesmo assim?`)) return;
     const d = riDoc() || {}, r = rows.find(x => x.id === riId), pg = r ? riPagina(riLista(r), d) : {pag: 1};
     document.body.classList.add('a-imprimir-ri');
     const titulo = document.title;

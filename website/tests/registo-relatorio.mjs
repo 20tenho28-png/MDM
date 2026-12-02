@@ -19,6 +19,7 @@
       PDF compara a versão (uma alteração de outro aparelho não se perde; lê outra vez e tenta uma vez mais); um PDF num
       caminho antigo abre-se; sair e abrir apagam uma fila de PDF antiga e o email preparado não passa para outra conta.
    13. O PDF escreve …, œ, ™ e os outros caracteres comuns da WinAnsi (não «?»).
+   14. Antes de imprimir o RI, o texto que não cabe na linha do papel é dito (e «Fechar o trabalho» avisa ao fechar).
    Uso: node website/tests/registo-relatorio.mjs (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -487,8 +488,56 @@ try {
     else ok(false, '13: o pdftotext abriu o ficheiro', String(e.message).slice(0, 300));
   }
 
+  // 14. O papel não corta texto em silêncio: antes de imprimir, o que não cabe na linha é dito (e o PDF leva tudo).
+  const longo = (n) => Array.from({ length: 30 }, (_, i) => `palavra${n}x${i}`).join(' '); // cerca de 300 caracteres
+  const dialogos = [];
+  let aceita = false;
+  X.page.on('dialog', async (d) => { dialogos.push(d.message()); if (aceita) await d.accept(); else await d.dismiss(); });
+  await X.page.evaluate(() => { window.__imp = 0; window.print = () => { window.__imp++; }; });
+  await X.page.fill('input[aria-label="Folha de obra"]', '12');
+  for (let i = 1; i <= 6; i++) await X.page.fill(`input[aria-label="Observações ${i}"]`, longo(i));
+  await X.page.locator('.ri-wrap-mat tbody tr').first().locator('input[aria-label="Material"]').fill('Material com um nome muito comprido '.repeat(4));
+  await X.page.click('#riImprimir');
+  await ateQue(async () => (dialogos.length ? true : null), 8000);
+  ok(dialogos.length === 1 && /Observações 1\b/.test(dialogos[0]) && /Observações 6\b/.test(dialogos[0]) && /Material/.test(dialogos[0]), '14: antes de imprimir, o aviso diz que campos não cabem na linha do papel', dialogos);
+  ok(await X.page.evaluate(() => window.__imp) === 0, '14: e se a pessoa cancela, não imprime');
+  aceita = true;
+  await X.page.click('#riImprimir');
+  await ateQue(async () => ((await X.page.evaluate(() => window.__imp)) > 0 ? true : null), 8000);
+  ok(await X.page.evaluate(() => window.__imp) === 1 && dialogos.length === 2, '14: se aceita, imprime', [await X.page.evaluate(() => window.__imp), dialogos.length]);
+  const guardado14 = ((await pedido(PED(4))).dados.ris || []).find((x) => x.obs && x.obs[5] === longo(6));
+  ok(!!guardado14 && guardado14.obs.every((o, i) => i > 5 || o.length > 250), '14: o texto todo ficou guardado no relatório', guardado14 && guardado14.obs.map((o) => o.length));
+  for (let i = 1; i <= 6; i++) await X.page.fill(`input[aria-label="Observações ${i}"]`, i === 1 ? 'Tudo cabe' : '');
+  await X.page.locator('.ri-wrap-mat tbody tr').first().locator('input[aria-label="Material"]').fill('Filtro');
+  await X.page.click('#riImprimir');
+  await ateQue(async () => ((await X.page.evaluate(() => window.__imp)) > 1 ? true : null), 8000);
+  ok(await X.page.evaluate(() => window.__imp) === 2 && dialogos.length === 2, '14: com o texto curto imprime sem aviso', [await X.page.evaluate(() => window.__imp), dialogos.length]);
+  await X.page.click('#riFechar');
+  await X.page.waitForSelector('#riWrap', { state: 'hidden' });
+
+  // 14b. «Fechar o trabalho» com um texto comprido: o que passa das linhas livres das observações também avisa, ao fechar
+  // e antes de imprimir (o técnico).
+  const W = await entrar(CONTAS.tecnico);
+  const dlgW = [];
+  W.page.on('dialog', async (d) => { dlgW.push(d.message()); await d.accept(); });
+  await abrePedido(W.page, 4);
+  await W.page.click('#btnFecharT');
+  await W.page.fill('#fc-feito', Array.from({ length: 80 }, (_, i) => `trabalho${i}`).join(' ') + ' FIM-DO-TEXTO');
+  await W.page.fill('#fc-ini', ''); await W.page.fill('#fc-fim', '');
+  await W.page.check('input[name="fc-estado"][value="concluido"]');
+  await W.page.click('#t-ok');
+  const t14 = await esperaToast(W.page, /Trabalho fechado/);
+  ok(/Trabalho fechado/.test(t14) && /mais comprido do que cabe no papel/.test(t14), '14: ao fechar, o aviso diz que o texto é mais comprido do que cabe no papel', t14);
+  await W.page.click('#btnPedirAss');
+  await W.page.waitForSelector('#riWrap:not([hidden]) #riPg');
+  await W.page.evaluate(() => { window.__imp = 0; window.print = () => { window.__imp++; }; });
+  await W.page.click('#riImprimir');
+  await ateQue(async () => (dlgW.length ? true : null), 8000);
+  ok(dlgW.length === 1 && /Observações/.test(dlgW[0]), '14: o técnico também é avisado antes de imprimir', dlgW);
+  ok(((await pedido(PED(4))).dados.ris || []).some((x) => x.obs && x.obs.some((o) => /FIM-DO-TEXTO/.test(o))), '14: e o texto fica todo no relatório');
+
   await espera(200);
-  for (const [nomeC, cx] of [['escritório', E.ctx], ['técnico', T.ctx], ['sem rede', O.ctx], ['assinado', Q.ctx], ['registo do PDF', R.ctx], ['sair', S.ctx], ['abrir', V.ctx], ['caracteres', X.ctx]]) ok(cx.erros.length === 0, `sem erros de JavaScript (${nomeC})`, cx.erros);
+  for (const [nomeC, cx] of [['escritório', E.ctx], ['técnico', T.ctx], ['sem rede', O.ctx], ['assinado', Q.ctx], ['registo do PDF', R.ctx], ['sair', S.ctx], ['abrir', V.ctx], ['caracteres', X.ctx], ['fechar', W.ctx]]) ok(cx.erros.length === 0, `sem erros de JavaScript (${nomeC})`, cx.erros);
   ok(E.ctx.consola.every((m) => /status of (400|403|404|413|415)/.test(m)), 'na consola só as recusas esperadas', E.ctx.consola);
   await fim();
 } catch (e) { await rebentou(e); }
