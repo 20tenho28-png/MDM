@@ -20,6 +20,7 @@
       caminho antigo abre-se; sair e abrir apagam uma fila de PDF antiga e o email preparado não passa para outra conta.
    13. O PDF escreve …, œ, ™ e os outros caracteres comuns da WinAnsi (não «?»).
    14. Antes de imprimir o RI, o texto que não cabe na linha do papel é dito (e «Fechar o trabalho» avisa ao fechar).
+   15. O PDF leva o nome e as observações do cliente inteiros (a caixa cresce em vez de cortar).
    Uso: node website/tests/registo-relatorio.mjs (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,11 +52,7 @@ async function entrar(conta) {
 }
 async function abrePedido(page, n) {
   await page.goto(page.url().replace(/#.*$/, '') + '#p/' + PED(n));
-  // Com a máquina carregada, a página ainda pode pôr o endereço em «#hoje» depois do goto: se o pedido não abrir, repete-se o endereço.
-  await page.waitForSelector('#sheetWrap .acao', { timeout: 6000 }).catch(async () => {
-    await page.evaluate((h) => { location.hash = h; }, '#p/' + PED(n));
-    await page.waitForSelector('#sheetWrap .acao');
-  });
+  await page.waitForSelector('#sheetWrap .acao');
   await page.waitForLoadState('networkidle');
 }
 const cartaoRI = (page) => page.locator('#sheetWrap .acao', { hasText: 'Relatório de intervenção' });
@@ -491,6 +488,26 @@ try {
     if (e.code === 'ENOENT' && !process.env.CI) console.log('AVISO: poppler (pdftotext) não está instalado; 1 verificação do PDF não correu (instalar: poppler-utils)');
     else ok(false, '13: o pdftotext abriu o ficheiro', String(e.message).slice(0, 300));
   }
+
+  // 15. O PDF leva tudo o que o cliente escreveu: o nome e as três linhas de observações do cliente continuam na caixa
+  // (que cresce), não ficam cortados (o aviso de impressão diz «O PDF leva-o todo»).
+  const nome15 = 'Maria dos Santos Fictícia de Almeida e Sousa Pereira Barbosa NOMEFIM';
+  const obsC = ['L1 o cliente diz que ouviu um barulho na unidade exterior e que o equipamento ficou a fazer ruído OBS1FIM', 'L2 depois da limpeza o aparelho continua a pingar água na parede da sala OBS2FIM', 'L3 pediu para ligar antes de voltar para confirmar a hora da visita OBS3FIM'];
+  await X.page.fill('input[aria-label="Nome do cliente"]', nome15);
+  for (const [i, t] of obsC.entries()) await X.page.fill(`input[aria-label="Observações do cliente${i ? ' ' + (i + 1) : ''}"]`, t);
+  await X.page.click('#riPdf');
+  await esperaToast(X.page, /PDF do relatório guardado/);
+  const r15 = async () => ((await pedido(PED(4))).dados.ris || []).find((x) => x.cliNome === nome15);
+  const p15 = await ateQue(async () => { const x = await r15(); return x && x.pdf && x.pdf.de === x.guardadoEm ? x : null; }, 8000);
+  try {
+    const out15 = execFileSync('pdftotext', [ficheiro(p15.pdf.caminho), '-'], { encoding: 'utf8' }).replace(/\s+/g, ' ');
+    ok(['NOMEFIM', 'OBS1FIM', 'OBS2FIM', 'OBS3FIM'].every((m) => out15.includes(m)), '15: o PDF leva o nome do cliente e as três linhas de observações do cliente até ao fim', out15.slice(-900));
+  } catch (e) {
+    if (e.code === 'ENOENT' && !process.env.CI) console.log('AVISO: poppler (pdftotext) não está instalado; 1 verificação do PDF não correu (instalar: poppler-utils)');
+    else ok(false, '15: o pdftotext abriu o ficheiro', String(e.message).slice(0, 300));
+  }
+  await X.page.fill('input[aria-label="Nome do cliente"]', '');
+  for (let i = 0; i < 3; i++) await X.page.fill(`input[aria-label="Observações do cliente${i ? ' ' + (i + 1) : ''}"]`, '');
 
   // 14. O papel não corta texto em silêncio: antes de imprimir, o que não cabe na linha é dito (e o PDF leva tudo).
   const longo = (n) => Array.from({ length: 30 }, (_, i) => `palavra${n}x${i}`).join(' '); // cerca de 300 caracteres

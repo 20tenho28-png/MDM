@@ -174,6 +174,25 @@ try {
   ok(e.length === n8 + 3 && /Sem n\.º de série/.test(await toast(page)), '7: «Sem número» cria um equipamento novo e o aviso do toque diz que não há n.º de série', [e.length, await toast(page)]);
   await guardaEFecha(page);
 
+  // 7b. Outras escritas comuns de «sem série» (a regra não pode depender de uma lista): nenhuma é série, e duas
+  // unidades com o mesmo enchimento ficam as duas na ficha.
+  const ENCHIMENTOS = ['sem nº', 'sem n.º', 'Sem Nº', 's/ número', 's/número', 's/ série', 'sem nr', 'sem n/s', 'não tem nº', 'n.º s/n', 'sem chapa', 'sem etiqueta', 'não sei', 'apagado', 'ñ tem', 'sem série visível'];
+  await abreRI(page, true);
+  for (const [i, ph] of ENCHIMENTOS.entries()) {
+    await linha(page, 0, { marca: 'Fujitsu', modelo: 'E' + i, serie: ph });
+    ok(/Sem n\.º de série/.test(await page.$eval('#riEquip .ri-eq:nth-of-type(1)', (x) => x.innerText)), `7b: «${ph}» avisa que não há n.º de série`);
+  }
+  const n8b = (await equips()).length;
+  await linha(page, 0, { marca: 'Daikin', modelo: 'Sala-3', serie: 'sem nº', local: 'Sala' });
+  await page.click(botao(0));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n8b + 1 ? x : null; }) || await equips();
+  await linha(page, 1, { marca: 'Mitsubishi', modelo: 'Quarto-4', serie: 'sem nº', local: 'Quarto' });
+  ok((await page.textContent(botao(1))).trim() === 'Criar ficha', '7b: «sem nº» noutra linha não acha o equipamento anterior (continua «Criar ficha»)', await page.textContent(botao(1)));
+  await page.click(botao(1));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n8b + 2 ? x : null; }) || await equips();
+  ok(e.length === n8b + 2 && e.some((y) => y.modelo === 'Sala-3') && e.some((y) => y.modelo === 'Quarto-4'), '7b: duas unidades com «sem nº» ficam as duas na ficha, nenhuma se perde', e.map((y) => y.modelo));
+  await guardaEFecha(page);
+
   // 8. «Criar ficha» usa o cliente do pedido, nunca o campo Cliente do relatório (texto livre).
   const clientesAntes = (await bd.json(`select id from clientes order by id`)).map((x) => x.id);
   await abreRI(page, true);

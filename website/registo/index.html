@@ -5317,7 +5317,7 @@ if (!Element.prototype.replaceChildren) {
   function abreDoEndereco() {
     const m = /^#p\/([A-Za-z0-9_]+)$/.exec(location.hash);
     if (m && rows.some(r => r.id === m[1])) { if (currentId !== m[1] && !openSheet(m[1])) enderecoPara('#p/' + currentId); }
-    else if (m) enderecoPara('#' + tab);
+    else if (m && status === 'ok') enderecoPara('#' + tab); // sem os dados ainda (a abrir), o endereço fica para quando chegarem
   }
   window.addEventListener('popstate', () => {
     const t = location.hash.replace('#', '');
@@ -6989,10 +6989,10 @@ if (!Element.prototype.replaceChildren) {
      fila de fichas do aparelho. */
   const RI_GASES = ['R32', 'R410A', 'R454B', 'R290', 'R134a', 'R407C', 'R22', 'R744'];
   const RI_EQ_CAMPOS = [['marca', 'Marca', 'Daikin, Midea'], ['modelo', 'Modelo', ''], ['serie', 'N.º de série', ''], ['gas', 'Gás', 'R32'], ['carga', 'Carga (kg)', '0,75'], ['local', 'Onde está', 'sala, quarto'], ['instaladoEm', 'Instalado em', '']];
-  // A série sem espaços, hífenes nem maiúsculas; vazia quando não é uma série (nada, só pontuação, ou um enchimento como
-  // «s/n», «n/d», «sem número»): essa nunca serve para achar nem juntar equipamentos.
-  const RI_SERIE_VAZIA = /^(SN|NA|ND|NS|SEMNUMERO|SEMSERIE|SEMNSERIE|SEMNUMERODESERIE|SEMNDESERIE|NAOTEM|NAOTENHO|NAOEXISTE|NAOVISIVEL|NAOLEGIVEL|ILEGIVEL|DESCONHECIDO|DESCONHECIDA|NENHUM|NENHUMA|0+|X+)$/;
-  const serieChave = v => { const c = String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return RI_SERIE_VAZIA.test(c) ? '' : c; };
+  // A série sem espaços, hífenes nem maiúsculas; vazia quando não é uma série. Uma série tem sempre algum algarismo e não
+  // é o mesmo carácter repetido: assim «s/n», «n/d», «sem nº», «s/ número», «sem chapa», «não sei», «---» ou «0000» são
+  // enchimento sem ser preciso listar todas as escritas. Esse nunca serve para achar nem juntar equipamentos.
+  const serieChave = v => { const c = String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return /[0-9]/.test(c) && !/^(.)\1*$/.test(c) ? c : ''; };
   const riEqTxt = v => String(v == null ? '' : v).trim();
   const riEqUsavel = e => !!(riEqTxt(e.marca) || riEqTxt(e.modelo) || serieChave(e.serie));
   const riEqAchar = (lista, e) => {
@@ -7190,11 +7190,12 @@ if (!Element.prototype.replaceChildren) {
   const PDF_WIN = {8364: 128, 8218: 130, 402: 131, 8222: 132, 8230: 133, 8224: 134, 8225: 135, 710: 136, 8240: 137, 352: 138, 8249: 139, 338: 140, 381: 142,
     8216: 39, 8217: 39, 8220: 34, 8221: 34, 8226: 149, 8211: 45, 8212: 45, 732: 152, 8482: 153, 353: 154, 8250: 155, 339: 156, 382: 158, 376: 159};
   const PDF_W128 = [556,0,222,556,333,1000,556,556,333,1000,667,333,1000,0,611,0,0,222,222,333,333,350,556,1000,333,1000,500,333,944,0,500,667];
+  const PDF_W128B = [556,0,278,556,500,1000,556,556,333,1000,667,333,1000,0,611,0,0,278,278,500,500,350,556,1000,333,1000,556,333,944,0,500,667]; // a Helvetica-Bold
   function pdfLarg(s, sz, b) {
     const t = b ? PDF_B : PDF_N; let w = 0;
     for (const ch of String(s)) {
       let c = pdfCod(ch);
-      if (c >= 128 && c <= 159) { w += PDF_W128[c - 128] || 556; continue; }
+      if (c >= 128 && c <= 159) { w += (b ? PDF_W128B : PDF_W128)[c - 128] || 556; continue; }
       if (c > 126) { const base = ch.normalize('NFD').charCodeAt(0); c = base >= 32 && base <= 126 ? base : 0; } // á conta como a
       w += c >= 32 ? t[c - 32] : 556;
     }
@@ -7327,15 +7328,19 @@ if (!Element.prototype.replaceChildren) {
     });
     y += 8;
     // Assinaturas: a do técnico e a validação do cliente.
-    precisa(130);
-    const bw = (L - 10) / 2, bh = 116, x2 = M + bw + 10;
+    // A caixa do cliente cresce com o nome e as observações (nada se corta no PDF); com texto curto fica com os 116 pt de sempre.
+    const bw = (L - 10) / 2, x2 = M + bw + 10;
+    const nomeLs = pdfQuebra('Nome (legível): ' + (d.cliNome || ''), bw - 10, 9.5, false), dn = (Math.max(1, nomeLs.length) - 1) * 11.5;
+    const obsLs = pdfQuebra((d.cliObs || []).filter(x => String(x || '').trim()).join(' '), bw - 75, 9, false);
+    const bh = Math.max(116, 95 + dn + Math.max(1, obsLs.length) * 10 + 6);
+    precisa(bh + 14);
     Rc(M, y, bw, bh); Rc(x2, y, bw, bh);
     T(M + 5, y + 12, 'Assinatura do Técnico Responsável', 8, true); caixaImg(d.assTec, M + 5, y + 18, bw - 10, bh - 24);
     T(x2 + 5, y + 12, 'Validação pelo cliente', 8, true);
-    T(x2 + 5, y + 27, 'Nome (legível): ' + (d.cliNome || ''), 9.5);
-    T(x2 + 5, y + 41, 'Assinatura' + (d.assCli && d.assinadoEm ? ' (' + dmaDe(d.assinadoEm) + ')' : '') + ':', 8, true); caixaImg(d.assCli, x2 + 5, y + 45, bw - 10, 40);
-    T(x2 + 5, y + 95, 'Observações:', 8, true);
-    pdfQuebra((d.cliObs || []).filter(x => String(x || '').trim()).join(' '), bw - 75, 9, false).slice(0, 2).forEach((l, i) => T(x2 + 62, y + 95 + i * 10, l, 9));
+    nomeLs.forEach((l, i) => T(x2 + 5, y + 27 + i * 11.5, l, 9.5));
+    T(x2 + 5, y + 41 + dn, 'Assinatura' + (d.assCli && d.assinadoEm ? ' (' + dmaDe(d.assinadoEm) + ')' : '') + ':', 8, true); caixaImg(d.assCli, x2 + 5, y + 45 + dn, bw - 10, 40);
+    T(x2 + 5, y + 95 + dn, 'Observações:', 8, true);
+    obsLs.forEach((l, i) => T(x2 + 62, y + 95 + dn + i * 10, l, 9));
     y += bh + 6;
     pdfQuebra('A Assinatura do Cliente determina a aceitação do conteúdo do Relatório, atendendo às Observações', L, 7.5, false).forEach(l => { T(M, y + 8, l, 7.5, false, 0.35); y += 9; });
     nova(false); // fecha a última página
