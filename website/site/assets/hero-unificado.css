@@ -159,3 +159,25 @@
  .hero-unificado>.hero-bg img{animation:hero-respira 7s cubic-bezier(.2,.6,.2,1) both}
 }
 @keyframes hero-respira{from{scale:1.07}to{scale:1}}
+
+/* ---------- Versão mais forte (02/12/2026, pedido do dono: «não fez muita diferença») ----------
+   Computador: o primeiro ecrã é um cartaz. Título monumental em cima (8 colunas), o pedido rápido e as provas
+   em baixo, espaço vazio no meio; o resto do topo (frase, serviços, Habitação/Comércio, botões) fica logo abaixo
+   do primeiro ecrã, sobre o azul. --pe = altura do primeiro ecrã do topo. */
+@media (min-width:901px){
+ .hero-immersive.hero-unificado{--pe:max(600px,calc(100svh - 156px));--fs:clamp(4rem,6.6vw,6rem);padding-top:64px}
+ .hero-immersive.hero-unificado .hero-copy>h1.hero-line{font-size:var(--fs);line-height:.98;letter-spacing:-.04em;width:calc(8*var(--col) + 7*24px);margin:0}
+ .hero-immersive.hero-unificado .hero-copy>h1.hero-line>span{width:80px;height:6px;margin:0 0 32px}
+ /* o pedido rápido desce até perto do fim do primeiro ecrã: vazio = ecrã − margem de cima − título − (pedido + provas) */
+ .hero-immersive.hero-unificado .hero-copy>.quick-call{margin-top:max(40px,calc(var(--pe) - 64px - (3*.98*var(--fs) + 38px) - 300px))}
+ .hero-immersive.hero-unificado .hero-copy>.hero-intro{margin-top:96px}
+ /* véu mais largo atrás do título grande */
+ .hero-unificado:not(.is-nophoto)>.hero-bg::after{background:
+  linear-gradient(90deg,rgba(11,26,51,.93) 0,rgba(11,26,51,.86) calc(var(--hero-gutter) + 560px),rgba(11,26,51,.62) calc(var(--hero-gutter) + 860px),rgba(11,26,51,.22) calc(var(--hero-gutter) + 1120px),rgba(11,26,51,.06) calc(var(--hero-gutter) + 1300px)),
+  linear-gradient(0deg,#0b1a33 0,rgba(11,26,51,.55) 11%,rgba(11,26,51,0) 30%),
+  linear-gradient(180deg,rgba(11,26,51,.42) 0,rgba(11,26,51,0) 110px)}
+}
+@supports not (height:1svh){@media (min-width:901px){.hero-immersive.hero-unificado{--pe:max(600px,calc(100vh - 156px))}}}
+/* o momento com vida, mais visível: a fotografia aproxima-se de 12 % para o tamanho normal em 9 s */
+@keyframes hero-respira{from{scale:1.12}to{scale:1}}
+@media (prefers-reduced-motion:no-preference){.hero-unificado>.hero-bg img{animation-duration:9s}}
