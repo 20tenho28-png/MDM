@@ -2132,6 +2132,13 @@ if (!Element.prototype.replaceChildren) {
     const v = prazoDe(r.estado, p);
     if (v == null || !desde) return {un:e.un, vence:null};
     if (e.un === 'd') {
+      // Com o motor de seguimentos ligado, o próximo seguimento vence no dia que o motor marcou: o mesmo de Hoje e de Números.
+      const dev = segDevidoEm(r);
+      if (dev) {
+        const [y,m,d] = dev.split('-').map(Number);
+        const vence = new Date(y, m-1, d, H_FIM);
+        return {un:'d', vence, segData: dev, atrasoH: agora > vence ? (agora - vence) / 3600000 : 0, restaH: agora < vence ? (vence - agora) / 3600000 : 0};
+      }
       const base = r.ultimoSeguimento ? new Date(r.ultimoSeguimento) : desde;
       const vence = new Date(base.getTime() + v * 86400000);
       return {un:'d', prazo:v, vence, atrasoH: agora > vence ? (agora - vence) / 3600000 : 0, restaH: agora < vence ? (vence - agora) / 3600000 : 0};
@@ -2182,6 +2189,15 @@ if (!Element.prototype.replaceChildren) {
     if (rel.atrasoH > 0) return r.estado === 'faturado' ? `Pagamento em atraso ${duracaoTxt(rel.atrasoH, un)}: cobrar` : `Atrasado ${duracaoTxt(rel.atrasoH, un)}`;
     if (iso(rel.vence) === today()) return `Vence hoje às ${hhmm(rel.vence)}`;
     return `Faltam ${duracaoTxt(rel.restaH, un)}`;
+  }
+  // «Atrasado» é só o prazo do pedido passado (o relógio). O vermelho também acende por falta de próxima ação ou por uma ação com
+  // a data passada: isso fica nos alertas, com a razão escrita, e não conta como atrasado.
+  const atrasado = x => ABERTOS.includes(x.r.estado) && !!(x.rel && x.rel.vence && x.rel.atrasoH > 0);
+  function motivoVermelho(r, rel) {
+    if (rel && rel.vence && rel.atrasoH > 0) return tempoTxt(r, rel);
+    if (!r.proximaAcao) return 'Sem próxima ação';
+    if (r.dataProximaAcao && r.dataProximaAcao < today()) return `Ação com a data passada (${ddmm(r.dataProximaAcao)})`;
+    return tempoTxt(r, rel);
   }
   const semTone = s => s === 'vermelho' ? 'bad' : s === 'amarelo' ? 'warn' : 'good';
   const ultimoContacto = r => r.ultimoContacto || r.entrouNoEstado || r.criado || null;
@@ -2338,7 +2354,7 @@ if (!Element.prototype.replaceChildren) {
   function renderKpis(all) {
     const ab = all.filter(x => ABERTOS.includes(x.r.estado));
     const mdm = ab.filter(x => DA_MDM.includes(x.r.estado));
-    const verm = ab.filter(x => x.sem === 'vermelho');
+    const verm = ab.filter(atrasado);
     const hoje = ab.filter(x => x.sem === 'amarelo');
     const s30 = ab.filter(x => semContacto30(x.r));
     const semana = addDays(today(), -6), d90 = addDays(today(), -90);
@@ -2386,7 +2402,7 @@ if (!Element.prototype.replaceChildren) {
       h('span',{class:'ld'}, pe.p, h('small',null, (ESTADOS[r.estado] || ESTADOS.novo).bola === 'MDM' ? 'MDM' : 'espera')),
       h('span',{class:'ln'}, r.cliente || 'Sem nome'),
       h('span',{class:'la'}, r.proximaAcao ? `${r.dono || 'Sem dono'} · ${r.proximaAcao}` : 'Falta dono, próxima ação e data'),
-      r.porConfirmar ? h('span',{class:'lt', style:'--tone:var(--ink-2);font-weight:500'}, 'por confirmar') : h('span',{class:'lt'}, tempoTxt(r, rel)))),
+      r.porConfirmar ? h('span',{class:'lt', style:'--tone:var(--ink-2);font-weight:500'}, 'por confirmar') : h('span',{class:'lt'}, sem === 'vermelho' ? motivoVermelho(r, rel) : tempoTxt(r, rel)))),
       xs.length > vis.length ? h('button',{class:'lp', type:'button', onclick:() => irPara('vermelhos')}, h('span',{class:'ld'},'…'), h('span',{class:'ln', style:'color:var(--accent)'}, `Ver os outros ${xs.length - vis.length} na triagem`)) : null);
   }
 
@@ -2536,7 +2552,8 @@ if (!Element.prototype.replaceChildren) {
   let fEstado = 'abertos', fOrdem = 'prio', fPrio = '';
   const ESTADO_FILTROS = () => [
     ['abertos', 'Todos os abertos', x => ABERTOS.includes(x.r.estado)],
-    ['vermelhos', 'Atrasados', x => x.sem === 'vermelho'],
+    ['vermelhos', 'Atrasados', atrasado],
+    ['alertas', 'Alertas', x => x.sem === 'vermelho'],
     ['hoje', 'Vencem hoje', x => x.sem === 'amarelo'],
     ['confirmar', 'Por confirmar', x => ABERTOS.includes(x.r.estado) && x.r.porConfirmar],
     ['semdados', 'Sem dono, ação ou data', x => ABERTOS.includes(x.r.estado) && (!x.r.dono || !x.r.proximaAcao || !x.r.dataProximaAcao)],
@@ -2829,10 +2846,15 @@ if (!Element.prototype.replaceChildren) {
   // Passo: as mesmas mudanças do quadro; abre o formulário curto (ou a agenda) e só muda ao confirmar.
   function tbPasso(td, x) {
     const alvos = kAlvos(x.r);
-    const itens = Object.keys(alvos).map(k => [alvos[k].agenda ? 'Marcar a visita (agenda)' : alvos[k].label, () => {
+    const abre = a => () => {
       openSheet(x.r.id);
-      if (alvos[k].agenda) agAbrir('sheet', x.r.id, x.r.tipo === 'manutencao' || x.r.tipo === 'reparacao' ? x.r.tipo : 'visita', null, 'sug'); else abrirTrans(alvos[k]);
-    }, 'seta']);
+      if (a.agenda) agAbrir('sheet', x.r.id, x.r.tipo === 'manutencao' || x.r.tipo === 'reparacao' ? x.r.tipo : 'visita', null, 'sug'); else abrirTrans(a);
+    };
+    const itens = [];
+    Object.keys(alvos).forEach(k => {
+      itens.push([alvos[k].agenda ? 'Marcar a visita (agenda)' : alvos[k].label, abre(alvos[k]), 'seta']);
+      if (k === 'perdido') transicoes(x.r).filter(t => t.para === 'perdido' && t.id !== alvos[k].id && !t.reabrir).forEach(t => itens.push([t.label, abre(t), 'seta']));
+    });
     if (blocoOrcMostra(x.r) && (x.r.orcamento || canWrite)) itens.push([x.r.orcamento ? 'Abrir o orçamento' : 'Fazer o orçamento', () => abrirOrc(x.r.id), 'lapis']);
     itens.push(['Abrir o pedido', () => openSheet(x.r.id), 'lapis']);
     abrePop(td, itens.map(([l, fn, ic]) => { const b = h('button',{type:'button', role:'menuitem', onclick:() => { fechaPop(); fn(); }}); b.innerHTML = IC[ic] || ''; b.appendChild(document.createTextNode(l)); return b; }), 'menu');
@@ -3051,8 +3073,10 @@ if (!Element.prototype.replaceChildren) {
 
   // Definições: a probabilidade de fecho de cada passo (o «win probability» da folha de Excel do pipeline).
   let probRascunho = null; // o que se escreveu e não gravou (sem rede): fica no ecrã até gravar
+  let probSujo = false; // há campos mexidos e por gravar: um redesenho (outra secção gravada, leitura nova) não os apaga
   function renderProb() {
     const box = F('probCfg'); if (!box) return;
+    if (probSujo) return;
     const p = Object.assign({}, PROB_PADRAO, cfgProb || {}, probRascunho || {});
     fill(box, h('div',{class:'fields'}, ABERTOS.map(k => campo('prob-' + k, ESTADOS[k].l, inp('prob-' + k, p[k], {type:'number', min:'0', max:'100', step:'5', inputmode:'numeric'})))),
       canWrite ? h('div',{class:'row-end', style:'margin-top:10px'}, h('button',{class:'btn', type:'button', onclick: async () => {
@@ -3061,9 +3085,10 @@ if (!Element.prototype.replaceChildren) {
         novo.resolvido = 100; novo.perdido = 0;
         const {error} = !navigator.onLine ? {error: erroRede('Sem rede')} : await sb.from('config').upsert({chave:'probabilidades', valor: novo, atualizado_por: eu.email}, {onConflict:'chave'});
         if (error) { probRascunho = novo; toast(msgErro(error, 'Sem rede: as probabilidades só se gravam com rede. Ficam no ecrã até lá.', 'Não foi possível guardar.')); }
-        else { probRascunho = null; cfgProb = novo; toast('Probabilidades guardadas'); renderAll(); }
+        else { probRascunho = null; probSujo = false; cfgProb = novo; toast('Probabilidades guardadas'); renderAll(); }
       }}, 'Guardar probabilidades')) : null);
   }
+  F('probCfg').addEventListener('input', () => { probSujo = true; });
 
   /* ---------- Tabela: arrastar ----------
      Colunas: arrastar o cabeçalho muda a ordem (para a equipa, config do quadro, .ordem); a beira direita muda a largura
@@ -3224,6 +3249,9 @@ if (!Element.prototype.replaceChildren) {
      faturas registadas nos pedidos; os objetivos estão em config, chave «objetivos» (mudam-se em Definições ou no próprio
      widget). Não precisa de painel.sql. */
   let cfgObjetivos = null;
+  // Um objetivo só vale se for um número (a base de dados pode trazer outra coisa, por exemplo {}): o resto conta como vazio.
+  const objNum = v => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isFinite(Number(v)) ? Number(v) : null;
+  const objetivosAtuais = () => ({anual: objNum((cfgObjetivos || {}).anual), mensal: objNum((cfgObjetivos || {}).mensal)});
   const DASH_NS = 'http://www.w3.org/2000/svg';
   const sv = (t, a, txt) => { const e = document.createElementNS(DASH_NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; };
   const kEur = v => Math.abs(v) >= 1000 ? `${(v / 1000).toLocaleString('pt-PT', {maximumFractionDigits: 1})} k€` : `${Math.round(v)} €`;
@@ -3238,22 +3266,22 @@ if (!Element.prototype.replaceChildren) {
   }
   // Mudar um objetivo no próprio widget (fica em config, chave «objetivos»)
   function dashObjetivo(botao, chave, nome) {
-    const atual = (cfgObjetivos || {})[chave];
+    const atual = objetivosAtuais()[chave];
     const input = h('input',{type:'text', inputmode:'decimal', value: atual ? String(atual).replace('.', ',') : '', placeholder:'por exemplo 150 000'});
     tbEditor(botao, nome + ' (sem IVA)', input, () => {
       const v = input.value.trim() ? parseValor(input.value) : null;
       if (v != null && (Number.isNaN(v) || v < 0)) return 'Escreve um valor em euros.';
       if (!navigator.onLine) return 'Sem rede: o objetivo só se grava com rede.';
-      dashGuardaObj(Object.assign({}, cfgObjetivos || {}, {[chave]: v}));
+      dashGuardaObj(Object.assign(objetivosAtuais(), {[chave]: v}));
       return null;
     }, chave === 'mensal' ? 'Vazio: o objetivo anual a dividir por 12.' : null);
   }
   // Fecha o editor só depois de gravar: sem rede, o valor escrito fica onde estava (no cartão e em Definições).
-  let objRascunho = null;
+  let objRascunho = null, objSujo = false; // objSujo: campos de Definições mexidos e por gravar (um redesenho não os apaga)
   async function dashGuardaObj(novo) {
     const {error} = !navigator.onLine ? {error: erroRede('Sem rede')} : await sb.from('config').upsert({chave:'objetivos', valor: novo, atualizado_por: eu.email}, {onConflict:'chave'});
     if (error) { objRascunho = novo; toast(msgErro(error, 'Sem rede: o objetivo só se grava com rede. O que escreveste fica até lá.', 'Não foi possível guardar o objetivo.')); return; }
-    fechaPop(); objRascunho = null; cfgObjetivos = novo; toast('Objetivo guardado'); renderAll();
+    fechaPop(); objRascunho = null; objSujo = false; cfgObjetivos = novo; toast('Objetivo guardado'); renderAll();
   }
   // Conta-quilómetros: meia circunferência, arco do valor e ponteiro.
   function dashGauge(v, alvo) {
@@ -3308,7 +3336,7 @@ if (!Element.prototype.replaceChildren) {
     const box = F('dash'); if (!box) return;
     if (status !== 'ok') { fill(box, stateMsg()); return; }
     const hoje = today(), ano = hoje.slice(0, 4), mesAtual = hoje.slice(0, 7);
-    const obj = cfgObjetivos || {}, anual = Number(obj.anual) || 0, mensal = Number(obj.mensal) || (anual ? anual / 12 : 0);
+    const obj = objetivosAtuais(), anual = obj.anual || 0, mensal = obj.mensal || (anual ? anual / 12 : 0);
     // 12 meses até este
     const meses = [];
     for (let i = 11; i >= 0; i--) { const d = new Date(Number(ano), Number(hoje.slice(5, 7)) - 1 - i, 1); meses.push(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`); }
@@ -3348,7 +3376,8 @@ if (!Element.prototype.replaceChildren) {
   // Definições: objetivos de faturação
   function renderObjCfg() {
     const box = F('objCfg'); if (!box) return;
-    const o = objRascunho || cfgObjetivos || {};
+    if (objSujo) return;
+    const o = objRascunho ? {anual: objNum(objRascunho.anual), mensal: objNum(objRascunho.mensal)} : objetivosAtuais();
     fill(box, h('div',{class:'fields'},
       campo('obj-anual', 'Objetivo anual (sem IVA)', inp('obj-anual', o.anual ? String(o.anual).replace('.', ',') : '', {inputmode:'decimal', placeholder:'por exemplo 150 000'})),
       campo('obj-mensal', 'Objetivo mensal (sem IVA)', inp('obj-mensal', o.mensal ? String(o.mensal).replace('.', ',') : '', {inputmode:'decimal', placeholder:'vazio: anual a dividir por 12'}))),
@@ -3358,6 +3387,7 @@ if (!Element.prototype.replaceChildren) {
         dashGuardaObj({anual: a, mensal: m});
       }}, 'Guardar objetivos')) : null);
   }
+  F('objCfg').addEventListener('input', () => { objSujo = true; });
 
   /* ---------- Faturação (SAF-T) ---------- */
   // faturacao: {mes: {mes, periodo:{de, ate}, ficheiro, gerado, docs:[...], recibos:[...], por}}. Lido do Supabase (tabela faturacao)
@@ -4819,7 +4849,7 @@ if (!Element.prototype.replaceChildren) {
   }
 
   function renderPnFollow() {
-    var f = pn.v_followups;
+    var f = seguimentosDevidos();
     F('pnFollowCount').textContent = f.length ? pnPlural(f.length, 'devido', 'devidos') : '';
     if (!f.length) { fill(F('pnFollow'), h('p',{class:'empty'}, 'Nenhum seguimento nem cobrança para hoje.')); return; }
     fill(F('pnFollow'), f.map(function (x) {
@@ -4827,7 +4857,7 @@ if (!Element.prototype.replaceChildren) {
       return h('button',{class:'lp u-' + x.prioridade, type:'button', style:'--stripe:var(--u);--tone:var(--' + (x.dias_atraso > 0 ? 'bad' : 'warn') + ')', onclick: function () { if (rows.some(function (r) { return r.id === x.id; })) openSheet(x.id); }},
         h('span',{class:'ld'}, cob ? '€' : x.numero + '.º', h('small',null, cob ? 'cobrar' : 'seguir')),
         h('span',{class:'ln'}, x.cliente || 'Sem nome'),
-        h('span',{class:'la'}, (cob ? 'Cobrança' : x.numero + '.º seguimento') + ' · ' + (x.dono || 'Sem dono') + (x.num ? ' · ' + x.num : '') + (x.por_confirmar ? ' · por confirmar' : '')),
+        h('span',{class:'la'}, (cob ? 'Cobrança' : x.passo || x.numero + '.º seguimento') + ' · ' + (x.dono || 'Sem dono') + (x.num ? ' · ' + x.num : '') + (x.por_confirmar ? ' · por confirmar' : '')),
         h('span',{class:'lt'}, x.dias_atraso > 0 ? 'devido há ' + pnPlural(x.dias_atraso, 'dia', 'dias') : 'hoje'));
     }));
   }
@@ -5259,6 +5289,7 @@ if (!Element.prototype.replaceChildren) {
     if (ABERTOS.includes(r.estado)) {
       const prazoTxt = rel && rel.parado ? 'Dados importados, por confirmar: o relógio começa a contar na próxima mudança de estado'
         : r.estado === 'visita_marcada' ? (r.dataVisita ? `Visita a ${ddmm(r.dataVisita)}; folha da visita até ao dia útil seguinte` : 'Falta a data da visita')
+        : rel && rel.segData ? `Próximo seguimento marcado para ${ddmm(rel.segData)}`
         : rel && rel.prazo ? `Prazo ${String(rel.prazo).replace('.',',')} ${UNIDADE[rel.un]}${ESPERAS.includes(r.estado) ? ' até ao seguimento' : ''}` : 'Sem prazo na tabela';
       const desde = rel && rel.parado ? '' : ` No estado desde ${r.entrouNoEstado ? quando(new Date(r.entrouNoEstado)) : '–'}.`;
       blocos.push(h('div',{class:'clock', style:`--tone:var(--${semTone(sem)})`},
@@ -5295,8 +5326,9 @@ if (!Element.prototype.replaceChildren) {
     if (trans) blocos.push(trans.fechar ? formFechar(r) : formTrans(r));
     else if (canWrite) {
       const T = transicoes(r), aberto = ABERTOS.includes(r.estado);
-      // Os caminhos normais à vista (no máximo três, o primeiro cheio); pausas, fechos e o contacto no «⋯».
-      const principais = T.filter(t => !t.fecho && !t.pausa && !t.seguimento).slice(0, 3);
+      // Os caminhos normais à vista (no máximo três, o primeiro cheio); pausas, fechos e o contacto no «⋯». Em Faturado o
+      // único passo em frente é «Pagamento recebido» (um fecho): fica à vista para quem vê a faturação (o técnico não).
+      const principais = T.filter(t => (!t.fecho && !t.pausa && !t.seguimento) || (t.pago && !souTecnico())).slice(0, 3);
       const resto = T.filter(t => principais.indexOf(t) < 0);
       if (T.length || aberto) blocos.push(h('div',{class:'block passo-bar'}, h('h3',null,'Próximo passo'),
         h('div',{class:'trans'}, principais.map((t, i) => h('button',{class:'btn' + (i ? ' btn-ghost' : ''), type:'button', onclick:() => abrirTrans(t)}, t.label)),
@@ -5700,7 +5732,8 @@ if (!Element.prototype.replaceChildren) {
 
   // opts.manter: grava sem fechar o formulário aberto na folha do pedido (o orçamento grava por cima, num ecrã à parte);
   // opts.erro: onde mostrar o erro (senão vai para o formulário aberto ou para baixo);
-  // opts.calado: não mostra a mensagem nem redesenha o ecrã (quem grava muitos de seguida fá-lo uma vez no fim).
+  // opts.calado: não mostra a mensagem nem redesenha o ecrã (quem grava muitos de seguida fá-lo uma vez no fim);
+  // opts.duplicado: preenchido por gravar quando o número já existe (quem cria um pedido volta a tentar com o seguinte).
   async function gravar(id, doc, msg, opts) {
     if (!sb) return false;
     // O erro vai para o formulário aberto; sem folha aberta (edição na tabela), aparece em baixo.
@@ -5745,7 +5778,7 @@ if (!Element.prototype.replaceChildren) {
       }
       let m = 'Não foi possível guardar. Tenta outra vez.';
       if (txt.includes('conflito')) { m = 'Alguém alterou este pedido entretanto. Recarrega e repete.'; carregar(); }
-      else if (txt.includes('duplicate key')) m = 'Já existe um pedido com este número.';
+      else if (txt.includes('duplicate key')) { m = 'Já existe um pedido com este número.'; if (opts) opts.duplicado = true; }
       else if (txt.includes('row-level security') || txt.includes('permission')) m = 'A tua conta não tem autorização para gravar.';
       erroGrav(m);
       return false;
@@ -8928,6 +8961,26 @@ if (!Element.prototype.replaceChildren) {
     if (r.estado === 'faturado') return 'D';
     return null;
   }
+  // Quando vence o próximo seguimento (ou a cobrança) de um pedido: uma só regra para Hoje, Números e o relógio do pedido.
+  // Com o motor ligado é a data do motor (a do rascunho por enviar, ou a do passo que se segue); sem ele devolve nulo e
+  // vale a tabela de prazos (a mesma de v_followups).
+  function segDevidoEm(r) {
+    if (!segLigado() || !sg) return null;
+    const sq = seqDe(r);
+    if (sq !== 'B' && sq !== 'C' && sq !== 'D') return null;
+    const datas = (sg.prox[r.id] || []).filter(x => x.sequencia === sq && x.devido).map(x => String(x.devido).slice(0, 10)).sort();
+    return datas[0] || null;
+  }
+  // Os seguimentos e as cobranças devidos hoje ou em atraso, no formato de v_followups: do motor (os mesmos rascunhos de
+  // «Enviar hoje», só orçamentos e faturas) ou, sem motor, da vista v_followups.
+  function seguimentosDevidos() {
+    if (segLigado() && sg) return sg.hoje.filter(x => x.sequencia === 'C' || x.sequencia === 'D').map(x => {
+      const r = rows.find(y => y.id === x.pedido_id) || {};
+      return {id: x.pedido_id, cliente: x.cliente, dono: x.dono, tipo: x.sequencia === 'D' ? 'cobranca' : 'seguimento', numero: x.numero, passo: x.passo || segRotulo(x.sequencia, x.numero, x.total),
+        prioridade: x.prioridade, dias_atraso: Number(x.dias_atraso) || 0, num: x.orcamento || r.num || null, por_confirmar: !!r.porConfirmar};
+    });
+    return pn ? pn.v_followups : [];
+  }
   function canalDe(r) {
     if (CANAIS[r.canal]) return r.canal;
     if (r.origem === 'whatsapp') return 'whatsapp';
@@ -9145,7 +9198,7 @@ if (!Element.prototype.replaceChildren) {
       segTabela = true;
       const grupo = lista => { const o = {}; (lista || []).forEach(x => { (o[x.pedido_id] = o[x.pedido_id] || []).push(x); }); return o; };
       sg = {todos: grupo(s.data), hoje: res[1].data || [], prox: grupo(res[2].data), viol: res[3].data || [], taxa: res[4].data || [], perd: res[5].data || [], pag: res[6].data || []};
-      renderSeg(); renderSegCfg(); renderInicio(enriquecidos()); setTab(tab);
+      renderSeg(); renderSegCfg(); renderInicio(enriquecidos()); if (pn) renderPnFollow(); setTab(tab);
       envEnviaFila();
       if (currentId && !F('sheetWrap').hidden && !modo && !trans && !sheetSujo) renderSheet();
       // Se a tarefa das 07:00 ainda não correu hoje (pg_cron desligado ou atrasado), a primeira página aberta corre-a.
@@ -9825,7 +9878,9 @@ if (!Element.prototype.replaceChildren) {
   let kArr = null, kPendente = false, kSoltou = false;
   function kAlvos(r) {
     const alvos = {};
-    transicoes(r).forEach(t => { if (t.para && !alvos[t.para] && !t.reabrir) alvos[t.para] = t; });
+    // Para «Perdido» vale o passo simples (o motivo escreve-se no formulário); os fechos sem fatura («Resolvido ao telefone»,
+    // «Fechar sem fatura») ficam no menu da tabela, ao lado.
+    transicoes(r).forEach(t => { if (t.para && !t.reabrir && (!alvos[t.para] || (t.id === 'perd' && t.para === 'perdido'))) alvos[t.para] = t; });
     if (agPronto() && (r.estado === 'novo' || r.estado === 'visita_por_marcar') && !r.porConfirmar) alvos.visita_marcada = {agenda: true, label: 'Marcar a visita'};
     delete alvos[r.estado];
     return alvos;
@@ -9986,7 +10041,7 @@ if (!Element.prototype.replaceChildren) {
       v.loc ? h('a',{class:'btn btn-ghost btn-sm', href:'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(String(v.loc).split('\n')[0]), target:'_blank', rel:'noopener'}, 'Mapa') : null));
     // Alertas: fora do prazo, sem próxima ação, conflitos na agenda
     const verm = all.filter(x => ABERTOS.includes(x.r.estado) && x.sem === 'vermelho').sort(ordem);
-    const al = verm.map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), [h('span',{class:'prio p-' + x.pe.p}, x.pe.p), tempoTxt(x.r, x.rel)],
+    const al = verm.map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), [h('span',{class:'prio p-' + x.pe.p}, x.pe.p), motivoVermelho(x.r, x.rel)],
       h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => openSheet(x.r.id)}, 'Abrir')));
     const jaAl = {}; verm.forEach(x => { jaAl[x.r.id] = 1; });
     if (segLigado() && sg) sg.viol.forEach(v => { if (jaAl[v.pedido_id]) return; jaAl[v.pedido_id] = 1; al.push(hjLinha('warn', v.cliente || v.pedido_id, () => openSheet(v.pedido_id), v.texto || 'Sem próxima ação',
@@ -9999,12 +10054,12 @@ if (!Element.prototype.replaceChildren) {
     }
     hjLista('hjEnv', 'hjEnvCount', linhasEnv, segTabela === false ? 'O motor de seguimentos ainda não está instalado.' : 'Nada para enviar hoje.', () => setTab('seguimentos'));
     hjLista('hjVis', 'hjVisCount', linhasVis, 'Nenhuma visita hoje.', () => setTab('agenda'), 6);
-    hjLista('hjAl', 'hjAlCount', al, 'Tudo dentro do prazo.', () => irPara('vermelhos'));
+    hjLista('hjAl', 'hjAlCount', al, 'Tudo dentro do prazo.', () => irPara('alertas'));
     const tile = (l, v, tone, fn) => h('button',{class:'kpi' + (tone && v ? ' t-' + tone : ''), type:'button', onclick:fn}, h('span',{class:'k-l'}, l), h('span',{class:'k-v'}, String(v)));
     fill(F('hjKpis'),
       tile('Para enviar', env.length, 'warn', () => setTab('seguimentos')),
       tile('Visitas hoje', vis.length, '', () => setTab('agenda')),
-      tile('Atrasados', verm.length, 'bad', () => irPara('vermelhos')),
+      tile('Atrasados', all.filter(atrasado).length, 'bad', () => irPara('vermelhos')),
       tile('Por marcar', agLigado() ? agPor.length : rows.filter(r => r.estado === 'visita_por_marcar').length, 'warn', () => agLigado() ? setTab('agenda') : irPara('visita_por_marcar')));
     F('hjBadge').textContent = env.length + verm.length ? String(env.length + verm.length) : '';
     if (tatil()) renderFila(all);
@@ -10058,14 +10113,12 @@ if (!Element.prototype.replaceChildren) {
     box.hidden = !souChefe();
     if (box.hidden) return;
     const ab = rows.filter(r => ABERTOS.includes(r.estado));
-    const obj = cfgObjetivos || {}, mensal = Number(obj.mensal) || (Number(obj.anual) ? Number(obj.anual) / 12 : 0);
+    const obj = objetivosAtuais(), mensal = obj.mensal || (obj.anual ? obj.anual / 12 : 0);
     const noMes = faturadoMes(today().slice(0, 7)).v, p60 = porPagar60();
-    const verm = all.filter(x => ABERTOS.includes(x.r.estado) && x.sem === 'vermelho').length;
     const tile = (l, v, tone, fn) => h('button',{class:'kpi' + (tone ? ' t-' + tone : ''), type:'button', onclick:fn}, h('span',{class:'k-l'}, l), h('span',{class:'k-v'}, String(v)));
     fill(box,
       tile('Previsão em aberto', kEur(ab.reduce((t, r) => t + previsaoDe(r), 0)), '', () => { tabelaNoTablet = true; setTab('gerir'); tbAgrupar('estado'); }),
       tile('Faturado no mês', mensal ? `${kEur(noMes)} de ${kEur(mensal)}` : kEur(noMes), '', () => setTab('painel')),
-      tile('Atrasados', verm, verm ? 'bad' : '', () => irPara('vermelhos')),
       tile('Por pagar +60 dias', p60.length, p60.length ? 'warn' : '', () => irPara('faturado')),
       tile('Para decidir', decidir.length, decidir.length ? 'warn' : '', () => { try { localStorage.setItem('registo-fila', 'decidir'); } catch (e) {} renderFila(all); }));
   }
@@ -10264,7 +10317,7 @@ if (!Element.prototype.replaceChildren) {
     }, 200); });
   }
   async function criar(id) {
-    if (rows.some(r => r.id === id)) id = nextPedido();
+    if (rows.some(r => r.id === id)) { id = nextPedido(); F('sheetSub').textContent = id; }
     const agora = new Date().toISOString();
     const doc = lerDados({});
     if (doc.erro) { const el = F('d-err'); el.textContent = doc.erro; el.hidden = false; return; }
@@ -10272,7 +10325,19 @@ if (!Element.prototype.replaceChildren) {
     if (!d || !a || !dt) { const el = F('d-err'); el.textContent = 'Um pedido novo precisa de dono, próxima ação e data.'; el.hidden = false; return; }
     Object.assign(doc, {estado:'novo', entrouNoEstado: agora, criado: agora, dono:d, proximaAcao:a, dataProximaAcao:dt, prioridadeEntrada: doc.prioridade,
       acumuladoH:0, seguimentos:0, escalado:false, porConfirmar:false, num:null, valor:null, ultimoContacto: agora, historico:[nota(`Pedido registado em Novo · ${d}: ${a}`)]});
-    if (await gravar(id, doc, `${id} registado`)) { currentId = id; modo = null; renderSheet(); }
+    // Duas pessoas a registar ao mesmo tempo: se o número já foi usado, lê os pedidos outra vez e usa o seguinte, sem apagar o que se escreveu.
+    let erro = null;
+    for (let tent = 0; tent < 3; tent++) {
+      const o = {duplicado: false, erro: m => { erro = m; }};
+      if (await gravar(id, doc, `${id} registado`, o)) {
+        enderecoPara('#p/' + id, true); lembraRecente(id);
+        currentId = id; modo = null; renderSheet(); return;
+      }
+      if (!o.duplicado) break;
+      await carregar();
+      id = nextPedido(); F('sheetSub').textContent = id;
+    }
+    if (erro) toast(erro);
   }
   const abrirNovo = () => {
     if (!F('sheetWrap').hidden && sheetSujo && canWrite && !confirm('Há alterações por guardar. Abrir um pedido novo mesmo assim?')) return;
