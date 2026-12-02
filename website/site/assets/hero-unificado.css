@@ -131,3 +131,31 @@
  .hero-immersive.hero-unificado .hero-copy>h1.hero-line{font-size:clamp(1rem,4.4vw,1.2rem);letter-spacing:.06em;margin:0}
 }
 :root .hero-immersive.hero-unificado .hero-copy>h1.hero-line{color:#fff}
+
+/* ---------- Grelha suíça e título grande (02/12/2026) ----------
+   Uma só linha de alinhamento à esquerda (a margem do site), grelha de 12 colunas no computador:
+   o título ocupa 7 colunas, o resto do topo 5. Espaços sempre múltiplos de 8 px.
+   O traço vermelho passa a ser uma régua curta por cima do título, que fica grande, em minúsculas e apertado. */
+.hero-immersive.hero-unificado .hero-copy>h1.hero-line{display:block;font-size:clamp(2.25rem,9.4vw,2.75rem);line-height:1.04;letter-spacing:-.025em;text-transform:none;font-weight:800;margin:0 0 24px;text-wrap:balance;max-width:none}
+.hero-immersive.hero-unificado .hero-copy>h1.hero-line>span{display:block;width:48px;height:4px;margin:0 0 16px;border-radius:0}
+@media (min-width:761px){
+ .hero-immersive.hero-unificado .hero-copy>h1.hero-line{font-size:clamp(3rem,5vw,4.75rem);line-height:1;letter-spacing:-.03em;margin:0 0 40px}
+ .hero-immersive.hero-unificado .hero-copy>h1.hero-line>span{width:64px;margin:0 0 24px}
+}
+@media (min-width:901px){
+ .hero-immersive.hero-unificado{--col:calc((min(100vw,1320px + 2*var(--hero-gutter)) - 2*var(--hero-gutter) - 11*24px)/12)}
+ .hero-immersive.hero-unificado .hero-copy>h1.hero-line{width:calc(7*var(--col) + 6*24px);max-width:calc(100vw - 2*var(--hero-gutter))}
+ .hero-immersive.hero-unificado>.hero-copy{max-width:calc(5*var(--col) + 4*24px)}
+ .hero-immersive.hero-unificado{padding-top:72px}
+}
+@media (max-width:760px){
+ .hero-immersive.hero-unificado .hero-copy>h1.hero-line{margin:0 0 16px}
+ .hero-immersive.hero-unificado .hero-copy>.quick-call{margin-top:0}
+}
+
+/* ---------- Um só momento com vida: a fotografia aproxima-se devagar ao abrir a página e pára ----------
+   Usa a propriedade «scale» (não «transform», que o tablet já usa). Uma vez só. Quem pede menos movimento vê a foto parada. */
+@media (prefers-reduced-motion:no-preference){
+ .hero-unificado>.hero-bg img{animation:hero-respira 7s cubic-bezier(.2,.6,.2,1) both}
+}
+@keyframes hero-respira{from{scale:1.07}to{scale:1}}
