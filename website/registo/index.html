@@ -2044,6 +2044,8 @@ if (!Element.prototype.replaceChildren) {
   const PRIO_NOME = {P1:'P1 · Urgente', P2:'P2 · Alta', P3:'P3 · Normal'};
   const TIPOS = {instalacao:'Instalação', manutencao:'Manutenção', reparacao:'Avaria / reparação', obra:'Obra'};
   const ORIGENS = {site:'Site', telefone:'Telefone', email:'Email', whatsapp:'WhatsApp', outro:'Outro', contrato:'Contrato'};
+  // «Contrato» é a origem dos pedidos das visitas dos contratos (criados em Agenda › Contratos): não se escolhe à mão.
+  const origensEscolher = atual => Object.entries(ORIGENS).filter(([k]) => k !== 'contrato' || atual === 'contrato');
   const MOTIVOS = ['Foi com outra empresa','Preço','Prazo','Desistiu ou adiou','Sem resposta','Não fazemos este trabalho','Resolvido ao telefone (sem fatura)','Sem fatura (garantia ou contrato)','Outro'];
   const POR_ONDE = {email:'Email', whatsapp:'WhatsApp', em_mao:'Em mão', outro:'Outro'};
   // A chave publicável do Supabase pode estar à vista: quem lê e escreve é decidido pelas regras da base de dados
@@ -3176,7 +3178,7 @@ if (!Element.prototype.replaceChildren) {
         case 'previsao': return h('td',{class:'tb-c num'}, valorN(r) ? eur(previsaoDe(r)) : '');
         case 'dataFechoPrevista': return tbTd(r.dataFechoPrevista ? ddmm(r.dataFechoPrevista) : '', td => tbEditarTexto(Q, td, x, {id:'dataFechoPrevista', nome:'Fecho previsto'}, 'date'));
         case 'tipo': return tbTd(r.tipo ? tbPill(TIPOS[r.tipo], 'var(--copper)') : '', td => tbEscolher(Q, td, x, {id:'tipo', nome:'Tipo'}, Object.entries(TIPOS)));
-        case 'origem': return tbTd(ORIGENS[r.origem] || '', td => tbEscolher(Q, td, x, {id:'origem', nome:'Origem'}, Object.entries(ORIGENS)));
+        case 'origem': return tbTd(ORIGENS[r.origem] || '', td => tbEscolher(Q, td, x, {id:'origem', nome:'Origem'}, origensEscolher(r.origem)));
         case 'localidade': return tbTd(String(r.localidade || '').split('\n')[0], td => tbEditarTexto(Q, td, x, {id:'localidade', nome:'Localidade'}, 'text'));
         case 'contacto': return tbTd(r.contacto || '', td => tbEditarTexto(Q, td, x, {id:'contacto', nome:'Contacto'}, 'text'));
         case 'notas': return tbTd(r.notas || '', td => tbEditarTexto(Q, td, x, {id:'notas', nome:'Notas'}, 'text'), 'tb-notas');
@@ -10112,8 +10114,10 @@ if (!Element.prototype.replaceChildren) {
     if (agAusSel && !au) agAusSel = null;
     fill(F('agDet'), m ? agDetalhe(m) : au ? agAusDetalhe(au) : null);
     renderAgAus();
-    F('agBadge').textContent = agPor.length ? String(agPor.length) : '';
-    const ctPor = ctPorMarcarSemana(dias[0], addDays(dias[0], 6));
+    const ctPor = ctPorMarcarSemana(dias[0], addDays(dias[0], 6)), segHoje = agSeg(today());
+    // O número no separador conta a semana corrente (também com outra semana à vista), com as visitas dos contratos.
+    const nBadge = agPor.length + (dias[0] === segHoje ? ctPor : ctPorMarcarSemana(segHoje, addDays(segHoje, 6))).length;
+    F('agBadge').textContent = nBadge ? String(nBadge) : '';
     F('agPorCount').textContent = agPor.length + ctPor.length ? String(agPor.length + ctPor.length) : '';
     fill(F('agPor'), agPor.length + ctPor.length ? agPor.map(agPorMarcar).concat(ctPor.map(ctPorMarcarLinha)) : h('p',{class:'empty'}, 'Nada por marcar.'));
     renderAgDia();
@@ -10161,20 +10165,25 @@ if (!Element.prototype.replaceChildren) {
      outra vez não duplica) e «Marcar» cria o pedido dessa visita (só nesse momento) e abre as sugestões da agenda a
      partir da data alvo. Sem preços: o formulário não tem valor nem faturação, e a base de dados recusa-os.
      Gerar, marcar e gravar precisam de rede (trabalho de escritório); sem rede, a lista mostra a última leitura. */
-  let ctTabela = null, ctLista = [], ctVis = [], ctAberto = {}, ctBusy = false, ctEd = null;
+  let ctTabela = null, ctLista = [], ctVis = [], ctCob = null, ctAberto = {}, ctBusy = false, ctEd = null;
   const CT_SEM_REDE = 'Sem rede: os contratos só se mudam com rede. A lista mostra a última leitura.';
   const CT_VISITAS = [[1, '1 (anual)'], [2, '2 (semestral)'], [3, '3 (quadrimestral)'], [4, '4 (trimestral)'], [6, '6 (bimestral)'], [12, '12 (mensal)']];
   const CT_EST = {por_marcar: ['por marcar', '#E2445C'], marcada: ['marcada', '#579BFC'], feita: ['feita', '#00A86B'], retirada: ['retirada', '#7F8C8D'], saltada: ['saltada', '#7F8C8D']};
   const ctLigado = () => ctTabela === true && !souTecnico();
   const ctMesDe = s => String(s || '').slice(0, 7);
+  // «1 de 3»: a posição da visita no plano do ano; uma visita com pedido de antes de o contrato mudar fica «fora do plano».
+  const ctNum = v => v.ordem ? `${v.ordem} de ${v.de}` : 'fora do plano';
   const ctAtivo = c => { const d = c.dados || {}; return d.ativo !== false && (!!d.renovaAnual || !d.fim || d.fim >= today()); };
   const ctComContrato = k => ctLigado() && ctLista.some(c => c.cliente_id === k && ctAtivo(c));
   const ctDoMes = mes => ctVis.filter(v => v.estado === 'prevista' && ctMesDe(v.data_alvo) === mes);
   const ctAtrasadas = mes => ctVis.filter(v => v.estado === 'prevista' && v.estado_visita === 'por_marcar' && ctMesDe(v.janela_fim) < mes);
-  // O número da fase 3 neste aparelho: as visitas deste mês já marcadas ou feitas (igual a contratos_cobertura).
+  // O número da fase 3: as visitas deste mês já marcadas ou feitas, lido de contratos_cobertura (conta pelo plano, também
+  // os contratos ainda sem as visitas do ano geradas: semGerar). Sem essa leitura, conta-se aqui com as visitas geradas.
   function ctCobertura(mes) {
-    const l = ctDoMes(mes), f = l.filter(v => v.estado_visita === 'marcada' || v.estado_visita === 'feita').length;
-    return {devidas: l.length, feitas: f, pct: l.length ? Math.round(100 * f / l.length) : 100};
+    const pc = (d, f) => ({devidas: d, feitas: f, pct: d ? Math.round(100 * f / d) : 100});
+    if (ctCob && ctCob.mes === mes) return Object.assign(pc(ctCob.devidas, ctCob.marcadas + ctCob.feitas), {semGerar: ctCob.sem_gerar || 0});
+    const l = ctDoMes(mes);
+    return Object.assign(pc(l.length, l.filter(v => v.estado_visita === 'marcada' || v.estado_visita === 'feita').length), {semGerar: 0});
   }
   function ctErro(e) {
     const t = String((e && e.message) || '');
@@ -10185,10 +10194,11 @@ if (!Element.prototype.replaceChildren) {
   async function carregarContratos() {
     if (!sb || souTecnico()) return;
     try {
-      const ano = Number(today().slice(0, 4));
+      const ano = Number(today().slice(0, 4)), mes = ctMesDe(today());
       const res = await lerComCache('contratos', () => [
         sb.from('contratos').select('id,cliente_id,dados,versao').order('criado'),
         sb.from('v_contrato_visitas').select('*').gte('ano', ano - 1).lte('ano', ano + 1).order('data_alvo'),
+        sb.rpc('contratos_cobertura', {p_mes: mes + '-01'}),
       ]);
       if (!res || !sessao) return;
       if (res[0].error) {
@@ -10198,6 +10208,8 @@ if (!Element.prototype.replaceChildren) {
       ctTabela = true;
       ctLista = res[0].data || [];
       if (!res[1].error) ctVis = res[1].data || [];
+      const cb = res[2] && !res[2].error && Array.isArray(res[2].data) ? res[2].data[0] : null;
+      ctCob = cb ? Object.assign({mes}, cb) : null;
       renderContratos(); renderAgenda(); renderInicio(enriquecidos()); renderClientes();
     } catch (e) { /* sem rede: fica a última leitura */ }
   }
@@ -10234,10 +10246,13 @@ if (!Element.prototype.replaceChildren) {
   }
 
   // «Marcar»: o pedido da visita (criado só agora, ou o que já tem) e as sugestões da agenda a partir da data alvo.
-  // A agenda sugere até 60 dias à frente; mais longe que isso, abre o formulário à mão já nesse dia.
+  // A agenda sugere até 60 dias à frente; mais longe que isso, abre o formulário à mão já nesse dia, e pergunta antes,
+  // porque o pedido nasce já e fica por marcar (nos prazos e no Hoje) até haver marcação.
   async function ctMarcar(v, onde) {
     if (!sb || ctBusy) return;
     if (semRede()) { toast(CT_SEM_REDE); return; }
+    if (!v.pedido_id && v.data_alvo > addDays(today(), 60)
+      && !confirm(`Esta visita é só a ${ddmmaa(v.data_alvo)}. «Marcar» cria já o pedido, que fica por marcar até ter dia na agenda. Continuar?`)) return;
     onde = onde || 'contratos';
     ctBusy = true;
     try {
@@ -10264,7 +10279,7 @@ if (!Element.prototype.replaceChildren) {
       h('div',{class:'sg-h'},
         h('button',{class:'sg-cli', type:'button', onclick:() => { ctAberto[v.contrato_id] = true; setTab('contratos'); }}, v.cliente),
         h('span',{class:'pill', style:'--tone:var(--good)'}, 'Contrato')),
-      h('div',{class:'sg-meta'}, `Contrato · ${v.cliente} · visita ${v.ordem} de ${v.de} · até ${ddmm(v.janela_fim)}`),
+      h('div',{class:'sg-meta'}, `Contrato · ${v.cliente} · visita ${ctNum(v)} · até ${ddmm(v.janela_fim)}`),
       canWrite ? h('div',{class:'sg-b'}, h('button',{class:'btn btn-sm', type:'button', onclick:() => ctMarcar(v, 'agenda')}, 'Marcar')) : null);
   }
 
@@ -10273,7 +10288,7 @@ if (!Element.prototype.replaceChildren) {
     const mes = ctMesDe(today()), ord = {por_marcar: 0, marcada: 1, feita: 2};
     const linha = (v, atrasada) => hjLinha(v.estado_visita === 'feita' ? 'good' : v.estado_visita === 'marcada' ? 'info' : atrasada ? 'bad' : 'warn', v.cliente,
       () => { ctAberto[v.contrato_id] = true; setTab('contratos'); },
-      `${atrasada ? 'Atrasada · ' : ''}Visita ${v.ordem} de ${v.de} · ${v.estado_visita === 'marcada' && v.marcacao_inicio ? 'marcada para ' + ddmm(agDiaDe(v.marcacao_inicio)) : v.estado_visita === 'feita' ? 'feita' : 'por marcar, até ' + ddmm(v.janela_fim)}`,
+      `${atrasada ? 'Atrasada · ' : ''}Visita ${ctNum(v)} · ${v.estado_visita === 'marcada' && v.marcacao_inicio ? 'marcada para ' + ddmm(agDiaDe(v.marcacao_inicio)) : v.estado_visita === 'feita' ? 'feita' : 'por marcar, até ' + ddmm(v.janela_fim)}`,
       v.estado_visita === 'por_marcar' && canWrite ? bt('Marcar', () => ctMarcar(v), true) : null);
     const itens = ctAtrasadas(mes).map(v => linha(v, true))
       .concat(ctDoMes(mes).sort((a, b) => (ord[a.estado_visita] - ord[b.estado_visita]) || a.data_alvo.localeCompare(b.data_alvo)).map(v => linha(v, false)));
@@ -10288,7 +10303,7 @@ if (!Element.prototype.replaceChildren) {
     const quando = v.marcacao_inicio && v.estado_visita !== 'por_marcar' ? `${agDiaTxt(agDiaDe(v.marcacao_inicio))}, ${agHora(v.marcacao_inicio)}` : '';
     const quem = (v.tecnicos || []).filter(Boolean).join(' e ');
     return h('div',{class:'ct-v', 'data-visita': v.id},
-      h('b',null, `${v.ordem} de ${v.de}`), h('span',null, `${ddmmaa(v.data_alvo)}, até ${ddmm(v.janela_fim)}`), tbPill(est[0], est[1]),
+      h('b',null, ctNum(v)), h('span',null, `${ddmmaa(v.data_alvo)}, até ${ddmm(v.janela_fim)}`), tbPill(est[0], est[1]),
       quando || quem ? h('span',{class:'sub'}, [quando, quem].filter(Boolean).join(' · ')) : null,
       v.pedido_id ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => openSheet(v.pedido_id)}, v.pedido_id) : null,
       v.estado === 'prevista' && v.estado_visita === 'por_marcar' && canWrite ? h('button',{class:'btn btn-sm', type:'button', onclick:() => ctMarcar(v)}, 'Marcar') : null,
@@ -10307,7 +10322,8 @@ if (!Element.prototype.replaceChildren) {
     const hoje = today(), mes = ctMesDe(hoje), ano = Number(hoje.slice(0, 4)), cob = ctCobertura(mes);
     F('ctCount').textContent = ctLista.length ? String(ctLista.length) : '';
     fill(F('ctCab'),
-      h('p',{class:'ct-cob', id:'ctCob'}, cob.devidas ? `Este mês: ${cob.feitas} de ${cob.devidas} visitas marcadas ou feitas (${cob.pct} %)` : 'Este mês: nenhuma visita de contrato devida.'),
+      h('p',{class:'ct-cob', id:'ctCob'}, cob.devidas ? `Este mês: ${cob.feitas} de ${cob.devidas} visitas marcadas ou feitas (${cob.pct} %)`
+        + (cob.semGerar ? `, ${cob.semGerar} ainda por gerar` : '') : 'Este mês: nenhuma visita de contrato devida.'),
       canWrite ? h('span',{class:'ct-acoes'}, h('button',{class:'btn', type:'button', id:'ctNovo', onclick:() => ctAbrirForm(null)}, 'Novo contrato'),
         menu([['Gerar para todos os contratos', () => ctGerarTodos(false), 'cal'], ['Gerar para todos, com os meses que já passaram', () => ctGerarTodos(true), 'cal']])) : null);
     if (!ctLista.length) { fill(box, h('p',{class:'empty'}, 'Ainda sem contratos. «Novo contrato» junta o primeiro.')); return; }
@@ -10332,7 +10348,7 @@ if (!Element.prototype.replaceChildren) {
         ['Abrir a ficha do cliente', () => openFicha(c.cliente_id), 'seta'],
       ]);
       const pills = atras.map(() => tbPill('atrasada', CT_EST.por_marcar[1])).concat(doMes.map(v => tbPill((CT_EST[v.estado_visita] || CT_EST.por_marcar)[0], (CT_EST[v.estado_visita] || CT_EST.por_marcar)[1])));
-      const proxTxt = prox ? (prox.estado_visita === 'marcada' && prox.marcacao_inicio ? `${ddmmaa(agDiaDe(prox.marcacao_inicio))}, marcada` : `${ddmmaa(prox.data_alvo)}, visita ${prox.ordem} de ${prox.de}`) : semAno ? 'por gerar' : 'nenhuma';
+      const proxTxt = prox ? (prox.estado_visita === 'marcada' && prox.marcacao_inicio ? `${ddmmaa(agDiaDe(prox.marcacao_inicio))}, marcada` : `${ddmmaa(prox.data_alvo)}, visita ${ctNum(prox)}`) : semAno ? 'por gerar' : 'nenhuma';
       grupos[g].push(h('tr',{'data-ct': c.id},
         h('td',null, h('button',{class:'ct-cli', type:'button', onclick:() => { ctAberto[c.id] = !ctAberto[c.id]; renderContratos(); }}, nome)),
         h('td',{'data-l':'Visitas por ano'}, String(d.visitasAno || '')),
@@ -10442,6 +10458,7 @@ if (!Element.prototype.replaceChildren) {
           if (r !== true) { toast('Não foi possível criar a ficha do cliente. Recarrega e repete.'); return; }
         }
       }
+      let acerto = '';
       if (e.id) {
         const {data, error} = await sb.from('contratos').update({dados, versao: e.versao + 1}).eq('id', e.id).eq('versao', e.versao).select('id,versao');
         if (error) throw error;
@@ -10449,12 +10466,20 @@ if (!Element.prototype.replaceChildren) {
           toast('Alguém mudou este contrato entretanto. Vê o valor novo e repete.');
           ctBusy = false; sheetSujo = false; await carregarContratos(); ctAbrirForm(e.id); return;
         }
+        // As visitas já geradas (deste ano em diante) acertam-se logo com o contrato novo: datas, as que saem do plano e
+        // as que faltam. As que têm pedido ficam como estão.
+        const anoHoje = Number(today().slice(0, 4));
+        for (const a of [...new Set(ctVis.filter(v => v.contrato_id === e.id && v.ano >= anoHoje).map(v => v.ano))].sort()) {
+          const r = await sb.rpc('contrato_gerar', {p_contrato: e.id, p_ano: a, p_desde: null});
+          if (r.error) throw r.error;
+          if (r.data && (r.data.criadas || r.data.atualizadas || r.data.retiradas)) acerto = ctGerarTxt(r.data);
+        }
       } else {
         const {error} = await sb.from('contratos').insert({cliente_id: k, dados}).select('id');
         if (error) throw error;
       }
       ctBusy = false; sheetSujo = false; ctEd = null;
-      toast(e.id ? 'Contrato guardado' : 'Contrato criado: «Gerar visitas do ano» põe as visitas na lista');
+      toast(e.id ? 'Contrato guardado' + (acerto ? `. Visitas: ${acerto.charAt(0).toLowerCase() + acerto.slice(1)}` : '') : 'Contrato criado: «Gerar visitas do ano» põe as visitas na lista');
       closeSheet();
       await carregarContratos();
     } catch (x) { ctErro(x); } finally { ctBusy = false; }
@@ -10908,7 +10933,7 @@ if (!Element.prototype.replaceChildren) {
       campo('d-cnome','Nome nas mensagens (opcional)', inp('d-cnome', r.contactoNome, {placeholder:'Por exemplo D. Marta'}), 'Senão vai o nome do cliente.'),
       campo('d-localidade','Localidade ou morada', inp('d-localidade', r.localidade)),
       campo('d-tipo','Tipo', sel('d-tipo', Object.entries(TIPOS), r.tipo, 'Escolher…')),
-      campo('d-origem','Origem', sel('d-origem', Object.entries(ORIGENS), r.origem, 'Escolher…')),
+      campo('d-origem','Origem', sel('d-origem', origensEscolher(r.origem), r.origem, 'Escolher…')),
       campo('d-unid','Unidades', inp('d-unid', r.unidades, {inputmode:'numeric', placeholder:'Nº de máquinas'})),
       h('div',{class:'f'}, h('span',{class:'lbl'},'Data'), h('label',{class:'check'}, h('input',{type:'checkbox', id:'d-dimp', checked: r.dataImposta ? true : null}), 'Data imposta pelo cliente')),
       campo('d-prio','Prioridade', sel('d-prio', PRIOS.map(p => [p, PRIO_NOME[p]]), r.prioridade || sug.p), `Pelas regras: ${sug.p} (${sug.why}).`, true),

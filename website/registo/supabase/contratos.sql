@@ -40,9 +40,11 @@ create table if not exists public.contratos (
   atualizado_por text
 );
 create index if not exists contratos_cliente_idx on public.contratos (cliente_id);
--- Sem preços na base de dados: os valores e a faturação são decisões do dono e o técnico nunca os vê.
+-- Sem preços na base de dados: os valores e a faturação são decisões do dono e o técnico nunca os vê. Recusa qualquer
+-- chave (a qualquer nível, maiúsculas ou minúsculas) com valor, preço ou fatura no nome; as palavras nos textos não contam.
 alter table public.contratos drop constraint if exists contratos_sem_precos;
-alter table public.contratos add constraint contratos_sem_precos check (not (dados ?| array['valor', 'preco', 'valorAnual', 'precoAnual']));
+alter table public.contratos add constraint contratos_sem_precos check (not jsonb_path_exists(dados,
+  'lax $.** ? (@.type() == "object").keyvalue().key ? (@ like_regex "valor|pre[cç]o|fatur" flag "i")'));
 -- O que o plano do ano precisa: o início e um ritmo aceite (1, 2, 3, 4, 6 ou 12 visitas por ano).
 alter table public.contratos drop constraint if exists contratos_dados_chk;
 alter table public.contratos add constraint contratos_dados_chk check (
@@ -94,15 +96,19 @@ grant select on public.contrato_visitas to authenticated;
 revoke all on sequence public.contrato_visitas_id_seq from public, anon, authenticated;
 
 -- ---------- O plano do ano ----------
--- As datas de um contrato num ano. O ritmo ancora no mês de início (de 12/visitas em 12/visitas meses), por isso continua
--- de um ano para o outro. Com tantos meses preferidos como visitas, usam-se esses; com menos ou mais, cada mês do ritmo
--- passa para o mês preferido livre mais perto. A data alvo é o primeiro dia útil do mês (ou da semana preferida: 1.ª é
--- de 1 a 7, 2.ª de 8 a 14, 3.ª de 15 a 21, 4.ª de 22 ao fim do mês) e a janela acaba no fim desse mês ou dessa semana.
--- Caem as janelas que acabam antes do início, e as que começam depois do fim quando não renova todos os anos.
--- n numera o plano do ano inteiro (sem cortes), para não mudar quando o contrato começa a meio do ano.
+-- As funções que devolvem linhas dizem quantas costumam devolver (rows 12, rows 1): com a estimativa de origem (1000) a
+-- vista e a cobertura pareciam enormes ao planeador, que as compilava (JIT) em cada leitura, centenas de milissegundos.
+-- As datas de um contrato num ano, sempre uma por mês e tantas como as visitas. O ritmo ancora no mês de início (de
+-- 12/visitas em 12/visitas meses), por isso continua de um ano para o outro. Com tantos meses preferidos como visitas,
+-- usam-se esses; com mais, cada mês do ritmo passa para o mês preferido livre mais perto; com menos, cada mês preferido
+-- toma o lugar do mês do ritmo mais perto e os outros meses do ritmo ficam (nenhuma visita se perde). A data alvo é o
+-- primeiro dia útil do mês (ou da semana preferida: 1.ª é de 1 a 7, 2.ª de 8 a 14, 3.ª de 15 a 21, 4.ª de 22 ao fim do
+-- mês) e a janela acaba no fim desse mês ou dessa semana. Caem as janelas sem dia útil desde o início (acabam antes dele,
+-- ou não sobra nenhum dia útil: a data alvo nunca passa para o mês seguinte), e as que começam depois do fim quando não
+-- renova todos os anos. n é o lugar do mês no plano do ano inteiro (sem cortes); a chave das visitas é o mês, não n.
 create or replace function public.ct_datas(p_inicio date, p_fim date, p_renova boolean, p_visitas int, p_meses int[], p_semana int, p_ano int)
 returns table (n int, data_alvo date, janela_fim date)
-language plpgsql immutable set search_path = public as $$
+language plpgsql immutable rows 12 set search_path = public as $$
 declare
   v_passo int; v_ini_mes int; v_base int[] := '{}'; v_meses int[] := '{}'; v_pref int[]; v_usados int[] := '{}';
   m int; p int; v_melhor int; v_dist int; v_d int; k int := 0; v_ini date; v_fim date; v_alvo date;
@@ -116,7 +122,8 @@ begin
   v_pref := array(select distinct x from unnest(coalesce(p_meses, '{}'::int[])) x where x between 1 and 12 order by x);
   if cardinality(v_pref) = p_visitas then
     v_meses := v_pref;
-  elsif cardinality(v_pref) > 0 then
+  elsif cardinality(v_pref) > p_visitas then
+    -- Mais meses preferidos do que visitas: cada mês do ritmo vai para o preferido livre mais perto (há sempre um livre).
     foreach m in array v_base loop
       v_melhor := null; v_dist := 99;
       foreach p in array v_pref loop
@@ -124,9 +131,24 @@ begin
         v_d := least(abs(p - m), 12 - abs(p - m));
         if v_d < v_dist then v_dist := v_d; v_melhor := p; end if;
       end loop;
-      if v_melhor is null then v_meses := v_meses || m; else v_meses := v_meses || v_melhor; v_usados := v_usados || v_melhor; end if;
+      v_meses := v_meses || v_melhor; v_usados := v_usados || v_melhor;
     end loop;
-    v_meses := array(select distinct x from unnest(v_meses) x order by x);
+    v_meses := array(select x from unnest(v_meses) x order by x);
+  elsif cardinality(v_pref) > 0 then
+    -- Menos meses preferidos do que visitas: cada preferido toma o lugar do mês do ritmo ainda não trocado mais perto (o
+    -- próprio mês, se já é do ritmo). Um preferido nunca repete um mês do ritmo que fica, porque esse estaria a distância 0.
+    v_meses := v_base;
+    foreach p in array v_pref loop
+      v_melhor := null; v_dist := 99;
+      foreach m in array v_base loop
+        continue when m = any(v_usados);
+        v_d := least(abs(p - m), 12 - abs(p - m));
+        if v_d < v_dist then v_dist := v_d; v_melhor := m; end if;
+      end loop;
+      v_meses := array_replace(v_meses, v_melhor, -p);
+      v_usados := v_usados || v_melhor;
+    end loop;
+    v_meses := array(select abs(x) from unnest(v_meses) x order by abs(x));
   else
     v_meses := v_base;
   end if;
@@ -142,8 +164,9 @@ begin
     end if;
     continue when v_fim < p_inicio;
     v_alvo := public.seg_dia_envio(greatest(v_ini, p_inicio));
+    continue when v_alvo > v_fim;
     continue when not coalesce(p_renova, false) and p_fim is not null and v_alvo > p_fim;
-    n := k; data_alvo := v_alvo; janela_fim := greatest(v_fim, v_alvo);
+    n := k; data_alvo := v_alvo; janela_fim := v_fim;
     return next;
   end loop;
 end $$;
@@ -151,7 +174,7 @@ end $$;
 -- O mesmo, a partir do JSON do contrato (dados).
 create or replace function public.ct_plano(p_dados jsonb, p_ano int)
 returns table (n int, data_alvo date, janela_fim date)
-language sql immutable set search_path = public as $$
+language sql immutable rows 12 set search_path = public as $$
   select x.n, x.data_alvo, x.janela_fim
   from public.ct_datas(public.seg_data(p_dados ->> 'inicio'), public.seg_data(p_dados ->> 'fim'),
          coalesce(p_dados ->> 'renovaAnual', 'false') = 'true',
@@ -162,53 +185,86 @@ language sql immutable set search_path = public as $$
          p_ano) x;
 $$;
 
--- A posição de uma visita entre as do contrato nesse ano (para «visita 1 de 3»): n é o lugar no ritmo do ano inteiro
--- (a chave), e no primeiro ano as janelas antes do início não contam. Uma visita que saiu do plano (retirada) fica com n.
-create or replace function public.ct_posicao(p_dados jsonb, p_ano int, p_n int)
+-- A posição de uma visita entre as do contrato nesse ano (para «visita 1 de 3»), pelo mês da data alvo: no primeiro ano
+-- as janelas antes do início não contam. Uma visita fora do plano (com pedido, de antes de o contrato mudar) fica sem
+-- ordem (a página diz «fora do plano»); de é sempre o número de visitas do plano do ano.
+drop view if exists public.v_contrato_visitas;
+drop function if exists public.ct_posicao(jsonb, int, int);
+create or replace function public.ct_posicao(p_dados jsonb, p_ano int, p_data date)
 returns table (ordem int, de int)
-language sql immutable set search_path = public as $$
-  select case when coalesce(bool_or(x.n = p_n), false) then (count(*) filter (where x.n <= p_n))::int else p_n end,
-         greatest(count(*)::int, case when coalesce(bool_or(x.n = p_n), false) then 0 else p_n end)
+language sql immutable rows 1 set search_path = public as $$
+  select case when coalesce(bool_or(date_trunc('month', x.data_alvo) = date_trunc('month', p_data)), false)
+              then (count(*) filter (where date_trunc('month', x.data_alvo) <= date_trunc('month', p_data)))::int end,
+         count(*)::int
   from public.ct_plano(p_dados, p_ano) x;
 $$;
 
--- Gerar (ou acertar) as visitas de um contrato num ano. Nunca duplica e nunca apaga:
--- * cria as que faltam (on conflict não faz nada);
--- * muda a data das que ainda estão previstas sem pedido (o contrato mudou), e volta a pôr previstas as retiradas que
---   voltaram ao plano;
--- * as que já não estão no plano, sem pedido, ficam «retirada»; uma visita com pedido ou saltada nunca muda.
--- No ano corrente salta as janelas que acabaram antes de p_desde (por omissão o dia 1 do mês corrente): usar o registo
--- pela primeira vez em dezembro não cria onze visitas atrasadas por contrato. n continua o do ano inteiro.
+-- Gerar (ou acertar) as visitas de um contrato num ano. Nunca duplica e nunca apaga. A visita de cada mês do plano é a
+-- linha desse mês (a chave é o mês, não n, porque n muda de sentido quando muda o ritmo):
+-- * uma visita com pedido, ou saltada, nunca muda e fica com o mês dela: se esse mês está no plano, é a visita dele; se
+--   não está (o contrato mudou depois de a marcar), fica como está, fora do plano;
+-- * um mês do plano sem visita fica com uma visita sem pedido de um mês que já não está no plano (muda-lhe a data, e
+--   uma retirada volta a prevista); se não há nenhuma, cria-se uma nova (com o n do plano, ou o primeiro livre);
+-- * as visitas sem pedido que ficam sem mês do plano passam a «retirada».
+-- No ano corrente não se criam nem se mudam para as janelas que acabaram antes de p_desde (por omissão o dia 1 do mês
+-- corrente): usar o registo pela primeira vez em dezembro não cria onze visitas atrasadas por contrato. Um contrato
+-- inativo não tem plano: as visitas sem pedido ficam todas «retirada».
 create or replace function public.contrato_gerar(p_contrato text, p_ano int, p_desde date default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
-  c record; x record; k int; v_cri int := 0; v_atu int := 0; v_ret int := 0; v_desde date; v_quem text := public.seg_quem();
+  c record; x record; r record; v_cri int := 0; v_atu int := 0; v_ret int := 0; v_desde date; v_quem text := public.seg_quem();
+  v_inativo boolean; v_usadas bigint[] := '{}'; v_falta_alvo date[] := '{}'; v_falta_fim date[] := '{}'; v_falta_n int[] := '{}';
+  i int; v_n int; v_id bigint;
 begin
   if not public.do_escritorio() then raise exception 'sem permissão' using errcode = '42501'; end if;
   select * into c from public.contratos where id = p_contrato for update;
   if not found then raise exception 'contrato não encontrado' using errcode = 'P0001'; end if;
-  if coalesce(c.dados ->> 'ativo', 'true') = 'false' then
-    return jsonb_build_object('criadas', 0, 'atualizadas', 0, 'retiradas', 0, 'inativo', true);
-  end if;
+  v_inativo := coalesce(c.dados ->> 'ativo', 'true') = 'false';
   v_desde := coalesce(p_desde, case when p_ano = extract(year from public.seg_hoje())::int then date_trunc('month', public.seg_hoje())::date end);
-  for x in select * from public.ct_plano(c.dados, p_ano) loop
-    continue when v_desde is not null and x.janela_fim < v_desde;
-    insert into public.contrato_visitas (contrato_id, ano, n, data_alvo, janela_fim, criado_por)
-      values (c.id, p_ano, x.n, x.data_alvo, x.janela_fim, v_quem)
-      on conflict (contrato_id, ano, n) do nothing;
-    get diagnostics k = row_count;
-    if k > 0 then v_cri := v_cri + 1; continue; end if;
-    update public.contrato_visitas v set data_alvo = x.data_alvo, janela_fim = x.janela_fim, estado = 'prevista', motivo = null
-      where v.contrato_id = c.id and v.ano = p_ano and v.n = x.n and v.pedido_id is null and v.estado in ('prevista', 'retirada')
-        and (v.data_alvo, v.janela_fim, v.estado) is distinct from (x.data_alvo, x.janela_fim, 'prevista');
-    get diagnostics k = row_count;
-    v_atu := v_atu + k;
+  -- 1. Cada mês do plano fica com a visita desse mês (primeiro a com pedido ou saltada, depois a prevista).
+  for x in select * from public.ct_plano(c.dados, p_ano) q where not v_inativo order by q.data_alvo loop
+    select v.id, v.data_alvo, v.janela_fim, v.estado, (v.pedido_id is not null or v.estado = 'saltada') as fixa into r
+      from public.contrato_visitas v
+     where v.contrato_id = c.id and v.ano = p_ano and v.id <> all(v_usadas)
+       and date_trunc('month', v.data_alvo) = date_trunc('month', x.data_alvo)
+     order by (v.pedido_id is not null or v.estado = 'saltada') desc, (v.estado = 'prevista') desc, v.n
+     limit 1;
+    if found then
+      v_usadas := v_usadas || r.id;
+      if not r.fixa and (v_desde is null or x.janela_fim >= v_desde)
+         and (r.data_alvo, r.janela_fim, r.estado) is distinct from (x.data_alvo, x.janela_fim, 'prevista') then
+        update public.contrato_visitas set data_alvo = x.data_alvo, janela_fim = x.janela_fim, estado = 'prevista', motivo = null where id = r.id;
+        v_atu := v_atu + 1;
+      end if;
+    elsif v_desde is null or x.janela_fim >= v_desde then
+      v_falta_alvo := v_falta_alvo || x.data_alvo; v_falta_fim := v_falta_fim || x.janela_fim; v_falta_n := v_falta_n || x.n;
+    end if;
   end loop;
+  -- 2. Os meses do plano ainda sem visita: uma visita sem pedido que sobrou (de um mês fora do plano), ou uma nova.
+  for i in 1 .. coalesce(array_length(v_falta_alvo, 1), 0) loop
+    select v.id into r from public.contrato_visitas v
+     where v.contrato_id = c.id and v.ano = p_ano and v.id <> all(v_usadas) and v.pedido_id is null and v.estado in ('prevista', 'retirada')
+     order by (v.estado = 'prevista') desc, v.n limit 1;
+    if found then
+      update public.contrato_visitas set data_alvo = v_falta_alvo[i], janela_fim = v_falta_fim[i], estado = 'prevista', motivo = null where id = r.id;
+      v_usadas := v_usadas || r.id; v_atu := v_atu + 1;
+    else
+      v_n := v_falta_n[i];
+      if exists (select 1 from public.contrato_visitas v where v.contrato_id = c.id and v.ano = p_ano and v.n = v_n) then
+        select min(k) into v_n from generate_series(1, 12) k
+         where not exists (select 1 from public.contrato_visitas v where v.contrato_id = c.id and v.ano = p_ano and v.n = k);
+        if v_n is null then raise exception 'o contrato já tem 12 visitas em %', p_ano using errcode = 'P0001'; end if;
+      end if;
+      insert into public.contrato_visitas (contrato_id, ano, n, data_alvo, janela_fim, criado_por)
+        values (c.id, p_ano, v_n, v_falta_alvo[i], v_falta_fim[i], v_quem) returning id into v_id;
+      v_usadas := v_usadas || v_id; v_cri := v_cri + 1;
+    end if;
+  end loop;
+  -- 3. As que ficaram sem mês do plano, sem pedido: retiradas (nunca apagadas).
   update public.contrato_visitas v set estado = 'retirada', motivo = 'Já não faz parte do plano do contrato'
-    where v.contrato_id = c.id and v.ano = p_ano and v.estado = 'prevista' and v.pedido_id is null
-      and not exists (select 1 from public.ct_plano(c.dados, p_ano) q where q.n = v.n);
+    where v.contrato_id = c.id and v.ano = p_ano and v.estado = 'prevista' and v.pedido_id is null and v.id <> all(v_usadas);
   get diagnostics v_ret = row_count;
-  return jsonb_build_object('criadas', v_cri, 'atualizadas', v_atu, 'retiradas', v_ret);
+  return jsonb_build_object('criadas', v_cri, 'atualizadas', v_atu, 'retiradas', v_ret) || case when v_inativo then '{"inativo": true}'::jsonb else '{}'::jsonb end;
 end $$;
 
 -- O mesmo para todos os contratos ativos.
@@ -246,12 +302,17 @@ begin
   end if;
   if v.estado <> 'prevista' then raise exception 'esta visita já não está prevista (%)', v.estado using errcode = 'P0001'; end if;
   select * into c from public.contratos where id = v.contrato_id;
+  if coalesce(c.dados ->> 'ativo', 'true') = 'false'
+     or (coalesce(c.dados ->> 'renovaAnual', 'false') <> 'true' and public.seg_data(c.dados ->> 'fim') < v.data_alvo) then
+    raise exception 'o contrato já não está ativo nesta data: «Gerar visitas do ano» acerta as visitas' using errcode = 'P0001';
+  end if;
   select x.dados into cl from public.clientes x where x.id = c.cliente_id;
   cl := coalesce(cl, '{}'::jsonb);
-  select x.ordem, x.de into v_ordem, v_de from public.ct_posicao(c.dados, v.ano, v.n) x;
+  select x.ordem, x.de into v_ordem, v_de from public.ct_posicao(c.dados, v.ano, v.data_alvo) x;
+  v_txt := case when v_ordem is null then 'visita fora do plano de ' || v.ano else 'visita ' || v_ordem || ' de ' || v_de || ' de ' || v.ano end;
   v_eq := case when jsonb_typeof(c.dados -> 'equipamentos') = 'array' then c.dados -> 'equipamentos' else '[]'::jsonb end;
   v_desc := concat_ws(E'\n',
-    'Manutenção do contrato: visita ' || v_ordem || ' de ' || v_de || ' de ' || v.ano || ', até ' || to_char(v.janela_fim, 'DD/MM/YYYY') || '.',
+    'Manutenção do contrato: ' || v_txt || ', até ' || to_char(v.janela_fim, 'DD/MM/YYYY') || '.',
     (select 'Equipamentos: ' || string_agg(concat_ws(' ', e ->> 'tipo', e ->> 'marca', e ->> 'modelo', case when coalesce(e ->> 'serie', '') <> '' then 'n.º ' || (e ->> 'serie') end,
                                                      case when coalesce(e ->> 'local', '') <> '' then '(' || (e ->> 'local') || ')' end), '; ') || '.'
        from jsonb_array_elements(v_eq) e having count(*) > 0),
@@ -259,7 +320,7 @@ begin
     case when coalesce(c.dados ->> 'nota', '') <> '' then 'Nota: ' || (c.dados ->> 'nota') end);
   v_tel := nullif(btrim(coalesce(cl ->> 'telefone', '')), '');
   v_email := nullif(btrim(coalesce(cl ->> 'email', '')), '');
-  v_txt := 'Pedido criado a partir do contrato: visita ' || v_ordem || ' de ' || v_de || ' de ' || v.ano;
+  v_txt := 'Pedido criado a partir do contrato: ' || v_txt;
 
   perform pg_advisory_xact_lock(hashtext('pedidos_numero'));
   select coalesce(max((regexp_match(id, '^PED(\d{4})_(\d{4})$'))[1]::int), 0) into v_max
@@ -311,7 +372,6 @@ end $$;
 
 -- ---------- Vista e cobertura do mês ----------
 
-drop view if exists public.v_contrato_visitas;
 -- O estado de cada visita, para a lista dos contratos e a agenda: retirada, saltada, feita (marcação feita, pedido por
 -- faturar, faturado ou resolvido, ou fechado «sem fatura (garantia ou contrato)»), marcada (marcação marcada ou
 -- confirmada, em qualquer dia) ou por_marcar. Um pedido perdido por outra razão volta a por_marcar.
@@ -332,27 +392,42 @@ from public.contrato_visitas v
 join public.contratos c on c.id = v.contrato_id
 left join public.clientes cl on cl.id = c.cliente_id
 left join public.pedidos p on p.id = v.pedido_id
-cross join lateral public.ct_posicao(c.dados, v.ano, v.n) pos
+cross join lateral public.ct_posicao(c.dados, v.ano, v.data_alvo) pos
 left join lateral (
   select x.id, x.inicio, x.estado, x.tecnicos from public.marcacoes x
   where v.pedido_id is not null and x.pedido_id = v.pedido_id and x.estado in ('marcada', 'confirmada', 'feita')
   order by (x.estado = 'feita') desc, x.inicio desc limit 1
 ) m on true;
 
--- O número da fase 3 para um mês dado (nunca lê o dia de hoje: serve os testes e o relatório semanal).
--- devidas: as visitas previstas com a data alvo nesse mês (as saltadas e retiradas não contam); atrasadas: as de meses
+-- O número da fase 3 para um mês dado (nunca lê o dia de hoje: serve os testes e o relatório semanal). Conta pelo plano
+-- dos contratos ativos (ct_plano), não só pelas visitas já geradas, para um ano novo antes de «Gerar» não parecer em dia:
+-- devidas: os meses do plano nesse mês, menos os da visita saltada; marcadas, feitas e por_marcar: o estado da visita
+-- desse mês; sem_gerar: devidas ainda sem visita gerada (contam em por_marcar); atrasadas: visitas previstas de meses
 -- anteriores que continuam por marcar.
-create or replace function public.contratos_cobertura(p_mes date)
-returns table (devidas int, marcadas int, feitas int, por_marcar int, atrasadas int)
-language sql stable security invoker set search_path = public as $$
-  with x as (select * from public.v_contrato_visitas where estado = 'prevista'),
-       i as (select date_trunc('month', p_mes)::date as de, (date_trunc('month', p_mes) + interval '1 month')::date as ate)
-  select count(*) filter (where x.data_alvo >= i.de and x.data_alvo < i.ate)::int,
-         count(*) filter (where x.data_alvo >= i.de and x.data_alvo < i.ate and x.estado_visita = 'marcada')::int,
-         count(*) filter (where x.data_alvo >= i.de and x.data_alvo < i.ate and x.estado_visita = 'feita')::int,
-         count(*) filter (where x.data_alvo >= i.de and x.data_alvo < i.ate and x.estado_visita = 'por_marcar')::int,
-         count(*) filter (where x.janela_fim < i.de and x.estado_visita = 'por_marcar')::int
-  from x cross join i;
+drop function if exists public.contratos_cobertura(date);
+create function public.contratos_cobertura(p_mes date)
+returns table (devidas int, marcadas int, feitas int, por_marcar int, atrasadas int, sem_gerar int)
+language sql stable security invoker rows 1 set search_path = public as $$
+  with i as (select date_trunc('month', p_mes)::date as de, (date_trunc('month', p_mes) + interval '1 month')::date as ate),
+  pl as (
+    select c.id as contrato_id
+      from public.contratos c cross join i
+      cross join lateral public.ct_plano(c.dados, extract(year from i.de)::int) q
+     where coalesce(c.dados ->> 'ativo', 'true') <> 'false' and q.data_alvo >= i.de and q.data_alvo < i.ate),
+  x as (
+    select v.estado, v.estado_visita
+      from pl cross join i
+      left join lateral (
+        select y.estado, y.estado_visita from public.v_contrato_visitas y
+         where y.contrato_id = pl.contrato_id and y.estado in ('prevista', 'saltada') and y.data_alvo >= i.de and y.data_alvo < i.ate
+         order by (y.estado = 'prevista') desc, y.n limit 1) v on true)
+  select count(*) filter (where x.estado is distinct from 'saltada')::int,
+         count(*) filter (where x.estado = 'prevista' and x.estado_visita = 'marcada')::int,
+         count(*) filter (where x.estado = 'prevista' and x.estado_visita = 'feita')::int,
+         count(*) filter (where x.estado is null or (x.estado = 'prevista' and x.estado_visita = 'por_marcar'))::int,
+         (select count(*) from public.v_contrato_visitas y, i where y.estado = 'prevista' and y.janela_fim < i.de and y.estado_visita = 'por_marcar')::int,
+         count(*) filter (where x.estado is null)::int
+  from x;
 $$;
 
 -- ---------- Permissões ----------
@@ -365,7 +440,7 @@ begin
   -- Interna (gatilho).
   execute 'revoke all on function public.ct_carimbo() from public, anon, authenticated';
   -- A página do escritório (cada uma confirma do_escritorio(), ou lê com RLS).
-  foreach f in array array['ct_datas(date, date, boolean, int, int[], int, int)', 'ct_plano(jsonb, int)', 'ct_posicao(jsonb, int, int)', 'contrato_gerar(text, int, date)',
+  foreach f in array array['ct_datas(date, date, boolean, int, int[], int, int)', 'ct_plano(jsonb, int)', 'ct_posicao(jsonb, int, date)', 'contrato_gerar(text, int, date)',
                            'contrato_gerar_todos(int, date)', 'contrato_visita_pedido(bigint)', 'contrato_visita_saltar(bigint, text)',
                            'contratos_cobertura(date)'] loop
     execute format('revoke all on function public.%s from public, anon', f);

@@ -56,6 +56,29 @@ async function parteBd() {
   const sem = await bd.json(`select data_alvo, janela_fim from public.ct_datas(date '2027-01-01', null, true, 1, '{3}', 3, 2027)`);
   ok(sem.length === 1 && sem[0].data_alvo >= '2027-03-15' && sem[0].janela_fim === '2027-03-21', 'ct_datas: a semana preferida (3.ª de março) dá uma data dentro dessa semana', sem);
   ok((await bd.json(`select * from public.ct_datas(date '2027-01-01', null, true, 5, null, null, 2027)`)).length === 0, 'ct_datas: 5 visitas por ano não é um ritmo aceite (1, 2, 3, 4, 6 ou 12)');
+  // Menos meses preferidos do que visitas: nenhuma visita se perde (cada mês preferido toma o lugar do mês do ritmo mais perto).
+  ok(await datas(`select data_alvo from public.ct_datas(date '2027-01-01', null, true, 2, '{7}', null, 2027) order by data_alvo`) === '2027-01-04 2027-07-01',
+    'ct_datas: 2 por ano com só julho preferido dá 2 visitas (janeiro e julho)', await bd.json(`select * from public.ct_datas(date '2027-01-01', null, true, 2, '{7}', null, 2027)`));
+  const q410 = await bd.json(`select data_alvo from public.ct_datas(date '2027-01-01', null, true, 4, '{4,10}', null, 2027) order by data_alvo`);
+  ok(q410.length === 4 && q410.some((x) => x.data_alvo.slice(5, 7) === '04') && q410.some((x) => x.data_alvo.slice(5, 7) === '10'),
+    'ct_datas: 4 por ano com abril e outubro preferidos dá 4 visitas, com abril e outubro', q410);
+  // Todos os ritmos, com vários padrões de meses preferidos e um início em cada mês do ano anterior: tantas datas como
+  // visitas, uma por mês, e a data alvo dentro da janela.
+  const perdas = await bd.json(`select v, s, m::text as meses, k.n, k.meses_distintos, k.fora
+    from unnest('{1,2,3,4,6,12}'::int[]) v cross join generate_series(1, 12) s
+    cross join (values ('{}'::int[]), ('{7}'), ('{4}'), ('{1}'), ('{12}'), ('{4,10}'), ('{6,7}'), ('{1,2,3}'), ('{5,11}'), ('{2,4,6,8,10}'), ('{1,2,3,4,5,6,7,8,9,10,11,12}')) p(m)
+    cross join lateral (select count(*) as n, count(distinct extract(month from x.data_alvo)) as meses_distintos,
+                               count(*) filter (where x.data_alvo > x.janela_fim or date_trunc('month', x.data_alvo) <> date_trunc('month', x.janela_fim)) as fora
+                          from public.ct_datas(make_date(2026, s, 15), null, true, v, m, null, 2027) x) k
+    where k.n <> v or k.meses_distintos <> v or k.fora > 0`);
+  ok(perdas.length === 0, 'ct_datas: em todos os ritmos e meses preferidos, tantas visitas como visitasAno, uma por mês', perdas.slice(0, 10));
+  // A data alvo nunca passa para fora da janela: começar num sábado 31 não dá duas visitas em agosto.
+  const sab = await bd.json(`select n, data_alvo, janela_fim from public.ct_datas(date '2027-07-31', null, true, 12, null, null, 2027) order by data_alvo`);
+  ok(sab.length === 5 && sab[0].data_alvo === '2027-08-02' && new Set(sab.map((x) => x.data_alvo.slice(0, 7))).size === 5 && sab.every((x) => x.data_alvo <= x.janela_fim),
+    'ct_datas: a começar num sábado 31/07/2027 (sem dia útil em julho), a primeira visita é a de agosto e há só uma por mês', sab);
+  ok((await bd.json(`select * from public.ct_datas(date '2028-12-30', null, true, 1, null, null, 2028)`)).length === 0
+    && (await datas(`select data_alvo from public.ct_datas(date '2028-12-30', null, true, 1, null, null, 2029)`)) === '2029-12-03',
+    'ct_datas: a começar no sábado 30/12/2028, 2028 não tem visita (nem passa para janeiro) e 2029 tem a de dezembro');
 
   // ---------- contratos e contrato_gerar ----------
   await bd.sql(FICHAS);
@@ -92,6 +115,12 @@ async function parteBd() {
   const l2 = await bd.json(`select n, data_alvo, estado, pedido_id from public.contrato_visitas where contrato_id = 'CTOMEGA' and ano = 2027 order by n`);
   ok(l2.length === 4 && l2.every((x) => x.estado === 'prevista'), 'de 2 para 4 por ano: ficam 4 visitas', { g2, l2 });
   ok(l2[1].pedido_id === ped1 && l2[1].data_alvo === '2027-07-01', 'de 2 para 4 por ano: a visita com pedido não muda', l2[1]);
+  ok(l2.map((x) => x.data_alvo.slice(5, 7)).sort().join(' ') === '01 04 07 10' && l2.filter((x) => x.data_alvo.slice(5, 7) === '07').length === 1,
+    'de 2 para 4 por ano: os meses são os do plano (janeiro, abril, julho, outubro), sem julho duas vezes', l2);
+  const cobJul = (await bd.json(`select * from public.contratos_cobertura(date '2027-07-01')`))[0];
+  ok(cobJul.devidas === 1, 'de 2 para 4 por ano: julho conta uma só visita devida', cobJul);
+  const cobAbr = (await bd.json(`select * from public.contratos_cobertura(date '2027-04-01')`))[0];
+  ok(cobAbr.devidas === 1, 'de 2 para 4 por ano: abril passa a ter a sua visita devida', cobAbr);
   await bd.sql(`update public.contratos set dados = jsonb_set(dados, '{visitasAno}', '1'), versao = versao + 1 where id = 'CTOMEGA'`);
   const totAntes = Number(await um(`select count(*) from public.contrato_visitas`));
   const g3 = JSON.parse((await como(...equipa('escritorio'), `select public.contrato_gerar('CTOMEGA', 2027, ${DESDE})`)).trim());
@@ -152,16 +181,57 @@ async function parteBd() {
   await como(...equipa('escritorio'), `select public.agenda_estado(${mOm}, 'feita')`);
   const cob = (await bd.json(`select * from public.contratos_cobertura(date '2027-05-01')`))[0];
   ok(cob && cob.devidas === 3 && cob.marcadas === 1 && cob.feitas === 1 && cob.por_marcar === 1, 'contratos_cobertura(maio 2027): 3 devidas, 1 marcada, 1 feita, 1 por marcar (2 de 3)', cob);
-  // Atrasadas: janeiro a abril de Psi, Chi e Ómega 2 (12) e a de janeiro do primeiro contrato do Ómega (1).
-  ok(cob && cob.atrasadas === 13, 'contratos_cobertura: as visitas por marcar dos meses anteriores contam como atrasadas', cob);
+  // Atrasadas: janeiro a abril de Psi, Chi e Ómega 2 (12) e as de janeiro e abril do primeiro contrato do Ómega (2).
+  ok(cob && cob.atrasadas === 14, 'contratos_cobertura: as visitas por marcar dos meses anteriores contam como atrasadas', cob);
   const cobE = (await como(...equipa('escritorio'), `select devidas from public.contratos_cobertura(date '2027-05-01')`)).trim();
   ok(cobE === '3', 'o escritório lê a cobertura', cobE);
+  // Um contrato ativo sem as visitas geradas (um ano novo, antes de «Gerar») conta as visitas devidas, por gerar.
+  await bd.sql(contrato('CTSIGMA', 'cliente ficticio chi', { inicio: '2027-01-01', renovaAnual: true, visitasAno: 12, tipo: 'manutencao', ativo: true }));
+  const cobS = (await bd.json(`select * from public.contratos_cobertura(date '2027-05-01')`))[0];
+  ok(cobS.devidas === 4 && cobS.por_marcar === 2 && cobS.sem_gerar === 1, 'contratos_cobertura: um contrato ainda sem visitas geradas conta como devida por marcar (sem_gerar)', cobS);
+  await como(...equipa('escritorio'), `select public.contrato_gerar('CTSIGMA', 2027, ${DESDE})`);
+  ok((await bd.json(`select * from public.contratos_cobertura(date '2027-05-01')`))[0].sem_gerar === 0, 'depois de «Gerar», sem_gerar volta a 0');
 
-  // Critério de aceitação: cada contrato ativo tem as visitas do ano iguais ao plano (ct_datas), desde a primeira janela.
-  const falta = await bd.json(`select c.id from public.contratos c where coalesce((c.dados ->> 'ativo')::boolean, true)
-    and (select array_agg(q.n order by q.n) from public.ct_plano(c.dados, 2027) q)
-        is distinct from (select array_agg(v.n order by v.n) from public.contrato_visitas v where v.contrato_id = c.id and v.ano = 2027 and v.estado = 'prevista')`);
+  // Uma visita com pedido e o contrato muda (visitas por ano, início): a visita com pedido fica com o mês dela, as outras
+  // acertam-se pelo mês, e nenhum mês do plano fica sem visita ou com duas.
+  await bd.sql(contrato('CTRHO', 'cliente ficticio psi', { inicio: '2027-01-01', renovaAnual: true, visitasAno: 4, tipo: 'manutencao', ativo: true }));
+  await como(...equipa('escritorio'), `select public.contrato_gerar('CTRHO', 2027, ${DESDE})`);
+  const vRhoJul = await um(`select id from public.contrato_visitas where contrato_id = 'CTRHO' and ano = 2027 and extract(month from data_alvo) = 7`);
+  const pRho = (await como(...equipa('escritorio'), `select public.contrato_visita_pedido(${vRhoJul})`)).trim();
+  await bd.sql(`update public.contratos set dados = jsonb_set(dados, '{visitasAno}', '2'), versao = versao + 1 where id = 'CTRHO'`);
+  await como(...equipa('escritorio'), `select public.contrato_gerar('CTRHO', 2027, ${DESDE})`);
+  const rho = async () => bd.json(`select id, data_alvo, pedido_id from public.contrato_visitas where contrato_id = 'CTRHO' and ano = 2027 and estado = 'prevista' order by data_alvo`);
+  let lr = await rho();
+  ok(lr.map((x) => x.data_alvo.slice(5, 7)).join(' ') === '01 07' && lr[1].pedido_id === pRho && String(lr[1].id) === vRhoJul,
+    'de 4 para 2 por ano com a de julho marcada: ficam janeiro e julho (a com pedido), uma por mês', lr);
+  await bd.sql(`update public.contratos set dados = dados || '{"inicio":"2026-12-01"}', versao = versao + 1 where id = 'CTRHO'`);
+  await como(...equipa('escritorio'), `select public.contrato_gerar('CTRHO', 2027, ${DESDE})`);
+  lr = await rho();
+  ok(lr.map((x) => x.data_alvo.slice(5, 7)).join(' ') === '06 07 12' && lr.find((x) => x.pedido_id === pRho).data_alvo === '2027-07-01',
+    'o início passa a dezembro: o plano é junho e dezembro, e a visita de julho com pedido fica (junho não se perde)', lr);
+  const fora = (await bd.json(`select ordem, de from public.v_contrato_visitas where id = ${vRhoJul}`))[0];
+  ok(fora.ordem === null && fora.de === 2, 'a visita com pedido fora do plano não se numera como uma do plano («fora do plano»)', fora);
+  // Um contrato que deixa de estar ativo: «Marcar» já não cria pedidos, e «Gerar» retira as visitas sem pedido.
+  await bd.sql(`update public.contratos set dados = dados || '{"ativo":false}', versao = versao + 1 where id = 'CTRHO'`);
+  const vRhoLivre = await um(`select id from public.contrato_visitas where contrato_id = 'CTRHO' and ano = 2027 and estado = 'prevista' and pedido_id is null order by data_alvo limit 1`);
+  ok(await recusado(equipa('escritorio'), `select public.contrato_visita_pedido(${vRhoLivre})`) === 'P0001', 'contrato inativo: «Marcar» numa visita sem pedido é recusado');
+  ok((await como(...equipa('escritorio'), `select public.contrato_visita_pedido(${vRhoJul})`)).trim() === pRho, 'contrato inativo: a visita que já tem pedido devolve-o');
+  await como(...equipa('escritorio'), `select public.contrato_gerar('CTRHO', 2027)`);
+  ok((await rho()).length === 1 && (await rho())[0].pedido_id === pRho, 'contrato inativo: «Gerar» retira as visitas sem pedido e deixa a que tem pedido', await rho());
+
+  // Critério de aceitação: cada contrato ativo tem, em cada mês do plano do ano (ct_plano), exatamente uma visita (prevista ou
+  // saltada), e nenhum contrato tem duas visitas previstas no mesmo mês.
+  const falta = await bd.json(`select c.id, q.data_alvo from public.contratos c cross join lateral public.ct_plano(c.dados, 2027) q
+    where coalesce((c.dados ->> 'ativo')::boolean, true)
+      and (select count(*) from public.contrato_visitas v where v.contrato_id = c.id and v.ano = 2027 and v.estado in ('prevista', 'saltada')
+             and date_trunc('month', v.data_alvo) = date_trunc('month', q.data_alvo)) <> 1`);
   ok(falta.length === 0, 'critério: nenhum contrato ativo sem as visitas do ano', falta);
+  const dobro = await bd.json(`select contrato_id, ano, date_trunc('month', data_alvo)::date as mes from public.contrato_visitas where estado = 'prevista' group by 1, 2, 3 having count(*) > 1`);
+  ok(dobro.length === 0, 'critério: nenhum contrato com duas visitas previstas no mesmo mês', dobro);
+
+  // A sequência A só se desliga para os pedidos criados por contrato_visita_pedido (com dados.contrato), não pela origem.
+  ok((await bd.json(`select public.seg_sequencia_de('{"estado":"novo","origem":"contrato"}'::jsonb) as s`))[0].s === 'A', 'um pedido normal com a origem «Contrato» escolhida à mão continua com a sequência A');
+  ok((await bd.json(`select public.seg_sequencia_de('{"estado":"visita_por_marcar","origem":"contrato","contrato":{"id":"CTX"}}'::jsonb) as s`))[0].s === null, 'um pedido de uma visita de contrato não tem a sequência A');
 
   // ---------- quem chega a quê ----------
   for (const t of ['contratos', 'contrato_visitas', 'v_contrato_visitas']) {
@@ -183,6 +253,13 @@ async function parteBd() {
   let erroPreco = null;
   try { await bd.sql(contrato('CTPRECO', 'cliente ficticio psi', { inicio: '2027-01-01', visitasAno: 1, tipo: 'manutencao', valor: 100 })); } catch (e) { erroPreco = e.code; }
   ok(erroPreco === '23514', 'um contrato com «valor» é recusado pela base de dados (sem preços)', erroPreco);
+  for (const [i, extra] of [{ Valor: 100 }, { precoMensal: 10 }, { equipamentos: [{ tipo: 'Split', valor: 300 }] }, { faturacao: { mensal: true } }, { 'preço': 5 }].entries()) {
+    let e2 = null;
+    try { await bd.sql(contrato('CTPRECO' + i, 'cliente ficticio psi', Object.assign({ inicio: '2027-01-01', visitasAno: 1, tipo: 'manutencao' }, extra))); } catch (e) { e2 = e.code; }
+    ok(e2 === '23514', `um contrato com ${JSON.stringify(extra)} também é recusado (qualquer chave de preço, valor ou faturação, a qualquer nível)`, e2);
+  }
+  ok(await recusado(['postgres', {}], contrato('CTNOTA', 'cliente ficticio psi', { inicio: '2027-01-01', visitasAno: 1, tipo: 'manutencao', ativo: false, nota: 'Sem valor combinado aqui' })) === null,
+    'a palavra «valor» numa nota (não numa chave) não é recusada');
   ok(await recusado(equipa('chefe'), `select public.contrato_visita_saltar(${await maio('CTCHI')}, '')`) === 'P0001', 'saltar uma visita pede o motivo');
 
   // ---------- correr outra vez ----------
@@ -284,6 +361,8 @@ async function partePagina() {
   await E.page.waitForSelector('#ctLista tr[data-ct]', { timeout: 8000 }).catch(() => {});
   txt = await E.page.$eval('#ctLista', (x) => x.innerText);
   ok(txt.includes(NOME) && /12/.test(txt) && /renova todos os anos/.test(txt), 'a lista mostra o contrato', txt.slice(0, 300));
+  const cabAntes = await E.page.$eval('#ctCob', (x) => x.textContent);
+  ok(/Este mês: 0 de 1 visitas marcadas ou feitas \(0 %\), 1 ainda por gerar/.test(cabAntes), 'antes de «Gerar», o cabeçalho já conta a visita deste mês, «ainda por gerar»', cabAntes);
 
   // ---------- Gerar visitas do ano, duas vezes ----------
   const contas = async () => um(`select (select count(*) from public.pedidos) || '|' || (select count(*) from public.eventos) || '|' || (select count(*) from public.seguimentos) || '|' || (select count(*) from public.v_por_marcar)`);
@@ -293,7 +372,7 @@ async function partePagina() {
   const esperadas = 13 - mesAtual;
   const n1 = Number(await um(`select count(*) from public.contrato_visitas where ano = ${anoAtual}`));
   ok(n1 === esperadas && /criad/.test(t1), `«Gerar visitas do ano» cria as ${esperadas} visitas do resto do ano`, { n1, t1 });
-  await E.page.waitForFunction(() => /Este mês: 0 de 1/.test((document.getElementById('ctCob') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {});
+  await E.page.waitForFunction(() => /^Este mês: 0 de 1 visitas marcadas ou feitas \(0 %\)$/.test((document.getElementById('ctCob') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {});
   await E.page.click('#ctLista tr[data-ct] .mais-b');
   await E.page.getByRole('menuitem', { name: 'Gerar visitas do ano', exact: true }).click();
   const t2 = await esperaToast(E.page, /Nada de novo/);
@@ -301,7 +380,7 @@ async function partePagina() {
   ok(Number(await um(`select count(*) from public.contrato_visitas`)) === esperadas, 'a segunda vez não duplica nenhuma visita');
   ok(await contas() === antes, 'gerar não mexe em pedidos, eventos, seguimentos nem v_por_marcar', { antes, depois: await contas() });
   const cab = await E.page.$eval('#ctCob', (x) => x.textContent);
-  ok(/Este mês: 0 de 1 visitas marcadas ou feitas \(0 %\)/.test(cab), 'o cabeçalho diz «0 de 1»', cab);
+  ok(/Este mês: 0 de 1 visitas marcadas ou feitas \(0 %\)/.test(cab) && !/por gerar/.test(cab), 'o cabeçalho diz «0 de 1»', cab);
   const cob0 = (await bd.json(`select * from public.contratos_cobertura(date '${inicio}')`))[0];
   ok(cob0.devidas === 1 && cob0.marcadas + cob0.feitas === 0, 'contratos_cobertura deste mês dá o mesmo que o cabeçalho', cob0);
   const grupo = await E.page.$$eval('#ctLista tr.ct-g, #ctLista tr[data-ct]', (xs) => xs.map((x) => (x.matches('.ct-g') ? 'g:' : 'c:') + x.textContent.trim()));
@@ -317,8 +396,11 @@ async function partePagina() {
   txt = await vista(E.page, 'agenda');
   const domingo = await E.page.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + (7 - d.getDay()) % 7); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
   const linhaCt = `Contrato · ${NOME} · visita 1 de ${esperadas}`;
-  if (vis.data_alvo <= domingo) ok(await E.page.$eval('#agPor', (x, l) => x.innerText.includes(l), linhaCt), 'Agenda › Por marcar mostra a visita do contrato nesta semana', vis);
-  else {
+  if (vis.data_alvo <= domingo) {
+    ok(await E.page.$eval('#agPor', (x, l) => x.innerText.includes(l), linhaCt), 'Agenda › Por marcar mostra a visita do contrato nesta semana', vis);
+    const nums = await E.page.evaluate(() => ({ badge: document.getElementById('agBadge').textContent, painel: document.getElementById('agPorCount').textContent }));
+    ok(nums.badge !== '' && nums.badge === nums.painel, 'o número no separador Agenda conta também a visita do contrato (igual ao do painel)', nums);
+  } else {
     ok(!(await E.page.$eval('#agPor', (x, l) => x.innerText.includes(l), linhaCt)), 'a visita ainda não está na semana desta agenda', vis);
     await E.page.click('#agNext'); await espera(200);
     ok(await E.page.$eval('#agPor', (x, l) => x.innerText.includes(l), linhaCt), 'Agenda › Por marcar mostra a visita do contrato na semana dela', vis);
@@ -378,6 +460,40 @@ async function partePagina() {
   await vista(E.page, 'contratos');
   await E.page.waitForSelector('#ctLista tr[data-ct]', { timeout: 8000 }).catch(() => {});
   ok(/feita/.test(await E.page.$eval('#ctLista', (x) => x.innerText)), 'marcada como feita na agenda, a visita fica «feita»');
+
+  // ---------- Editar um contrato acerta as visitas já geradas (sem «Gerar») ----------
+  // Um contrato de 1 visita por ano que começa no dia 1 do primeiro mês a mais de 75 dias (a visita fica além das sugestões).
+  const longe = await E.page.evaluate(() => { const d = new Date(); d.setDate(d.getDate() + 75); d.setDate(1); d.setMonth(d.getMonth() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`; });
+  const anoLonge = Number(longe.slice(0, 4));
+  await bd.sql(contrato('CTLONGE', 'cliente ficticio psi', { inicio: longe, renovaAnual: true, visitasAno: 1, tipo: 'manutencao', ativo: true }));
+  await como(...equipa('escritorio'), `select public.contrato_gerar('CTLONGE', ${anoLonge}, null)`);
+  await E.page.reload(); await E.page.waitForLoadState('networkidle');
+  await vista(E.page, 'contratos');
+  await E.page.waitForSelector('#ctLista tr[data-ct="CTLONGE"]', { timeout: 8000 }).catch(() => {});
+  await E.page.click('#ctLista tr[data-ct="CTLONGE"] .mais-b');
+  await E.page.getByRole('menuitem', { name: 'Editar', exact: true }).click();
+  await E.page.waitForSelector('#cf-sem', { state: 'visible' });
+  await E.page.selectOption('#cf-sem', '3');
+  await E.page.click('#cf-ok');
+  const alvoLonge = await ateQue(async () => { const r = (await bd.json(`select data_alvo from public.contrato_visitas where contrato_id = 'CTLONGE' and estado = 'prevista'`))[0]; return r && r.data_alvo >= longe.slice(0, 8) + '15' ? r.data_alvo : null; }, 8000);
+  const planoLonge = (await bd.json(`select data_alvo from public.contratos c cross join lateral public.ct_plano(c.dados, ${anoLonge}) q where c.id = 'CTLONGE'`))[0];
+  ok(alvoLonge && planoLonge && alvoLonge === planoLonge.data_alvo, 'guardar o contrato (3.ª semana) acerta logo a data da visita gerada, sem «Gerar»', { alvoLonge, planoLonge });
+
+  // ---------- «Marcar» uma visita além das sugestões avisa que o pedido nasce já ----------
+  await E.page.waitForSelector('#ctLista tr[data-ct="CTLONGE"]', { timeout: 8000 }).catch(() => {});
+  await E.page.click('#ctLista tr[data-ct="CTLONGE"] .ct-cli');
+  await E.page.waitForSelector('#ctLista tr[data-ct="CTLONGE"] + tr.ct-aberto .ct-v button:has-text("Marcar")', { timeout: 5000 }).catch(() => {});
+  let aviso = '';
+  E.page.once('dialog', (d) => { aviso = d.message(); d.dismiss().catch(() => {}); });
+  const pedAntesL = Number(await um(`select count(*) from public.pedidos`));
+  await E.page.click('#ctLista tr[data-ct="CTLONGE"] + tr.ct-aberto .ct-v button:has-text("Marcar")');
+  await espera(500);
+  ok(/cria já o pedido/.test(aviso) && Number(await um(`select count(*) from public.pedidos`)) === pedAntesL,
+    '«Marcar» numa visita a mais de 60 dias pergunta antes, e sem confirmar não cria o pedido', { aviso });
+  E.page.once('dialog', (d) => { d.accept().catch(() => {}); });
+  await E.page.click('#ctLista tr[data-ct="CTLONGE"] + tr.ct-aberto .ct-v button:has-text("Marcar")');
+  ok(!!(await ateQue(async () => (await bd.json(`select pedido_id from public.contrato_visitas where contrato_id = 'CTLONGE' and pedido_id is not null`))[0], 8000)),
+    'confirmado, «Marcar» cria o pedido dessa visita');
 
   // ---------- O técnico ----------
   const T = await entrar(CONTAS.tecnico);

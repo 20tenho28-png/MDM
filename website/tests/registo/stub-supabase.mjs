@@ -381,7 +381,11 @@ export function criaStub({ sql = sqlBd } = {}) {
   }
 
   stub.liga = async (context) => {
-    await context.route((u) => u.hostname === SUPABASE_HOST, trata);
+    // Um pedido que o browser já largou enquanto o stub lia a base de dados (o aparelho ficou sem rede, a página fechou)
+    // não se pode responder: o Playwright diz «Route is already handled!». A página já o viu falhar; não é um erro do stub.
+    await context.route((u) => u.hostname === SUPABASE_HOST, (route) => trata(route).catch((e) => {
+      if (!/Route is already handled|Target page, context or browser has been closed/.test(String(e && e.message))) throw e;
+    }));
     await context.routeWebSocket((u) => u.hostname === SUPABASE_HOST, socket);
   };
   stub.limpa = () => { stub.registo.length = 0; };
