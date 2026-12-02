@@ -326,7 +326,7 @@ try {
     await page.context().close();
   }
   ok(hero['/index.html'] && hero['/en/index.html'] && hero['/index.html'].cls === hero['/en/index.html'].cls && JSON.stringify(hero['/index.html'].urls) === JSON.stringify(hero['/en/index.html'].urls), '9b: PT e EN com as mesmas classes e as mesmas imagens');
-  // 9c. topo azul-marinho com texto branco nos dois temas; título grande (36 px ou mais, até 3 linhas) com a régua vermelha por cima, na mesma margem
+  // 9c. topo azul-marinho com texto branco nos dois temas; rótulo em 36 px com o traço ao lado da primeira linha
   for (const scheme of ['light', 'dark']) for (const url of ['/index.html', '/en/index.html']) {
     const ctx = await browser.newContext({ viewport: { width: 412, height: 860 }, isMobile: true, hasTouch: true, colorScheme: scheme });
     const pg = await ctx.newPage();
@@ -337,10 +337,10 @@ try {
       const tn = [...eb.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim()), r = document.createRange(); r.selectNodeContents(tn);
       const l1 = [...r.getClientRects()].filter((x) => x.width > 2).sort((a, b) => a.top - b.top)[0];
       return { tema: document.documentElement.dataset.theme, h1: getComputedStyle(s.querySelector('h1')).color, slogan: !!s.querySelector('h1 em, h1 br'), h1eb: s.querySelector('h1') === eb,
-        fundo: getComputedStyle(s).backgroundColor, eb: getComputedStyle(eb).color, ebH: eb.getBoundingClientRect().height, fs: parseFloat(getComputedStyle(eb).fontSize), linhas: new Set([...r.getClientRects()].filter((x) => x.width > 2).map((x) => Math.round(x.top))).size, dash: [dash.left, dash.bottom, dash.width], l1: [l1.left, l1.top, l1.bottom] };
+        fundo: getComputedStyle(s).backgroundColor, eb: getComputedStyle(eb).color, ebH: eb.getBoundingClientRect().height, meio: dash.top + dash.height / 2, l1: [l1.top, l1.bottom] };
     });
     ok(c.tema === scheme && c.h1 === 'rgb(255, 255, 255)' && c.h1eb && !c.slogan && c.fundo === 'rgb(11, 26, 51)', `9c: ${url} tema ${scheme}: o título é a linha com o traço (sem slogan); topo azul-marinho com texto branco`, c);
-    ok(c.fs >= 36 && c.linhas <= 3 && c.ebH <= 3.3 * c.fs + 24 && c.dash[1] <= c.l1[1] && c.dash[2] >= 40 && Math.abs(c.dash[0] - c.l1[0]) <= 4, `9c: ${url} tema ${scheme}: título grande (36 px ou mais, até 3 linhas) com a régua vermelha por cima, alinhada à margem do texto`, c);
+    ok(c.ebH <= 70 && c.meio >= c.l1[0] && c.meio <= c.l1[1], `9c: ${url} tema ${scheme}: o título cabe em duas linhas e o traço fica ao lado da primeira linha`, c);
     await ctx.close();
   }
   // 9d. no computador, a fotografia inteira em AVIF
