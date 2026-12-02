@@ -26,7 +26,9 @@
      escolhido chefe vê os números do dono em Hoje sem «Faturado no mês» nem «Por pagar +60 dias»;
    - «Mudar ação» (pedido e tablet) do técnico mostra «Com o escritório» e, mudando só a data, não grava esse texto por cima da
      ação do motor; num pedido faturado não tem os botões dos seguimentos (cobrança ativa ou fechada); num pedido resolvido
-     não lê «Pago» nem a data do fecho (cartão, histórico, lista) e não o reabre; o ✕ da lista só fica ativo com «Perdido».
+     não lê «Pago» nem a data do fecho (cartão, histórico, lista) e não o reabre; o ✕ da lista só fica ativo com «Perdido»;
+     numa pausa à espera do fornecedor vinda de «Por faturar» continua a ter «Perguntei ao fornecedor»; no mesmo aparelho,
+     sem recarregar, o escritório que entra depois do técnico tem outra vez todas as situações do filtro de Contactos.
    Uso: node website/tests/registo-papeis.mjs (ou website/tests/registo/correr.sh). */
 import { readFileSync } from 'node:fs';
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, stub, bd, CONTAS, ANO, PED } from './registo/comum.mjs';
@@ -469,6 +471,59 @@ try {
       ok(ab, `10: o ✕ continua ativo num pedido novo (${nome})`, ab);
       await P.selectOption('#fEstado', 'abertos').catch(() => {});
     }
+  }
+  // 10.4 Pedido em pausa à espera do fornecedor, vindo de «Por faturar» (o técnico chega lá com «Falta peça ou cotação»):
+  // «Perguntei ao fornecedor» não é faturação e fica ao técnico; «Perdido» continua a não lhe aparecer.
+  {
+    await bd.sql(`update pedidos set dados = dados || '{"estado":"espera_fornecedor","esperaDe":"por_faturar","esperaMotivo":"peca"}'::jsonb where id = '${ped4}'`);
+    await recarrega(E5.page, CONTAS.escritorio); await recarrega(T5.page, CONTAS.tecnico);
+    for (const [P, tec] of [[E5.page, false], [T5.page, true]]) {
+      await abrePedido(P, ped4);
+      await P.click('#sheetWrap .passo-bar .mais-b'); await espera(150);
+      const its = await menuItens(P);
+      ok(its.includes('Perguntei ao fornecedor') && (tec ? !its.includes('Perdido') : its.includes('Perdido')),
+        `10: «Perguntei ao fornecedor» no pedido à espera do fornecedor vindo de «Por faturar» (${tec ? 'técnico' : 'escritório'})`, its);
+      await P.keyboard.press('Escape'); await fechaPedido(P);
+    }
+  }
+  // 10.5 O mesmo aparelho, sem recarregar a página: o escritório entra, sai, entra o técnico (Contactos), sai, e o
+  // escritório volta a ter todas as situações do filtro de Contactos (e o técnico continua sem as de faturação).
+  {
+    const ctx = await aparelho({ antes: () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) {} } });
+    const page = await abre(ctx);
+    page.on('dialog', (d) => d.accept());
+    const opcoes = () => page.$$eval('#cliEstado option', (xs) => xs.map((x) => x.textContent.trim()));
+    const vaiContactos = async (tec) => {
+      await page.click('#rail-clientes'); await espera(200);
+      if (!tec) await page.click('#sub-contactos');
+      await espera(500);
+    };
+    const entraAqui = async (conta) => {
+      await page.waitForSelector('#l-email', { state: 'visible' });
+      await entra(page, conta);
+      await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
+      await page.waitForLoadState('networkidle');
+    };
+    const sai = async () => { await page.click('#btnSair'); await espera(1000); };
+    await entraAqui(CONTAS.escritorio);
+    await vaiContactos(false);
+    const antes = await opcoes();
+    ok(antes.some((x) => /fatura/i.test(x)), '10: o escritório tem as situações de faturação no filtro de Contactos', antes);
+    await sai();
+    await entraAqui(CONTAS.tecnico);
+    await vaiContactos(true);
+    const doTec = await opcoes();
+    ok(doTec.length > 1 && !doTec.some((x) => /fatura|esfriar/i.test(x)), '10: o técnico, no mesmo aparelho, não tem as situações de faturação', doTec);
+    await sai();
+    await entraAqui(CONTAS.escritorio);
+    await vaiContactos(false);
+    const depois = await opcoes();
+    ok(JSON.stringify(antes) === JSON.stringify(depois), '10: o escritório tem as mesmas situações depois de o técnico usar o aparelho', { antes, depois });
+    await page.selectOption('#cliEstado', 'cobrar'); await espera(300);
+    const sel = await page.$eval('#cliEstado', (x) => x.value);
+    ok(sel === 'cobrar', '10: o escritório filtra por «Fatura por cobrar» depois de o técnico usar o aparelho', sel);
+    ok(ctx.erros.length === 0, '10: sem erros de JavaScript ao trocar de conta no aparelho', ctx.erros);
+    await ctx.close();
   }
 
   ok(E5.ctx.erros.length === 0 && T5.ctx.erros.length === 0, '5: sem erros de JavaScript', E5.ctx.erros.concat(T5.ctx.erros));

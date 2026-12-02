@@ -4194,7 +4194,7 @@ if (!Element.prototype.replaceChildren) {
 
   /* ---------- Clientes: não perder nenhum ---------- */
   // Junta os clientes da faturação (SAF-T) e do registo, calcula o ritmo de cada um e quem precisa de contacto.
-  let cfgClientes = {}, fichas = {}, fichaTabela = true, fichaKey = null, fichaBase = null, cliEstado = '', cliQ = '', cliMotivo = '', cliUltima = null;
+  let cfgClientes = {}, fichas = {}, fichaTabela = true, fichaKey = null, fichaBase = null, cliEstado = '', cliEstOpcoes = null, cliQ = '', cliMotivo = '', cliUltima = null;
   const TIPO_CLI = [['particular','Particular'], ['empresa','Empresa'], ['condominio','Condomínio']];
   const PRIO_CLI = [['alta','Alta','var(--bad)'], ['media','Média','var(--warn)'], ['baixa','Baixa','var(--good)']];
   const TOM_MOTIVO = {manutencao:'var(--info)', cobrar:'var(--bad)', frio:'var(--warn)', orcamento:'var(--copper)', ativo:'var(--good)', perdido:'var(--muted)', ignorado:'var(--muted)'};
@@ -4475,7 +4475,13 @@ if (!Element.prototype.replaceChildren) {
   function renderContactos() {
     if (tab !== 'contactos') return;
     // Sem faturação, o técnico não tem as situações que dela dependem (cobrar, a esfriar, sem faturação há mais de um ano).
-    if (souTecnico()) Array.from(F('cliEstado').options).filter(o => ['cobrar', 'frio', 'perdido'].indexOf(o.value) >= 0).forEach(o => o.remove());
+    // A lista refaz-se a cada desenho a partir da original: no mesmo aparelho pode entrar outra conta sem recarregar a página.
+    const selEst = F('cliEstado'), deFat = ['cobrar', 'frio', 'perdido'];
+    if (!cliEstOpcoes) cliEstOpcoes = Array.from(selEst.options).map(o => [o.value, o.textContent]);
+    const opsEst = cliEstOpcoes.filter(o => !souTecnico() || deFat.indexOf(o[0]) < 0);
+    if (selEst.options.length !== opsEst.length) selEst.replaceChildren(...opsEst.map(o => h('option',{value:o[0]}, o[1])));
+    if (souTecnico() && deFat.indexOf(cliEstado) >= 0) cliEstado = '';
+    selEst.value = cliEstado;
     if (status !== 'ok') { F('cliListaCount').textContent = ''; F('btnCliCSV').hidden = true; tbRender(TB_CLI, []); F('cliLista').replaceChildren(stateMsg()); return; }
     if (!cliUltima) { renderClientes(); return; }
     const xs = cliFiltrados(), ref = cliUltima.ref, largo = window.innerWidth >= 768;
@@ -5328,9 +5334,12 @@ if (!Element.prototype.replaceChildren) {
     const T = [];
     // Com técnicos na agenda, a visita marca-se no bloco «Agenda» (sugestões, à mão ou pelo cliente), não com uma data escrita.
     const pelaAgenda = agPronto(), marcada = pelaAgenda && agMarc.some(m => m.pedido_id === r.id && m.tipo !== 'instalacao' && m.estado !== 'feita' && new Date(m.fim) > new Date());
-    // O técnico não regista faturas nem pagamentos (nem lembra a cobrança, nem dá o pedido faturado por perdido).
+    // O técnico não regista faturas nem pagamentos (nem lembra a cobrança, nem dá o pedido faturado por perdido). Os outros
+    // seguimentos (perguntar ao fornecedor, numa pausa vinda de «Por faturar») ficam-lhe: não são faturação. Com o cliente,
+    // à espera do pagamento (faturado, ou em pausa com o cliente vinda de «Faturado»), o seguimento é lembrar o pagamento.
     const semFat = souTecnico() && [r.estado, r.estado === 'espera_cliente' || r.estado === 'espera_fornecedor' ? r.esperaDe : null].some(e => e === 'por_faturar' || e === 'faturado');
-    const add = (id, label, para, o) => { if (o && o.pedeVisita && pelaAgenda && (!o.remarcar || marcada)) return; if (semFat && (o && (o.fatura || o.pago || o.seguimento) || id === 'perd')) return; if (fechoPago(r) && o && o.reabrir) return; T.push({id, label, para, ...(o || {})}); };
+    const segCobr = r.estado === 'faturado' || (r.estado === 'espera_cliente' && r.esperaDe === 'faturado');
+    const add = (id, label, para, o) => { if (o && o.pedeVisita && pelaAgenda && (!o.remarcar || marcada)) return; if (semFat && (o && (o.fatura || o.pago || (o.seguimento && segCobr)) || id === 'perd')) return; if (fechoPago(r) && o && o.reabrir) return; T.push({id, label, para, ...(o || {})}); };
     const origem = ESTADOS[r.esperaDe] ? ESTADOS[r.esperaDe].l : null;
     switch (r.estado) {
       case 'novo':
