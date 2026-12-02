@@ -14,7 +14,11 @@ No fim confere o que publicou e sai com 1 se alguma coisa estiver mal:
   servidor do alojamento antigo, que no Netlify não existe);
 - nenhum endereço do alojamento antigo (chatgpt.site);
 - as ligações internas (href e src começados por /, e cada endereço dos srcset) apontam para ficheiros que existem;
-- cada pacote de CSS e de JS em /assets/b/ tem no nome o resumo (sha1) do próprio conteúdo.
+- cada pacote de CSS e de JS em /assets/b/ tem no nome o resumo (sha1) do próprio conteúdo;
+- o registo publicado tem a versão carimbada (a meta «versao-registo» do registo/index.html igual ao registo/versao.txt).
+
+A versão do registo é um resumo (sha256, 12 algarismos) dos ficheiros do registo publicados: a app aberta num aparelho
+compara a sua com o versao.txt e avisa quando há uma nova (registo/index.html, «Versão nova do registo»).
 
 CSS e JS do site/ (a página fica igual; os ficheiros em site/ não mudam):
 - as folhas de estilo seguidas de cada página (<link rel="stylesheet" href="/assets/....css">) passam a um só ficheiro,
@@ -50,15 +54,27 @@ FORA = ("/api/", "/gestao", "/en/gestao")   # do servidor antigo; o site trata o
 # e o build.py --check a seguir ao publica.py, na mesma pasta, também a reconhece
 MARCA_SAIDA = ".gerado-por-build"
 FONTES = (SITE, ROOT / "equipa", ROOT / "registo", ROOT / "marcar", ROOT / "assets", ROOT / "data")
+# o lugar da versão no registo/index.html do repositório (vazio), e o mesmo com a versão
+VERSAO_VAZIA = '<meta name="versao-registo" content="">'
+VERSAO_RE = re.compile(r'<meta name="versao-registo" content="([^"]*)">')
 
 
 def saida_antiga(p):
-    """public/ publicado antes de haver MARCA_SAIDA (num clone antigo): só com nomes que o publica.py escreve, e com a página inicial."""
+    """public/ gerado antes de haver MARCA_SAIDA (num clone antigo), pelo publica.py ou pelo build.py: só com nomes que o
+    programa escreve, e com a página inicial. O mesmo que o saida_antiga do build.py."""
     if p != ROOT / "public":
         return False
-    nomes = {x.name for x in SITE.iterdir()} | {"equipa", "registo", "marcar", "assets", "_headers", "robots.txt"}
     tem = {x.name for x in p.iterdir()}
-    return tem <= nomes and {"index.html", "assets"} <= tem
+    nomes = {x.name for x in SITE.iterdir()} | {"equipa", "registo", "marcar", "assets", "_headers", "robots.txt"}
+    if tem <= nomes and {"index.html", "assets"} <= tem:
+        return True
+    # o do build.py (site antigo, em src/pages)
+    paginas = ROOT / "src" / "pages"
+    if not paginas.is_dir():
+        return False
+    nomes = {x.name for x in paginas.iterdir()} | {"assets", "equipa", "registo", "obras", "formularios.html", "sitemap.xml",
+                                                   "robots.txt", "_headers"}
+    return tem <= nomes and {"index.html", "sitemap.xml", "assets"} <= tem
 
 
 def limpa_saida():
@@ -84,6 +100,22 @@ def limpa_saida():
     if porque:
         raise SystemExit(f"publica.py: não apago {p}: {porque}. MDM_OUT tem de ser uma pasta nova, vazia ou já gerada pelo "
                          "publica.py ou pelo build.py. Escolha outra pasta, ou apague esta à mão se tiver a certeza.")
+
+
+def carimba_registo():
+    """Escreve a versão do registo publicado (o resumo dos seus ficheiros, antes do carimbo) na meta «versao-registo» do
+    registo/index.html e em registo/versao.txt. Sem o lugar da versão na página, não carimba (o confere() avisa)."""
+    reg = OUT / "registo"
+    resumo = hashlib.sha256()
+    for f in sorted(x for x in reg.rglob("*") if x.is_file()):
+        resumo.update(f.relative_to(reg).as_posix().encode("utf-8") + b"\0" + f.read_bytes() + b"\0")
+    versao = resumo.hexdigest()[:12]
+    pagina = reg / "index.html"
+    texto = pagina.read_text(encoding="utf-8")
+    if texto.count(VERSAO_VAZIA) != 1:
+        return
+    pagina.write_text(texto.replace(VERSAO_VAZIA, VERSAO_VAZIA.replace('""', f'"{versao}"')), encoding="utf-8")
+    (reg / "versao.txt").write_text(versao + "\n", encoding="utf-8")
 
 
 PACOTES = "assets/b"   # CSS e JS com o resumo do conteúdo no nome (cache de um ano, netlify.toml)
@@ -233,6 +265,7 @@ def publica():
     shutil.copytree(ROOT / "equipa", OUT / "equipa")
     # registo de pedidos da equipa (registo/, uso interno): só a app; o LEIA-ME e o SQL do Supabase ficam no repositório
     shutil.copytree(ROOT / "registo", OUT / "registo", ignore=lambda pasta, nomes: [n for n in nomes if n in NAO_PUBLICAR or n == "supabase"])
+    carimba_registo()
     # página pública para o cliente escolher o dia da visita (marcar/?t=<código>, registo/supabase/agenda.sql)
     shutil.copytree(ROOT / "marcar", OUT / "marcar")
     # a página da equipa usa ../assets/fonts e ../assets/img/logo-mdm.svg: junta as letras que o visual novo não tem
@@ -257,6 +290,12 @@ def confere():
     for f in OUT.rglob("*"):
         if f.suffix in {".sql", ".ts"} or f.name == "supabase":
             problemas.append(f"{f.relative_to(OUT).as_posix()}: ficheiro do servidor no site publicado")
+    pagina, ficheiro = OUT / "registo/index.html", OUT / "registo/versao.txt"
+    m = VERSAO_RE.findall(pagina.read_text(encoding="utf-8")) if pagina.exists() else []
+    versao = ficheiro.read_text(encoding="utf-8").strip() if ficheiro.exists() else ""
+    if len(m) != 1 or not re.fullmatch(r"[0-9a-f]{12}", m[0]) or m[0] != versao:
+        problemas.append("registo/index.html: sem a versão carimbada (uma só meta «versao-registo», igual ao registo/versao.txt);"
+                         " o aviso de versão nova não funcionaria")
     form = (OUT / "formularios.html").read_text(encoding="utf-8") if (OUT / "formularios.html").exists() else ""
     for nome in FORMULARIOS:
         m = re.search(rf'<form name="{nome}"[^>]*data-netlify="true"[^>]*>(.*?)</form>', form, re.S)

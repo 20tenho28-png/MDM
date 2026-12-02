@@ -8,8 +8,12 @@
    2b. Um website/public deixado por um publica.py antigo (sem a marca) também passa o build.py --check, como já passa o
       publica.py: um clone velho não fica preso até apagar a pasta à mão. Prova-se no próprio saida_antiga do build.py,
       numa pasta que faz de website/ (sem tocar no website/public verdadeiro).
+   2c. E o contrário: um website/public deixado por um build.py antigo (sem a marca) não prende o publica.py.
    3. Nenhum teste do site fixa o caminho de um Chromium (chromium-NNNN): cada um deixa o Playwright achar o seu, ou usa
       o caminho de CHROMIUM se estiver definido.
+   4. O publica.py carimba a versão do registo (o aviso de versão nova, registo-atualizacao.mjs): a meta «versao-registo»
+      do registo/index.html publicado e o registo/versao.txt têm a mesma versão (12 algarismos hexadecimais), que só
+      depende do conteúdo (publicar outra vez dá a mesma); o registo/index.html do repositório fica sem versão.
    Uso: node website/tests/registo-publicacao.mjs (ou website/tests/registo/correr.sh). */
 import { ok, fim, rebentou, nomeia, W } from './registo/comum.mjs';
 import { spawnSync } from 'node:child_process';
@@ -21,6 +25,7 @@ import path from 'node:path';
 const MARCA = '.gerado-por-build';
 const ESTE = fileURLToPath(import.meta.url);
 const temp = [];
+const t0 = Date.now();
 const pasta = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mdm-publicacao-')); temp.push(d); return d; };
 const arruma = () => { for (const d of temp) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* já apagada */ } } };
 const corre = (script, out, ...args) => {
@@ -81,13 +86,37 @@ try {
   const ve2b = (extra) => {
     if (extra) fs.writeFileSync(path.join(velho, extra), 'x');
     const py = 'import sys, json; sys.path.insert(0, sys.argv[1]); import build; from pathlib import Path; build.ROOT = Path(sys.argv[2]); print(json.dumps(build.saida_antiga(Path(sys.argv[2]) / "public")))';
-    const r = spawnSync('python3', ['-c', py, path.join(W), falso], { encoding: 'utf8' });
+    const r = spawnSync('python3', ['-B', '-c', py, path.join(W), falso], { encoding: 'utf8' });
     return { rc: r.status, saida: (r.stdout || '').trim(), erro: (r.stderr || '').slice(-300) };
   };
   let q = ve2b();
   ok(q.rc === 0 && q.saida === 'true', '2b: o build.py reconhece o public/ de um publica.py antigo (só nomes que o publica.py escreve)', q);
   q = ve2b('meu-ficheiro.txt');
   ok(q.rc === 0 && q.saida === 'false', '2b: com um ficheiro que não é do publica.py, já não', q);
+
+  // 2c. O public/ de um build.py antigo, sem a marca, visto pelo publica.py.
+  const falso2 = pasta();
+  fs.mkdirSync(path.join(falso2, 'site'));
+  fs.mkdirSync(path.join(falso2, 'src', 'pages'), { recursive: true });
+  fs.writeFileSync(path.join(falso2, 'site', 'index.html'), '<html></html>');
+  for (const f of ['index.html', 'servicos.html']) fs.writeFileSync(path.join(falso2, 'src', 'pages', f), '<html></html>');
+  const velho2 = path.join(falso2, 'public');
+  fs.mkdirSync(path.join(velho2, 'assets'), { recursive: true });
+  fs.mkdirSync(path.join(velho2, 'obras'));
+  for (const f of ['index.html', 'servicos.html', 'sitemap.xml', 'formularios.html']) fs.writeFileSync(path.join(velho2, f), 'x');
+  const ve2c = (extra) => {
+    if (extra) fs.writeFileSync(path.join(velho2, extra), 'x');
+    const py = 'import sys, json; sys.path.insert(0, sys.argv[1]); import publica; from pathlib import Path; publica.ROOT = Path(sys.argv[2]); publica.SITE = publica.ROOT / "site"; print(json.dumps(publica.saida_antiga(Path(sys.argv[2]) / "public")))';
+    const r = spawnSync('python3', ['-B', '-c', py, path.join(W), falso2], { encoding: 'utf8' });
+    return { rc: r.status, saida: (r.stdout || '').trim(), erro: (r.stderr || '').slice(-300) };
+  };
+  q = ve2c();
+  ok(q.rc === 0 && q.saida === 'true', '2c: o publica.py reconhece o public/ de um build.py antigo (só nomes que o build.py escreve)', q);
+  q = ve2c('meu-ficheiro.txt');
+  ok(q.rc === 0 && q.saida === 'false', '2c: com um ficheiro que não é do build.py, já não', q);
+  const cache = path.join(W, '__pycache__');
+  ok(!fs.existsSync(cache) || fs.readdirSync(cache).every((f) => fs.statSync(path.join(cache, f)).mtimeMs < t0),
+    '2b e 2c: não deixam __pycache__ no website/ verdadeiro');
 
   // 3. Os testes do site não fixam o caminho de um Chromium.
   const fixos = [];
@@ -103,6 +132,18 @@ try {
   };
   ve(path.join(W, 'tests'));
   ok(fixos.length === 0, '3: nenhum teste do site fixa o caminho de um Chromium (chromium-NNNN, chrome-linux)', fixos);
+
+  // 4. A versão do registo carimbada.
+  const meta = (f) => ((fs.readFileSync(f, 'utf8').match(/<meta name="versao-registo" content="([^"]*)">/) || [])[1]);
+  const pub = path.join(pasta(), 'site');
+  r = corre('publica.py', pub);
+  ok(r.rc === 0, '4: publica.py numa pasta nova', [r.rc, r.texto.slice(-300)]);
+  const v1 = meta(path.join(pub, 'registo', 'index.html'));
+  const t1 = fs.existsSync(path.join(pub, 'registo', 'versao.txt')) ? fs.readFileSync(path.join(pub, 'registo', 'versao.txt'), 'utf8').trim() : null;
+  ok(/^[0-9a-f]{12}$/.test(v1 || '') && v1 === t1, '4: a página publicada e o registo/versao.txt têm a mesma versão', { v1, t1 });
+  ok(meta(path.join(W, 'registo', 'index.html')) === '', '4: o registo/index.html do repositório fica sem versão (a meta vazia)');
+  r = corre('publica.py', pub);
+  ok(r.rc === 0 && meta(path.join(pub, 'registo', 'index.html')) === v1, '4: publicar outra vez, sem mudar nada, dá a mesma versão', [r.rc, v1]);
   arruma();
   await fim();
 } catch (e) { arruma(); await rebentou(e); }

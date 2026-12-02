@@ -8,6 +8,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Registo MDM">
+<!-- A versão desta página: o publica.py escreve-a aqui e em versao.txt (o aviso de versão nova compara as duas). -->
+<meta name="versao-registo" content="">
 <link rel="apple-touch-icon" href="icone-180.png">
 <script>
 // Disposição: telefone, tablet estreito (ao alto), tablet largo (deitado) ou escritório (rato). Pelo ecrã e pelo tipo de
@@ -10673,31 +10675,34 @@ if (!Element.prototype.replaceChildren) {
 
   /* ---------- Versão nova do registo ----------
   // O service worker só troca a página numa abertura nova: um aparelho que deixa a app aberta (o iPad em memória) corre o
-  // index.html velho durante dias, a ler e a gravar na base de dados já mudada. Por isso, ao voltar ao primeiro plano e de
-  // 10 em 10 minutos com rede, vai-se buscar o index.html (sem cache) e compara-se com o que arrancou. Se mudou, uma
-  // faixa pequena oferece «Recarregar»: a página nunca recarrega sozinha (podia haver um formulário a meio). Sem rede não
-  // se pede nada, e um erro fica sem aviso. A versão que corre é a do primeiro pedido bom, logo no arranque. */
-  let versaoCorre = '', versaoAVer = false;
-  const versaoDe = t => { let x = 5381; for (let i = 0; i < t.length; i++) x = ((x * 33) ^ t.charCodeAt(i)) | 0; return t.length + ':' + x; };
+  // index.html velho durante dias, a ler e a gravar na base de dados já mudada. Por isso, no arranque, ao voltar ao
+  // primeiro plano, quando a rede volta e de 10 em 10 minutos com rede, vai-se buscar o versao.txt (sem cache) e
+  // compara-se com a versão carimbada nesta página (a meta «versao-registo», as duas escritas pelo publica.py). A versão
+  // é a da página que está a correr, mesmo que tenha saído da cópia do service worker (sem rede ou com a rede fraca).
+  // Se mudou, uma faixa pequena oferece «Recarregar»: a página nunca recarrega sozinha (podia haver um formulário a meio).
+  // Sem rede não se pede nada, e um erro fica sem aviso. Sem carimbo (a página tal como está no repositório), não se vê. */
+  const versaoCorre = ((document.querySelector('meta[name="versao-registo"]') || {}).content || '').trim();
+  let versaoAVer = false;
   async function versaoVe() {
-    if (versaoAVer || !navigator.onLine || !F('versaoNova') || !F('versaoNova').hidden) return;
+    if (!versaoCorre || versaoAVer || !navigator.onLine || !F('versaoNova') || !F('versaoNova').hidden) return;
     versaoAVer = true;
     try {
-      // «?versao»: o service worker deixa passar este pedido sem o guardar na cópia (a página nova sem os scripts da mesma altura)
-      const r = await fetch(new URL('index.html?versao', location.href).href, {cache: 'no-store'});
-      const t = r.ok ? await r.text() : '';
-      if (!/<title>Registo MDM<\/title>/.test(t)) return; // erro, ou outra página (Wi-Fi com entrada): ignora
-      const v = versaoDe(t);
-      if (!versaoCorre) versaoCorre = v;
-      else if (v !== versaoCorre) F('versaoNova').hidden = false;
+      // o service worker deixa passar este pedido direto à rede, sem o guardar na cópia
+      const r = await fetch(new URL('versao.txt', location.href).href, {cache: 'no-store'});
+      const v = r.ok ? (await r.text()).trim() : '';
+      if (!/^[0-9a-f]{12}$/.test(v)) return; // erro, ou outra página (Wi-Fi com entrada): ignora
+      if (v !== versaoCorre) F('versaoNova').hidden = false;
     } catch (e) {} finally { versaoAVer = false; }
   }
-  // Recarregar apaga o que está a meio (um pedido novo, uma folha por gravar): com trabalho aberto, pergunta primeiro.
-  F('versaoRecarregar').addEventListener('click', () => { if (ocupado() && !confirm('Há alterações por guardar. Recarregar mesmo assim?')) return; location.reload(); });
+  // Recarregar apaga o que está a meio (um pedido novo, uma folha, um relatório ou um orçamento por gravar, as definições
+  // mudadas e por guardar): com trabalho aberto, pergunta primeiro.
+  const porGravar = () => ocupado() || (fol && folSujo) || (riD && riSujo) || (orc && orcSujo) || prazosSujos || agCfgSujo || sgCfgSujo || ocSujo;
+  F('versaoRecarregar').addEventListener('click', () => { if (porGravar() && !confirm('Há alterações por guardar. Recarregar mesmo assim?')) return; location.reload(); });
   F('versaoDepois').addEventListener('click', () => { F('versaoNova').hidden = true; });
   if (document.readyState === 'complete') versaoVe(); else window.addEventListener('load', versaoVe);
   setInterval(() => { if (!document.hidden) versaoVe(); }, 600000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) versaoVe(); });
+  window.addEventListener('online', () => versaoVe());
 
   /* ---------- Supabase: sessão, dados e tempo real ---------- */
   const F_LOGIN = () => { F('login').hidden = false; F('app').hidden = true; document.body.classList.remove('app-on'); };

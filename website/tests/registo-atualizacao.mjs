@@ -1,10 +1,11 @@
 /* Registo: uma app deixada aberta num aparelho depois de uma publicação avisa que há uma versão nova (deploy-1).
    O service worker só troca a página numa abertura nova, e um iPad que guarda a app em memória podia correr o index.html
-   velho durante dias, a ler e a gravar na base de dados nova. Por isso a página, ao voltar ao primeiro plano e de 10 em
-   10 minutos com rede, vai buscar o index.html com cache no-store e compara-o com o que arrancou.
-   O que se confirma, com o index.html servido pelo teste (a mesma página com um comentário no fim, para «mudar de versão»)
-   e o relógio do Playwright para os 10 minutos:
-   1. No arranque a página guarda a versão que está a correr (um pedido ao index.html, sem cache) e não mostra nada.
+   velho durante dias, a ler e a gravar na base de dados nova. Por isso a página, no arranque, ao voltar ao primeiro plano
+   e de 10 em 10 minutos com rede, vai buscar o registo/versao.txt com cache no-store e compara-o com a versão carimbada
+   nela própria (a meta «versao-registo»; o publica.py escreve as duas).
+   O que se confirma, com o teste a fazer de publica.py (carimba a página que serve com a versão do «servidor» e serve o
+   versao.txt; mudar essa versão é publicar) e o relógio do Playwright para os 10 minutos:
+   1. No arranque a página vê se há versão nova (um pedido ao versao.txt, sem cache) e, com a mesma, não mostra nada.
    2. Ao voltar ao primeiro plano com a página igual: um pedido, nenhum aviso.
    3. Com uma página nova no servidor: aparece, sem bloquear nada, «Há uma versão nova do registo» com o botão «Recarregar».
       A página não recarrega sozinha (a mesma janela, nenhuma navegação nova). «Recarregar» recarrega, e o aviso desaparece.
@@ -15,14 +16,16 @@
    7. Com trabalho por gravar (um pedido novo a meio): «Recarregar» pergunta primeiro («Há alterações por guardar»); se se
       recusa, nada recarrega e o que se escreveu fica. «Mais tarde» esconde o aviso (sem recarregar) e, como a página
       continua velha, volta a avisar na vez seguinte. Se se aceita, recarrega.
+   8. Com Definições mudadas e por guardar (Prazos), «Recarregar» também pergunta, e recusando o valor escrito fica.
    O service worker ligado (a página e os scripts na cópia guardada) está em registo-atualizacao-sw.mjs.
    Uso: node website/tests/registo-atualizacao.mjs (ou website/tests/registo/correr.sh). */
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, CONTAS } from './registo/comum.mjs';
 
 const paginaIndex = (u) => u.pathname === '/registo/index.html';
-let sufixo = '';          // o que o «servidor» junta à página: mudá-lo é publicar uma versão nova
-let modo = 'normal';      // 'normal', 'corta' (pedido cortado), '500', 'wifi' (página de outra coisa): só para o pedido da página, não a abertura
-const pedidos = [];       // os pedidos de fetch ao index.html (os da verificação de versão)
+const ficheiroVersao = (u) => u.pathname === '/registo/versao.txt';
+let atual = '00000000000a'; // a versão publicada no «servidor» (como o publica.py a escreve): mudá-la é publicar uma versão nova
+let modo = 'normal';      // 'normal', 'corta' (pedido cortado), '500', 'wifi' (página de outra coisa): só para o versao.txt, não a abertura
+const pedidos = [];       // os pedidos ao versao.txt (os da verificação de versão)
 let aberturas = 0;        // as aberturas da página (navegação)
 
 try {
@@ -32,21 +35,21 @@ try {
   // O Chromium não manda cabeçalho nenhum para cache: 'no-store': vê-se no próprio fetch da página.
   await ctx.addInitScript(() => {
     const f = window.fetch; window.__cacheDoIndex = [];
-    window.fetch = function (u, o) { if (/\/registo\/index\.html(\?versao)?$/.test(String(u && u.url || u))) window.__cacheDoIndex.push(o && o.cache); return f.apply(this, arguments); };
+    window.fetch = function (u, o) { if (/\/registo\/versao\.txt$/.test(String(u && u.url || u))) window.__cacheDoIndex.push(o && o.cache); return f.apply(this, arguments); };
   });
   await ctx.route(paginaIndex, async (route) => {
-    const req = route.request();
-    if (req.resourceType() === 'document') {
-      aberturas++;
-      const r = await route.fetch();
-      return route.fulfill({ response: r, body: (await r.text()) + sufixo });
-    }
+    if (route.request().resourceType() === 'document') aberturas++;
+    const r = await route.fetch();
+    const t = await r.text();
+    ok(t.includes('<meta name="versao-registo" content="">'), 'a página do repositório tem o lugar da versão (a meta «versao-registo» vazia)');
+    return route.fulfill({ response: r, body: t.replace('<meta name="versao-registo" content="">', `<meta name="versao-registo" content="${atual}">`) });
+  });
+  await ctx.route(ficheiroVersao, async (route) => {
     pedidos.push({ modo });
     if (modo === 'corta') return route.abort('failed');
     if (modo === '500') return route.fulfill({ status: 500, contentType: 'text/plain', body: 'erro' });
     if (modo === 'wifi') return route.fulfill({ status: 200, contentType: 'text/html', body: '<html><head><title>Entre no Wi-Fi</title></head><body>Entre</body></html>' });
-    const r = await route.fetch();
-    return route.fulfill({ response: r, body: (await r.text()) + sufixo });
+    return route.fulfill({ status: 200, contentType: 'text/plain; charset=utf-8', body: atual + '\n' });
   });
   const aviso = (page) => page.$eval('#versaoNova', (x) => ({ visivel: !x.hidden && x.getBoundingClientRect().height > 0, texto: x.innerText, botao: !!x.querySelector('button') })).catch(() => null);
   const voltaAoPrimeiroPlano = (page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -61,7 +64,7 @@ try {
   // 1. Arranque.
   const page = await entrada();
   await page.evaluate(() => { window.__mesmaJanela = 1; });
-  ok(await ateQue(() => pedidos.length >= 1), '1: no arranque a página pede o index.html para saber que versão corre', pedidos.length);
+  ok(await ateQue(() => pedidos.length >= 1), '1: no arranque a página pede o versao.txt para ver se há versão nova', pedidos.length);
   const caches = await page.evaluate(() => window.__cacheDoIndex);
   ok(caches.length >= 1 && caches.every((c) => c === 'no-store'), '1: o pedido é sem cache (cache: no-store)', caches);
   let a = await aviso(page);
@@ -77,7 +80,7 @@ try {
   ok(a && !a.visivel, '2: com a página igual, sem aviso', a);
 
   // 3. Publica-se uma versão nova.
-  sufixo = '<!-- versão nova -->';
+  atual = '00000000000b';
   await voltaAoPrimeiroPlano(page);
   await page.waitForFunction(() => { const x = document.getElementById('versaoNova'); return x && !x.hidden; }, null, { timeout: 8000 }).catch(() => {});
   a = await aviso(page);
@@ -96,7 +99,7 @@ try {
   ok(a && !a.visivel, '3: depois de recarregar, sem aviso (já corre a versão nova)', a);
 
   // 4. De 10 em 10 minutos.
-  sufixo = '<!-- versão nova 2 -->';
+  atual = '00000000000c';
   n = pedidos.length;
   await ctx.clock.fastForward('09:00');
   await espera(300);
@@ -112,7 +115,7 @@ try {
   await ateQue(() => aberturas === aberturas0 + 2);
   await page.waitForFunction(() => document.getElementById('userTxt') && document.getElementById('userTxt').textContent.trim() !== '', null, { timeout: 15000 });
   await page.waitForLoadState('networkidle');
-  sufixo = '<!-- versão nova 3 -->';
+  atual = '00000000000d';
   await ctx.setOffline(true);
   await espera(200);
   n = pedidos.length;
@@ -133,7 +136,7 @@ try {
   await ateQue(() => aberturas === aberturas0 + 3);
   await page.waitForFunction(() => document.getElementById('userTxt') && document.getElementById('userTxt').textContent.trim() !== '', null, { timeout: 15000 });
   await page.waitForLoadState('networkidle');
-  sufixo = '<!-- versão nova 4 -->';
+  atual = '00000000000e';
   for (const m of ['corta', '500', 'wifi']) {
     modo = m; n = pedidos.length;
     await voltaAoPrimeiroPlano(page);
@@ -177,6 +180,28 @@ try {
   await page.click('#versaoRecarregar');
   await ateQue(() => aberturas === a7 + 1);
   ok(dialogos.length === 2 && aberturas === a7 + 1, '7: aceitando, recarrega', [dialogos.length, aberturas, a7]);
+
+  // 8. Definições mudadas e por guardar (Prazos, do escritório): o campo já sem o cursor, como depois de carregar com o rato.
+  await page.waitForFunction(() => document.getElementById('userTxt') && document.getElementById('userTxt').textContent.trim() !== '', null, { timeout: 15000 });
+  await page.waitForLoadState('networkidle');
+  responde = false;
+  await page.evaluate(() => { location.hash = '#prazos'; });
+  await page.waitForSelector('#pz-limite', { state: 'visible' });
+  const limite0 = await page.inputValue('#pz-limite');
+  await page.fill('#pz-limite', '99');
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  atual = '00000000000f';
+  await voltaAoPrimeiroPlano(page);
+  await page.waitForFunction(() => { const x = document.getElementById('versaoNova'); return x && !x.hidden; }, null, { timeout: 8000 }).catch(() => {});
+  a = await aviso(page);
+  ok(a && a.visivel, '8: o aviso está à vista com os Prazos mudados', a);
+  await page.evaluate(() => { window.__mesmaJanela = 1; });
+  const a8 = aberturas, d8 = dialogos.length;
+  await page.click('#versaoRecarregar');
+  await espera(1200);
+  ok(dialogos.length === d8 + 1 && /por guardar/.test(dialogos[d8] || ''), '8: «Recarregar» com os Prazos por guardar pergunta primeiro', dialogos.slice(d8));
+  ok(aberturas === a8 && await page.evaluate(() => window.__mesmaJanela === 1), '8: recusando, a página não recarrega', [aberturas, a8]);
+  ok(await page.inputValue('#pz-limite') === '99' && limite0 !== '99', '8: e o valor escrito fica', [limite0, await page.inputValue('#pz-limite')]);
 
   await espera(200);
   ok(ctx.erros.length === 0, 'sem erros de JavaScript', ctx.erros);
