@@ -6503,8 +6503,9 @@ if (!Element.prototype.replaceChildren) {
     // O provisório já guardado ficou definitivo, ou deu lugar a outro: o RI e a obra que o levavam acompanham, com a nota
     // no histórico (como em folhasFinaliza). Sem rede, só se o número mudou à mão (e o RI continua provisório).
     const passou = velho && (num !== velho || !prov) ? folhaProvPassa(novo, velho, num, prov) : '';
+    // O valor a debitar só na folha de depois da visita (pelo estado do pedido, não pela vista escolhida no ecrã).
     novo.historico = (novo.historico || []).slice(-60);
-    novo.historico.push(nota(primeira ? `Folha de obra ${num} aberta${prov ? ' (n.º provisório, sem rede)' : ''}` : `Folha de obra ${num} atualizada${novo.folha.totalDebito && folModo !== 'visita' ? ` (${eur2(novo.folha.totalDebito)} a debitar)` : ''}${passou ? '; ' + passou : ''}`));
+    novo.historico.push(nota(primeira ? `Folha de obra ${num} aberta${prov ? ' (n.º provisório, sem rede)' : ''}` : `Folha de obra ${num} atualizada${novo.folha.totalDebito && posVisita(r) ? ` (${eur2(novo.folha.totalDebito)} a debitar)` : ''}${passou ? '; ' + passou : ''}`));
     const id0 = r.id, msg = primeira ? `Folha de obra ${num} guardada` : passou && !prov ? (num === velho ? `Folha de obra ${num}: número confirmado` : `Folha de obra ${num} (era a provisória ${velho})`) : 'Folha de obra guardada';
     if (await gravar(r.id, novo, msg, {erro: m => toast(m)})) {
       if (!fol || folId !== id0) return; // a folha fechou entretanto (a sessão acabou, por exemplo)
@@ -6990,15 +6991,16 @@ if (!Element.prototype.replaceChildren) {
      fila de fichas do aparelho. */
   const RI_GASES = ['R32', 'R410A', 'R454B', 'R290', 'R134a', 'R407C', 'R22', 'R744'];
   const RI_EQ_CAMPOS = [['marca', 'Marca', 'Daikin, Midea'], ['modelo', 'Modelo', ''], ['serie', 'N.º de série', ''], ['gas', 'Gás', 'R32'], ['carga', 'Carga (kg)', '0,75'], ['local', 'Onde está', 'sala, quarto'], ['instaladoEm', 'Instalado em', '']];
-  // A série sem espaços, hífenes nem maiúsculas; vazia quando não é uma série. Uma série tem sempre algum algarismo e não
-  // é o mesmo carácter repetido: assim «s/n», «n/d», «sem nº», «s/ número», «sem chapa», «não sei», «---» ou «0000» são
-  // enchimento sem ser preciso listar todas as escritas. O que começa por uma negação («sem», «não», «ñ», «s/ ...», «n/d»,
-  // «n/a») é sempre enchimento, tenha o número que tiver a seguir («sem nº 2», «sem série 2024»), e uma contagem também
-  // («unidade 1», «s/n (unid. 2)»). Um rótulo à frente («S/N:», «SN», «N.º de série») tira-se, para «S/N: 12345» ser a
-  // mesma série que «12345»; se depois do rótulo só ficam até 4 algarismos («s/n 1», «S/N 2019», «n.º 3»), é uma
-  // contagem ou um ano e não uma série. Enchimento nunca serve para achar nem juntar equipamentos.
+  // A série sem espaços, hífenes nem maiúsculas; vazia quando não é uma série. Uma série tem pelo menos 5 caracteres, 3
+  // deles algarismos, e não é o mesmo carácter repetido: assim «s/n», «n/d», «sem nº», «s/ número», «sem chapa», «não
+  // sei», «---» ou «0000» são enchimento sem ser preciso listar todas as escritas, e um número curto ou uma divisão com
+  // número («01», «123», «1234», «int 1», «sala 2», «u1») é uma contagem ou um ano e não uma série. O que começa por uma
+  // negação («sem», «não», «ñ», «s/ ...», «n/d», «n/a») é sempre enchimento, tenha o número que tiver a seguir («sem nº
+  // 2», «sem série 2024»), e uma contagem também («unidade 1», «s/n (unid. 2)»). Um rótulo à frente («S/N:», «SN», «N.º
+  // de série», «Ser. Nº», «n 123...») tira-se, para «S/N: 12345» ser a mesma série que «12345». Enchimento nunca serve
+  // para achar nem juntar equipamentos.
   const RI_SERIE_NEG = /^(ñ|(sem|nao|n\/[da]|nd|na|unid|unidade|aparelho|maquina|equipamento)(?![a-z0-9])|s\s*\/(?!\s*n(?![a-z])))/;
-  const RI_SERIE_ROT = /^(s\s*\/\s*n|sn|n\s*\/\s*s|ns|n\s*\.?\s*[º°o]\.?|nr\.?|num\.?|numero|n\.|de|serie|serial)(?![a-z])[\s:.#º°ª\-\/]*/;
+  const RI_SERIE_ROT = /^(s\s*\/\s*n|sn|n\s*\/\s*s|ns|n\s*\.?\s*[º°o]\.?|nr\.?|num\.?|numero|n\.|n(?=\s+[0-9])|de|serie|serial|ser\.?)(?![a-z])[\s:.#º°ª\-\/]*/;
   const serieChave = v => {
     let t = String(v || '').trim().toLowerCase();
     if (/^ñ/.test(t)) return '';
@@ -7008,13 +7010,14 @@ if (!Element.prototype.replaceChildren) {
     while (t && (m = RI_SERIE_ROT.exec(t)) && m[0] && (rotulo || m[1] !== 'de')) { t = t.slice(m[0].length); rotulo = true; }
     if (rotulo && RI_SERIE_NEG.test(t.replace(/^[^a-z0-9]+/, ''))) return '';
     const c = t.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    return /[0-9]/.test(c) && !/^(.)\1*$/.test(c) && !(rotulo && /^[0-9]{1,4}$/.test(c)) ? c : '';
+    return c.length >= 5 && c.replace(/[^0-9]/g, '').length >= 3 && !/^(.)\1*$/.test(c) ? c : '';
   };
   const riEqTxt = v => String(v == null ? '' : v).trim();
   const riEqUsavel = e => !!(riEqTxt(e.marca) || riEqTxt(e.modelo) || serieChave(e.serie));
-  // A marca sem acentos, espaços nem maiúsculas: a mesma série com outra marca é outro equipamento (fica à parte).
+  // A marca sem acentos, espaços nem maiúsculas: a mesma série com outra marca é outro equipamento (fica à parte). Uma
+  // marca que começa pela outra («DAIKIN Europe» e «Daikin») é a mesma.
   const riEqMarca = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const riEqOutraMarca = (x, e) => { const a = riEqMarca(x.marca), b = riEqMarca(e.marca); return !!(a && b && a !== b); };
+  const riEqOutraMarca = (x, e) => { const a = riEqMarca(x.marca), b = riEqMarca(e.marca); return !!(a && b && !a.startsWith(b) && !b.startsWith(a)); };
   const riEqAchar = (lista, e) => {
     if (e.fichaId) { const i = lista.findIndex(x => x.id === e.fichaId); if (i >= 0) return i; }
     const s = serieChave(e.serie); return s ? lista.findIndex(x => serieChave(x.serie) === s && !riEqOutraMarca(x, e)) : -1;
@@ -7022,7 +7025,7 @@ if (!Element.prototype.replaceChildren) {
   // Há na ficha outro equipamento com esta série mas outra marca (e por isso esta linha não o atualiza)?
   const riEqSerieNoutro = (lista, e) => { const s = serieChave(e.serie); return !!s && riEqAchar(lista, e) < 0 && lista.some(x => serieChave(x.serie) === s && riEqOutraMarca(x, e)); };
   const RI_EQ_OUTRA = 'Esta série já está na ficha noutro equipamento, de outra marca: fica à parte';
-  const RI_EQ_NAO_SERIE = 'Isso não é um n.º de série (precisa de algarismos): indica a marca ou o modelo';
+  const RI_EQ_NAO_SERIE = 'Isso não é um n.º de série: indica a marca ou o modelo';
   const riEqCliente = r => chaveCli(r.cliente || '');
   // O texto do botão (e se aparece) e o aviso da linha, a partir do que está escrito agora.
   function riEqBotao(e, btn, aviso) {
@@ -7219,7 +7222,7 @@ if (!Element.prototype.replaceChildren) {
   const PDF_W128B = [556,0,278,556,500,1000,556,556,333,1000,667,333,1000,0,611,0,0,278,278,500,500,350,556,1000,333,1000,556,333,944,0,500,667]; // a Helvetica-Bold
   function pdfLarg(s, sz, b) {
     const t = b ? PDF_B : PDF_N; let w = 0;
-    for (const ch of String(s)) {
+    for (const ch of String(s).normalize('NFC')) {
       let c = pdfCod(ch);
       if (c >= 128 && c <= 159) { w += (b ? PDF_W128B : PDF_W128)[c - 128] || 556; continue; }
       if (c > 126) { const base = ch.normalize('NFD').charCodeAt(0); c = base >= 32 && base <= 126 ? base : 0; } // á conta como a
@@ -7227,11 +7230,12 @@ if (!Element.prototype.replaceChildren) {
     }
     return w * sz / 1000;
   }
-  const pdfStr = s => '(' + Array.from(String(s == null ? '' : s), ch => { const c = pdfCod(ch); return c === 40 || c === 41 || c === 92 ? '\\' + String.fromCharCode(c) : String.fromCharCode(c); }).join('') + ')';
+  // O texto vai composto (NFC): um acento colado à parte (e + ´, do macOS ou de um PDF) passa a «é» e não a «e?».
+  const pdfStr = s => '(' + Array.from(String(s == null ? '' : s).normalize('NFC'), ch => { const c = pdfCod(ch); return c === 40 || c === 41 || c === 92 ? '\\' + String.fromCharCode(c) : String.fromCharCode(c); }).join('') + ')';
   // Parte o texto em linhas de largura larg (uma palavra maior do que a linha parte-se).
   function pdfQuebra(s, larg, sz, b) {
     const out = [];
-    String(s == null ? '' : s).split('\n').forEach(par => {
+    String(s == null ? '' : s).normalize('NFC').split('\n').forEach(par => {
       let lin = '';
       par.split(/\s+/).filter(Boolean).forEach(pal => {
         let p = pal;
@@ -7355,9 +7359,12 @@ if (!Element.prototype.replaceChildren) {
     y += 8;
     // Assinaturas: a do técnico e a validação do cliente.
     // A caixa do cliente cresce com o nome e as observações (nada se corta no PDF); com texto curto fica com os 116 pt de sempre.
-    const bw = (L - 10) / 2, x2 = M + bw + 10;
-    const nomeLs = pdfQuebra('Nome (legível): ' + (d.cliNome || ''), bw - 10, 9.5, false), dn = (Math.max(1, nomeLs.length) - 1) * 11.5;
-    const obsLs = pdfQuebra((d.cliObs || []).filter(x => String(x || '').trim()).join(' '), bw - 75, 9, false);
+    // Nunca passa de uma página: o que não cabe nela continua por baixo, na coluna do cliente.
+    const bw = (L - 10) / 2, x2 = M + bw + 10, cabe = FIM - M - 22 - 14, nMax = Math.floor((cabe - 111) / 11.5) + 1;
+    const nomeTd = pdfQuebra('Nome (legível): ' + (d.cliNome || ''), bw - 10, 9.5, false), nomeLs = nomeTd.slice(0, nMax), restoNome = nomeTd.slice(nMax);
+    const dn = (Math.max(1, nomeLs.length) - 1) * 11.5;
+    const obsTd = pdfQuebra((d.cliObs || []).filter(x => String(x || '').trim()).join(' '), bw - 75, 9, false), oMax = restoNome.length ? 0 : Math.floor((cabe - 101 - dn) / 10);
+    const obsLs = obsTd.slice(0, oMax), restoObs = obsTd.slice(oMax);
     const bh = Math.max(116, 95 + dn + Math.max(1, obsLs.length) * 10 + 6);
     precisa(bh + 14);
     Rc(M, y, bw, bh); Rc(x2, y, bw, bh);
@@ -7365,9 +7372,13 @@ if (!Element.prototype.replaceChildren) {
     T(x2 + 5, y + 12, 'Validação pelo cliente', 8, true);
     nomeLs.forEach((l, i) => T(x2 + 5, y + 27 + i * 11.5, l, 9.5));
     T(x2 + 5, y + 41 + dn, 'Assinatura' + (d.assCli && d.assinadoEm ? ' (' + dmaDe(d.assinadoEm) + ')' : '') + ':', 8, true); caixaImg(d.assCli, x2 + 5, y + 45 + dn, bw - 10, 40);
-    T(x2 + 5, y + 95 + dn, 'Observações:', 8, true);
+    if (!restoNome.length) T(x2 + 5, y + 95 + dn, 'Observações:', 8, true);
     obsLs.forEach((l, i) => T(x2 + 62, y + 95 + dn + i * 10, l, 9));
     y += bh + 6;
+    restoNome.forEach(l => { precisa(12); T(x2 + 5, y + 9, l, 9.5); y += 11.5; });
+    if (restoNome.length && restoObs.some(Boolean)) { precisa(12); T(x2 + 5, y + 9, 'Observações:', 8, true); }
+    restoObs.forEach(l => { precisa(10); T(x2 + 62, y + 9, l, 9); y += 10; });
+    if (restoNome.length || restoObs.length) y += 4;
     pdfQuebra('A Assinatura do Cliente determina a aceitação do conteúdo do Relatório, atendendo às Observações', L, 7.5, false).forEach(l => { T(M, y + 8, l, 7.5, false, 0.35); y += 9; });
     nova(false); // fecha a última página
     // Rodapé da empresa em cada página (e o número da página do PDF, se houver mais do que uma).

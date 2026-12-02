@@ -11,7 +11,8 @@
    5. A ficha do cliente lista os equipamentos (marca e modelo, série, gás) com a data da última intervenção.
    6. Sem rede: o toque fica na fila do aparelho (nada chega à base de dados) e grava-se quando a rede volta.
    7. Séries de enchimento («s/n», «S/N», «---», «n/d», «Sem número») não são séries: nunca juntam equipamentos, avisam
-      «Sem n.º de série» na linha e no aviso, e dois equipamentos diferentes ficam os dois na ficha.
+      «Sem n.º de série» na linha e no aviso, e dois equipamentos diferentes ficam os dois na ficha. Números curtos e
+      divisões com número («01», «123», «int 1», «sala 1») também não (7d); «Ser. Nº 54321» e «n 54321» acham «54321».
    8. «Criar ficha» usa o cliente do pedido: mudar o campo Cliente do relatório não cria nenhuma ficha de cliente nova.
    9. O técnico também o faz (e fica o email dele como quem gravou).
    Sem erros de JavaScript.
@@ -229,6 +230,37 @@ try {
   ok(await page.$eval(botao(6), (b) => b.hidden), '7c: só com uma série sem algarismos não há botão');
   ok(/não é um n\.º de série/.test(await page.$eval('#riEquip .ri-eq:nth-of-type(7)', (x) => x.innerText)), '7c: e a linha diz que isso não é um n.º de série', await page.$eval('#riEquip .ri-eq:nth-of-type(7)', (x) => x.innerText));
   await page.click('#riEquip .ri-eq:nth-of-type(7) button:text-is("Tirar da lista")');
+  await guardaEFecha(page);
+
+  // 7d. Um número curto sem rótulo («01», «12», «123») e uma divisão com número («int 1», «sala 1», «u1») também são
+  // contagens e não séries: duas Daikin com «01» ficam as duas na ficha e a primeira não perde o modelo nem o sítio.
+  // «Ser. Nº 54321» e «n 54321» acham «S/N: 54321», e a mesma marca escrita de outra forma («TOSHIBA Europe») também.
+  await abreRI(page, true);
+  for (const ph of ['01', '12', '123', '1234', 'int 1', 'ext 2', 'sala 1', 'quarto 2', 'u1', 's/n sala 1']) {
+    await linha(page, 0, { marca: 'Fujitsu', modelo: 'D', serie: ph });
+    ok(/Sem n\.º de série/.test(await page.$eval('#riEquip .ri-eq:nth-of-type(1)', (x) => x.innerText)), `7d: «${ph}» avisa que não há n.º de série`, await page.$eval('#riEquip .ri-eq:nth-of-type(1)', (x) => x.innerText));
+  }
+  const n8d = (await equips()).length;
+  await linha(page, 0, { marca: 'Daikin', modelo: 'Sala-7', serie: '01', local: 'Sala' });
+  await page.click(botao(0));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n8d + 1 ? x : null; }) || await equips();
+  await linha(page, 1, { marca: 'Daikin', modelo: 'Quarto-8', serie: '01', local: 'Quarto' });
+  ok((await page.textContent(botao(1))).trim() === 'Criar ficha', '7d: outra Daikin com «01» não acha a primeira (continua «Criar ficha»)', await page.textContent(botao(1)));
+  await page.click(botao(1));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n8d + 2 ? x : null; }) || await equips();
+  ok(e.length === n8d + 2 && e.some((y) => y.marca === 'Daikin' && y.modelo === 'Sala-7' && y.local === 'Sala') && e.some((y) => y.modelo === 'Quarto-8'), '7d: duas Daikin com «01» ficam as duas na ficha, a primeira fica como estava', e.map((y) => [y.marca, y.modelo, y.serie, y.local]));
+  // Só a série «s/n 1» (tem algarismos, mas não é série): a linha não diz que faltam algarismos.
+  await linha(page, 2, { serie: 's/n 1' });
+  const txt7d = await page.$eval('#riEquip .ri-eq:nth-of-type(3)', (x) => x.innerText);
+  ok(/não é um n\.º de série/.test(txt7d) && !/algarismos/.test(txt7d), '7d: «s/n 1» sozinho diz que não é um n.º de série, sem falar em algarismos', txt7d);
+  for (const ph of ['Ser. Nº 54321', 'n 54321']) {
+    await linha(page, 2, { marca: 'Toshiba', modelo: 'Hall', serie: ph });
+    ok((await page.textContent(botao(2))).trim() === 'Atualizar ficha', `7d: «${ph}» acha o equipamento guardado com «S/N: 54321»`, await page.textContent(botao(2)));
+  }
+  await linha(page, 2, { marca: 'TOSHIBA Europe', modelo: 'Hall', serie: '54321' });
+  const txt7e = await page.$eval('#riEquip .ri-eq:nth-of-type(3)', (x) => x.innerText);
+  ok((await page.textContent(botao(2))).trim() === 'Atualizar ficha' && !/outra marca/.test(txt7e), '7d: «TOSHIBA Europe» é a mesma marca que «Toshiba» (acha o equipamento, sem aviso de outra marca)', [await page.textContent(botao(2)), txt7e]);
+  await page.click('#riEquip .ri-eq:nth-of-type(3) button:text-is("Tirar da lista")');
   await guardaEFecha(page);
 
   // 8. «Criar ficha» usa o cliente do pedido, nunca o campo Cliente do relatório (texto livre).

@@ -7,7 +7,8 @@
      e fatura em dados.folha; recarregar a página e abrir outra vez mostra o mesmo.
    - O técnico não vê o campo da fatura (nem a opção «Faturada») e a folha que grava mantém a fatura que lá estava.
    - Na impressão os valores saem em texto simples (o estado e a data de execução em .so-print).
-   - Guardar sem mudar nada não grava versão nova nem linha no histórico, e a folha «Para a visita» não fala em débito.
+   - Guardar sem mudar nada não grava versão nova nem linha no histórico, e a folha «Para a visita» não fala em débito
+     (conta o estado do pedido, não a vista escolhida no ecrã).
    - Nenhum erro de JavaScript nem na consola.
    Uso: node website/tests/registo-folha.mjs (ou website/tests/registo/correr.sh). */
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
@@ -168,6 +169,22 @@ try {
   ok(p && p.versao === v9 + 1 && p.dados.folha.observacoes === 'Chave na receção (teste)', '9: mudar um campo grava uma versão nova', p && [p.versao, p.dados.folha.observacoes]);
   const ult9 = p ? p.dados.historico[p.dados.historico.length - 1].texto : '';
   ok(/^Folha de obra \d+\/\d{4} atualizada$/.test(ult9), '9: a linha do histórico da folha de visita não fala em débito', ult9);
+  await fechaFolha(page);
+  // O que conta é a folha ser de depois da visita (o pedido já em execução), não a vista escolhida no ecrã: na vista
+  // «Para a visita», a linha do histórico continua a dizer o que fica a debitar.
+  // (o técnico gravou este pedido na secção 8: recarrega-se para a página ter a versão dele)
+  await page.click('#btnClose');
+  await page.reload();
+  await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await page.waitForLoadState('networkidle');
+  await abreFolha(page, id);
+  const v9b = (await pedido(id)).versao;
+  await page.click('#folhaModoVisita');
+  await page.fill('input[aria-label="Observações"], textarea[aria-label="Observações"]', 'Chave na receção (teste 2)');
+  await page.click('#folhaGuardar');
+  p = await ateQue(async () => { const x = await pedido(id); return x && x.versao > v9b ? x : null; });
+  const ult9b = p ? p.dados.historico[p.dados.historico.length - 1].texto : '';
+  ok(p && p.dados.folha.totalDebito > 0 && /^Folha de obra \d+\/\d{4} atualizada \(.+ a debitar\)$/.test(ult9b), '9: a folha de depois da visita, vista «Para a visita», diz no histórico o que fica a debitar', [p && p.dados.folha.totalDebito, ult9b]);
   await fechaFolha(page);
 
   ok(ctx.erros.length === 0 && ctxT.erros.length === 0, 'sem erros de JavaScript', [ctx.erros, ctxT.erros]);
