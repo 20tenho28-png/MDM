@@ -13,7 +13,7 @@ No fim confere o que publicou e sai com 1 se alguma coisa estiver mal:
 - nenhuma página com o formulário (#quote-form) fica sem assets/assistant.js, e nada envia para /api/requests (o
   servidor do alojamento antigo, que no Netlify não existe);
 - nenhum endereço do alojamento antigo (chatgpt.site);
-- as ligações internas (href e src começados por /) apontam para ficheiros que existem;
+- as ligações internas (href e src começados por /, e cada endereço dos srcset) apontam para ficheiros que existem;
 - cada pacote de CSS e de JS em /assets/b/ tem no nome o resumo (sha1) do próprio conteúdo.
 
 CSS e JS do site/ (a página fica igual; os ficheiros em site/ não mudam):
@@ -262,6 +262,13 @@ def confere():
                 caminho = caminho / "index.html"
             if not caminho.exists():
                 problemas.append(f"{rel}: ligação partida {alvo}")
+        for conjunto in re.findall(r'srcset="([^"]*)"', texto):
+            for parte in conjunto.split(","):
+                alvo = parte.strip().split()[0] if parte.strip() else ""
+                if not alvo.startswith("/") or alvo.startswith("//"):
+                    problemas.append(f"{rel}: srcset com endereço que não começa por / ({alvo!r})")
+                elif not (OUT / alvo.lstrip("/").split("?")[0]).exists():
+                    problemas.append(f"{rel}: ligação partida no srcset {alvo}")
     return problemas
 
 

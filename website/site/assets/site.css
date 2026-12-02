@@ -109,7 +109,22 @@ dialog{padding:0;border:0;width:min(760px,calc(100% - 32px));max-height:calc(100
 .short-field input{min-height:54px;border-radius:12px;border-color:#d5dade;border-width:1.5px}
 .short-field input::placeholder{color:#8a939b}
 #short-send{min-height:60px;border-radius:14px;font-size:1.125rem;background:#b30d1e}
-.short-trust{display:flex;align-items:center;justify-content:center;gap:8px;font-size:.8125rem;color:var(--muted)}
+.short-trust{list-style:none;margin:-4px 0 0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:2px 14px;font-size:.75rem;line-height:1.5;color:var(--muted);text-align:center}
+.short-trust li{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+/* o que acontece a seguir (antes e depois de enviar) e envio da planta depois do pedido; também no pedido rápido e nos 4 passos */
+.short-next{padding:12px 14px;border-radius:12px;background:var(--paper)}
+.next-title{margin:0 0 6px;font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.next-steps{list-style:none;margin:0;padding:0;counter-reset:passo;display:flex;flex-direction:column;gap:4px}
+.next-steps li{counter-increment:passo;display:flex;align-items:flex-start;gap:8px;font-size:.875rem;line-height:1.45;color:var(--ink)}
+.next-steps li::before{content:counter(passo);flex:none;display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#0b1a33;color:#fff;font-size:.6875rem;font-weight:700;line-height:1}
+.short-done .next-steps li{color:var(--ink)}
+.plan-send{display:flex;flex-direction:column;gap:8px}
+.plan-send[hidden]{display:none}
+.plan-send p{font-size:.875rem;line-height:1.5;color:var(--muted)}
+.plan-wa{display:flex;align-items:center;justify-content:center;min-height:52px;padding:10px 16px;text-align:center;line-height:1.3}
+.short-done .plan-wa{align-self:stretch;margin-top:0}
+.plan-mail{align-self:center;display:inline-flex;align-items:center;min-height:44px;font-size:.875rem;color:var(--ink);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere;text-align:center}
+.delivery-result .plan-send{margin-top:12px}
 .short-privacy{text-align:center;margin-top:-6px}
 @media(min-width:761px){.short-grip{display:none}}
 

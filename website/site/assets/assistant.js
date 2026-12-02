@@ -37,6 +37,13 @@
  }
  /* a referência que o cliente vê e que vai no assunto: AAMMDD-HHMM-XXXX; o mesmo pedido enviado outra vez leva a mesma */
  function novaReferencia(){const d=new Date(),z=n=>String(n).padStart(2,'0');return String(d.getFullYear()).slice(2)+z(d.getMonth()+1)+z(d.getDate())+'-'+z(d.getHours())+z(d.getMinutes())+'-'+crypto.randomUUID().slice(0,4).toUpperCase();}
+ /* depois de enviar: a planta ou as fotografias seguem pelo WhatsApp ou por email, já com a referência. O pedido vai
+    sempre primeiro, para nunca se perder um contacto por causa de um ficheiro. */
+ const PLANTA_WA='351910307579',PLANTA_EMAIL='mdmassist@mdmassist.com';
+ function planta(ref,wa,mail){
+  if(wa)wa.href='https://wa.me/'+PLANTA_WA+'?text='+encodeURIComponent(tr('Olá MDM. Envio a planta ou fotografias do pedido ')+ref+'.');
+  if(mail)mail.href='mailto:'+PLANTA_EMAIL+'?subject='+encodeURIComponent(tr('Planta ou fotografias do pedido ')+ref)+'&body='+encodeURIComponent(tr('Olá MDM. Envio em anexo a planta ou fotografias do pedido ')+ref+'.');
+ }
  /* isco para robôs: invisível, fora do ecrã; se vier preenchido, o Netlify marca o pedido como spam */
  const isco=document.createElement('p');isco.setAttribute('aria-hidden','true');isco.style.cssText='position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden';
  isco.innerHTML='<label>Não preencher <input name="bot-field" tabindex="-1" autocomplete="off"></label>';$('#quote-form')?.append(isco);
@@ -57,6 +64,9 @@
    const r=await fetch('/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(campos).toString(),signal:AbortSignal.timeout(30000)});
    if(!r.ok)throw Error('service_unavailable');
    reference=requestId;$('#delivery-result').hidden=false;$('#request-reference').textContent=reference;button.textContent=tr('Pedido recebido');
+   let plano=$('#delivery-plan');
+   if(!plano){plano=document.createElement('div');plano.className='plan-send';plano.id='delivery-plan';const wa=document.createElement('a'),mail=document.createElement('a');wa.className='btn secondary plan-wa';wa.target='_blank';wa.rel='noopener';wa.textContent=tr('Enviar a planta ou fotografias pelo WhatsApp');mail.className='plan-mail';mail.textContent=tr('Ou por email: ')+PLANTA_EMAIL;plano.append(wa,mail);$('#booking-note').after(plano);}
+   planta(reference,plano.querySelector('.plan-wa'),plano.querySelector('.plan-mail'));
    $('#booking-note').textContent=tr('A MDM irá contactá-lo para avaliar o pedido e combinar uma visita, se necessária.');
    $('#booking-result').textContent='';$('#booking-slots').replaceChildren();$('#booking-address-label').hidden=true;$('#confirm-booking').hidden=true;
   }
@@ -114,7 +124,7 @@
    try{
     const r=await fetch('/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(campos).toString(),signal:AbortSignal.timeout(30000)});
     if(!r.ok)throw Error('service_unavailable');
-    sent=true;$('#short-reference').textContent=ref;$('#short-fields').hidden=true;$('#short-done').hidden=false;$('#short-done-title').focus();
+    sent=true;$('#short-reference').textContent=ref;planta(ref,$('#short-plan-wa'),$('#short-plan-mail'));$('#short-fields').hidden=true;$('#short-done').hidden=false;$('#short-done-title').focus();
     window.mdmTrack?.('quote_sent');
    }
    catch{erro.textContent=tr('Não foi possível enviar. Ligue 218 935 050 ou tente de novo.');}
@@ -130,7 +140,7 @@
   let qref=null,qprint='',qsent=false,qsending=false,qhold=false,qtop=true;
   const bar=document.querySelector('.quick-bar'),top=quick.find(f=>!f.closest('.quick-bar'));
   const showBar=()=>{if(!bar)return;const typing=bar.contains(document.activeElement);document.body.classList.toggle('quick-bar-on',qhold||typing||(!qtop&&!qsent&&!qsending));};
-  if(bar&&top&&'IntersectionObserver' in window){new IntersectionObserver(([en])=>{qtop=en.isIntersecting;showBar();}).observe(top);bar.addEventListener('focusout',()=>setTimeout(showBar,0));}
+  if(bar&&top&&'IntersectionObserver' in window){new IntersectionObserver(([en])=>{qtop=en.isIntersecting;if(qtop)qhold=false;showBar();}).observe(top);bar.addEventListener('focusout',()=>setTimeout(showBar,0));}
   else if(bar){qtop=false;showBar();}
   quick.forEach(f=>{
    f.addEventListener('submit',async e=>{
@@ -151,8 +161,10 @@
      if(!r.ok)throw Error('service_unavailable');
      qsent=true;const fromBar=!!f.closest('.quick-bar'),msg=tr('Recebido. Ligamos-lhe no dia útil seguinte. Referência ')+qref+'.';
      quick.forEach(g=>{const s=g.querySelector('.quick-status');if(g!==f)s.setAttribute('aria-live','off');s.textContent=msg;g.classList.add('is-sent');});
+     planta(qref,$('#quick-plan-wa'),$('#quick-plan-mail'));planta(qref,$('#quick-plan-wa-bar'),null);
+     if($('#quick-done'))$('#quick-done').hidden=false;if($('#quick-plan-wa-bar'))$('#quick-plan-wa-bar').hidden=false;
      st.focus?.({preventScroll:true});
-     if(fromBar){qhold=true;setTimeout(()=>{qhold=false;showBar();},6000);}
+     if(fromBar){qhold=true;setTimeout(()=>{qhold=false;showBar();},30000);}
      window.mdmTrack?.('quote_sent');
     }
     catch{st.textContent=tr('Não foi possível enviar. Ligue 218 935 050 ou tente de novo.');}

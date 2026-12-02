@@ -2,16 +2,7 @@
 const t=s=>window.MDM?.t(s)||s;
 const isEnglish=document.documentElement.lang.startsWith('en');
 const q=(s,r=document)=>r.querySelector(s),qa=(s,r=document)=>[...r.querySelectorAll(s)];
-const scenes={"casa":{"credit":"Arquivo MDM","author":"MDM","kind":"OBRA MDM","isMdm":true,"src":"/assets/img/hero-bomba-calor-1600.webp","srcset":"/assets/img/hero-bomba-calor-744.webp 744w, /assets/img/hero-bomba-calor-1600.webp 1200w","caption":"Bomba de calor para moradia","alt":"Bomba de calor monobloco preta assente em lajetas de betão, no jardim de uma moradia.","source":"/obras/bomba-de-calor-para-moradia.html","label":"Ver bomba de calor na moradia","width":1200,"height":1600,"frame":"heat-pump"},"empresa":{"src":"/assets/img/foto-28-1600.webp","caption":"Midea e solar térmico na cobertura.","alt":"Unidade exterior Midea numa cobertura de Lisboa, junto a painéis solares térmicos","credit":"Ver esta obra MDM","source":"/obras/vrf-ao-lado-do-solar-termico.html","author":"MDM","label":"Ver cobertura Midea com painéis solares","width":1600,"height":1200,"kind":"OBRA MDM","isMdm":true,"frame":"solar-rooftop"},"terraco":{"src":"/assets/img/hero-hvac-pexels-30210086.jpg","caption":"Equipamentos na cobertura.","alt":"Cobertura industrial com unidade de ar condicionado, ventilação e céu azul","credit":"Alexey Baikov / Pexels","source":"https://www.pexels.com/photo/industrial-rooftop-with-hvac-unit-and-ladder-30210086/","author":"Alexey Baikov","label":"Ver instalação exterior de climatização","width":2400,"height":1600}};
-function changeScene(key){
- const scene=scenes[key],image=q('#hero-image');if(!scene||!image)return;
- if(scene.srcset)image.srcset=scene.srcset;else image.removeAttribute('srcset');
- image.src=scene.src;image.width=scene.width;image.height=scene.height;image.alt=t(scene.alt);
- q('.hero-immersive').classList.toggle('hero-mdm-terrace',!!scene.isMdm);
- q('.hero-immersive').classList.toggle('hero-heat-pump',scene.frame==='heat-pump');
- q('.hero-immersive').classList.toggle('hero-solar-rooftop',scene.frame==='solar-rooftop');
-}
-qa('[data-audience]').forEach(b=>b.addEventListener('click',()=>{qa('[data-audience]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));q('#audience-note').textContent=t(b.dataset.audience==='casa'?'Conforto em cada divisão, com uma solução à medida da sua casa.':'Climatização de espaços comerciais e edifícios, considerando ocupação, zonamento e condições de utilização.');changeScene(b.dataset.audience);spaceChosen=false;}));
+qa('[data-audience]').forEach(b=>b.addEventListener('click',()=>{qa('[data-audience]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));q('#audience-note').textContent=t(b.dataset.audience==='casa'?'Conforto em cada divisão, com uma solução à medida da sua casa.':'Climatização de espaços comerciais e edifícios, considerando ocupação, zonamento e condições de utilização.');spaceChosen=false;}));
 function setMenu(open,restoreFocus=false){const menu=q('.nav nav'),toggle=q('.menu-toggle');if(!menu||!toggle)return;menu.classList.toggle('open',open);toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',t(open?'Fechar menu':'Abrir menu'));if(restoreFocus)toggle.focus();}
 q('.menu-toggle')?.addEventListener('click',()=>setMenu(!q('.nav nav').classList.contains('open')));
 qa('.nav nav a').forEach(a=>a.addEventListener('click',()=>setMenu(false)));
