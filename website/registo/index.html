@@ -2137,7 +2137,8 @@ if (!Element.prototype.replaceChildren) {
       if (dev) {
         const [y,m,d] = dev.split('-').map(Number);
         const vence = new Date(y, m-1, d, H_FIM);
-        return {un:'d', vence, segData: dev, atrasoH: agora > vence ? (agora - vence) / 3600000 : 0, restaH: agora < vence ? (vence - agora) / 3600000 : 0};
+        // No próprio dia ainda é «hoje», mesmo depois das 18:00 (como em Números e em «Enviar hoje»): só atrasa no dia seguinte.
+        return {un:'d', vence, segData: dev, atrasoH: dev < iso(agora) && agora > vence ? (agora - vence) / 3600000 : 0, restaH: agora < vence ? (vence - agora) / 3600000 : 0};
       }
       const base = r.ultimoSeguimento ? new Date(r.ultimoSeguimento) : desde;
       const vence = new Date(base.getTime() + v * 86400000);
@@ -3074,10 +3075,13 @@ if (!Element.prototype.replaceChildren) {
   // Definições: a probabilidade de fecho de cada passo (o «win probability» da folha de Excel do pipeline).
   let probRascunho = null; // o que se escreveu e não gravou (sem rede): fica no ecrã até gravar
   let probSujo = false; // há campos mexidos e por gravar: um redesenho (outra secção gravada, leitura nova) não os apaga
+  let probBase = ''; // o que o ecrã mostrou ao desenhar: voltar a escrever o mesmo deixa de contar como mexido
+  const probLido = () => ABERTOS.map(k => val('prob-' + k)).join('|');
   function renderProb() {
     const box = F('probCfg'); if (!box) return;
     if (probSujo) return;
     const p = Object.assign({}, PROB_PADRAO, cfgProb || {}, probRascunho || {});
+    probBase = ABERTOS.map(k => String(p[k] == null ? '' : p[k])).join('|');
     fill(box, h('div',{class:'fields'}, ABERTOS.map(k => campo('prob-' + k, ESTADOS[k].l, inp('prob-' + k, p[k], {type:'number', min:'0', max:'100', step:'5', inputmode:'numeric'})))),
       canWrite ? h('div',{class:'row-end', style:'margin-top:10px'}, h('button',{class:'btn', type:'button', onclick: async () => {
         const novo = {};
@@ -3088,7 +3092,7 @@ if (!Element.prototype.replaceChildren) {
         else { probRascunho = null; probSujo = false; cfgProb = novo; toast('Probabilidades guardadas'); renderAll(); }
       }}, 'Guardar probabilidades')) : null);
   }
-  F('probCfg').addEventListener('input', () => { probSujo = true; });
+  F('probCfg').addEventListener('input', () => { probSujo = probLido() !== probBase; });
 
   /* ---------- Tabela: arrastar ----------
      Colunas: arrastar o cabeçalho muda a ordem (para a equipa, config do quadro, .ordem); a beira direita muda a largura
@@ -3250,7 +3254,7 @@ if (!Element.prototype.replaceChildren) {
      widget). Não precisa de painel.sql. */
   let cfgObjetivos = null;
   // Um objetivo só vale se for um número (a base de dados pode trazer outra coisa, por exemplo {}): o resto conta como vazio.
-  const objNum = v => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && Number.isFinite(Number(v)) ? Number(v) : null;
+  const objNum = v => { const n = typeof v === 'number' ? v : typeof v === 'string' ? parseValor(v) : null; return n != null && Number.isFinite(n) ? n : null; };
   const objetivosAtuais = () => ({anual: objNum((cfgObjetivos || {}).anual), mensal: objNum((cfgObjetivos || {}).mensal)});
   const DASH_NS = 'http://www.w3.org/2000/svg';
   const sv = (t, a, txt) => { const e = document.createElementNS(DASH_NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; };
@@ -3278,6 +3282,7 @@ if (!Element.prototype.replaceChildren) {
   }
   // Fecha o editor só depois de gravar: sem rede, o valor escrito fica onde estava (no cartão e em Definições).
   let objRascunho = null, objSujo = false; // objSujo: campos de Definições mexidos e por gravar (um redesenho não os apaga)
+  let objBase = ''; // o que o ecrã mostrou ao desenhar: voltar a escrever o mesmo deixa de contar como mexido
   async function dashGuardaObj(novo) {
     const {error} = !navigator.onLine ? {error: erroRede('Sem rede')} : await sb.from('config').upsert({chave:'objetivos', valor: novo, atualizado_por: eu.email}, {onConflict:'chave'});
     if (error) { objRascunho = novo; toast(msgErro(error, 'Sem rede: o objetivo só se grava com rede. O que escreveste fica até lá.', 'Não foi possível guardar o objetivo.')); return; }
@@ -3378,6 +3383,7 @@ if (!Element.prototype.replaceChildren) {
     const box = F('objCfg'); if (!box) return;
     if (objSujo) return;
     const o = objRascunho ? {anual: objNum(objRascunho.anual), mensal: objNum(objRascunho.mensal)} : objetivosAtuais();
+    objBase = [o.anual, o.mensal].map(v => v ? String(v).replace('.', ',') : '').join('|');
     fill(box, h('div',{class:'fields'},
       campo('obj-anual', 'Objetivo anual (sem IVA)', inp('obj-anual', o.anual ? String(o.anual).replace('.', ',') : '', {inputmode:'decimal', placeholder:'por exemplo 150 000'})),
       campo('obj-mensal', 'Objetivo mensal (sem IVA)', inp('obj-mensal', o.mensal ? String(o.mensal).replace('.', ',') : '', {inputmode:'decimal', placeholder:'vazio: anual a dividir por 12'}))),
@@ -3387,7 +3393,7 @@ if (!Element.prototype.replaceChildren) {
         dashGuardaObj({anual: a, mensal: m});
       }}, 'Guardar objetivos')) : null);
   }
-  F('objCfg').addEventListener('input', () => { objSujo = true; });
+  F('objCfg').addEventListener('input', () => { objSujo = (val('obj-anual') + '|' + val('obj-mensal')) !== objBase; });
 
   /* ---------- Faturação (SAF-T) ---------- */
   // faturacao: {mes: {mes, periodo:{de, ate}, ficheiro, gerado, docs:[...], recibos:[...], por}}. Lido do Supabase (tabela faturacao)
@@ -8968,7 +8974,8 @@ if (!Element.prototype.replaceChildren) {
     if (!segLigado() || !sg) return null;
     const sq = seqDe(r);
     if (sq !== 'B' && sq !== 'C' && sq !== 'D') return null;
-    const datas = (sg.prox[r.id] || []).filter(x => x.sequencia === sq && x.devido).map(x => String(x.devido).slice(0, 10)).sort();
+    // Só o rascunho por enviar e o passo que se segue são seguimentos: a perda automática e a escalada da cobrança não.
+    const datas = (sg.prox[r.id] || []).filter(x => x.sequencia === sq && x.devido && (x.tipo === 'enviar' || x.tipo === 'passo')).map(x => String(x.devido).slice(0, 10)).sort();
     return datas[0] || null;
   }
   // Os seguimentos e as cobranças devidos hoje ou em atraso, no formato de v_followups: do motor (os mesmos rascunhos de
