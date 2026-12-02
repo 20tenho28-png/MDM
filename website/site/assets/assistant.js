@@ -142,6 +142,14 @@
   const showBar=()=>{if(!bar)return;const typing=bar.contains(document.activeElement);document.body.classList.toggle('quick-bar-on',qhold||typing||(!qtop&&!qsent&&!qsending));};
   if(bar&&top&&'IntersectionObserver' in window){new IntersectionObserver(([en])=>{qtop=en.isIntersecting;if(qtop)qhold=false;showBar();}).observe(top);bar.addEventListener('focusout',()=>setTimeout(showBar,0));}
   else if(bar){qtop=false;showBar();}
+  /* reage enquanto se escreve: com 9 dígitos ou mais o campo fica «pronto» (contorno verde e botão em destaque);
+     ao sair do campo, um número português de 9 dígitos fica escrito como 912 345 678 */
+  quick.forEach(f=>{
+   const tel=f.querySelector('input[type=tel]'),row=f.querySelector('.quick-row');if(!tel||!row)return;
+   const pronto=()=>{const d=tel.value.replace(/\D/g,'');row.classList.toggle('is-ready',d.length>=9&&/^[+\d\s().-]{9,24}$/.test(tel.value.trim()));if(d.length>=9)tel.removeAttribute('aria-invalid');};
+   tel.addEventListener('input',pronto);
+   tel.addEventListener('blur',()=>{const v=tel.value.trim();if(/^[29]\d{8}$/.test(v.replace(/\s/g,''))&&!/^\+/.test(v)){const d=v.replace(/\s/g,'');tel.value=d.slice(0,3)+' '+d.slice(3,6)+' '+d.slice(6);}pronto();});
+  });
   quick.forEach(f=>{
    f.addEventListener('submit',async e=>{
     e.preventDefault();

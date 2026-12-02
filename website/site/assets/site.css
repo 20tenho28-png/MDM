@@ -190,3 +190,9 @@ html{scroll-padding-top:172px}
  .header .wrap.nav>nav{margin-left:-12px;max-width:calc(100% + 12px - 132px)}
 }
 @media(prefers-reduced-motion:reduce){.header .nav-drop::after{transition:none}}
+
+/* Botões que respondem ao toque: encolhem um pouco ao carregar (02/12/2026). Sem movimento para quem o desliga. */
+@media (prefers-reduced-motion:no-preference){
+ .btn,.quick-row button,.audience button,.hero-services a,.nav-drop,.choice{transition:transform .12s ease,background-color .15s ease,color .15s ease,box-shadow .15s ease}
+ .btn:active,.quick-row button:active,.audience button:active,.hero-services a:active,.choice:active{transform:scale(.96)}
+}

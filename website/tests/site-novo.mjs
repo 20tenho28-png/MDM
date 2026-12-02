@@ -382,6 +382,25 @@ try {
     ok(semHorario, '11: no cabeçalho, o telefone aparece sem o horário ao lado');
     await ctx.close();
   }
+  // 11b. pedido rápido reativo: o campo fica «pronto» com 9 dígitos, o número fica formatado ao sair; no computador aparece o cartão ao descer
+  for (const url of ['/index.html', '/en/index.html']) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const pg = await ctx.newPage();
+    await pg.goto(B + url);
+    ok(!(await pg.evaluate(() => document.body.classList.contains('quick-bar-on'))) && await pg.locator('.quick-bar').isHidden(), `11b: ${url} no computador o cartão fica escondido enquanto o pedido do topo se vê`);
+    await pg.fill('#quick-phone', '91234');
+    const meio = await pg.getAttribute('.hero .quick-row', 'class');
+    await pg.fill('#quick-phone', '912345678');
+    const cheio = await pg.getAttribute('.hero .quick-row', 'class');
+    await pg.locator('#quick-phone').blur();
+    ok(!/is-ready/.test(meio) && /is-ready/.test(cheio) && await pg.inputValue('#quick-phone') === '912 345 678', `11b: ${url} o campo reage ao escrever e o número fica 912 345 678 ao sair`, [meio, cheio]);
+    await pg.evaluate(() => window.scrollTo(0, 1600));
+    await pg.waitForFunction(() => document.body.classList.contains('quick-bar-on'), null, { timeout: 4000 }).catch(() => {});
+    await pg.waitForTimeout(400);
+    const card = await pg.locator('.quick-bar').boundingBox();
+    ok(card && await pg.locator('.quick-bar .quick-bar-title').isVisible() && card.x + card.width <= 1440 - 16 && card.y + card.height <= 900 - 16 && card.width <= 400, `11b: ${url} ao descer, aparece no computador o cartão «Ligamos-lhe nós» em baixo à direita`, card);
+    await ctx.close();
+  }
   // 12. as 67 páginas com a folha têm a confiança, os passos e a planta (PT e EN)
   {
     const paginas = [];

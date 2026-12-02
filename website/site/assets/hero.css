@@ -150,3 +150,34 @@
 }
 /* «Grande Lisboa» já está no rótulo do topo: a linha de prova fica com o selo Google e 1991 */
 .hero-immersive .hero-proof>span:nth-of-type(2){display:none}
+
+/* ---------- Pedido rápido mais reativo e cartão no computador (02/12/2026) ---------- */
+.quick-row{transition:box-shadow .18s ease}
+.quick-row.is-ready{box-shadow:0 0 0 3px #2e9e5b!important}
+.quick-bar-title{display:none}
+/* confirmação com um visto que aparece */
+.quick-call.is-sent .quick-status{display:flex;align-items:flex-start;gap:10px}
+.quick-call.is-sent .quick-status::before{content:"";flex:0 0 22px;height:22px;margin-top:1px;border-radius:50%;background:#2e9e5b url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/14px no-repeat}
+@media (prefers-reduced-motion:no-preference){
+ .quick-call.is-sent .quick-status::before{animation:visto .45s cubic-bezier(.3,1.6,.5,1) both}
+ @keyframes visto{from{transform:scale(0)}to{transform:scale(1)}}
+}
+/* computador: quando o pedido do topo sai do ecrã, aparece um cartão pequeno em baixo à direita */
+@media (min-width:761px){
+ .quick-bar{display:block;position:fixed;right:24px;bottom:24px;z-index:19;width:min(400px,calc(100vw - 48px));padding:16px;border-radius:14px;background:#fff;color:#19232c;box-shadow:0 18px 50px #0b1a3340,0 2px 8px #0b1a331f;transform:translateY(calc(100% + 32px));visibility:hidden;transition:transform .3s ease,visibility 0s linear .3s}
+ body.quick-bar-on .quick-bar{transform:none;visibility:visible;transition:transform .3s ease,visibility 0s}
+ .quick-bar .quick-call{margin:0;max-width:none}
+ .quick-bar-title{display:block;margin:0 0 10px;font-weight:700;font-size:1rem;color:#19232c}
+ .quick-bar .quick-call.is-sent .quick-bar-title{display:none}
+ .quick-bar .quick-row{background:#f1f3f4;padding:4px;border:1px solid #8a9299}
+ .quick-bar .quick-row input{height:48px;font-size:1.0625rem;color:#19232c}
+ .quick-bar .quick-row input::placeholder{color:#5f6368}
+ .quick-bar .quick-row button{min-height:48px}
+ .quick-bar .quick-tel{display:none}
+ .quick-bar .quick-status{color:#19232c;margin-top:0}
+ .quick-bar .quick-status:not(:empty){margin-top:8px}
+ .quick-bar .quick-status:empty{min-height:0}
+ .quick-bar .quick-plan{display:flex;justify-content:center;min-height:44px;align-items:center;margin-top:4px;font-weight:700;color:#19232c}
+ .quick-bar .quick-plan[hidden]{display:none}
+ body:has(dialog[open]) .quick-bar{display:none}
+}
