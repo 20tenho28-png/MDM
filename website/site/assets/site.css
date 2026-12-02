@@ -160,10 +160,9 @@ dialog{padding:0;border:0;width:min(760px,calc(100% - 32px));max-height:calc(100
 .header .nav-phone svg{width:20px;height:20px;color:#fff}
 .header .nav-phone span{display:flex;align-items:baseline;gap:12px}
 .header .nav-phone b{font-size:1.25rem;font-weight:700;letter-spacing:-.01em}
-.header .nav-phone small{font-size:.875rem;color:#c3cbd6}
 .header .nav-phone:hover b{text-decoration:underline;text-underline-offset:6px}
 html{scroll-padding-top:172px}
-@media(max-width:1000px) and (min-width:761px){.header .nav-phone small{display:none}.header .wrap.nav>nav .nav-drop,.header .wrap.nav>nav>.nav-plain{padding:0 14px;font-size:1.125rem}.header .wrap.nav>nav{margin-left:-14px}}
+@media(max-width:1000px) and (min-width:761px){.header .wrap.nav>nav .nav-drop,.header .wrap.nav>nav>.nav-plain{padding:0 14px;font-size:1.125rem}.header .wrap.nav>nav{margin-left:-14px}}
 @media(max-width:760px){
  .header{--r1:64px}
  .header .wrap.nav{grid-template-columns:1fr auto auto;grid-template-rows:calc(var(--r1) + 2px) 52px;gap:0 14px;width:100%;padding:0 16px;box-sizing:border-box}
@@ -179,7 +178,6 @@ html{scroll-padding-top:172px}
  .header .nav-panel{left:var(--px,16px);width:min(350px,calc(100% - 32px));padding:6px 20px}
  .header .nav-panel a{font-size:1.0625rem;padding:14px 0}
  .header .nav-phone{position:relative;padding-left:12px;background:linear-gradient(90deg,#0b1a3300,var(--hd) 12px)}
- .header .nav-phone small{display:none}
  .header .nav-phone b{font-size:1rem}
  .header .nav-phone svg{width:18px;height:18px}
  html{scroll-padding-top:132px}

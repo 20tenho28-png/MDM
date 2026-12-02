@@ -1,30 +1,21 @@
 /* Tema claro e escuro. A página escolhe pelo <html data-theme>, definido no <head> antes de desenhar
-   (escolha guardada no aparelho ou, sem escolha, a preferência do sistema). Sem JavaScript fica como sempre foi. */
+   (sempre a preferência do sistema do aparelho, sem botão). Sem JavaScript fica como sempre foi. */
 
-/* ---------- Botão do tema (cabeçalho) ---------- */
-.theme-toggle{grid-column:4;grid-row:1;display:inline-grid;place-items:center;width:44px;height:44px;padding:0;border:1px solid #ffffff3d;border-radius:50%;background:none;color:#fff;cursor:pointer}
-.theme-toggle:hover{background:#ffffff14}
-.theme-toggle svg{width:20px;height:20px;grid-area:1/1}
-.theme-toggle .ic-sun,[data-theme=dark] .theme-toggle .ic-moon{display:none}
-[data-theme=dark] .theme-toggle .ic-sun{display:block}
-.header .wrap.nav{grid-template-columns:1fr auto auto auto}
 /* Logótipo: as imagens ficam um ano em cache (netlify.toml), por isso um desenho novo leva sempre um nome de ficheiro novo. */
 .header .brand-logo{display:block;height:40px;aspect-ratio:1251/262;background:currentColor;color:#fff;-webkit-mask:url(/assets/img/logo-mdm-letras.svg) center/contain no-repeat;mask:url(/assets/img/logo-mdm-letras.svg) center/contain no-repeat}
 @media(max-width:760px){
  .header .wrap.nav{gap:0 10px}
  .header .brand-logo{height:24px}
- .theme-toggle{width:40px;height:40px}
  .header .language-switch a::after{display:none}
  .header .wrap.nav>.btn{padding:0 14px}
 }
 @media(max-width:400px){.header .brand-logo{height:21px}.header .wrap.nav>.btn{padding:0 11px;font-size:.8125rem}.header .wrap.nav{gap:0 8px}}
-@media(max-width:350px){.header .brand-logo{height:18px}.header .wrap.nav>.btn{padding:0 9px;font-size:.75rem}.theme-toggle{width:36px;height:36px}}
+@media(max-width:350px){.header .brand-logo{height:18px}.header .wrap.nav>.btn{padding:0 9px;font-size:.75rem}}
 
 /* ---------- Cabeçalho no tema claro ---------- */
 [data-theme=light] .header{--hd:#fff;--ln:#dfe3e8;color:#0b1a33;box-shadow:0 1px 0 #0b1a330d}
 [data-theme=light] .header .brand-logo{color:#a50b1a}
 [data-theme=light] .header .language-switch a,[data-theme=light] .header .nav-phone,[data-theme=light] .header .nav-phone svg,[data-theme=light] .header .wrap.nav>nav .nav-drop,[data-theme=light] .header .wrap.nav>nav>.nav-plain{color:#0b1a33}
-[data-theme=light] .header .nav-phone small{color:#5b636b}
 [data-theme=light] .header .wrap.nav>nav .nav-drop[aria-expanded="true"]{background:#0b1a33;color:#fff}
 [data-theme=light] .header .wrap.nav>nav>.nav-plain:hover,[data-theme=light] .header .wrap.nav>nav .nav-drop:hover:not([aria-expanded="true"]){background:#eef1f4}
 [data-theme=light] .header .nav-panel{background:#0b1a33;box-shadow:0 18px 40px #0b1a3340}
@@ -32,8 +23,6 @@
 [data-theme=light] .header .nav-panel a+a{border-top-color:#26354f}
 [data-theme=light] .header .nav-panel a:hover,[data-theme=light] .header .nav-panel a[aria-current="page"]{color:#ff8a94}
 [data-theme=light] .header .wrap.nav :is(a,button):focus-visible{outline-color:#0b1a33}
-[data-theme=light] .theme-toggle{color:#0b1a33;border-color:#c9d0d7}
-[data-theme=light] .theme-toggle:hover{background:#eef1f4}
 @media(max-width:760px){[data-theme=light] .header .nav-phone{background:linear-gradient(90deg,#fff0,#fff 12px)}}
 
 /* ---------- Tema escuro: o resto do site ---------- */

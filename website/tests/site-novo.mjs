@@ -364,18 +364,22 @@ try {
   ok(await page.locator('#nav-p3 a[href="/en/#avaliacoes"]').isVisible() && await page.locator('#nav-p3 a[href="/en/#certificacoes"]').isVisible() && cartao && cartao.x >= 0 && cartao.x + cartao.width <= 390, '10: no telemóvel, a faixa de baixo desliza e «About MDM» abre um cartão dentro do ecrã, em inglês', cartao);
   ok(await page.locator('.header .nav-phone').isVisible() && await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '10: no telemóvel, o telefone fica à vista na faixa de baixo, sem a página fugir para o lado');
   await page.context().close();
-  // 11. tema claro / escuro: segue o sistema, o botão troca e a escolha fica guardada
+  // 11. tema claro / escuro automático: sem botão, segue sempre o sistema (também quando muda) e ignora a escolha antiga guardada
   {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
     const pg = await ctx.newPage();
     await pg.goto(B + '/servicos/manutencao.html');
-    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark' && await pg.getAttribute('.theme-toggle', 'aria-pressed') === 'true', '11: sem escolha, segue o tema escuro do sistema');
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark' && await pg.locator('.theme-toggle').count() === 0, '11: sem botão do tema; segue o tema escuro do sistema');
     const fundoEscuro = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    await pg.click('.theme-toggle');
+    await pg.emulateMedia({ colorScheme: 'light' });
+    await pg.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     const fundoClaro = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'light' && fundoClaro !== fundoEscuro && await pg.getAttribute('.theme-toggle', 'aria-pressed') === 'false', '11: o botão passa para o tema claro', [fundoEscuro, fundoClaro]);
+    ok(fundoClaro !== fundoEscuro, '11: quando o sistema passa a claro, a página muda logo, sem recarregar', [fundoEscuro, fundoClaro]);
+    await pg.evaluate(() => localStorage.setItem('mdm-tema', 'dark'));
     await pg.goto(B + '/en/obras.html');
-    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'light' && await pg.getAttribute('.theme-toggle', 'aria-label') === 'Dark theme', '11: a escolha fica guardada noutras páginas (e o botão está em inglês)');
+    ok(await pg.evaluate(() => [document.documentElement.dataset.theme, localStorage.getItem('mdm-tema')]).then((x) => x[0] === 'light' && x[1] === null) && await pg.locator('.theme-toggle').count() === 0, '11: a escolha antiga guardada no aparelho é ignorada e apagada (página em inglês)');
+    const semHorario = await pg.$$eval('.header .nav-phone', (a) => a.length === 1 && !a[0].querySelector('small') && /218 935 050/.test(a[0].textContent));
+    ok(semHorario, '11: no cabeçalho, o telefone aparece sem o horário ao lado');
     await ctx.close();
   }
   // 12. as 67 páginas com a folha têm a confiança, os passos e a planta (PT e EN)
