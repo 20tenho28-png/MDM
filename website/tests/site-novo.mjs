@@ -258,7 +258,7 @@ try {
   const semJs = await page.$$eval('form[data-quick-call]', (fs) => fs.map((f) => ({ m: f.method, a: f.getAttribute('action'), n: f.querySelector('input[name="form-name"]')?.value, t: !!f.querySelector('input[type=tel][name="telefone"]'), h: !!f.querySelector('input[name="bot-field"]') })));
   ok(semJs.length === 2 && semJs.every((x) => x.m === 'post' && x.a === '/' && x.n === 'orcamento-comercial' && x.t && x.h), '9: sem JavaScript, os dois formulários rápidos enviam por POST para «orcamento-comercial» (campo telefone e isco)', semJs);
   const ordem = await page.$$eval('.hero-copy > *', (els) => els.map((e) => e.tagName + '.' + e.className.split(' ')[0]));
-  ok(ordem.indexOf('FORM.quick-call') === ordem.indexOf('H1.') + 1, '9: no HTML o pedido rápido vem logo a seguir ao título (a ordem de leitura é a do ecrã)', ordem);
+  ok(ordem.findIndex((x) => x.startsWith('H1.')) >= 0 && ordem.indexOf('FORM.quick-call') === ordem.findIndex((x) => x.startsWith('H1.')) + 1, '9: no HTML o pedido rápido vem logo a seguir ao título (a ordem de leitura é a do ecrã)', ordem);
   await page.fill('#quick-phone', '9123');
   e = await rapido(page, '.hero .quick-call');
   ok(!e && /9 dígitos/.test(await page.textContent('.hero .quick-status')), '9: telefone curto não envia e diz porquê', e);
@@ -336,11 +336,11 @@ try {
       const s = document.querySelector('section.hero'), eb = s.querySelector('.hero-copy>.eyebrow'), dash = eb.querySelector('span').getBoundingClientRect();
       const tn = [...eb.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim()), r = document.createRange(); r.selectNodeContents(tn);
       const l1 = [...r.getClientRects()].filter((x) => x.width > 2).sort((a, b) => a.top - b.top)[0];
-      return { tema: document.documentElement.dataset.theme, h1: getComputedStyle(s.querySelector('h1')).color, em: getComputedStyle(s.querySelector('h1 em')).color,
+      return { tema: document.documentElement.dataset.theme, h1: getComputedStyle(s.querySelector('h1')).color, slogan: !!s.querySelector('h1 em, h1 br'), h1eb: s.querySelector('h1') === eb,
         fundo: getComputedStyle(s).backgroundColor, eb: getComputedStyle(eb).color, ebH: eb.getBoundingClientRect().height, meio: dash.top + dash.height / 2, l1: [l1.top, l1.bottom] };
     });
-    ok(c.tema === scheme && c.h1 === 'rgb(255, 255, 255)' && c.em === 'rgb(255, 255, 255)' && c.fundo === 'rgb(11, 26, 51)' && c.eb === 'rgb(244, 246, 248)', `9c: ${url} tema ${scheme}: topo azul-marinho com texto branco`, c);
-    ok(c.ebH <= 36.5 && c.meio >= c.l1[0] && c.meio <= c.l1[1], `9c: ${url} tema ${scheme}: o rótulo cabe em 36 px e o traço fica ao lado da primeira linha`, c);
+    ok(c.tema === scheme && c.h1 === 'rgb(255, 255, 255)' && c.h1eb && !c.slogan && c.fundo === 'rgb(11, 26, 51)', `9c: ${url} tema ${scheme}: o título é a linha com o traço (sem slogan); topo azul-marinho com texto branco`, c);
+    ok(c.ebH <= 70 && c.meio >= c.l1[0] && c.meio <= c.l1[1], `9c: ${url} tema ${scheme}: o título cabe em duas linhas e o traço fica ao lado da primeira linha`, c);
     await ctx.close();
   }
   // 9d. no computador, a fotografia inteira em AVIF
