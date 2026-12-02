@@ -401,6 +401,30 @@ try {
     ok(card && await pg.locator('.quick-bar .quick-bar-title').isVisible() && card.x + card.width <= 1440 - 16 && card.y + card.height <= 900 - 16 && card.width <= 400, `11b: ${url} ao descer, aparece no computador o cartão «Ligamos-lhe nós» em baixo à direita`, card);
     await ctx.close();
   }
+  // 11c. imagens para o Google e para as partilhas: mapa do site com imagens, imagem de partilha JPG 1200×630, AVIF com reserva WebP, ImageObject nas obras
+  {
+    const mapa = fs.readFileSync(path.join(PUB, 'sitemap.xml'), 'utf8');
+    const imgsMapa = [...mapa.matchAll(/<image:loc>https:\/\/www\.mdmassist\.pt(\/assets\/img\/[^<]+)<\/image:loc>/g)].map((m) => m[1]);
+    ok(mapa.includes('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"') && imgsMapa.length >= 200 && imgsMapa.every((u) => fs.existsSync(path.join(PUB, u))), '11c: o mapa do site lista as fotografias e todas existem', imgsMapa.length);
+    const paginas = [];
+    const anda = (d) => { for (const n of fs.readdirSync(d)) { const f = path.join(d, n); if (fs.statSync(f).isDirectory()) { if (!['equipa', 'registo', 'marcar', 'assets'].includes(n)) anda(f); } else if (n.endsWith('.html') && !['formularios.html', '404.html'].includes(n)) paginas.push(f); } };
+    anda(PUB);
+    const mas = [];
+    for (const f of paginas) {
+      const h = fs.readFileSync(f, 'utf8');
+      const og = (h.match(/<meta property="og:image" content="https:\/\/www\.mdmassist\.pt(\/assets\/img\/partilha-foto-\d+-1200x630\.jpg)">/) || [])[1];
+      if (!og || !fs.existsSync(path.join(PUB, og)) || !h.includes('og:image:width" content="1200"') || !h.includes('og:image:height" content="630"') || !/og:image:alt" content="[^"]{10,}"/.test(h) || !h.includes('name="twitter:image"')) mas.push('og ' + f);
+      for (const m of h.matchAll(/(<picture><source type="image\/avif" srcset="([^"]+)"[^>]*>)?<img\b[^>]*src="\/assets\/img\/foto-\d+-\d+\.webp"[^>]*>/g)) {
+        if (!m[1] || !m[2].split(',').every((u) => fs.existsSync(path.join(PUB, u.trim().split(' ')[0])))) mas.push('avif ' + f);
+      }
+      if (/[\\/]obras[\\/]/.test(f) && !h.includes('"@type": "ImageObject"')) mas.push('ImageObject ' + f);
+    }
+    ok(paginas.length >= 68 && mas.length === 0, '11c: todas as páginas têm imagem de partilha JPG 1200×630 com descrição, fotografias em AVIF com reserva WebP e, nas obras, ImageObject', mas.slice(0, 5));
+    const dim = fs.readFileSync(path.join(PUB, 'assets/img/partilha-foto-28-1200x630.jpg'));
+    let k = 2, w = 0, hh = 0;
+    while (k < dim.length) { if (dim[k] === 0xff && dim[k + 1] >= 0xc0 && dim[k + 1] <= 0xc2) { hh = dim.readUInt16BE(k + 5); w = dim.readUInt16BE(k + 7); break; } k += 2 + dim.readUInt16BE(k + 2); }
+    ok(w === 1200 && hh === 630, '11c: a imagem de partilha mede mesmo 1200×630', [w, hh]);
+  }
   // 12. as 67 páginas com a folha têm a confiança, os passos e a planta (PT e EN)
   {
     const paginas = [];

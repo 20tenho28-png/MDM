@@ -196,3 +196,6 @@ html{scroll-padding-top:172px}
  .btn,.quick-row button,.audience button,.hero-services a,.nav-drop,.choice{transition:transform .12s ease,background-color .15s ease,color .15s ease,box-shadow .15s ease}
  .btn:active,.quick-row button:active,.audience button:active,.hero-services a:active,.choice:active{transform:scale(.96)}
 }
+
+/* <picture> (AVIF com reserva WebP) não muda o desenho: as regras continuam a apanhar o <img> */
+picture{display:contents}
