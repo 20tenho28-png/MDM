@@ -18,6 +18,7 @@
       email», que é o único sítio desse botão); o pdf ao guardar vem do pedido gravado, sem comparar relógios; registar o
       PDF compara a versão (uma alteração de outro aparelho não se perde; lê outra vez e tenta uma vez mais); um PDF num
       caminho antigo abre-se; sair e abrir apagam uma fila de PDF antiga e o email preparado não passa para outra conta.
+   13. O PDF escreve …, œ, ™ e os outros caracteres comuns da WinAnsi (não «?»).
    Uso: node website/tests/registo-relatorio.mjs (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -464,8 +465,30 @@ try {
   const restos = ['pdfEnfileira', 'pdfFilaEnvia', 'pdfFilaLe', 'pdfObsoleto', 'pdfPedidoDoServidor', 'pdfNaFila', 'FILAS_TRABALHO', 'podeTirarPdf', 'PDF_APAGADOS', 'emailProntoDe'].filter((x) => src.includes(x));
   ok(restos.length === 0, '12: sem restos da fila de PDF nem do botão do email no cartão', restos);
 
+  // 13. Os caracteres comuns que a Helvetica base também tem (…, œ, ™, ‰, Š) saem no PDF, não «?» (WinAnsi).
+  const X = await entrar(CONTAS.escritorio);
+  await abrePedido(X.page, 4);
+  await cartaoRI(X.page).locator('button:has-text("Relatório")').click();
+  await X.page.waitForSelector('#riWrap:not([hidden]) #riPg');
+  const especial = 'Aguarda peça… œuvre ™ 5‰ Šumice teste';
+  await X.page.fill('input[aria-label="Observações 3"]', especial);
+  await X.page.click('#riPdf');
+  await esperaToast(X.page, /PDF do relatório guardado/);
+  const r13 = async () => ((await pedido(PED(4))).dados.ris || []).find((x) => x.obs && x.obs[2] === especial);
+  const p13 = await ateQue(async () => { const x = await r13(); return x && x.pdf && x.pdf.de === x.guardadoEm ? x : null; }, 8000);
+  const f13 = p13 ? ficheiro(p13.pdf.caminho) : '';
+  const b13 = f13 && fs.existsSync(f13) ? fs.readFileSync(f13).toString('latin1') : '';
+  ok(b13.includes('(Aguarda pe\xe7a\x85 \x9cuvre \x99 5\x89 \x8aumice teste)'), '13: o PDF leva …, œ, ™, ‰ e Š nos códigos WinAnsi (133, 156, 153, 137, 138), sem «?»', b13.match(/\(Aguarda[^)]*\)/));
+  try {
+    const out13 = execFileSync('pdftotext', ['-layout', f13, '-'], { encoding: 'utf8' });
+    ok(out13.includes('Aguarda peça… œuvre ™ 5‰ Šumice teste'), '13: o pdftotext lê o texto como foi escrito', out13);
+  } catch (e) {
+    if (e.code === 'ENOENT' && !process.env.CI) console.log('AVISO: poppler (pdftotext) não está instalado; 1 verificação do PDF não correu (instalar: poppler-utils)');
+    else ok(false, '13: o pdftotext abriu o ficheiro', String(e.message).slice(0, 300));
+  }
+
   await espera(200);
-  for (const [nomeC, cx] of [['escritório', E.ctx], ['técnico', T.ctx], ['sem rede', O.ctx], ['assinado', Q.ctx], ['registo do PDF', R.ctx], ['sair', S.ctx], ['abrir', V.ctx]]) ok(cx.erros.length === 0, `sem erros de JavaScript (${nomeC})`, cx.erros);
+  for (const [nomeC, cx] of [['escritório', E.ctx], ['técnico', T.ctx], ['sem rede', O.ctx], ['assinado', Q.ctx], ['registo do PDF', R.ctx], ['sair', S.ctx], ['abrir', V.ctx], ['caracteres', X.ctx]]) ok(cx.erros.length === 0, `sem erros de JavaScript (${nomeC})`, cx.erros);
   ok(E.ctx.consola.every((m) => /status of (400|403|404|413|415)/.test(m)), 'na consola só as recusas esperadas', E.ctx.consola);
   await fim();
 } catch (e) { await rebentou(e); }

@@ -10,7 +10,10 @@
    4. Sem n.º de série: avisa «Sem n.º de série: pode ficar repetido» e cria um equipamento novo de cada vez.
    5. A ficha do cliente lista os equipamentos (marca e modelo, série, gás) com a data da última intervenção.
    6. Sem rede: o toque fica na fila do aparelho (nada chega à base de dados) e grava-se quando a rede volta.
-   7. O técnico também o faz (e fica o email dele como quem gravou).
+   7. Séries de enchimento («s/n», «S/N», «---», «n/d», «Sem número») não são séries: nunca juntam equipamentos, avisam
+      «Sem n.º de série» na linha e no aviso, e dois equipamentos diferentes ficam os dois na ficha.
+   8. «Criar ficha» usa o cliente do pedido: mudar o campo Cliente do relatório não cria nenhuma ficha de cliente nova.
+   9. O técnico também o faz (e fica o email dele como quem gravou).
    Sem erros de JavaScript.
    Uso: node website/tests/registo-equipamento.mjs (ou website/tests/registo/correr.sh). */
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED } from './registo/comum.mjs';
@@ -147,7 +150,45 @@ try {
   ok(f2.length === 0, '6: a fila fica vazia', f2.length);
   await guardaEFecha(page).catch(() => {});
 
-  // 7. O técnico.
+  // 7. Séries de enchimento («s/n», «S/N», «---») não são séries: nunca juntam equipamentos e avisam.
+  await abreRI(page, true);
+  const n8 = (await equips()).length;
+  await linha(page, 0, { marca: 'Daikin', modelo: 'Sala-1', serie: 's/n', local: 'Sala' });
+  ok(/Sem n\.º de série: pode ficar repetido/.test(await page.$eval('#riEquip .ri-eq:nth-of-type(1)', (x) => x.innerText)), '7: «s/n» avisa que não há n.º de série');
+  await page.click(botao(0));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n8 + 1 ? x : null; }) || await equips();
+  ok(e.length === n8 + 1 && e.some((y) => y.modelo === 'Sala-1'), '7: «s/n» cria o equipamento', e.map((y) => y.modelo));
+  ok(/Sem n\.º de série: pode ficar repetido/.test(await toast(page)), '7: o aviso do toque também diz que não há n.º de série', await toast(page));
+  await linha(page, 1, { marca: 'Mitsubishi', modelo: 'Quarto-2', serie: 'S/N', local: 'Quarto' });
+  ok((await page.textContent(botao(1))).trim() === 'Criar ficha', '7: «S/N» noutra linha não acha o equipamento de «s/n» (continua «Criar ficha»)', await page.textContent(botao(1)));
+  await page.click(botao(1));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n8 + 2 ? x : null; }) || await equips();
+  ok(e.length === n8 + 2 && e.some((y) => y.modelo === 'Sala-1') && e.some((y) => y.modelo === 'Quarto-2'), '7: dois equipamentos diferentes com «s/n» ficam separados, nenhum se perde', e.map((y) => y.modelo));
+  for (const [i, ph] of ['---', '- - -', 'n/d', 'Sem número', 'N/A'].entries()) {
+    await linha(page, 2, { marca: 'Gree', modelo: 'P' + i, serie: ph });
+    ok(/Sem n\.º de série/.test(await page.$eval('#riEquip .ri-eq:nth-of-type(3)', (x) => x.innerText)), `7: «${ph}» avisa que não há n.º de série`);
+    ok((await page.textContent(botao(2))).trim() === 'Criar ficha', `7: «${ph}» nunca acha um equipamento (continua «Criar ficha»)`, await page.textContent(botao(2)));
+  }
+  await page.click(botao(2));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n8 + 3 ? x : null; }) || await equips();
+  ok(e.length === n8 + 3 && /Sem n\.º de série/.test(await toast(page)), '7: «Sem número» cria um equipamento novo e o aviso do toque diz que não há n.º de série', [e.length, await toast(page)]);
+  await guardaEFecha(page);
+
+  // 8. «Criar ficha» usa o cliente do pedido, nunca o campo Cliente do relatório (texto livre).
+  const clientesAntes = (await bd.json(`select id from clientes order by id`)).map((x) => x.id);
+  await abreRI(page, true);
+  await page.fill('input[aria-label="Cliente"]', 'Cliente Fictício Beta - Loja 2');
+  const n9 = (await equips()).length;
+  await linha(page, 0, { marca: 'Daikin', modelo: 'FTXM35', serie: 'B-9', gas: 'R32' });
+  ok((await page.textContent(botao(0))).trim() === 'Criar ficha', '8: com o Cliente do relatório mudado o botão continua a olhar para a ficha do pedido', await page.textContent(botao(0)));
+  await page.click(botao(0));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n9 + 1 ? x : null; }) || await equips();
+  ok(e.length === n9 + 1 && e.some((y) => y.serie === 'B-9'), '8: o equipamento vai para a ficha do cliente do pedido', e.map((y) => y.serie));
+  const clientesDepois = (await bd.json(`select id from clientes order by id`)).map((x) => x.id);
+  ok(JSON.stringify(clientesDepois) === JSON.stringify(clientesAntes), '8: não nasce nenhuma ficha de cliente com o texto do campo Cliente do relatório', clientesDepois);
+  await guardaEFecha(page);
+
+  // 9. O técnico.
   const ct = await aparelho();
   const pt = await abre(ct, '#p/' + PED(2));
   await entra(pt, CONTAS.tecnico);
@@ -161,8 +202,8 @@ try {
   await linha(pt, 0, { marca: 'Gree', modelo: 'Pular', serie: 'SN-TEC-1', gas: 'R32' });
   await pt.click(botao(0));
   e = await ateQue(async () => { const x = await equips(); return x.length === n0 + 1 ? x : null; }) || await equips();
-  ok(e.length === n0 + 1 && e.some((y) => y.serie === 'SN-TEC-1' && y.marca === 'Gree'), '7: o técnico cria a ficha do equipamento', e.map((y) => y.serie));
-  ok((await ficha()).atualizado_por === CONTAS.tecnico.email, '7: gravado com o email do técnico', (await ficha()).atualizado_por);
+  ok(e.length === n0 + 1 && e.some((y) => y.serie === 'SN-TEC-1' && y.marca === 'Gree'), '9: o técnico cria a ficha do equipamento', e.map((y) => y.serie));
+  ok((await ficha()).atualizado_por === CONTAS.tecnico.email, '9: gravado com o email do técnico', (await ficha()).atualizado_por);
 
   await espera(200);
   ok(ctx.erros.length === 0 && ct.erros.length === 0, 'sem erros de JavaScript', [...ctx.erros, ...ct.erros]);

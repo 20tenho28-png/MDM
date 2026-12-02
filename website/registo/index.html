@@ -6978,26 +6978,31 @@ if (!Element.prototype.replaceChildren) {
   /* Equipamentos do RI (tarefa 3.3): só no ecrã (não vão para o papel). Cada linha tem marca, modelo, série, gás, carga,
      instalação e onde; «Criar ficha» (ou «Atualizar ficha») põe-na na ficha do cliente (equipamentos, o mesmo sítio da
      ficha) com um toque, ligada ao pedido e ao n.º do RI, com «Desfazer». Mesmo cliente e mesma série (sem contar
-     espaços, hífenes nem maiúsculas) é o mesmo equipamento: atualiza e acrescenta a intervenção ao histórico. Sem série,
-     cria sempre um novo (avisa). Grava por guardarCliente: com versão e, sem rede, na fila de fichas do aparelho. */
+     espaços, hífenes nem maiúsculas) é o mesmo equipamento: atualiza e acrescenta a intervenção ao histórico. Sem série
+     (ou com um enchimento como «s/n», «n/d» ou «---», que não é série), cria sempre um novo e avisa. A ficha é a do cliente
+     do pedido, nunca a do campo Cliente do relatório (texto livre). Grava por guardarCliente: com versão e, sem rede, na
+     fila de fichas do aparelho. */
   const RI_GASES = ['R32', 'R410A', 'R454B', 'R290', 'R134a', 'R407C', 'R22', 'R744'];
   const RI_EQ_CAMPOS = [['marca', 'Marca', 'Daikin, Midea'], ['modelo', 'Modelo', ''], ['serie', 'N.º de série', ''], ['gas', 'Gás', 'R32'], ['carga', 'Carga (kg)', '0,75'], ['local', 'Onde está', 'sala, quarto'], ['instaladoEm', 'Instalado em', '']];
-  const serieChave = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  // A série sem espaços, hífenes nem maiúsculas; vazia quando não é uma série (nada, só pontuação, ou um enchimento como
+  // «s/n», «n/d», «sem número»): essa nunca serve para achar nem juntar equipamentos.
+  const RI_SERIE_VAZIA = /^(SN|NA|ND|NS|SEMNUMERO|SEMSERIE|SEMNSERIE|SEMNUMERODESERIE|SEMNDESERIE|NAOTEM|NAOTENHO|NAOEXISTE|NAOVISIVEL|NAOLEGIVEL|ILEGIVEL|DESCONHECIDO|DESCONHECIDA|NENHUM|NENHUMA|0+|X+)$/;
+  const serieChave = v => { const c = String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return RI_SERIE_VAZIA.test(c) ? '' : c; };
   const riEqTxt = v => String(v == null ? '' : v).trim();
-  const riEqUsavel = e => !!(riEqTxt(e.marca) || riEqTxt(e.modelo) || riEqTxt(e.serie));
+  const riEqUsavel = e => !!(riEqTxt(e.marca) || riEqTxt(e.modelo) || serieChave(e.serie));
   const riEqAchar = (lista, e) => {
     if (e.fichaId) { const i = lista.findIndex(x => x.id === e.fichaId); if (i >= 0) return i; }
     const s = serieChave(e.serie); return s ? lista.findIndex(x => serieChave(x.serie) === s) : -1;
   };
-  const riEqCliente = (r, d) => chaveCli((d && d.cliente) || r.cliente || '');
+  const riEqCliente = r => chaveCli(r.cliente || '');
   // O texto do botão (e se aparece) e o aviso da linha, a partir do que está escrito agora.
   function riEqBotao(e, btn, aviso) {
     const r = rows.find(x => x.id === riId), usa = riEqUsavel(e);
     if (btn) {
-      const k = r ? riEqCliente(r, riDoc()) : '', lista = (k && fichas[k] && fichas[k].equipamentos) || [];
+      const k = r ? riEqCliente(r) : '', lista = (k && fichas[k] && fichas[k].equipamentos) || [];
       btn.hidden = !usa; btn.textContent = riEqAchar(lista, e) >= 0 ? 'Atualizar ficha' : 'Criar ficha';
     }
-    if (aviso) aviso.textContent = usa && !riEqTxt(e.serie) ? 'Sem n.º de série: pode ficar repetido' : '';
+    if (aviso) aviso.textContent = usa && !serieChave(e.serie) ? 'Sem n.º de série: pode ficar repetido' : '';
   }
   function renderRiEquip() {
     const box = F('riEquip'), d = riDoc(); if (!box) return;
@@ -7023,14 +7028,14 @@ if (!Element.prototype.replaceChildren) {
     const r = rows.find(x => x.id === riId), d = riDoc(); if (!r || !d || !canWrite || riVista) return;
     const e = (d.equip || [])[i]; if (!e) return;
     if (!riEqUsavel(e)) { toast('Indica pelo menos a marca, o modelo ou o n.º de série.'); return; }
-    const k = riEqCliente(r, d); if (!k) { toast('Falta o cliente no relatório.'); return; }
+    const k = riEqCliente(r); if (!k) { toast('Falta o cliente no pedido.'); return; }
     const campos = {}; ['marca', 'modelo', 'serie', 'gas', 'carga', 'local', 'instaladoEm'].forEach(c => { if (riEqTxt(e[c])) campos[c] = riEqTxt(e[c]); });
     if (['marca', 'modelo', 'serie', 'gas', 'carga', 'local'].some(c => /[\u2014\u2013]/.test(campos[c] || ''))) { toast('Sem travessões: usa vírgulas ou parênteses.'); return; }
     const antes = ((fichas[k] || {}).equipamentos || []).slice(), lista = antes.slice();
     const interv = {data: d.dataInicio || today(), pedido: r.id, ri: d.num || null, riId: d.id};
     const j = riEqAchar(antes, e), fichaIdAntes = e.fichaId || null; let reg;
     if (j >= 0) {
-      reg = Object.assign({}, antes[j], campos); if (antes[j].serie) reg.serie = antes[j].serie; // a série guardada manda (a de agora só difere em espaços ou maiúsculas)
+      reg = Object.assign({}, antes[j], campos); if (serieChave(antes[j].serie)) reg.serie = antes[j].serie; // a série guardada manda (a de agora só difere em espaços ou maiúsculas)
       if (!reg.id) reg.id = 'eq' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       reg.intervencoes = (reg.intervencoes || []).filter(x => x.riId !== d.id).concat([interv]);
       lista[j] = reg;
@@ -7039,13 +7044,13 @@ if (!Element.prototype.replaceChildren) {
       lista.push(reg);
     }
     const nome = [campos.marca, campos.modelo].filter(Boolean).join(' ') || campos.serie, verbo = j >= 0 ? 'atualizada' : 'criada';
-    const linhaHist = `Ficha de equipamento ${verbo} a partir do relatório de intervenção: ${nome}${campos.serie ? ' (série ' + campos.serie + ')' : ''}`;
+    const linhaHist = `Ficha de equipamento ${verbo} a partir do relatório de intervenção: ${nome}${serieChave(campos.serie) ? ' (série ' + campos.serie + ')' : ''}`;
     const gravou = await guardarCliente(k, {equipamentos: lista}, null, {equipamentos: antes.length ? antes : null}, linhaHist);
     if (!gravou) return;
     e.fichaId = reg.id; if (riD && riD.id === d.id) riMuda();
     renderRiEquip();
     const naFila = cliFilaLe().some(x => x.k === k);
-    const avisos = [naFila ? 'Sem rede: fica guardado neste aparelho e grava quando houver rede.' : '', campos.serie ? '' : 'Sem n.º de série: pode ficar repetido.'].filter(Boolean).join(' ');
+    const avisos = [naFila ? 'Sem rede: fica guardado neste aparelho e grava quando houver rede.' : '', serieChave(campos.serie) ? '' : 'Sem n.º de série: pode ficar repetido.'].filter(Boolean).join(' ');
     toast(`Ficha ${verbo}: ${nome}.${avisos ? ' ' + avisos : ''}`, {label:'Desfazer', fn: async () => {
       if (await guardarCliente(k, {equipamentos: antes.length ? antes : null}, 'Ficha desfeita', {equipamentos: lista}, `Ficha de equipamento desfeita: ${nome}`)) {
         if (fichaIdAntes) e.fichaId = fichaIdAntes; else delete e.fichaId;
@@ -7164,12 +7169,18 @@ if (!Element.prototype.replaceChildren) {
     const n = ch.charCodeAt(0);
     if (n >= 32 && n < 127) return n;
     if (n >= 160 && n < 256) return n;
-    return {8364: 128, 8211: 45, 8212: 45, 8216: 39, 8217: 39, 8220: 34, 8221: 34, 8226: 149}[n] || (n === 10 || n === 9 ? 32 : 63);
+    return PDF_WIN[n] || (n === 10 || n === 9 ? 32 : 63);
   }
+  // O resto da WinAnsi (128 a 159) que a Helvetica base tem, com a largura de cada um (1/1000 do corpo); as aspas e os
+  // travessões saem simples (39, 34 e 45), como sempre.
+  const PDF_WIN = {8364: 128, 8218: 130, 402: 131, 8222: 132, 8230: 133, 8224: 134, 8225: 135, 710: 136, 8240: 137, 352: 138, 8249: 139, 338: 140, 381: 142,
+    8216: 39, 8217: 39, 8220: 34, 8221: 34, 8226: 149, 8211: 45, 8212: 45, 732: 152, 8482: 153, 353: 154, 8250: 155, 339: 156, 382: 158, 376: 159};
+  const PDF_W128 = [556,0,222,556,333,1000,556,556,333,1000,667,333,1000,0,611,0,0,222,222,333,333,350,556,1000,333,1000,500,333,944,0,500,667];
   function pdfLarg(s, sz, b) {
     const t = b ? PDF_B : PDF_N; let w = 0;
     for (const ch of String(s)) {
       let c = pdfCod(ch);
+      if (c >= 128 && c <= 159) { w += PDF_W128[c - 128] || 556; continue; }
       if (c > 126) { const base = ch.normalize('NFD').charCodeAt(0); c = base >= 32 && base <= 126 ? base : 0; } // á conta como a
       w += c >= 32 ? t[c - 32] : 556;
     }
