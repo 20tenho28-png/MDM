@@ -85,6 +85,7 @@ main.wrap{padding-block:18px 40px}
 .sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:10px}
 .sec-h h2{font-size:21px;font-weight:600}
 .sec-h .count{font-family:var(--font-mono);font-size:13px;color:var(--ink-2)}
+.sec-h .count .link-add{font-family:var(--font-body);margin-right:14px}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .note{font-size:12.5px;color:var(--ink-2);margin:10px 0 0;max-width:80ch}
 
@@ -333,6 +334,8 @@ td.ref button{background:none;border:0;padding:0;font:inherit;font-family:var(--
 .lp .lb{display:flex;gap:6px;flex-wrap:wrap;grid-column:3;grid-row:1/3;align-self:center}
 .lp .lb button{font:inherit;font-size:13px;font-weight:600;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:8px;padding:6px 10px;cursor:pointer}
 @media (hover:hover){.lp .lb button:hover{background:var(--sunk)}}
+html[data-disp=largo] .lp .lb button,html[data-disp=estreito] .lp .lb button{min-height:44px}
+html[data-disp=largo] .lp .lb .mais-b,html[data-disp=estreito] .lp .lb .mais-b{min-width:44px;padding:0}
 td .lb{display:flex;flex-wrap:nowrap;gap:6px}
 .lp .lb button.pri{border-color:var(--accent);color:var(--accent)}
 @media (max-width:640px){.lp .lb{grid-column:2;grid-row:4}}
@@ -802,6 +805,7 @@ table.tb{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13.5
 .tb .tb-r td.tb-cli{box-shadow:inset 5px 0 0 var(--g)}
 .tb .tb-cli button{font:inherit;font-weight:600;background:none;border:0;padding:0 0 0 6px;color:var(--ink);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 .tb .tb-cli .tag-conf{margin-left:8px}
+.tb .tb-pega + button{max-width:calc(100% - 24px)}
 .tb .tb-ed{cursor:pointer}
 @media (hover:hover){.tb .tb-ed:hover{outline:1px solid var(--accent);outline-offset:-1px}}
 .tb td.tb-estado{padding:0;text-align:center;min-width:130px}
@@ -920,7 +924,8 @@ body.a-arrastar *{cursor:grabbing!important}
 .hj-l:first-child{border-top:0}
 .hj-l::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--stripe,transparent)}
 .hj-n{font:inherit;font-weight:600;font-size:15px;background:none;border:0;padding:0;color:var(--ink);cursor:pointer;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.hj-s{grid-column:1;font-size:13px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;gap:6px;align-items:center;min-width:0}
+.hj-s{grid-column:1;font-size:13px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;min-width:0}
+.hj-s > *{margin-right:6px;vertical-align:middle}
 .hj-l > .btn,.hj-l > a.btn{grid-column:2;grid-row:1/3;text-decoration:none}
 .hj-mais{display:block;width:100%;font:inherit;font-size:13.5px;font-weight:600;color:var(--accent);background:none;border:0;border-top:1px solid var(--line);padding:10px 14px;text-align:left;cursor:pointer}
 @media (hover:hover){.hj-mais:hover{background:var(--sunk)}}
@@ -1015,15 +1020,30 @@ html[data-disp=estreito] .shell{display:block}
 html[data-disp=estreito] .rail{position:fixed;left:0;right:0;bottom:0;top:auto;height:auto;z-index:30;flex-direction:row;justify-content:space-around;align-items:stretch;padding:4px max(8px,env(safe-area-inset-right,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px));box-shadow:0 -1px 0 rgba(0,0,0,.08)}
 html[data-disp=estreito] .rail button{flex:1 1 0;width:auto;height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;margin:0 2px}
 html[data-disp=estreito] .page{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+html[data-disp=estreito] .rail .r-badge{right:auto;left:calc(50% + 6px)}
 html[data-disp=estreito] .toast{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
 html[data-disp=largo] .topbar,html[data-disp=estreito] .topbar{padding-top:6px;padding-bottom:6px;flex-wrap:nowrap}
 html[data-disp=largo] .logo small,html[data-disp=estreito] .logo small{display:none}
+/* Uma só ação de pedido novo no tablet: o «+ Novo» da barra de cima. */
+html[data-disp=largo] #btnNovoTop,html[data-disp=estreito] #btnNovoTop{display:none}
 .t-acoes{align-items:center;margin-left:auto;margin-right:12px}
 .t-acoes .btn{min-height:44px;margin-left:8px}
 .t-acoes svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;margin-right:6px}
 html[data-disp=largo] .chip,html[data-disp=estreito] .chip{min-height:44px;font-size:15px}
 html[data-disp=largo] .btn,html[data-disp=estreito] .btn{min-height:44px}
 html[data-disp=largo] .btn-sm,html[data-disp=estreito] .btn-sm{min-height:44px;font-size:15px}
+/* Tabela, Contactos, título de Pedidos, Prazos e importar: alvos de 44 px (AGENTES secção 8). A letra do título volta aos 32 px
+   (a regra dos 16 px dos campos encolhia-o) e, ao alto, aos 22 px. */
+html[data-disp=largo] .tb td,html[data-disp=estreito] .tb td{height:48px}
+html[data-disp=largo] .tb-hm,html[data-disp=estreito] .tb-hm{min-width:44px;min-height:44px}
+html[data-disp=largo] .tb-gt,html[data-disp=estreito] .tb-gt{min-height:44px}
+html[data-disp=largo] .tb .tb-cli button,html[data-disp=estreito] .tb .tb-cli button,html[data-disp=largo] .tb-add button,html[data-disp=estreito] .tb-add button{min-height:44px}
+html[data-disp=largo] .tb-mais button,html[data-disp=estreito] .tb-mais button{width:44px;height:44px}
+html[data-disp=largo] .link-add,html[data-disp=estreito] .link-add,html[data-disp=largo] .vista select,html[data-disp=estreito] .vista select{min-height:44px}
+html[data-disp=largo] td.n input,html[data-disp=estreito] td.n input{min-height:44px;width:84px}
+html[data-disp=largo] .imp-ck,html[data-disp=estreito] .imp-ck,html[data-disp=largo] .ctl-ck,html[data-disp=estreito] .ctl-ck{width:28px;height:28px}
+@media (pointer:coarse){.vista select{font-size:32px!important}}
+@media (pointer:coarse) and (max-width:640px){.vista select{font-size:22px!important}}
 /* Trabalho: deitado, o pedido abre num painel à direita e a lista fica à vista (sem véu); ao alto, ocupa o ecrã. */
 html[data-disp=largo] #sheetWrap{left:auto;width:min(600px,max(420px,46vw));background:transparent;padding:0;align-items:stretch;z-index:25}
 html[data-disp=largo] #sheet,html[data-disp=estreito] #sheet{max-width:none;max-height:none;height:100%;border-radius:0}
@@ -1040,6 +1060,8 @@ html[data-disp=largo] #btnClose{width:44px;height:44px}
 /* A barra do passo fica sempre à vista no fundo do pedido; o passo aberto tem Cancelar e Confirmar em cima. */
 html[data-disp=largo] .passo-bar,html[data-disp=estreito] .passo-bar{position:-webkit-sticky;position:sticky;bottom:0;z-index:1;background:var(--surface);margin:0 -16px -18px;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);box-shadow:0 -6px 12px rgba(0,0,0,.05)}
 html[data-disp=largo] .passo-bar h3,html[data-disp=estreito] .passo-bar h3{display:none}
+/* Presa ao fundo só enquanto o lugar dela no pedido está abaixo do ecrã: por isso vai para o fim do pedido (depois do Histórico). */
+html[data-disp=largo] .passo-bar,html[data-disp=estreito] .passo-bar{order:99}
 .t-cab{display:none}
 html[data-disp=largo] .t-cab,html[data-disp=estreito] .t-cab{display:flex;align-items:center;position:-webkit-sticky;position:sticky;top:0;z-index:3;background:var(--surface);border-bottom:1px solid var(--line)}
 .t-cab b{flex:1 1 auto;min-width:0;text-align:center;font-weight:600;margin:0 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1062,7 +1084,14 @@ html.simples[data-disp=largo] .rail #rail-contactar,html.simples[data-disp=estre
 html.simples:not([data-disp=largo]):not([data-disp=estreito]) .rail #rail-mais{display:grid}
 html.simples #rail-agenda,html.simples #rail-clientes,html.simples #rail-prazos,html.simples #btnSair,html.simples #subnav{display:none!important}
 .hj-simples{margin-top:0;margin-bottom:22px}
-html[data-disp=largo].com-pedido .hj-simples{grid-template-columns:minmax(0,1fr)}
+html[data-disp=largo].com-pedido .hj-simples,html[data-disp=largo].com-pedido .hj-grid{grid-template-columns:minmax(0,1fr)}
+html[data-disp=largo].com-pedido .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* A barra de cima com o pedido aberto ao lado: só o ícone de Procurar, sem a marca, e nada parte em duas linhas. */
+html[data-disp=largo].com-pedido .logo{display:none}
+html[data-disp=largo].com-pedido #btnProcurar{font-size:0}
+html[data-disp=largo].com-pedido #btnProcurar svg{margin-right:0}
+html[data-disp=largo] .topbar .user,html[data-disp=estreito] .topbar .user{flex-wrap:nowrap;white-space:nowrap}
+html[data-disp=largo] .t-acoes .btn,html[data-disp=estreito] .t-acoes .btn{white-space:nowrap}
 .lk-sec{background:none;border:0;padding:10px 4px;min-height:44px;font:inherit;font-size:13.5px;color:var(--ink-2);text-decoration:underline;cursor:pointer}
 /* «Fechar o trabalho»: resumo, materiais, horas e estado num só passo (alvos de 44 px; sem gap nos flex). */
 .fechar-t .btn,.fc-mais{min-height:44px}
@@ -1108,7 +1137,9 @@ details.mais-dados > summary{cursor:pointer;font-weight:600;min-height:44px;line
 .chips-rap{display:none}
 html[data-disp=largo] .chips-rap,html[data-disp=estreito] .chips-rap{display:block}
 .chips-rap .chips{margin-bottom:8px}
-.hj-fila{display:none;margin-bottom:22px}
+.fluxo-in{min-width:1100px}
+html[data-disp=largo] .fluxo-in,html[data-disp=estreito] .fluxo-in{min-width:1760px}
+.hj-fila{display:none;margin:22px 0}
 html[data-disp=largo] .hj-fila,html[data-disp=estreito] .hj-fila{display:block}
 .hj-fila .chips{margin:6px 0 10px}
 html[data-disp=telefone] .hj-dono,html[data-disp=escritorio] .hj-dono{display:none}
@@ -1117,7 +1148,7 @@ html[data-disp=telefone] .hj-dono,html[data-disp=escritorio] .hj-dono{display:no
 .pop.mudar{width:360px;max-width:calc(100vw - 24px);white-space:normal;font-size:15px}
 .pop.mudar h4{font-size:16px;margin:0 0 8px}
 .pop.mudar .chips{margin:6px 0 10px}
-.pop.mudar input[type=text],.pop.mudar input:not([type]),.pop.mudar input[type=date]{width:100%;box-sizing:border-box;min-height:44px;font-size:16px}
+.pop.mudar input[type=text],.pop.mudar input:not([type]),.pop.mudar input[type=date]{width:100%;box-sizing:border-box;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:9px 10px;font:inherit;font-size:16px}
 .pop.mudar .check{display:flex;align-items:center;min-height:44px}
 .pop.mudar .check input{margin-right:8px}
 .pop.mudar .row-end{margin-top:10px}
@@ -1149,7 +1180,9 @@ html.tecnico #rail-prazos,html.tecnico #folhaMargem,html.tecnico #folhaModoCusto
 .ri-ajuda input{min-height:40px;font-size:16px;padding:0 6px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 .ri-ajuda input[type=number]{width:64px}
 .ri-ajuda[hidden]{display:none}
-.ri-equip{padding:8px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));background:var(--surface);border-bottom:1px solid var(--line);font-size:14px;max-height:42vh;overflow:auto}
+.ri-equip{padding:8px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));background:var(--surface);border-bottom:1px solid var(--line);font-size:14px}
+/* As ferramentas e os equipamentos andam dentro da área que desliza, por cima do papel: só a barra de cima fica fixa. */
+.ri-wrap .folha-palco > .ri-ajuda,.ri-wrap .folha-palco > .ri-equip{max-width:210mm;margin:0 auto 12px;border:1px solid var(--line);border-radius:10px}
 .ri-equip[hidden]{display:none}
 .ri-eq-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .ri-eq-h b{font-size:14px}
@@ -1235,7 +1268,41 @@ table.ri-t{width:100%;height:100%;border-collapse:collapse;table-layout:fixed;fo
 .ri-vald .ri-bp{gap:2.1mm}
 .ri-accept{text-align:center;font-size:6.8pt;padding-top:.6mm}
 .ri-pfoot{flex:0 0 auto;text-align:center;font-size:7.5pt;line-height:1.4;padding-top:1mm}
-html[data-disp=estreito] .ri-pg{zoom:.95}
+/* No ecrã do iPad os campos do RI têm 16 px (o Safari deixa de aumentar a página ao tocar) e linhas de 44 px: a folha cresce em
+   altura e as colunas largas dão lugar às de toque. Tudo dentro de @media screen: a impressão e o PDF não mudam nada. */
+@media screen{
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-pg{width:min(210mm,100%);height:auto;min-height:296.6mm;overflow:visible}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-sheet{position:relative;top:auto;left:auto;right:auto;bottom:auto;margin:6.5mm 9mm 4.5mm 14mm}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-info{height:auto}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int,:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-mat{flex:none}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrapt{overflow:visible}
+:is(html[data-disp=largo],html[data-disp=estreito]) table.ri-t{height:auto}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-t tbody tr,:is(html[data-disp=largo],html[data-disp=estreito]) .ri-t tfoot td{height:44px}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(1){width:30%!important}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(2){width:18%!important}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(3){width:14%!important}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(4),:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(5){width:12%!important}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-int col:nth-child(6){width:14%!important}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-mat col:nth-child(1){width:36%!important}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-mat col:nth-child(2),:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-mat col:nth-child(3),:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-mat col:nth-child(4){width:7%!important}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-mat col:nth-child(6),:is(html[data-disp=largo],html[data-disp=estreito]) .ri-wrap-mat col:nth-child(7){width:15.5%!important}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-ln:not(.ri-sig-c),:is(html[data-disp=largo],html[data-disp=estreito]) .ri-oline{height:44px}
+:is(html[data-disp=largo],html[data-disp=estreito]) #riPg input:not([type=checkbox]){font-size:16px!important}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-t tbody td input:not([type=checkbox]){height:40px}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-pg input[type=checkbox]{width:44px;height:44px;border:0;background:transparent;margin:0 -10px}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-pg input[type=checkbox]::before{content:"";position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border:1px solid #000;background:#fff;box-sizing:border-box}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-pg input[type=checkbox]:checked::after{font-size:20px}
+:is(html[data-disp=largo],html[data-disp=estreito]) .ri-limpar{font-size:14px;min-height:44px;padding:0 14px;margin-left:8px}
+/* A folha de obra: o mesmo, sem mexer na grelha do papel. */
+:is(html[data-disp=largo],html[data-disp=estreito]) .folha input:not([type=checkbox]):not([type=radio]),:is(html[data-disp=largo],html[data-disp=estreito]) .folha select{font-size:max(16px,1em)!important;min-height:44px}
+:is(html[data-disp=largo],html[data-disp=estreito]) .folha textarea{font-size:max(16px,1em)!important;min-height:44px}
+/* Ao imprimir, a caixa de texto volta à letra e à altura do papel antes de se medir (ver imprimirFolha). */
+html body.a-imprimir .folha textarea{font-size:inherit!important;min-height:0}
+:is(html[data-disp=largo],html[data-disp=estreito]) .folha .f-add{min-height:44px;min-width:44px;font-size:14px;padding:0 10px}
+:is(html[data-disp=largo],html[data-disp=estreito]) .folha .f-tab .x{min-width:44px;min-height:44px}
+:is(html[data-disp=largo],html[data-disp=estreito]) .f-tipo label{min-height:44px}
+:is(html[data-disp=largo],html[data-disp=estreito]) .f-tipo input[type=radio],:is(html[data-disp=largo],html[data-disp=estreito]) .f-tipo input[type=checkbox]{width:26px;height:26px}
+}
 @media print{
   body.a-imprimir-ri{background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body.a-imprimir-ri .ri-pg *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -1544,75 +1611,75 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
     <section aria-labelledby="h-fluxo" style="margin-top:22px">
       <div class="sec-h"><h2 id="h-fluxo">O processo, do primeiro contacto à manutenção</h2><span class="count">versão de 22/10/2026</span></div>
       <figure class="panel" style="margin:0;padding:14px 14px 6px;overflow-x:auto">
-        <div style="min-width:1100px"><svg viewBox="0 0 1760 620" role="img" aria-label="Pipeline do pedido nos nove passos do processo: entrada, novo, visita, orçamento, seguimento, obra, faturação e pagamento; o ciclo fecha quando a manutenção gera um pedido novo" style="max-width:100%;height:auto;font-family:inherit">
+        <div class="fluxo-in"><svg viewBox="0 0 1760 620" role="img" aria-label="Pipeline do pedido nos nove passos do processo: entrada, novo, visita, orçamento, seguimento, obra, faturação e pagamento; o ciclo fecha quando a manutenção gera um pedido novo" style="max-width:100%;height:auto;font-family:inherit">
 <defs><marker id="fa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker><marker id="fb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#B03535"/></marker></defs>
 <rect x="20" y="90" width="124" height="64" rx="8" fill="rgba(13,103,136,.10)" stroke="#0D6788" stroke-width="1.5"/>
 <text x="82.0" y="112" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Entrada</text>
-<text x="82.0" y="127" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">telefone · WhatsApp ·</text>
-<text x="82.0" y="139" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">email · site</text>
+<text x="82.0" y="127" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">telefone ou WhatsApp</text>
+<text x="82.0" y="139" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">email, site</text>
 <rect x="196" y="90" width="124" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
-<circle cx="318" cy="92" r="11" fill="#0D6788"/><text x="318" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">1–2</text>
+<rect x="297" y="81" width="42" height="22" rx="11" fill="#0D6788"/><text x="318" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">1 a 2</text>
 <text x="258.0" y="112" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Novo</text>
-<text x="258.0" y="127" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">responder: P1 4 h ·</text>
-<text x="258.0" y="139" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">P2 1 d · P3 2 d úteis</text>
+<text x="258.0" y="127" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">responder: P1 4 h</text>
+<text x="258.0" y="139" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">P2 1 d, P3 2 d úteis</text>
 <rect x="372" y="90" width="124" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
 <circle cx="494" cy="92" r="11" fill="#0D6788"/><text x="494" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">2</text>
 <text x="434.0" y="112" text-anchor="middle" font-size="11.5" font-weight="700" fill="currentColor">Visita por marcar</text>
-<text x="434.0" y="127" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">PAT aberta · marcar</text>
-<text x="434.0" y="139" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">em 1 / 2 / 3 d úteis</text>
+<text x="434.0" y="127" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">PAT aberta · marcar</text>
+<text x="434.0" y="139" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">em 1 / 2 / 3 d úteis</text>
 <rect x="548" y="90" width="124" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
 <circle cx="670" cy="92" r="11" fill="#0D6788"/><text x="670" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">3</text>
 <text x="610.0" y="112" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Visita marcada</text>
-<text x="610.0" y="127" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">confirmar na véspera</text>
-<text x="610.0" y="139" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">· folha até ao dia</text>
+<text x="610.0" y="127" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">confirmar na véspera</text>
+<text x="610.0" y="139" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">folha até ao dia útil</text>
 <rect x="724" y="90" width="124" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
 <circle cx="846" cy="92" r="11" fill="#0D6788"/><text x="846" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">4</text>
 <text x="786.0" y="112" text-anchor="middle" font-size="11.5" font-weight="700" fill="currentColor">Orçamento por fazer</text>
-<text x="786.0" y="127" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">ORC em 1 / 2 / 3 d</text>
-<text x="786.0" y="139" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">úteis, só com dados</text>
+<text x="786.0" y="127" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">ORC em 1 / 2 / 3 d</text>
+<text x="786.0" y="139" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">úteis, só com dados</text>
 <rect x="900" y="90" width="124" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
 <circle cx="1022" cy="92" r="11" fill="#0D6788"/><text x="1022" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">5</text>
 <text x="962.0" y="112" text-anchor="middle" font-size="11.5" font-weight="700" fill="currentColor">Orçamento enviado</text>
-<text x="962.0" y="127" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">ligar a 3 / 5 / 7</text>
-<text x="962.0" y="139" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">dias, repetir, até</text>
+<text x="962.0" y="127" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">ligar a 3 / 5 / 7 dias</text>
+<text x="962.0" y="139" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">até haver resposta</text>
 <rect x="1076" y="90" width="124" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
-<circle cx="1198" cy="92" r="11" fill="#0D6788"/><text x="1198" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">6–8</text>
+<rect x="1177" y="81" width="42" height="22" rx="11" fill="#0D6788"/><text x="1198" y="96" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">6 a 8</text>
 <text x="1138.0" y="112" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Em execução</text>
-<text x="1138.0" y="127" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">obra · encomenda ·</text>
-<text x="1138.0" y="139" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">material · data ·</text>
+<text x="1138.0" y="127" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">encomenda e material</text>
+<text x="1138.0" y="139" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">data, véspera, RI</text>
 <rect x="1252" y="90" width="124" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
 <circle cx="1374" cy="92" r="11" fill="#0D6788"/><text x="1374" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">9</text>
 <text x="1314.0" y="112" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Por faturar</text>
-<text x="1314.0" y="127" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">faturar até 2 d úteis</text>
-<text x="1314.0" y="139" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">depois do RI</text>
+<text x="1314.0" y="127" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">faturar até 2 d úteis</text>
+<text x="1314.0" y="139" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">depois do RI</text>
 <rect x="1428" y="90" width="124" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
 <circle cx="1550" cy="92" r="11" fill="#0D6788"/><text x="1550" y="96" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">9</text>
 <text x="1490.0" y="112" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Faturado</text>
-<text x="1490.0" y="127" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">à espera do pagamento</text>
-<text x="1490.0" y="139" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">· 30 dias: cobrar</text>
+<text x="1490.0" y="127" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">à espera do pagamento</text>
+<text x="1490.0" y="139" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">cobrar aos 30 dias</text>
 <rect x="1604" y="90" width="124" height="64" rx="8" fill="rgba(29,116,72,.08)" stroke="#1D7448" stroke-width="1.5"/>
 <text x="1666.0" y="112" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Resolvido</text>
-<text x="1666.0" y="127" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">pago · obra faturada</text>
+<text x="1666.0" y="127" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">pago · obra faturada</text>
 <rect x="900" y="280" width="124" height="64" rx="8" fill="rgba(176,53,53,.08)" stroke="#B03535" stroke-width="1.5"/>
 <text x="962.0" y="302" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Perdido</text>
-<text x="962.0" y="317" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">motivo obrigatório ·</text>
-<text x="962.0" y="329" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">reabre até 30 dias</text>
+<text x="962.0" y="317" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">motivo obrigatório</text>
+<text x="962.0" y="329" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">reabre até 30 dias</text>
 <rect x="1076" y="280" width="124" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="1.5"/>
-<text x="1138.0" y="302" text-anchor="middle" font-size="11.5" font-weight="700" fill="currentColor">À espera de fornecedor</text>
-<text x="1138.0" y="317" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">perguntar a 3 / 5 /</text>
-<text x="1138.0" y="329" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">10 d úteis</text>
+<text x="1138.0" y="302" text-anchor="middle" font-size="11.5" font-weight="700" fill="currentColor">Espera fornecedor</text>
+<text x="1138.0" y="317" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">perguntar a 3 / 5 / 10</text>
+<text x="1138.0" y="329" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">dias úteis</text>
 <rect x="196" y="280" width="476" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="6 4"/>
 <text x="434.0" y="302" text-anchor="middle" font-size="11.5" font-weight="700" fill="currentColor">À espera do cliente (pausa)</text>
-<text x="434.0" y="317" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">o relógio da MDM pára · ligar a 3 / 5 / 7 dias · 30 dias sem contacto:</text>
-<text x="434.0" y="329" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">fechar com motivo ou ação para hoje</text>
+<text x="434.0" y="317" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">o relógio da MDM pára · ligar a 3 / 5 / 7 dias</text>
+<text x="434.0" y="329" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">30 dias sem contacto: fechar com motivo ou ação para hoje</text>
 <rect x="1428" y="450" width="124" height="64" rx="8" fill="rgba(29,116,72,.08)" stroke="#1D7448" stroke-width="1.5"/>
 <text x="1490.0" y="472" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Manutenção</text>
-<text x="1490.0" y="487" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">no ritmo do contrato,</text>
-<text x="1490.0" y="499" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">ou 12 meses depois da</text>
+<text x="1490.0" y="487" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">no ritmo do contrato</text>
+<text x="1490.0" y="499" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">ou 1 ano depois</text>
 <rect x="900" y="450" width="124" height="64" rx="8" fill="rgba(29,116,72,.08)" stroke="#1D7448" stroke-width="1.5"/>
 <text x="962.0" y="472" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">Cliente em dia</text>
-<text x="962.0" y="487" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">a lista «Para</text>
-<text x="962.0" y="499" text-anchor="middle" font-size="9.5" fill="currentColor" opacity=".75">contactar» avisa</text>
+<text x="962.0" y="487" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">a lista «Para</text>
+<text x="962.0" y="499" text-anchor="middle" font-size="10" fill="currentColor" opacity=".75">contactar» avisa</text>
 <path d="M144 122.0 L196 122.0" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#fa)"/>
 <text x="170.0" y="115.0" text-anchor="middle" font-size="10.5" fill="currentColor">hoje</text>
 <path d="M320 122.0 L372 122.0" fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#fa)"/>
@@ -1818,9 +1885,11 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
       <button class="btn btn-sm" type="button" id="riImprimir">Guardar e imprimir</button>
     </div>
   </div>
-  <div class="ri-ajuda" id="riAjuda"></div>
-  <div class="ri-equip" id="riEquip" hidden></div>
-  <div class="folha-palco"><article class="ri-pg" id="riPg" aria-label="Relatório de intervenção"></article></div>
+  <div class="folha-palco">
+    <div class="ri-ajuda" id="riAjuda"></div>
+    <div class="ri-equip" id="riEquip" hidden></div>
+    <article class="ri-pg" id="riPg" aria-label="Relatório de intervenção"></article>
+  </div>
 </div>
 <div class="folha-wrap" id="folhaWrap" hidden>
   <div class="folha-bar" role="toolbar" aria-label="Folha de obra">
@@ -2367,7 +2436,7 @@ if (!Element.prototype.replaceChildren) {
     const soma = xs => xs.reduce((t, r) => t + valorN(r), 0);
     const ready = status === 'ok';
     const tile = (l, v, s, tone, onclick, small) => h('button',{class:'kpi' + (tone ? ' t-' + tone : ''), type:'button', onclick},
-      h('span',{class:'k-l'},l), h('span',{class:'k-v'}, ready ? v : '–', ready && small ? h('small',null, small) : null), h('span',{class:'k-s'}, ready ? s : ' '));
+      h('span',{class:'k-l'},l), h('span',{class:'k-v'}, ready ? v : '\u00a0', ready && small ? h('small',null, small) : null), h('span',{class:'k-s'}, ready ? s : ' '));
     F('kpis').replaceChildren(
       tile('Bola com a MDM', mdm.length, `${ab.length} pedidos abertos`, '', () => irPara('abertos')),
       tile('Atrasados', verm.length, verm.length ? 'Decidir hoje na triagem' : 'Nada fora do prazo', verm.length ? 'bad' : '', () => irPara('vermelhos')),
@@ -2376,7 +2445,7 @@ if (!Element.prototype.replaceChildren) {
       tile('Novos esta semana', novos7.length, novos7.length ? `${novos7.filter(r => !fechado(r)).length} ainda abertos` : 'Nenhum pedido nos últimos 7 dias', '', () => irPara('todos')),
       tile('Orçamentos à espera', orcs.length, orcs.length ? `${eur(soma(orcs.map(x => x.r)))} s/IVA à espera de resposta` : 'Nenhum orçamento enviado por decidir', '', () => irPara('espera_cliente')),
       tile('Ganhos em 90 dias', ganhos.length, ganhos.length ? `${eur(soma(ganhos))} s/IVA aceites` : 'Nenhum orçamento aceite', ganhos.length ? 'good' : '', () => irPara('todos')),
-      tile('Taxa de aceitação', taxa == null ? '–' : `${taxa}%`, taxa == null ? 'Sem orçamentos decididos em 90 dias' : `${ganhos.length} aceites, ${perdidos.length} perdidos com orçamento`, taxa != null && taxa < 40 ? 'warn' : '', () => irPara('perdido')),
+      tile('Taxa de aceitação', taxa == null ? '\u00a0' : `${taxa}%`, taxa == null ? 'Sem orçamentos decididos em 90 dias' : `${ganhos.length} aceites, ${perdidos.length} perdidos com orçamento`, taxa != null && taxa < 40 ? 'warn' : '', () => irPara('perdido')),
     );
   }
 
@@ -2620,10 +2689,11 @@ if (!Element.prototype.replaceChildren) {
       aberto ? [r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : h('span',{class:'tempo'}, tempoTxt(r, rel)), e.bola !== 'MDM' ? `À espera do ${e.bola}` : null]
         : [h('span',null, `${e.l}${r.dataFecho ? ' · ' + haDias(diasDesde(r.dataFecho)) : ''}`), podeReabrir && canWrite ? h('button',{class:'lk', type:'button', onclick:() => acaoRapida(r.id, 'reabrir')}, 'Reabrir') : null]);
     const seg = h('div',{class:'seg', role:'group', 'aria-label':'Ações rápidas'},
-      h('button',{type:'button', title: seguinte ? seguinte.label : 'Sem passo seguinte', 'aria-label': seguinte ? seguinte.label : 'Avançar', disabled: !(aberto && seguinte && canWrite), onclick:() => acaoRapida(r.id, 'ok')}, svg(ICO.ok)),
-      h('button',{type:'button', title:'Mudar a próxima ação', 'aria-label':'Mudar a próxima ação', disabled: !(aberto && canWrite), onclick:() => acaoRapida(r.id, 'acao')}, h('span',{class:'q'}, '?')),
-      h('button',{type:'button', title:'Fechar como perdido', 'aria-label':'Fechar como perdido', disabled: !(podePerder && canWrite), onclick:() => acaoRapida(r.id, 'perdido')}, svg(ICO.no)));
-    const col4 = h('div',{class:'t-btns'}, seg, h('button',{class:'mais', type:'button', title:'Abrir o pedido', 'aria-label':'Abrir o pedido', onclick:() => openSheet(r.id)}, svg(ICO.mais)));
+      h('button',{type:'button', title: seguinte ? seguinte.label : 'Sem passo seguinte', 'aria-label': seguinte ? seguinte.label : 'Avançar', disabled: !(aberto && seguinte && canWrite), onclick:() => acaoRapida(r.id, 'ok')}, svg(ICO.ok)));
+    const col4 = h('div',{class:'t-btns'}, seg, menu([
+      aberto && canWrite ? ['Mudar a próxima ação', () => acaoRapida(r.id, 'acao'), 'lapis'] : null,
+      podePerder && canWrite ? ['Fechar como perdido', () => acaoRapida(r.id, 'perdido'), 'x', true] : null,
+      ['Abrir o pedido', () => openSheet(r.id), 'seta']], 'Mais ações do pedido'));
     return h('div',{class:`t-row u-${pe.p}${aberto ? '' : ' fechado'}${r.id === currentId && !F('sheetWrap').hidden ? ' aberto' : ''}${selecao && selecao.indexOf(r.id) >= 0 ? ' sel' : ''}`, 'data-id':r.id, 'aria-selected': selecao ? String(selecao.indexOf(r.id) >= 0) : null, style: aberto ? '--stripe:var(--u)' : null,
       onclick: ev => { if (selecao) { selToca(r.id, ev.currentTarget); return; } if (tatil() && !ev.target.closest('button,a,input,select,textarea,label')) openSheet(r.id); }}, col1, col2, col3, col4);
   }
@@ -2803,7 +2873,7 @@ if (!Element.prototype.replaceChildren) {
     const input = h('input',{type: tipo === 'number' ? 'text' : tipo, value: atual == null ? '' : tipo === 'number' ? String(atual).replace('.', ',') : String(atual), inputmode: tipo === 'number' ? 'decimal' : null});
     tbEditor(td, c.nome, input, () => {
       let v = input.value.trim();
-      if (/[—–]/.test(v)) return 'Sem travessões: usa vírgulas ou parênteses.';
+      if (/[\u2014\u2013]/.test(v)) return 'Sem travessões: usa vírgulas ou parênteses.';
       if (!v) { const m = q.obrigatorio(x, c); if (m) return m; }
       if (tipo === 'number' && v) {
         const n = q.dinheiro.indexOf(c.id) >= 0 ? parseValor(v) : parseNumero(v);
@@ -2838,7 +2908,7 @@ if (!Element.prototype.replaceChildren) {
       if (s.value === (r.prioridade || 'P3')) { fechaPop(); return null; }
       const m = motivo.value.trim();
       if (!m) return 'Escreve o motivo: o P sai das regras e só muda com razão.';
-      if (/[—–]/.test(m)) return 'Sem travessões: usa vírgulas ou parênteses.';
+      if (/[\u2014\u2013]/.test(m)) return 'Sem travessões: usa vírgulas ou parênteses.';
       tbGuardar(r, 'prioridade', s.value, 'Prioridade', r.prioridade || 'P3', s.value, m);
       return null;
     });
@@ -2908,7 +2978,7 @@ if (!Element.prototype.replaceChildren) {
     tbEditor(botao, editar ? 'Mudar a coluna' : 'Nova coluna', box, () => {
       const n = nome.value.trim();
       if (!n) return 'Dá um nome à coluna.';
-      if (/[—–]/.test(n + ops.value)) return 'Sem travessões: usa vírgulas ou parênteses.';
+      if (/[\u2014\u2013]/.test(n + ops.value)) return 'Sem travessões: usa vírgulas ou parênteses.';
       if (tbColunas(q).some(c => c.nome.toLowerCase() === n.toLowerCase() && (!editar || c.id !== editar.id))) return 'Já há uma coluna com esse nome.';
       const opcoes = ops.value.split('\n').map(z => z.trim()).filter(Boolean).filter((z, i, a) => a.indexOf(z) === i).map((z, i) => {
         const velha = editar && (editar.opcoes || []).find(o => o.nome === z);
@@ -3520,7 +3590,7 @@ if (!Element.prototype.replaceChildren) {
   function renderFaturacao() {
     const ms = mesesOrd(), ult = ultimos12();
     const vazio = !ms.length;
-    const tile = (l, v, s, tone) => h('div',{class:'kpi' + (tone ? ' t-' + tone : ''), style:'cursor:default'}, h('span',{class:'k-l'}, l), h('span',{class:'k-v'}, vazio ? '–' : v), h('span',{class:'k-s'}, vazio ? ' ' : s));
+    const tile = (l, v, s, tone) => h('div',{class:'kpi' + (tone ? ' t-' + tone : ''), style:'cursor:default'}, h('span',{class:'k-l'}, l), h('span',{class:'k-v'}, vazio ? '\u00a0' : v), h('span',{class:'k-s'}, vazio ? ' ' : s));
     const atual = ms[ms.length - 1], anterior = ms[ms.length - 2];
     const liq12 = ult.reduce((t, m) => t + liquidoMes(m), 0), rec12 = ult.reduce((t, m) => t + recebidoMes(m), 0);
     const fts = ult.flatMap(m => faturacao[m].docs.filter(d => d.estado !== 'A' && d.tipo !== 'NC'));
@@ -3626,7 +3696,7 @@ if (!Element.prototype.replaceChildren) {
           h('td',null, d.cliente),
           h('td',{class:'sub', style:'max-width:36ch'}, d.desc.slice(0, 120) + (d.desc.length > 120 ? '…' : ''), d.orc ? h('div',{class:'ref'}, ped ? h('button',{type:'button', onclick:() => openSheet(ped.id)}, d.orc) : h('span',{class:'sub', style:'font-family:var(--font-mono)'}, d.orc)) : null),
           h('td',{class:'n'}, eur(d.liquido)), h('td',{class:'n'}, eur(d.bruto)),
-          h('td',{class:'sub'}, d.estado === 'A' ? '' : d.tipo !== 'FT' ? '–' : pagos.has(d.n) ? 'sim' : h('span',{class:'over'}, 'não')));
+          h('td',{class:'sub'}, d.estado === 'A' ? '' : d.tipo !== 'FT' ? '' : pagos.has(d.n) ? 'sim' : h('span',{class:'over'}, 'não')));
       }))),
       docs.length > vis.length ? h('p',{class:'note vis', style:'padding:10px 12px'}, `A mostrar ${vis.length} de ${docs.length}. Escolhe um mês ou pesquisa para ver os outros.`) : null);
   }
@@ -4301,7 +4371,7 @@ if (!Element.prototype.replaceChildren) {
     const contratos = lista.filter(c => c.contrato).length;
     cliUltima = {ref, lista};
     const tile = (l, v, s, tone, filtro) => h('button',{class:'kpi' + (tone ? ' t-' + tone : ''), type:'button', onclick:() => { cliEstado = filtro; F('cliEstado').value = filtro; setTab('contactos'); }},
-      h('span',{class:'k-l'}, l), h('span',{class:'k-v'}, temDados ? v : '–'), h('span',{class:'k-s'}, temDados ? s : ' '));
+      h('span',{class:'k-l'}, l), h('span',{class:'k-v'}, temDados ? v : '\u00a0'), h('span',{class:'k-s'}, temDados ? s : ' '));
     F('cliKpis').replaceChildren(
       tile('Clientes', String(lista.length), `${ativos12} com fatura nos últimos 12 meses`, '', ''),
       tile('Por cobrar', String(conta('cobrar')), conta('cobrar') ? `${eur(cobrarV)} com IVA, há mais de 30 dias` : 'Nenhuma fatura por cobrar', conta('cobrar') ? 'bad' : 'good', 'cobrar'),
@@ -4339,10 +4409,11 @@ if (!Element.prototype.replaceChildren) {
     if (!canWrite) return null;
     return h('span',{class:'lb'},
       h('button',{type:'button', class:'pri', title:'Registar um pedido novo com este cliente', onclick:() => abrirNovoPara(c.nome)}, 'Pedido'),
-      c.abertos.length ? h('button',{type:'button', title:'Abrir o pedido em aberto', onclick:() => openSheet(c.abertos[0].id)}, `Abrir ${c.abertos.length > 1 ? `(${c.abertos.length})` : ''}`) : null,
-      h('button',{type:'button', title:'Falei com o cliente: sai da lista por 30 dias', onclick:() => guardarCliente(c.k, {contactado: today()})}, 'Contactado'),
-      c.cfg.ignorar ? h('button',{type:'button', onclick:() => guardarCliente(c.k, {ignorar:false})}, 'Voltar a seguir')
-        : h('button',{type:'button', title:'Não voltar a lembrar este cliente', onclick:() => { if (confirm(`Deixar de seguir ${c.nome}? Deixa de aparecer na lista para contactar.`)) guardarCliente(c.k, {ignorar:true}); }}, 'Ignorar'));
+      menu([
+        c.abertos.length ? [c.abertos.length > 1 ? `Abrir o pedido em aberto (${c.abertos.length})` : 'Abrir o pedido em aberto', () => openSheet(c.abertos[0].id), 'seta'] : null,
+        ['Contactado: sai da lista por 30 dias', () => guardarCliente(c.k, {contactado: today()}), 'ok'],
+        c.cfg.ignorar ? ['Voltar a seguir', () => guardarCliente(c.k, {ignorar:false})]
+          : ['Não voltar a lembrar este cliente', () => { if (confirm(`Deixar de seguir ${c.nome}? Deixa de aparecer na lista para contactar.`)) guardarCliente(c.k, {ignorar:true}); }, null, true]], 'Mais ações do cliente'));
   }
   function linhaCliente(c, ref) {
     return h('div',{class:`lp m-${c.estado}`, style:'--stripe:var(--u);cursor:default'},
@@ -4545,9 +4616,9 @@ if (!Element.prototype.replaceChildren) {
         smart('Equipamentos', String(equip.length), c.cadencia ? `manutenção de ${c.cadencia} em ${c.cadencia} meses` : c.proxima ? `próxima visita ${ddmm(c.proxima)}/${c.proxima.slice(2, 4)}` : 'sem ritmo conhecido', null)));
       if (canWrite) blocos.push(h('div',{class:'trans'},
         h('button',{class:'btn', type:'button', onclick:() => { closeSheet(); abrirNovoPara(c.nome); }}, 'Novo pedido'),
-        h('button',{class:'btn btn-ghost', type:'button', onclick:() => guardarCliente(c.k, {contactado: today()}, 'Contacto registado')}, 'Contactado hoje'),
-        f.ignorar ? h('button',{class:'btn btn-ghost', type:'button', onclick:() => guardarCliente(c.k, {ignorar:false}, 'Volta a ser seguido')}, 'Voltar a seguir')
-          : h('button',{class:'btn btn-ghost', type:'button', onclick:() => { if (confirm(`Deixar de seguir ${c.nome}?`)) guardarCliente(c.k, {ignorar:true}, 'Deixou de ser seguido'); }}, 'Ignorar')));
+        menu([['Contactado hoje', () => guardarCliente(c.k, {contactado: today()}, 'Contacto registado'), 'ok'],
+          f.ignorar ? ['Voltar a seguir', () => guardarCliente(c.k, {ignorar:false}, 'Volta a ser seguido')]
+            : ['Ignorar: deixar de seguir', () => { if (confirm(`Deixar de seguir ${c.nome}?`)) guardarCliente(c.k, {ignorar:true}, 'Deixou de ser seguido'); }, null, true]], 'Mais ações do cliente')));
     }
     // Dados
     const dados = h('div',{class:'fields'},
@@ -4617,7 +4688,7 @@ if (!Element.prototype.replaceChildren) {
       // Só se verifica o que mudou: um valor antigo (do SAF-T, por exemplo) não impede de guardar outro campo.
       if (patch.email && !/^\S+@\S+\.\S+$/.test(patch.email)) { toast('O email não parece certo.'); return; }
       if (patch.nif && !/^\d{9}$/.test(patch.nif)) { toast('O NIF tem 9 algarismos.'); return; }
-      if (['nome', 'contacto', 'morada', 'notas', 'localidade'].some(x => /[—–]/.test(patch[x] || ''))) { toast('Sem travessões: usa vírgulas ou parênteses.'); return; }
+      if (['nome', 'contacto', 'morada', 'notas', 'localidade'].some(x => /[\u2014\u2013]/.test(patch[x] || ''))) { toast('Sem travessões: usa vírgulas ou parênteses.'); return; }
       if (!fichaKey) fichaKey = k;
       const nomes = {nome:'Nome', nif:'NIF', tipoCliente:'Tipo', telefone:'Telefone', email:'Email', contacto:'Pessoa de contacto', morada:'Morada', notas:'Notas', contrato:'Contrato', dono:'Dono', prioridade:'Prioridade', proximoContacto:'Próximo contacto', localidade:'Localidade'};
       // Só depois de gravada (ou guardada na fila sem rede) deixa de ter alterações por guardar: se falhar, fechar pergunta.
@@ -4644,13 +4715,13 @@ if (!Element.prototype.replaceChildren) {
 
   /* ---------- Pipeline: fugas, os nove passos e o funil ---------- */
   const PASSOS = [
-    ['novo', '1–2', 'Responder e decidir o caminho'],
+    ['novo', '1 a 2', 'Responder e decidir o caminho'],
     ['visita_por_marcar', '2', 'Abrir a PAT e marcar a visita'],
     ['visita_marcada', '3', 'Visita técnica e folha da visita'],
     ['orcamento_por_fazer', '4', 'Fazer e enviar o orçamento'],
     ['espera_cliente', '5', 'Seguimento ao cliente'],
     ['espera_fornecedor', '', 'À espera do fornecedor'],
-    ['em_execucao', '6–8', 'Adjudicação, preparação e instalação'],
+    ['em_execucao', '6 a 8', 'Adjudicação, preparação e instalação'],
     ['por_faturar', '9', 'Faturar até 2 dias úteis depois do RI'],
     ['faturado', '9', 'Acompanhar o pagamento'],
   ];
@@ -4874,7 +4945,7 @@ if (!Element.prototype.replaceChildren) {
     if (!c.length) { fill(F('pnCarga'), h('p',{class:'empty'}, 'Sem pedidos abertos.')); return; }
     var max = Math.max.apply(null, [cfg.limite_dono].concat(c.map(function (x) { return Number(x.bola_mdm) || 0; })));
     fill(F('pnCarga'), h('div',{class:'bars'}, c.map(function (x) {
-      return barra(x.dono, x.em_espera + ' em espera · ' + x.atrasados + ' atrasados', [['c1', Number(x.bola_mdm) || 0]], max, x.bola_mdm + '/' + x.limite,
+      return barra(x.dono, x.em_espera + ' em espera · ' + x.atrasados + (Number(x.atrasados) === 1 ? ' atrasado' : ' atrasados'), [['c1', Number(x.bola_mdm) || 0]], max, x.bola_mdm + '/' + x.limite,
         {limite: x.limite, over: x.acima_limite, title: x.dono + ': ' + x.bola_mdm + ' com a bola na MDM (limite ' + x.limite + '), ' + x.em_espera + ' em espera, ' + x.atrasados + ' fora do prazo' + (x.acima_limite ? ', acima do limite' : ''), onclick: function () { irPara('abertos', x.dono === 'Sem dono' ? '' : x.dono); }});
     })), h('p',{class:'note', style:'padding:0 12px 10px'}, 'Conta os pedidos com a bola na MDM; o traço é o limite por dono (Prazos e exportar). A vermelho, acima do limite.'));
   }
@@ -4897,7 +4968,7 @@ if (!Element.prototype.replaceChildren) {
   function renderPnTempos(prov) {
     var t = pn.v_tempos, um = t[0] || {};
     fill(F('pnTemposTag'), prov());
-    var prazo = function (x) { return x.sla_texto ? x.sla_texto : x.sla_p1 == null ? '–' : pnNum(x.sla_p1) + ' / ' + pnNum(x.sla_p2) + ' / ' + pnNum(x.sla_p3) + ' ' + x.sla_unidade; };
+    var prazo = function (x) { return x.sla_texto ? x.sla_texto : x.sla_p1 == null ? '' : pnNum(x.sla_p1) + ' / ' + pnNum(x.sla_p2) + ' / ' + pnNum(x.sla_p3) + ' ' + x.sla_unidade; };
     fill(F('pnTempos'), h('table',{class:'pn-tab'},
       h('thead',null, h('tr',null, h('th',null,'Passo'), h('th',{class:'n'},'Mediana (dias)'), h('th',{class:'n'},'Amostras'), h('th',null,'Prazo P1 / P2 / P3'))),
       h('tbody',null, t.map(function (x) {
@@ -4911,7 +4982,7 @@ if (!Element.prototype.replaceChildren) {
   function renderPnFunil() {
     var f = pn.v_funil.slice(-6);
     if (!f.length) { fill(F('pnFunil'), h('p',{class:'empty'}, 'Ainda sem pedidos.')); F('pnFunilNota').textContent = ''; return; }
-    var pct = function (v) { return v == null ? '–' : pnNum(v) + '%'; };
+    var pct = function (v) { return v == null ? '' : pnNum(v) + '%'; };
     fill(F('pnFunil'), h('table',{class:'pn-tab'},
       h('thead',null, h('tr',null, h('th',null,'Mês'), h('th',{class:'n'},'Pedidos'), h('th',{class:'n'},'Visitas'), h('th',{class:'n'},'Orç. enviados'), h('th',{class:'n'},'Aceites'), h('th',{class:'n'},'Perdidos'), h('th',{class:'n'},'Aceites / enviados'))),
       h('tbody',null, f.map(function (x) {
@@ -4984,8 +5055,8 @@ if (!Element.prototype.replaceChildren) {
         ...COM_TABELA.map(k => h('tr',null,
           h('td',null, ESTADOS[k].l, k === 'espera_cliente' ? h('div',{class:'sub'},'1.º seguimento; os seguintes com o mesmo intervalo') : k === 'espera_fornecedor' ? h('div',{class:'sub'},'perguntar ao fornecedor') : null),
           h('td',{class:'sub'}, UNIDADE[ESTADOS[k].un]),
-          ...PRIOS.map(p => h('td',{class:'n'}, editavel ? h('input',{id:`pz-${k}-${p}`, inputmode:'decimal', value:String(valores[k] && valores[k][p] != null ? valores[k][p] : '').replace('.',','), 'aria-label':`${ESTADOS[k].l} ${p}`}) : String(valores[k] ? valores[k][p] : '–').replace('.',','))))),
-        h('tr',null, h('td',null,'Visita marcada', h('div',{class:'sub'},'a própria data; a folha da visita até ao dia útil seguinte')), h('td',{class:'sub'},'data'), h('td',{class:'n', colspan:'3'}, '–')),
+          ...PRIOS.map(p => h('td',{class:'n'}, editavel ? h('input',{id:`pz-${k}-${p}`, inputmode:'decimal', value:String(valores[k] && valores[k][p] != null ? valores[k][p] : '').replace('.',','), 'aria-label':`${ESTADOS[k].l} ${p}`}) : String(valores[k] ? valores[k][p] : '').replace('.',','))))),
+        h('tr',null, h('td',null,'Visita marcada', h('div',{class:'sub'},'a própria data; a folha da visita até ao dia útil seguinte')), h('td',{class:'sub'},'data'), h('td',{class:'n', colspan:'3'}, '')),
         h('tr',null, h('td',null,'Limite de abertos por dono', h('div',{class:'sub'},'pedidos com a bola na MDM')), h('td',{class:'sub'},'pedidos'),
           h('td',{class:'n', colspan:'3'}, editavel ? h('input',{id:'pz-limite', inputmode:'numeric', value:String(limiteDono()), 'aria-label':'Limite de abertos por dono'}) : String(limiteDono()))))));
     F('prazosNota').textContent = (cfgPrazos && cfgPrazos.provisorio === false)
@@ -5297,7 +5368,7 @@ if (!Element.prototype.replaceChildren) {
         : r.estado === 'visita_marcada' ? (r.dataVisita ? `Visita a ${ddmm(r.dataVisita)}; folha da visita até ao dia útil seguinte` : 'Falta a data da visita')
         : rel && rel.segData ? `Próximo seguimento marcado para ${ddmm(rel.segData)}`
         : rel && rel.prazo ? `Prazo ${String(rel.prazo).replace('.',',')} ${UNIDADE[rel.un]}${ESPERAS.includes(r.estado) ? ' até ao seguimento' : ''}` : 'Sem prazo na tabela';
-      const desde = rel && rel.parado ? '' : ` No estado desde ${r.entrouNoEstado ? quando(new Date(r.entrouNoEstado)) : '–'}.`;
+      const desde = rel && rel.parado || !r.entrouNoEstado ? '' : ` No estado desde ${quando(new Date(r.entrouNoEstado))}.`;
       blocos.push(h('div',{class:'clock', style:`--tone:var(--${semTone(sem)})`},
         h('span',{class:'big'}, tempoTxt(r, rel)),
         h('span',{class:'small', style:'text-align:right'}, rel && rel.vence && rel.atrasoH === 0 ? `vence ${quando(rel.vence)}` : ''),
@@ -6310,10 +6381,12 @@ if (!Element.prototype.replaceChildren) {
       if (imprimir) imprimirFolha();
     } else if (fol && folId === id0) marcaEstado();
   }
+  // As caixas de texto crescem com o texto (altura em px): no iPad a letra do ecrã é maior que a do papel, por isso mede-se de novo com a letra do papel.
+  const folhaAlturas = () => document.querySelectorAll('#folha textarea').forEach(autoAltura);
   function imprimirFolha() {
-    document.body.classList.add('a-imprimir');
+    document.body.classList.add('a-imprimir'); folhaAlturas();
     const titulo = document.title; document.title = `Folha de Obra ${String(fol.num || '').replace('/', '-')}${fol.numProv ? ' provisoria' : ''} - ${fol.cliente || ''}`;
-    const fim = () => { document.body.classList.remove('a-imprimir'); document.title = titulo; window.removeEventListener('afterprint', fim); };
+    const fim = () => { document.body.classList.remove('a-imprimir'); folhaAlturas(); document.title = titulo; window.removeEventListener('afterprint', fim); };
     window.addEventListener('afterprint', fim);
     setTimeout(() => { window.print(); setTimeout(fim, 1000); }, 50);
   }
@@ -6808,7 +6881,7 @@ if (!Element.prototype.replaceChildren) {
         oninput: ev => { e[c] = ev.target.value; riMuda(); riEqBotao(e, btn, aviso); }})));
       riEqBotao(e, btn, aviso);
       return h('section',{class:'ri-eq'}, campos,
-        h('div',{class:'ri-eq-ac'}, canWrite ? btn : null, aviso, pode ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { eqs.splice(i, 1); riMuda(); renderRiEquip(); }}, 'Tirar da lista') : null));
+        h('div',{class:'ri-eq-ac'}, canWrite ? btn : null, aviso, pode ? menu([['Tirar da lista', () => { eqs.splice(i, 1); riMuda(); renderRiEquip(); }, 'x', true]], 'Mais ações do equipamento') : null));
     });
     fill(box, h('div',{class:'ri-eq-h'}, h('b',null, 'Equipamentos desta intervenção'),
         pode ? h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'riEqMais', onclick:() => { eqs.push({marca: '', modelo: '', serie: '', gas: '', carga: '', local: '', instaladoEm: ''}); renderRiEquip(); const c = box.querySelector('.ri-eq:last-of-type input'); if (c) c.focus(); }}, '+ Equipamento') : null,
@@ -9158,7 +9231,7 @@ if (!Element.prototype.replaceChildren) {
           h('button',{class:'btn btn-sm', type:'button', onclick: async () => {
             const canal = val('sg-canal'), texto = F('sg-texto').value, assunto = F('sg-assunto') ? F('sg-assunto').value : null;
             Object.assign(ed, {canal, texto, assunto});
-            if (/[—–]/.test(texto + (assunto || ''))) { toast('Sem travessões: usa vírgulas ou parênteses.'); return; }
+            if (/[\u2014\u2013]/.test(texto + (assunto || ''))) { toast('Sem travessões: usa vírgulas ou parênteses.'); return; }
             const args = canal !== x.canal && texto === (x.rascunho || '') ? {p_id: x.id, p_canal: canal} : {p_id: x.id, p_texto: texto, p_assunto: assunto, p_canal: canal};
             if (await segRpc('seg_editar', args, canal !== x.canal && !args.p_texto ? 'Canal mudado: texto refeito para esse canal' : 'Rascunho guardado')) sgEdit = null;
           }}, 'Guardar'))));
@@ -9278,7 +9351,7 @@ if (!Element.prototype.replaceChildren) {
     fill(F('sgPag'), dias.length ? h('table',null, h('thead',null, h('tr',null, h('th',null,'Cliente'), h('th',null,'Fatura'), h('th',{class:'n'},'Dias'))),
       h('tbody',null, pag.slice().sort((a, b) => a.pagamento_data < b.pagamento_data ? 1 : -1).slice(0, 8).map(x => h('tr',null,
         h('td',null, x.cliente || x.pedido_id), h('td',null, `${x.fatura_num || ''} · ${ddmm(x.fatura_data)} a ${ddmm(x.pagamento_data)}`), h('td',{class:'n' + (x.dias > 60 ? ' over' : '')}, String(x.dias))))),
-      h('tfoot',null, h('tr',null, h('td',{colspan:'2', class:'sub'}, `${dias.length} pagas · média ${num1(dias.reduce((a, b) => a + b, 0) / dias.length)} dias`), h('td')))) : h('p',{class:'empty'}, 'Ainda não há faturas pagas com as duas datas.'));
+      h('tfoot',null, h('tr',null, h('td',{colspan:'2', class:'sub'}, `${dias.length} ${dias.length === 1 ? 'paga' : 'pagas'} · média ${num1(dias.reduce((a, b) => a + b, 0) / dias.length)} dias`), h('td')))) : h('p',{class:'empty'}, 'Ainda não há faturas pagas com as duas datas.'));
 
     const tx = sg.taxa, linhasT = [];
     ['A','B','C','D'].forEach(q => {
@@ -9373,7 +9446,7 @@ if (!Element.prototype.replaceChildren) {
       const txt = (T[q] || []).slice();
       for (let i = S[q].inicial ? 0 : 1; i <= Math.min(dias.length, antes.length); i++) {
         const t = {};
-        for (const [k] of SGC_CAMPOS) { const el = F(`sgc-${q}-${i}-${k}`); t[k] = el ? el.value : ''; if (/[—–]/.test(t[k])) return erro('Sem travessões nos textos: usa vírgulas ou parênteses.'); }
+        for (const [k] of SGC_CAMPOS) { const el = F(`sgc-${q}-${i}-${k}`); t[k] = el ? el.value : ''; if (/[\u2014\u2013]/.test(t[k])) return erro('Sem travessões nos textos: usa vírgulas ou parênteses.'); }
         txt[i] = t;
       }
       if (!S[q].inicial) txt[0] = null;
@@ -9382,7 +9455,7 @@ if (!Element.prototype.replaceChildren) {
       T[q] = txt;
     }
     const assin = F('sgc-assin').value;
-    if (/[—–]/.test(assin)) return erro('Sem travessões na assinatura.');
+    if (/[\u2014\u2013]/.test(assin)) return erro('Sem travessões na assinatura.');
     Object.assign(c, {chefe: val('sgc-chefe'), saltarFeriados: val('sgc-fer') !== 'nao', assinatura: assin, sequencias: S, textos: T, atualizado: new Date().toISOString()});
     try {
       const {error} = await sb.from('config').upsert({chave:'seguimentos', valor: c, atualizado_por: eu.email}, {onConflict:'chave'});
@@ -9600,7 +9673,7 @@ if (!Element.prototype.replaceChildren) {
       if (!tec) return e('Escolhe o técnico.');
       if (!dia) return e('Escolhe o dia.');
       const notas = F('ag-f-notas').value.trim();
-      if (/[—–]/.test(notas)) return e('Sem travessões: usa vírgulas ou parênteses.');
+      if (/[\u2014\u2013]/.test(notas)) return e('Sem travessões: usa vírgulas ou parênteses.');
       const tecs = aj && aj !== tec ? [tec, aj] : [tec];
       const [y, mo, dd] = dia.split('-').map(Number);
       let ini, fim;
@@ -9673,8 +9746,9 @@ if (!Element.prototype.replaceChildren) {
       h('div',{class:'sg-meta'}, [p.prioridade, p.zona, String(p.localidade || '').split('\n')[0] || 'sem morada', p.dono || r.dono || 'sem dono'].filter(Boolean).join(' · ')),
       canWrite ? h('div',{class:'sg-b'},
         h('button',{class:'btn btn-sm', type:'button', onclick:() => agAbrir('agenda', p.pedido_id, p.tipo, null, 'sug')}, 'Sugerir'),
-        temLink ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agEnviarLink(p.pedido_id)}, ico('ligacao', 'Enviar ligação')) : null,
-        menu([['Escolher à mão', () => agAbrir('agenda', p.pedido_id, p.tipo, null, 'form'), 'cal'], ['Abrir o pedido', () => openSheet(p.pedido_id), 'seta']])) : null,
+        menu([['Escolher à mão', () => agAbrir('agenda', p.pedido_id, p.tipo, null, 'form'), 'cal'],
+          temLink ? ['Enviar ligação', () => agEnviarLink(p.pedido_id), 'ligacao'] : null,
+          ['Abrir o pedido', () => openSheet(p.pedido_id), 'seta']])) : null,
       agPainel('agenda', 'p' + p.pedido_id));
   }
 
@@ -10033,17 +10107,16 @@ if (!Element.prototype.replaceChildren) {
         [ico(x.canal), passo, x.dias_atraso > 0 ? h('span',{class:'dias-b', title:`atrasado ${x.dias_atraso} dias`}, `${x.dias_atraso}d`) : null],
         canWrite ? h('span',{class:'hj-acoes'},
           h('button',{class:'btn btn-sm', type:'button', onclick:() => tel ? (url ? abrirLink(url) : openSheet(x.pedido_id)) : segEnviar(x, r)}, tel ? 'Ligar' : 'Enviar'),
-          tel ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => segAtendeu(x)}, 'Atendeu') : null,
-          tel ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => segRpc('seg_enviar', {p_id: x.id, p_resultado:'nao_atendeu'}, 'Registado: não atendeu', x.id)}, 'Não atendeu') : null) : null);
+          tel ? menu([['Atendeu', () => segAtendeu(x), 'ok'], ['Não atendeu', () => segRpc('seg_enviar', {p_id: x.id, p_resultado:'nao_atendeu'}, 'Registado: não atendeu', x.id)]]) : null) : null);
     });
     // Visitas de hoje: da agenda, ou da data da visita escrita no pedido
     const hoje = today();
     const vis = agLigado()
       ? agMarc.filter(m => agDiaDe(m.inicio) <= hoje && agDiaDe(m.fim) >= hoje).sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)))
-        .map(m => ({id: m.pedido_id, hora: m.tipo === 'instalacao' ? 'obra' : agHora(m.inicio), cliente: m.cliente, loc: m.localidade, quem: agNomes(m), feita: m.estado === 'feita'}))
+        .map(m => ({id: m.pedido_id, hora: m.tipo === 'instalacao' ? 'Obra' : agHora(m.inicio), cliente: m.cliente, loc: m.localidade, quem: agNomes(m), feita: m.estado === 'feita'}))
       : rows.filter(r => r.estado === 'visita_marcada' && r.dataVisita === hoje).sort((a, b) => String(a.horaVisita || '').localeCompare(String(b.horaVisita || '')))
         .map(r => ({id: r.id, hora: r.horaVisita || '', cliente: r.cliente, loc: r.localidade, quem: r.dono || '', feita: false}));
-    const linhasVis = vis.map(v => hjLinha(v.feita ? 'good' : 'info', `${v.hora ? v.hora + '  ' : ''}${v.cliente || v.id}`, () => openSheet(v.id),
+    const linhasVis = vis.map(v => hjLinha(v.feita ? 'good' : 'info', `${v.hora ? v.hora + ' · ' : ''}${v.cliente || v.id}`, () => openSheet(v.id),
       [ico('mapa'), [String(v.loc || '').split('\n')[0], v.quem].filter(Boolean).join(' · ')],
       v.loc ? h('a',{class:'btn btn-ghost btn-sm', href:'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(String(v.loc).split('\n')[0]), target:'_blank', rel:'noopener'}, 'Mapa') : null));
     // Alertas: fora do prazo, sem próxima ação, conflitos na agenda
@@ -10142,12 +10215,16 @@ if (!Element.prototype.replaceChildren) {
     if (de === 'dia') {
       // As minhas visitas e obras de hoje (agenda, ou a data da visita nos meus pedidos) e o que tenho atrasado ou para hoje.
       const hoje = today(), linhas = [], vistos = {};
-      const visitas = agLigado() && tec ? agDoDia(hoje, tec.id).map(m => ({id: m.pedido_id, hora: m.tipo === 'instalacao' ? 'obra' : agHora(m.inicio), cliente: m.cliente, loc: m.localidade, feita: m.estado === 'feita'}))
+      const visitas = agLigado() && tec ? agDoDia(hoje, tec.id).map(m => ({id: m.pedido_id, hora: m.tipo === 'instalacao' ? 'Obra' : agHora(m.inicio), cliente: m.cliente, loc: m.localidade, feita: m.estado === 'feita'}))
         : rows.filter(r => r.estado === 'visita_marcada' && r.dataVisita === hoje && r.dono === eu1).map(r => ({id: r.id, hora: r.horaVisita || '', cliente: r.cliente, loc: r.localidade, feita: false}));
-      visitas.forEach(v => { vistos[v.id] = 1; linhas.push(hjLinha(v.feita ? 'good' : 'info', `${v.hora ? v.hora + '  ' : ''}${v.cliente || v.id}`, () => openSheet(v.id),
-        [ico('mapa'), String(v.loc || '').split('\n')[0]], h('span',{class:'hj-acoes'},
-          canWrite && fecharPode(rows.find(x => x.id === v.id)) ? h('button',{class:'btn btn-sm', type:'button', onclick:() => abrirFechar(v.id)}, 'Fechar o trabalho') : null,
-          v.loc ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirLink(agMapa({localidade: String(v.loc).split('\n')[0]}))}, 'Mapa') : null))); });
+      visitas.forEach(v => { vistos[v.id] = 1; linhas.push(hjLinha(v.feita ? 'good' : 'info', `${v.hora ? v.hora + ' · ' : ''}${v.cliente || v.id}`, () => openSheet(v.id),
+        [ico('mapa'), String(v.loc || '').split('\n')[0]], (() => {
+          const fecha = canWrite && fecharPode(rows.find(x => x.id === v.id));
+          const mapa = () => abrirLink(agMapa({localidade: String(v.loc).split('\n')[0]}));
+          return h('span',{class:'hj-acoes'},
+            fecha ? h('button',{class:'btn btn-sm', type:'button', onclick:() => abrirFechar(v.id)}, 'Fechar o trabalho') : null,
+            v.loc ? (fecha ? menu([['Mapa', mapa, 'mapa']]) : h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:mapa}, 'Mapa')) : null);
+        })())); });
       all.filter(x => ABERTOS.includes(x.r.estado) && x.r.dono === eu1 && !vistos[x.r.id] && (x.sem === 'vermelho' || (x.r.dataProximaAcao && x.r.dataProximaAcao <= hoje))).sort(ordem)
         .forEach(x => linhas.push(hjLinha(x.sem === 'vermelho' ? 'bad' : 'warn', x.r.cliente || x.r.id, () => openSheet(x.r.id),
           [h('span',{class:'prio p-' + x.pe.p}, x.pe.p), x.r.proximaAcao || 'Sem próxima ação'],
@@ -10239,7 +10316,7 @@ if (!Element.prototype.replaceChildren) {
     if (doc.erro) { const el = F('d-err'); el.textContent = doc.erro; el.hidden = false; return; }
     if (doc.num && numUsado(doc.num, r.id)) { const el = F('d-err'); el.textContent = `O ${doc.num} já está noutro pedido.`; el.hidden = false; return; }
     doc.historico = (doc.historico || []).slice(-60);
-    if (doc.prioridade !== r.prioridade) doc.historico.push(nota(`P corrigido de ${r.prioridade || '–'} para ${doc.prioridade}`));
+    if (doc.prioridade !== r.prioridade) doc.historico.push(nota(r.prioridade ? `P corrigido de ${r.prioridade} para ${doc.prioridade}` : `P definido: ${doc.prioridade}`));
     if (r.porConfirmar && doc.porConfirmar === false) doc.historico.push(nota('Dados confirmados; o relógio passa a contar'));
     await gravar(r.id, doc, 'Dados guardados');
   }
