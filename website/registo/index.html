@@ -5768,14 +5768,15 @@ if (!Element.prototype.replaceChildren) {
     const tec0 = (meuTecnico() || {}).nome || meuNome(), e = {fgTec: tec0}, estado = fcFg = {e, ri: '', j: -1, chave: '', base: null, lidos: {}};
     const ent = (c, l, extra) => h('label',null, l, h('input',Object.assign({'data-eq': c, autocomplete:'off', value: e[c] == null ? '' : e[c], oninput: ev => { e[c] = ev.target.value; }}, extra || {})));
     const novo = h('div',{class:'fc-fg', id:'fc-fg-novo'}, ent('marca', 'Marca'), ent('modelo', 'Modelo'), ent('serie', 'N.º de série'));
-    const gc = h('div',{class:'fc-fg'}, ent('gas', 'Gás', {list:'fcGases'}), ent('carga', 'Carga (kg)', {inputmode:'decimal'}), riFgCamposEl(e, true, '', null, 'fcFgTecs'));
+    const fgEls = riFgCamposEl(e, true, '', null, 'fcFgTecs');
+    const gc = h('div',{class:'fc-fg'}, ent('gas', 'Gás', {list:'fcGases'}), ent('carga', 'Carga (kg)', {inputmode:'decimal'}), fgEls);
     const poe = (c, v) => { e[c] = v; const el = gc.querySelector(`[data-eq="${c}"]`); if (el) el.value = v; };
     // Os valores gravados da linha passam para o formulário: o gás e a carga sempre; os campos dos gases quando a linha os tem
     // (o técnico certificado da linha fica), senão fica o que lá estava (o que veio de outra linha volta ao de omissão).
     estado.carrega = x => {
       ['gas', 'carga'].forEach(c => poe(c, riEqTxt(x[c])));
       RI_FG_CAMPOS.forEach(([c]) => { const v = riEqTxt(x[c]); if (v) poe(c, v); else if (estado.lidos[c] && e[c] === estado.lidos[c]) poe(c, c === 'fgTec' ? tec0 : ''); estado.lidos[c] = v; });
-      estado.base = {gas: riEqTxt(x.gas), carga: riEqTxt(x.carga)};
+      estado.base = {gas: riEqTxt(x.gas), carga: riEqTxt(x.carga)}; fgEls.mostra();
     };
     let op = a0; // a lista de que as opções foram feitas (os valores «k:j» leem-se nela)
     const escolhe = h('select',{id:'fc-fg-eq', 'aria-label':'Equipamento', onchange: ev => {
@@ -5827,14 +5828,21 @@ if (!Element.prototype.replaceChildren) {
     ls.forEach((x, k) => { if (k < livres.length) d.obs[livres[k]] = x; else d.obs[livres[livres.length - 1]] += ' ' + x; });
     return ls.length > livres.length;
   }
-  // A linha do circuito do formulário: a escolhida (j) recebe o gás, a carga e os campos dos gases que o formulário traz (o
-  // formulário começa com os valores gravados dela); sem linha escolhida (j -1), uma nova com a marca, o modelo e a série.
-  function fcFechaLinha(d, j, e) {
+  // A linha do circuito do formulário: a escolhida (j) recebe o gás e a carga como o formulário os mostra (apagados também;
+  // fcResolve já viu que os gravados não mudaram) e os campos dos gases que o técnico mudou desde que os leu (lidos); os
+  // outros ficam como estão na linha. Sem linha escolhida (j -1), uma nova com o que o formulário traz. Devolve a linha.
+  function fcFechaLinha(d, j, e, lidos) {
     const eqs = d.equip || (d.equip = []);
     let l = j >= 0 ? eqs[j] : null;
-    if (!l) { l = {marca: '', modelo: '', serie: '', gas: '', carga: '', local: '', instaladoEm: ''}; eqs.push(l); }
-    ['marca', 'modelo', 'serie', 'gas', 'carga'].concat(RI_FG_CAMPOS.map(c => c[0])).forEach(c => { const v = riEqTxt(e[c]); if (v && (j < 0 || ['marca', 'modelo', 'serie'].indexOf(c) < 0)) l[c] = v; });
+    if (!l) {
+      l = {marca: '', modelo: '', serie: '', gas: '', carga: '', local: '', instaladoEm: ''}; eqs.push(l);
+      ['marca', 'modelo', 'serie', 'gas', 'carga'].concat(RI_FG_CAMPOS.map(c => c[0])).forEach(c => { const v = riEqTxt(e[c]); if (v) l[c] = v; });
+    } else {
+      ['gas', 'carga'].forEach(c => { l[c] = riEqTxt(e[c]); });
+      RI_FG_CAMPOS.forEach(([c]) => { const v = riEqTxt(e[c]); if (v !== riEqTxt((lidos || {})[c])) l[c] = v; });
+    }
     l.circuito = true; if (!riEqTxt(l.fgTec)) l.fgTec = riEqTxt(d.tecResp);
+    return l;
   }
   async function confirmarFechar() {
     const r = cur(); if (!r || !trans || !trans.fechar || saving) return;
@@ -5872,17 +5880,22 @@ if (!Element.prototype.replaceChildren) {
     mats.forEach((m, k) => { d.materiais[livresM[k]] = {desc: m.desc, adq: m.origem === 'comprado', stk: m.origem === 'stock', cli: false, qtd: m.qtd, vun: '', vtot: ''}; });
     // Gases fluorados (tarefa 2.4): a resposta do formulário junta-se às linhas do relatório; sem o gás e a carga, não fecha.
     const circSim = ((document.querySelector('input[name="fc-circuito"]:checked') || {}).value === 'sim') && !!fcFg;
+    let lf = null; // a linha que o formulário preenche
     if (circSim) {
       const alvo = fcResolve(lista, fcFg);
       if (alvo.erro) return erroT(alvo.erro);
       if (alvo.k < 0 && !riEqUsavel(fcFg.e)) { foca(F('fc-fg-novo').querySelector('input')); return erroT('Indica a marca, o modelo ou o n.º de série do equipamento.'); }
       // A linha escolhida pode ser de outra página do dia: grava-se nessa, não na do fecho.
-      if (alvo.k >= 0 && alvo.k !== i) { const dk = JSON.parse(JSON.stringify(lista[alvo.k])); fcFechaLinha(dk, alvo.j, fcFg.e); lista[alvo.k] = dk; }
-      else fcFechaLinha(d, alvo.j, fcFg.e);
+      if (alvo.k >= 0 && alvo.k !== i) { const dk = JSON.parse(JSON.stringify(lista[alvo.k])); lf = fcFechaLinha(dk, alvo.j, fcFg.e, fcFg.lidos); lista[alvo.k] = dk; }
+      else lf = fcFechaLinha(d, alvo.j, fcFg.e, fcFg.lidos);
     }
-    // Sem o gás e a carga, não fecha: em todos os relatórios por assinar do pedido, não só neste.
-    const fgF = fgFaltaRIs(i >= 0 ? lista.map((x, k) => k === i ? d : x) : lista.concat([d]), d);
-    if (fgF) return erroT(fgF + (circSim ? ' Preenche-os no formulário.' : ' Abre o relatório e completa o equipamento.'));
+    // Sem o gás e a carga, não fecha: em todos os relatórios por assinar do pedido, não só neste. A mensagem diz onde se
+    // completa: no formulário (a linha dele) ou no relatório (as outras linhas).
+    const risF = i >= 0 ? lista.map((x, k) => k === i ? d : x) : lista.concat([d]), fgF = fgFaltaRIs(risF, d);
+    if (fgF) {
+      const falhas = [].concat(...risF.filter(x => !x.assCli).map(x => riFgFalta(x))), doForm = falhas.some(x => x.e === lf), outras = falhas.some(x => x.e !== lf);
+      return erroT(fgF + (doForm && outras ? ' Completa o equipamento do formulário e abre o relatório para os outros.' : doForm ? ' Preenche-os no formulário.' : ' Abre o relatório e completa o equipamento.'));
+    }
     const obsLongas = riPoeObs(d, feito + (est === 'falta' ? ` Falta: ${falta}.` : est === 'voltar' ? ` É preciso voltar: ${porque}.` : ''));
     d.concluidaSim = est === 'concluido'; d.concluidaNao = est !== 'concluido';
     if (i >= 0) lista[i] = d; else lista.push(d);
@@ -5931,7 +5944,7 @@ if (!Element.prototype.replaceChildren) {
     delete novo.id;
     const hist = novo.historico = (novo.historico || []).slice(-60);
     const p = r.prioridade || 'P3';
-    if (t.ri || t.id === 'f_res') { const fgM = fgFaltaRIs(riLista(r)); if (fgM) return erroT(fgM + ' Abre o relatório e completa o equipamento.'); } // gases fluorados (tarefa 2.4)
+    if (t.ri || t.id === 'f_res' || t.id === 'concl') { const fgM = fgFaltaRIs(riLista(r)); if (fgM) return erroT(fgM + ' Abre o relatório e completa o equipamento.'); } // gases fluorados (tarefa 2.4)
     if (!t.fecho) {
       const d = val('t-dono'), a = val('t-acao'), dt = val('t-data');
       if (!d || !a || !dt) return erroT('Cada mudança precisa de dono, próxima ação e data.');
@@ -7159,6 +7172,9 @@ if (!Element.prototype.replaceChildren) {
     ['fgFugas', 'Verificação de fugas feita', 'sel', [['sim', 'Sim'], ['nao', 'Não']]],
     ['fgFugasRes', 'Resultado da verificação', 'sel', [['sem', 'Sem fugas'], ['reparada', 'Fuga encontrada e reparada'], ['por_reparar', 'Fuga encontrada, por reparar']]],
     ['fgTec', 'Técnico certificado', 'tec']];
+  // Campos que só contam (e só aparecem) quando outro tem um valor: o resultado só com a verificação de fugas feita.
+  const RI_FG_SO = {fgFugasRes: e => e.fgFugas === 'sim'};
+  const fgVale = (e, c) => !RI_FG_SO[c] || RI_FG_SO[c](e);
   // O que o relatório não fecha sem: chave, nome curto, nome com artigo, e o teste de «está preenchido».
   // O 5.º é o que se diz quando há um valor mas não serve (a carga negativa não é «falta»).
   const RI_FG_OBRIG = [['gas', 'gás', 'o gás', e => !!riEqTxt(e.gas)], ['carga', 'carga', 'a carga', e => fgKg(e.carga) > 0, 'a carga tem de ser maior que zero']];
@@ -7183,6 +7199,10 @@ if (!Element.prototype.replaceChildren) {
     return {pag: g.pag, bruto, t};
   }
   const fgNum = t => t.toFixed(2).replace('.', ',');
+  // Para o PDF do cliente: o nome do gás como na lista («r-32» é R32) e os quilos com vírgula («0.75» é 0,75). O que não se
+  // reconhece fica como foi escrito.
+  const fgGasNome = g => RI_GASES.find(x => gasChave(x) === gasChave(g)) || riEqTxt(g);
+  const fgKgTxt = v => { const t = riEqTxt(v), n = fgKg(t); return /^[\d.,]+$/.test(t) && n != null ? String(n).replace('.', ',') : t; };
   // «verificação de fugas de 12 em 12 meses» (ou null): a regra vive só aqui.
   function fgVerificacao(gas, carga) {
     const x = fgTco2e(gas, carga); if (!x || x.bruto == null) return null;
@@ -7222,7 +7242,7 @@ if (!Element.prototype.replaceChildren) {
   // O resultado da última verificação de fugas registada nas intervenções do equipamento («fugas: sem fugas»), ou ''.
   // Quando é mais antiga que a última intervenção, leva a data («fugas: sem fugas em 10/01/2025»).
   function fgUltimaFuga(e) {
-    const ivs = (e.intervencoes || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data))), u = ivs.find(x => x.fugasRes);
+    const ivs = (e.intervencoes || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data))), u = ivs.find(x => x.fugasRes && fgVale({fgFugas: x.fugas}, 'fgFugasRes'));
     const t = u && fgOpcao('fgFugasRes', u.fugasRes);
     return t ? 'fugas: ' + t.charAt(0).toLowerCase() + t.slice(1) + (String(u.data) !== String(ivs[0].data) ? ' em ' + dmaDe(u.data) : '') : '';
   }
@@ -7231,7 +7251,7 @@ if (!Element.prototype.replaceChildren) {
     if (e.circuito === false) return {circuito: false};
     if (e.circuito !== true) return {};
     const x = fgTco2e(e.gas, e.carga), o = {circuito: true, gas: riEqTxt(e.gas), carga: riEqTxt(e.carga), adicionado: riEqTxt(e.fgAdic), recuperado: riEqTxt(e.fgRecup),
-      origem: riEqTxt(e.fgOrigem), fugas: riEqTxt(e.fgFugas), fugasRes: riEqTxt(e.fgFugasRes), tecnico: riEqTxt(e.fgTec), tco2e: x && x.t != null ? x.t : ''};
+      origem: riEqTxt(e.fgOrigem), fugas: riEqTxt(e.fgFugas), fugasRes: fgVale(e, 'fgFugasRes') ? riEqTxt(e.fgFugasRes) : '', tecnico: riEqTxt(e.fgTec), tco2e: x && x.t != null ? x.t : ''};
     Object.keys(o).forEach(k => { if (o[k] === '') delete o[k]; });
     return o;
   }
@@ -7244,17 +7264,26 @@ if (!Element.prototype.replaceChildren) {
   }
   // Os campos do bloco dos gases (os da lista RI_FG_CAMPOS), para a linha do RI e para o formulário «Fechar o trabalho».
   // sufixo: «do equipamento 2» (o nome acessível); aoMudar corre depois de cada alteração.
+  // Os campos de RI_FG_SO escondem-se quando não contam; mudados pelo técnico, ficam também em branco. els.mostra() volta a
+  // ver o que aparece (depois de pôr valores de fora, sem limpar nada).
   function riFgCamposEl(e, pode, sufixo, aoMudar, listaTec) {
-    return RI_FG_CAMPOS.map(([c, l, tipo, ops]) => {
+    const ctl = {};
+    const mostra = limpa => Object.keys(RI_FG_SO).forEach(c => {
+      const x = ctl[c]; if (!x) return; const v = fgVale(e, c);
+      x.parentNode.hidden = !v; if (!v && limpa && e[c]) { e[c] = ''; x.value = ''; }
+    });
+    const els = RI_FG_CAMPOS.map(([c, l, tipo, ops]) => {
       const rot = `${l} ${sufixo}`.trim();
-      const poe = ev => { e[c] = ev.target.value; if (aoMudar) aoMudar(c); };
+      const poe = ev => { e[c] = ev.target.value; mostra(true); if (aoMudar) aoMudar(c); };
       if (tipo === 'sel') {
-        const s = h('select',{'data-eq': c, 'aria-label': rot, disabled: pode ? null : true, onchange: poe}, h('option',{value:''}, 'Escolher'), ops.map(([v, t]) => h('option',{value: v}, t)));
+        const s = ctl[c] = h('select',{'data-eq': c, 'aria-label': rot, disabled: pode ? null : true, onchange: poe}, h('option',{value:''}, 'Escolher'), ops.map(([v, t]) => h('option',{value: v}, t)));
         s.value = e[c] == null ? '' : String(e[c]); return h('label',null, l, s);
       }
-      return h('label',null, l, h('input',{'data-eq': c, value: e[c] == null ? '' : String(e[c]), 'aria-label': rot, readonly: pode ? null : true,
+      return h('label',null, l, ctl[c] = h('input',{'data-eq': c, value: e[c] == null ? '' : String(e[c]), 'aria-label': rot, readonly: pode ? null : true,
         inputmode: tipo === 'kg' ? 'decimal' : null, list: tipo === 'tec' ? (listaTec || 'riFgTecs') : null, autocomplete: 'off', oninput: poe}));
     });
+    mostra(false); els.mostra = () => mostra(false);
+    return els;
   }
   // O texto do botão (e se aparece) e o aviso da linha, a partir do que está escrito agora.
   function riEqBotao(e, btn, aviso) {
@@ -7606,7 +7635,7 @@ if (!Element.prototype.replaceChildren) {
       const nomeEq = e => [e.marca, e.modelo].filter(x => String(x || '').trim()).join(' ') || e.serie || '';
       precisa(14 + 16 + 15); T(M, y + 10, 'Gases fluorados (intervenção no circuito frigorífico)', 9, true); y += 15;
       tabela([{t: 'Equipamento', w: .28}, {t: 'Gás', w: .09}, {t: 'Carga (kg)', w: .12, a: 'r'}, {t: 'Adicionado (kg)', w: .15, a: 'r'}, {t: 'Recuperado (kg)', w: .15, a: 'r'}, {t: 't CO2e', w: .10, a: 'r'}, {t: 'Fugas', w: .11}],
-        fgs.map(e => { const x = fgTco2e(e.gas, e.carga); return [nomeEq(e), e.gas, e.carga, e.fgAdic, e.fgRecup, x && x.t != null ? fgNum(x.t) : '',
+        fgs.map(e => { const x = fgTco2e(e.gas, e.carga); return [nomeEq(e), fgGasNome(e.gas), fgKgTxt(e.carga), fgKgTxt(e.fgAdic), fgKgTxt(e.fgRecup), x && x.t != null ? fgNum(x.t) : '',
           e.fgFugas === 'nao' ? 'Não feita' : e.fgFugas === 'sim' ? fgOpcao('fgFugasRes', e.fgFugasRes) || 'Feita' : '']; }),
         'Equipamentos com intervenção no circuito', String(fgs.length));
       fgs.forEach(e => {

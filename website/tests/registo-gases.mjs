@@ -261,6 +261,40 @@ try {
   ok(/5,06 t CO2e/.test(tab) && /verificação de fugas de 12 em 12 meses/.test(tab), '5: a ficha do cliente mostra a t CO2e e a verificação de fugas', tab);
   ok(/fugas: Fuga encontrada e reparada/i.test(tab), '5: e o resultado da última verificação de fugas', tab);
   await page.click('#btnClose');
+  // Uma verificação de fugas marcada como não feita não leva resultado (nem na ficha, nem na ficha do cliente, nem no PDF).
+  // O gás e os quilos escritos de outra maneira («r-32», «7.5») saem no PDF como na lista e com vírgula.
+  await abreRI(page, 2, true);
+  await linha(page, 0, { marca: 'Midea', modelo: 'Xtreme', serie: 'SN-GAS-2', gas: 'r-32', carga: '7.5' });
+  await page.fill('input[aria-label="Técnico responsável"]', 'Técnico Teste');
+  await page.click(CIRC(0, 'sim'));
+  ok(await page.isHidden(campo(0, 'fgFugasRes')), '5: o resultado da verificação só aparece com a verificação de fugas feita');
+  await page.selectOption(campo(0, 'fgFugas'), 'sim');
+  ok(await page.isVisible(campo(0, 'fgFugasRes')), '5: com a verificação feita aparece o resultado');
+  await page.selectOption(campo(0, 'fgFugasRes'), 'sem');
+  await page.selectOption(campo(0, 'fgFugas'), 'nao');
+  ok(await page.isHidden(campo(0, 'fgFugasRes')) && (await page.inputValue(campo(0, 'fgFugasRes'))) === '', '5: passando a «Não», o resultado esconde-se e fica em branco');
+  await page.click(`${EQ(0)} .ri-eq-ficha`);
+  const ivN = await ateQue(async () => { const x = (await equips()).find((q) => q.serie === 'SN-GAS-2'); return (x && (x.intervencoes || []).find((i) => i.fugas === 'nao')) || null; });
+  ok(ivN && ivN.fugas === 'nao' && ivN.fugasRes === undefined, '5: a intervenção com a verificação não feita não leva resultado', ivN);
+  stub.limpa();
+  await page.click('#riPdf');
+  await ateQue(() => uploads().length === 1);
+  const riN = await ateQue(async () => (await pedido(2)).dados.ris.find((x) => x.pdf && (x.equip || []).some((e) => e.gas === 'r-32')) || null);
+  ok(!!riN, '7: o PDF do RI com a verificação não feita sobe', stub.registo.map((r) => r.caminho));
+  try {
+    const out = execFileSync('pdftotext', ['-layout', ficheiro(riN ? riN.pdf.caminho : ''), '-'], { encoding: 'utf8' });
+    ok(/R32/.test(out) && /7,5/.test(out) && !/r-32/.test(out) && !/7\.5/.test(out), '7: o PDF mostra o gás como na lista e os quilos com vírgula', out);
+    ok(/Não feita/.test(out) && !/Sem fugas/.test(out), '7: a verificação não feita sai «Não feita», sem resultado', out);
+  } catch (e) {
+    if (e.code === 'ENOENT' && !process.env.CI) console.log('AVISO: poppler (pdftotext) não está instalado; as verificações do PDF não correram (instalar: poppler-utils)');
+    else ok(false, '7: o pdftotext abriu o ficheiro', String(e.message).slice(0, 300));
+  }
+  await fechaRI(page);
+  await page.click('#sheetWrap #sheetSub button.lk');
+  await page.waitForSelector('#sheetWrap h3:has-text("Equipamentos instalados")');
+  const tabN = await page.$eval('#sheetWrap .block:has(h3:text-is("Equipamentos instalados")) table', (x) => x.innerText.replace(/\s+/g, ' '));
+  ok(!/fugas: sem fugas/i.test(tabN) && /fugas: Fuga encontrada e reparada/i.test(tabN), '5: a ficha do cliente não mostra resultado para a verificação não feita (fica a última feita)', tabN);
+  await page.click('#btnClose');
   // «Desfazer».
   await abreRI(page, 2, true);
   await linha(page, 0, { marca: 'Gree', modelo: 'Pular', serie: 'SN-GAS-3', gas: 'R410A', carga: '1' });
@@ -370,6 +404,15 @@ try {
   ok(/falta a carga do equipamento 1/.test(eT) && /Carrier P1/.test(eT), '4: «Instalação feita: RI assinado» recusa um relatório com o circuito por completar', eT);
   ok((await pedido(1)).versao === v1.versao && (await pedido(1)).dados.estado === 'em_execucao', '4: e o pedido não mudou', (await pedido(1)).dados.estado);
   await page.click('#sheetWrap .tform .row-end button:has-text("Voltar")');
+  // «Fechar sem fatura (garantia, contrato)» também não passa (o pedido sai como perdido, com o trabalho feito).
+  await page.click('#sheetWrap .passo-bar button[aria-label="Outras mudanças"]');
+  await page.click('[role=menuitem]:has-text("Fechar sem fatura")');
+  await page.waitForSelector('#t-ok');
+  await page.click('#t-ok');
+  const eC = await page.waitForSelector('#t-err:not([hidden])').then((x) => x.innerText()).catch(() => '');
+  ok(/falta a carga do equipamento 1/.test(eC) && /Abre o relatório/.test(eC), '4: «Fechar sem fatura» recusa um relatório com o circuito por completar', eC);
+  ok((await pedido(1)).versao === v1.versao && (await pedido(1)).dados.estado === 'em_execucao', '4: e o pedido não mudou', (await pedido(1)).dados.estado);
+  await page.click('#sheetWrap .tform .row-end button:has-text("Voltar")');
   await page.click('#btnFecharT');
   await formularioPronto(page, '#fc-feito');
   await page.fill('#fc-feito', 'Troca de compressor.');
@@ -386,8 +429,22 @@ try {
   const e4d = await page.waitForSelector('#t-err:not([hidden])').then((x) => x.innerText()).catch(() => '');
   ok(/marca, o modelo ou o n\.º de série/.test(e4d), '4: «Outro equipamento» sem marca, modelo nem série não cria uma linha sem nome', e4d);
   ok((await pedido(1)).versao === v1.versao, '4: e nada se gravou', (await pedido(1)).versao);
+  // O equipamento do formulário completo e outra linha por completar: a mensagem manda abrir o relatório, não o formulário.
+  await page.fill('#fc-fg-novo [data-eq="marca"]', 'Daikin');
+  await page.click('#t-ok');
+  const e4o = await page.waitForSelector('#t-err:not([hidden])').then((x) => x.innerText()).catch(() => '');
+  ok(/falta a carga do equipamento 1 \(Carrier P1\)/.test(e4o) && /Abre o relatório/.test(e4o) && !/Preenche-os no formulário/.test(e4o), '4: o que falta noutra linha manda abrir o relatório (o formulário só preenche a sua)', e4o);
+  ok((await pedido(1)).versao === v1.versao, '4: e nada se gravou', (await pedido(1)).versao);
   await page.selectOption('#fc-fg-eq', '0:0');
   ok((await page.inputValue('#fc-fg [data-eq="gas"]')) === 'R32', '4: escolhida a linha, o gás dela passa para o formulário');
+  ok(await page.isHidden('#fc-fg [data-eq="fgFugasRes"]'), '4: no formulário o resultado da verificação só aparece com a verificação feita');
+  // Apagar o gás no formulário apaga-o na linha: o fecho recusa e diz que falta o gás.
+  await page.fill('#fc-fg [data-eq="gas"]', '');
+  await page.click('#t-ok');
+  const e4g = await page.waitForSelector('#t-err:not([hidden])').then((x) => x.innerText()).catch(() => '');
+  ok(/falta o gás e a carga do equipamento 1/.test(e4g) && /Preenche-os no formulário/.test(e4g), '4: o gás apagado no formulário conta (não fica o gravado) e o formulário é onde se completa', e4g);
+  ok((await pedido(1)).versao === v1.versao, '4: e nada se gravou', (await pedido(1)).versao);
+  await page.fill('#fc-fg [data-eq="gas"]', 'R32');
   await page.fill('#fc-fg [data-eq="carga"]', '0,75');
   await page.click('#t-ok');
   const p4c = await ateQue(async () => { const x = await pedido(1); return x.dados.estado !== 'em_execucao' ? x : null; });
