@@ -4,7 +4,9 @@
  const $=s=>document.querySelector(s);
  let capabilities=null,messages=[],draft=null,busy=false,controller=null,requestId=null,fingerprint='',reference=null,selectedSlot=null;
  async function api(path,data){const r=await fetch(path,{method:data?'POST':'GET',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(30000)});let value;try{value=await r.json()}catch{throw Error('service_unavailable')}if(!r.ok)throw Error(value.code||'service_unavailable');return value;}
- const statusReady=api('/api/status').then(c=>{capabilities=c;const state=$('#assistant-state');if(state)state.textContent=tr(c.ai?'IA · Português e English':'Conversa com IA ainda indisponível');return c}).catch(()=>{const state=$('#assistant-state');if(state)state.textContent=tr('Ligação indisponível');return null});
+ /* a conversa com IA só existe numa página com #assistant-form (hoje nenhuma): sem ela não se pergunta /api/status, que
+    não existe no Netlify e dava um 404 na consola em todas as páginas */
+ const statusReady=!$('#assistant-form')?Promise.resolve(null):api('/api/status').then(c=>{capabilities=c;const state=$('#assistant-state');if(state)state.textContent=tr(c.ai?'IA · Português e English':'Conversa com IA ainda indisponível');return c}).catch(()=>{const state=$('#assistant-state');if(state)state.textContent=tr('Ligação indisponível');return null});
  function say(role,content){const el=document.createElement('div');el.className='assistant-message '+(role==='user'?'assistant-question':'assistant-answer');const b=document.createElement('b'),p=document.createElement('p');b.textContent=role==='user'?tr('Você'):'MDM';p.textContent=content;el.append(b,p);$('#assistant-messages').append(el);el.scrollIntoView({block:'nearest',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});return el;}
  function setBusy(value){busy=value;$('#assistant-send').disabled=value;$('#assistant-input').disabled=value;document.querySelectorAll('[data-prompt]').forEach(b=>b.disabled=value);$('#assistant-state').textContent=tr(value?'A preparar a resposta…':capabilities?.ai?'IA · Português e English':'Conversa com IA ainda indisponível');}
  async function send(content){
@@ -35,6 +37,13 @@
  }
  /* a referência que o cliente vê e que vai no assunto: AAMMDD-HHMM-XXXX; o mesmo pedido enviado outra vez leva a mesma */
  function novaReferencia(){const d=new Date(),z=n=>String(n).padStart(2,'0');return String(d.getFullYear()).slice(2)+z(d.getMonth()+1)+z(d.getDate())+'-'+z(d.getHours())+z(d.getMinutes())+'-'+crypto.randomUUID().slice(0,4).toUpperCase();}
+ /* depois de enviar: a planta ou as fotografias seguem pelo WhatsApp ou por email, já com a referência. O pedido vai
+    sempre primeiro, para nunca se perder um contacto por causa de um ficheiro. */
+ const PLANTA_WA='351910307579',PLANTA_EMAIL='mdmassist@mdmassist.com';
+ function planta(ref,wa,mail){
+  if(wa)wa.href='https://wa.me/'+PLANTA_WA+'?text='+encodeURIComponent(tr('Olá MDM. Envio a planta ou fotografias do pedido ')+ref+'.');
+  if(mail)mail.href='mailto:'+PLANTA_EMAIL+'?subject='+encodeURIComponent(tr('Planta ou fotografias do pedido ')+ref)+'&body='+encodeURIComponent(tr('Olá MDM. Envio em anexo a planta ou fotografias do pedido ')+ref+'.');
+ }
  /* isco para robôs: invisível, fora do ecrã; se vier preenchido, o Netlify marca o pedido como spam */
  const isco=document.createElement('p');isco.setAttribute('aria-hidden','true');isco.style.cssText='position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden';
  isco.innerHTML='<label>Não preencher <input name="bot-field" tabindex="-1" autocomplete="off"></label>';$('#quote-form')?.append(isco);
@@ -55,6 +64,9 @@
    const r=await fetch('/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(campos).toString(),signal:AbortSignal.timeout(30000)});
    if(!r.ok)throw Error('service_unavailable');
    reference=requestId;$('#delivery-result').hidden=false;$('#request-reference').textContent=reference;button.textContent=tr('Pedido recebido');
+   let plano=$('#delivery-plan');
+   if(!plano){plano=document.createElement('div');plano.className='plan-send';plano.id='delivery-plan';const wa=document.createElement('a'),mail=document.createElement('a');wa.className='btn secondary plan-wa';wa.target='_blank';wa.rel='noopener';wa.textContent=tr('Enviar a planta ou fotografias pelo WhatsApp');mail.className='plan-mail';mail.textContent=tr('Ou por email: ')+PLANTA_EMAIL;plano.append(wa,mail);$('#booking-note').after(plano);}
+   planta(reference,plano.querySelector('.plan-wa'),plano.querySelector('.plan-mail'));
    $('#booking-note').textContent=tr('A MDM irá contactá-lo para avaliar o pedido e combinar uma visita, se necessária.');
    $('#booking-result').textContent='';$('#booking-slots').replaceChildren();$('#booking-address-label').hidden=true;$('#confirm-booking').hidden=true;
   }
@@ -112,11 +124,60 @@
    try{
     const r=await fetch('/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(campos).toString(),signal:AbortSignal.timeout(30000)});
     if(!r.ok)throw Error('service_unavailable');
-    sent=true;$('#short-reference').textContent=ref;$('#short-fields').hidden=true;$('#short-done').hidden=false;$('#short-done-title').focus();
+    sent=true;$('#short-reference').textContent=ref;planta(ref,$('#short-plan-wa'),$('#short-plan-mail'));$('#short-fields').hidden=true;$('#short-done').hidden=false;$('#short-done-title').focus();
     window.mdmTrack?.('quote_sent');
    }
    catch{erro.textContent=tr('Não foi possível enviar. Ligue 218 935 050 ou tente de novo.');}
    finally{send.disabled=false;send.textContent=tr('Pedir contacto');}
+  });
+ }
+ /* Pedido rápido (página inicial): só o telefone, no topo e na barra fixa do telemóvel. Vai para «orcamento-comercial»
+    com os mesmos campos (nome e email vazios) e a triagem de avaliação técnica: a equipa liga ao cliente. Sem JavaScript,
+    o próprio formulário (method POST, campos escondidos) chega ao Netlify. Um envio de cada vez; a barra só aparece
+    quando o pedido do topo sai do ecrã e não se esconde enquanto o visitante escreve nela. */
+ const quick=[...document.querySelectorAll('form[data-quick-call]')];
+ if(quick.length){
+  let qref=null,qprint='',qsent=false,qsending=false,qhold=false,qtop=true;
+  const bar=document.querySelector('.quick-bar'),top=quick.find(f=>!f.closest('.quick-bar'));
+  const showBar=()=>{if(!bar)return;const typing=bar.contains(document.activeElement);document.body.classList.toggle('quick-bar-on',qhold||typing||(!qtop&&!qsent&&!qsending));};
+  if(bar&&top&&'IntersectionObserver' in window){new IntersectionObserver(([en])=>{qtop=en.isIntersecting;if(qtop)qhold=false;showBar();}).observe(top);bar.addEventListener('focusout',()=>setTimeout(showBar,0));}
+  else if(bar){qtop=false;showBar();}
+  /* reage enquanto se escreve: com 9 dígitos ou mais o campo fica «pronto» (contorno verde e botão em destaque);
+     ao sair do campo, um número português de 9 dígitos fica escrito como 912 345 678 */
+  quick.forEach(f=>{
+   const tel=f.querySelector('input[type=tel]'),row=f.querySelector('.quick-row');if(!tel||!row)return;
+   const pronto=()=>{const d=tel.value.replace(/\D/g,'');row.classList.toggle('is-ready',d.length>=9&&/^[+\d\s().-]{9,24}$/.test(tel.value.trim()));if(d.length>=9)tel.removeAttribute('aria-invalid');};
+   tel.addEventListener('input',pronto);
+   tel.addEventListener('blur',()=>{const v=tel.value.trim();if(/^[29]\d{8}$/.test(v.replace(/\s/g,''))&&!/^\+/.test(v)){const d=v.replace(/\s/g,'');tel.value=d.slice(0,3)+' '+d.slice(3,6)+' '+d.slice(6);}pronto();});
+  });
+  quick.forEach(f=>{
+   f.addEventListener('submit',async e=>{
+    e.preventDefault();
+    if(qsending)return;
+    const tel=f.querySelector('input[type=tel]'),st=f.querySelector('.quick-status'),v=tel.value.trim();
+    st.textContent='';tel.removeAttribute('aria-invalid');
+    if(!/^[+\d\s().-]{9,24}$/.test(v)||v.replace(/\D/g,'').length<9){st.textContent=tr('Indique um telefone com pelo menos 9 dígitos.');tel.setAttribute('aria-invalid','true');tel.focus();st.scrollIntoView?.({block:'nearest'});return;}
+    const purpose='Aconselhamento',svc='Ainda não sei',tag=triagem(purpose,svc);
+    if(v!==qprint){qref=novaReferencia();qprint=v;}
+    const mensagem=['Referência: '+qref,'Pedido rápido pelo site: só o telefone, ligar ao cliente','Língua do site: '+(language==='en'?'inglês':'português')].join('\n');
+    const campos={'form-name':'orcamento-comercial',subject:'['+tag+'] Pedido '+qref+': ligar '+v,pagina:window.location.pathname,triagem:'['+tag+']',
+     potencia:'',estimativa:'',nome:'',email:'',telefone:v,servico:purpose+': '+svc,mensagem,'bot-field':f.querySelector('input[name="bot-field"]')?.value||''};
+    const buttons=quick.map(g=>g.querySelector('button[type=submit]')),labels=buttons.map(b=>b.textContent);
+    qsending=true;buttons.forEach(b=>{b.disabled=true;b.textContent=tr('A enviar…');});showBar();
+    try{
+     const r=await fetch('/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(campos).toString(),signal:AbortSignal.timeout(30000)});
+     if(!r.ok)throw Error('service_unavailable');
+     qsent=true;const fromBar=!!f.closest('.quick-bar'),msg=tr('Recebido. Ligamos-lhe no dia útil seguinte. Referência ')+qref+'.';
+     quick.forEach(g=>{const s=g.querySelector('.quick-status');if(g!==f)s.setAttribute('aria-live','off');s.textContent=msg;g.classList.add('is-sent');});
+     planta(qref,$('#quick-plan-wa'),$('#quick-plan-mail'));planta(qref,$('#quick-plan-wa-bar'),null);
+     if($('#quick-done'))$('#quick-done').hidden=false;if($('#quick-plan-wa-bar'))$('#quick-plan-wa-bar').hidden=false;
+     st.focus?.({preventScroll:true});
+     if(fromBar){qhold=true;setTimeout(()=>{qhold=false;showBar();},30000);}
+     window.mdmTrack?.('quote_sent');
+    }
+    catch{st.textContent=tr('Não foi possível enviar. Ligue 218 935 050 ou tente de novo.');}
+    finally{qsending=false;buttons.forEach((b,k)=>{b.disabled=false;b.textContent=labels[k];});showBar();}
+   });
   });
  }
  document.querySelectorAll('.language-switch a').forEach(a=>a.addEventListener('click',()=>{const url=new URL(a.href);url.hash=location.hash;a.href=url.href;try{localStorage.setItem('mdm-language',a.lang)}catch{}}));

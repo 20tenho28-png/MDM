@@ -30,7 +30,7 @@ execFileSync('python3', ['publica.py'], { cwd: W, stdio: 'ignore', env: { ...pro
 const envios = [], pedidos404 = [];
 let falhar = false;
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript',
-  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.xml': 'application/xml' };
+  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.png': 'image/png', '.avif': 'image/avif', '.xml': 'application/xml' };
 const servidor = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
   if (req.method === 'POST') {
@@ -98,6 +98,9 @@ try {
     && e.campos.mensagem.includes('O ar condicionado da sala não arranca.'), '1: a mensagem leva a referência, a localidade e os detalhes', e && e.campos.mensagem);
   ok(!(await page.$eval('#delivery-result', (x) => x.hidden)) && /Pedido recebido/.test(await page.textContent('#send-direct'))
     && /A MDM irá contactá-lo/.test(await page.textContent('#booking-note')), '1: o painel «Pedido recebido» com a referência');
+  const plano1 = await page.evaluate(() => ({ wa: document.querySelector('#delivery-plan .plan-wa')?.href || '', mail: document.querySelector('#delivery-plan .plan-mail')?.href || '' }));
+  ok(plano1.wa.startsWith('https://wa.me/351910307579?text=') && decodeURIComponent(plano1.wa).includes(ref) && plano1.mail.startsWith('mailto:mdmassist@mdmassist.com?') && decodeURIComponent(plano1.mail).includes(ref),
+    '1: depois de enviar, a planta segue pelo WhatsApp ou email com a referência', plano1);
   await page.context().close();
 
   // 2. instalação → «orcamento-comercial»; o mesmo pedido outra vez leva a mesma referência; uma falha deixa tentar de novo
@@ -131,6 +134,7 @@ try {
   e = await envia(page);
   ok(e && e.campos['form-name'] === 'orcamento' && e.campos.servico === 'Avaria: Bombas de calor' && e.campos.mensagem.includes('Língua do site: inglês')
     && /MDM has received your request|Pedido recebido|Request received/i.test(await page.textContent('#delivery-result')), '4: em inglês envia o mesmo, em português para a equipa', e && e.campos);
+  ok(/Send the floor plan or photos on WhatsApp/.test(await page.textContent('#delivery-plan')) && decodeURIComponent(await page.getAttribute('#delivery-plan .plan-wa', 'href')).includes('Hello MDM'), '4: em inglês, o botão da planta e a mensagem em inglês');
   await page.context().close();
 
   // 5. sem deslize lateral a 390 e 320 px
@@ -181,13 +185,19 @@ try {
     return envios.length > antes ? envios.at(-1) : null;
   };
   page = await nova('/index.html', 412);
-  await page.click('.mobile-actions > button');
+  await page.evaluate(() => document.querySelector('.header [data-quote]').click());
   await page.waitForSelector('#short-dialog[open]');
   ok(!(await page.locator('#quote-dialog').evaluate((d) => d.open)) && /Ligamos-lhe nós/.test(await page.textContent('#short-title')) && await page.locator('#short-call').isHidden()
     && await page.locator('#short-form input[type=checkbox]').count() === 0, '8: «Pedir orçamento» abre a folha «Ligamos-lhe nós.» (não os 4 passos), sem caixa de autorização');
   await page.waitForTimeout(400);
   const folha = await page.locator('#short-dialog').boundingBox();
   ok(folha && folha.x === 0 && folha.width === 412 && Math.round(folha.y + folha.height) === 860, '8: no telemóvel a folha ocupa a largura toda e encosta ao fundo', folha);
+  const prova = await page.$$eval('#short-fields .short-trust li', (l) => l.map((x) => x.textContent.trim()));
+  ok(JSON.stringify(prova) === JSON.stringify(['4,3 no Google', 'Desde 1991', 'Alvará IMPIC 49930-PUB', 'Certificado CERTIF para gases fluorados']), '8: junto ao botão, as quatro provas de confiança', prova);
+  const passos8 = await page.$$eval('#short-fields .next-steps li', (l) => l.map((x) => x.textContent.trim()));
+  ok(JSON.stringify(passos8) === JSON.stringify(['Ligamos no dia útil seguinte.', 'Avaliamos o pedido.', 'Visita, se necessária. Sem compromisso.']), '8: o que acontece a seguir, em três passos', passos8);
+  const cabe = await page.evaluate(() => { const d = document.getElementById('short-dialog'); return { sh: d.scrollHeight, ch: d.clientHeight, h: d.getBoundingClientRect().height, send: document.getElementById('short-send').getBoundingClientRect().bottom }; });
+  ok(cabe.sh <= cabe.ch + 1 && cabe.h <= 832 && cabe.send <= 860, '8: a 412×860 a folha cabe sem deslizar e o botão fica à vista', cabe);
   await page.click('[data-need="Avaria"]');
   ok(await page.locator('#short-call').isVisible() && await page.getAttribute('#short-call', 'href') === 'tel:+351218935050', '8: com «Avaria» aparece o botão de ligar');
   e = await curto(page);
@@ -208,6 +218,10 @@ try {
     && e8.campos.telefone === '912 345 678' && e8.campos.servico === 'Avaria: Ainda não sei' && e8.campos['bot-field'] === '' && e8.campos.pagina === '/index.html' && e8.campos.mensagem.includes('Referência: ' + ref8),
     '8: assunto com triagem e referência, contactos, isco vazio', e8 && e8.campos);
   ok(e && e8 && e.campos.subject === e8.campos.subject && await page.locator('#short-done').isVisible() && /Pedido recebido/.test(await page.textContent('#short-done')), '8: mesma referência ao reenviar; painel «Pedido recebido»');
+  const fim8 = await page.evaluate(() => ({ wa: document.getElementById('short-plan-wa').href, mail: document.getElementById('short-plan-mail').href, txt: document.getElementById('short-plan-wa').textContent.trim(),
+    passos: document.querySelectorAll('#short-done .next-steps li').length, alvo: document.getElementById('short-plan-wa').target, visivel: !!document.getElementById('short-plan-wa').getClientRects().length }));
+  ok(fim8.wa.startsWith('https://wa.me/351910307579?text=') && decodeURIComponent(fim8.wa).includes(ref8) && fim8.mail.startsWith('mailto:mdmassist@mdmassist.com?') && decodeURIComponent(fim8.mail).includes(ref8)
+    && fim8.txt === 'Enviar a planta ou fotografias pelo WhatsApp' && fim8.passos === 3 && fim8.alvo === '_blank' && fim8.visivel, '8: confirmação com os três passos e a planta pelo WhatsApp ou email, com a referência', fim8);
   await page.context().close();
   // página de serviço: o botão traz o serviço escolhido; página de obra: leva a obra de referência
   page = await nova('/servicos/bombas-de-calor.html');
@@ -219,14 +233,208 @@ try {
   ok(e && e.campos['form-name'] === 'orcamento-comercial' && e.campos.triagem === '[P1 · Bomba de calor]' && e.campos.servico === 'Instalação: Bombas de calor', '8: numa página de serviço o pedido leva o serviço', e && e.campos);
   await page.context().close();
   page = await nova('/en/index.html', 412);
-  await page.click('.mobile-actions > button');
+  await page.evaluate(() => document.querySelector('.header [data-quote]').click());
   await page.waitForSelector('#short-dialog[open]');
   await page.click('[data-need="Manutenção"]');
   await page.fill('input[name="short-name"]', 'John Smith');
   await page.fill('input[name="short-phone"]', '+44 7911 123456');
   e = await curto(page);
   ok(e && e.campos.triagem === '[P2 · Manutenção preventiva]' && e.campos.mensagem.includes('Língua do site: inglês') && /Request received/.test(await page.textContent('#short-done')), '8: em inglês envia o mesmo, em português para a equipa', e && e.campos);
+  ok(/Send the floor plan or photos on WhatsApp/.test(await page.textContent('#short-done')) && decodeURIComponent(await page.getAttribute('#short-plan-wa', 'href')).includes('Hello MDM')
+    && JSON.stringify(await page.$$eval('#short-fields .short-trust li', (l) => l.map((x) => x.textContent.trim()))) === JSON.stringify(['4.3 on Google', 'Since 1991', 'IMPIC licence 49930-PUB', 'CERTIF fluorinated gas certificate']), '8: em inglês, confiança e planta em inglês');
   await page.context().close();
+  // 9. pedido rápido na página inicial: só o telefone, no topo e na barra fixa; avaliações Google
+  const rapido = async (pg, sel) => {
+    const antes = envios.length;
+    await pg.click(sel + ' button[type=submit]');
+    await pg.waitForFunction((s) => document.querySelector(s + ' .quick-status').textContent.trim() !== '' && !document.querySelector(s + ' button[type=submit]').disabled, sel, { timeout: 8000 });
+    return envios.length > antes ? envios.at(-1) : null;
+  };
+  page = await nova('/index.html', 412);
+  const topo = await page.locator('.hero .quick-call').boundingBox();
+  ok(topo && topo.y + topo.height <= 693, '9: o pedido rápido cabe no primeiro ecrã do telemóvel (693 px)', topo);
+  ok(await page.locator('#quick-done').isHidden() && await page.locator('#quick-plan-wa-bar').isHidden(), '9: os passos e a planta só aparecem depois de enviar');
+  ok(await page.locator('.hero .g-badge').isVisible() && /4,3/.test(await page.textContent('.hero .g-badge')) && await page.locator('.mobile-actions').isHidden(), '9: selo Google 4,3 no topo; a barra antiga não aparece na página inicial');
+  const semJs = await page.$$eval('form[data-quick-call]', (fs) => fs.map((f) => ({ m: f.method, a: f.getAttribute('action'), n: f.querySelector('input[name="form-name"]')?.value, t: !!f.querySelector('input[type=tel][name="telefone"]'), h: !!f.querySelector('input[name="bot-field"]') })));
+  ok(semJs.length === 2 && semJs.every((x) => x.m === 'post' && x.a === '/' && x.n === 'orcamento-comercial' && x.t && x.h), '9: sem JavaScript, os dois formulários rápidos enviam por POST para «orcamento-comercial» (campo telefone e isco)', semJs);
+  const ordem = await page.$$eval('.hero-copy > *', (els) => els.map((e) => e.tagName + '.' + e.className.split(' ')[0]));
+  ok(ordem.findIndex((x) => x.startsWith('H1.')) >= 0 && ordem.indexOf('FORM.quick-call') === ordem.findIndex((x) => x.startsWith('H1.')) + 1, '9: no HTML o pedido rápido vem logo a seguir ao título (a ordem de leitura é a do ecrã)', ordem);
+  await page.fill('#quick-phone', '9123');
+  e = await rapido(page, '.hero .quick-call');
+  ok(!e && /9 dígitos/.test(await page.textContent('.hero .quick-status')), '9: telefone curto não envia e diz porquê', e);
+  await page.fill('#quick-phone', '912 345 678');
+  falhar = true;
+  e = await rapido(page, '.hero .quick-call');
+  ok(e && /Não foi possível enviar/.test(await page.textContent('.hero .quick-status')), '9: um envio que falha mostra o aviso', e);
+  falhar = false;
+  const e9 = await rapido(page, '.hero .quick-call');
+  ok(e9 && e9.campos['form-name'] === 'orcamento-comercial' && CAMPOS.every((c) => c in e9.campos) && Object.keys(e9.campos).every((c) => CAMPOS.includes(c))
+    && e9.campos.telefone === '912 345 678' && e9.campos.nome === '' && e9.campos.triagem === '[P5 · Avaliação técnica]' && e9.campos['bot-field'] === ''
+    && e.campos.subject === e9.campos.subject && /ligar 912 345 678/.test(e9.campos.subject), '9: vai para «orcamento-comercial» com os campos de sempre e a mesma referência ao reenviar', e9 && e9.campos);
+  ok(/Recebido\. Ligamos-lhe no dia útil seguinte\. Referência \d{6}-\d{4}-[0-9A-F]{4}\./.test(await page.textContent('.hero .quick-status')) && await page.locator('.hero .quick-row').isHidden(), '9: confirmação com a referência no lugar do campo');
+  const refq = ((await page.textContent('.hero .quick-status')).match(/\d{6}-\d{4}-[0-9A-F]{4}/) || [''])[0];
+  ok(refq && await page.locator('#quick-done').isVisible() && await page.locator('#quick-done .next-steps li').count() === 3
+    && decodeURIComponent(await page.getAttribute('#quick-plan-wa', 'href')).includes(refq) && decodeURIComponent(await page.getAttribute('#quick-plan-mail', 'href')).includes(refq), '9: confirmação do pedido rápido com os três passos e a planta com a referência', refq);
+  await page.context().close();
+  page = await nova('/index.html', 412);
+  ok(!(await page.evaluate(() => document.body.classList.contains('quick-bar-on'))), '9: a barra fixa fica escondida enquanto o pedido do topo se vê');
+  await page.evaluate(() => document.getElementById('avaliacoes').scrollIntoView());
+  await page.waitForFunction(() => document.body.classList.contains('quick-bar-on'), null, { timeout: 4000 }).catch(() => {});
+  await page.waitForTimeout(400);
+  ok(await page.locator('.quick-bar').isVisible() && await page.getAttribute('.quick-bar .quick-tel', 'href') === 'tel:+351218935050', '9: ao descer aparece a barra com o telefone e o botão de ligar');
+  await page.fill('#quick-phone-bar', '218 935 050');
+  e = await rapido(page, '.quick-bar .quick-call');
+  ok(e && e.campos.telefone === '218 935 050' && e.campos['form-name'] === 'orcamento-comercial', '9: a barra fixa envia o mesmo pedido', e && e.campos);
+  const refb = ((await page.textContent('.quick-bar .quick-status')).match(/\d{6}-\d{4}-[0-9A-F]{4}/) || [''])[0];
+  ok(refb && await page.locator('#quick-plan-wa-bar').isVisible() && decodeURIComponent(await page.getAttribute('#quick-plan-wa-bar', 'href')).includes(refb), '9: na barra, depois de enviar, o botão da planta pelo WhatsApp com a referência', refb);
+  await page.context().close();
+  page = await nova('/en/index.html', 412);
+  await page.fill('#quick-phone', '+44 7911 123456');
+  e = await rapido(page, '.hero .quick-call');
+  ok(e && e.campos.mensagem.includes('Língua do site: inglês') && /We will call you on the next working day/.test(await page.textContent('.hero .quick-status')) && /4\.3/.test(await page.textContent('.hero .g-badge')), '9: em inglês envia o mesmo, em português para a equipa', e && e.campos);
+  ok(/Send the floor plan or photos on WhatsApp/.test(await page.textContent('#quick-done')) && await page.locator('#quick-done').isVisible(), '9: em inglês, a confirmação do pedido rápido com a planta');
+  await page.context().close();
+  // 9b. topo com um só fundo (PT e EN): o pedido rápido acaba aos 693 px, uma imagem com recorte de telemóvel, sem as fotos antigas
+  const hero = {};
+  for (const url of ['/index.html', '/en/index.html']) {
+    page = await nova(url, 412);
+    await page.waitForLoadState('load');
+    const caixa = await page.locator('.hero .quick-call').boundingBox();
+    ok(caixa && caixa.y + caixa.height <= 693, `9b: ${url} o pedido rápido acaba aos 693 px ou antes (412×860)`, caixa);
+    const h = await page.evaluate(() => {
+      const sec = document.querySelector('section.hero'), bg = sec.querySelector(':scope > .hero-bg'), img = document.getElementById('hero-bg'), pic = img?.closest('picture');
+      return { cls: sec.className, first: sec.firstElementChild === bg, aria: bg?.getAttribute('aria-hidden'), inBg: !!(bg && img && bg.contains(img)),
+        fp: img?.getAttribute('fetchpriority'), w: img?.getAttribute('width'), hgt: img?.getAttribute('height'), alt: img?.getAttribute('alt'), lazy: !!img?.hasAttribute('loading'),
+        mobile: !!pic?.querySelector('source[media="(max-width:760px)"][type="image/avif"]') && !!pic?.querySelector('source[media="(max-width:760px)"][type="image/webp"]'),
+        urls: [...(pic?.querySelectorAll('source,img') || [])].flatMap((el) => (el.getAttribute('srcset') || '').split(',').map((x) => x.trim().split(/\s+/)[0]).filter(Boolean)).concat(img ? [img.getAttribute('src')] : []),
+        old: !!document.querySelector('#hero-image, .hero-visual, .hero-image-frame'), cur: img?.currentSrc || '', done: !!img?.complete && img?.naturalWidth > 0 };
+    });
+    ok(h.cls === 'hero hero-immersive hero-unificado' && h.first && h.aria === 'true' && h.inBg, `9b: ${url} um só fundo, primeiro filho da secção, escondido dos leitores de ecrã`, h);
+    ok(h.fp === 'high' && h.w === '1600' && h.hgt === '1200' && h.alt === '' && !h.lazy && h.mobile, `9b: ${url} imagem com fetchpriority, tamanho, alt vazio, sem lazy e com fonte de telemóvel`, h);
+    ok(!h.old && h.done && /\/assets\/img\/hero-fundo-obra28-v1-m-\d+\.(avif|webp)$/.test(h.cur), `9b: ${url} sem o código das fotos antigas; no telemóvel carrega o recorte de telemóvel`, h);
+    const estados = [];
+    for (const u of h.urls) estados.push([u, (await page.request.get(B + u)).status()]);
+    ok(h.urls.length === 11 && estados.every(([, st]) => st === 200), `9b: ${url} as 11 fontes da imagem existem`, estados);
+    hero[url] = h;
+    const pos = () => page.evaluate(() => { const r = document.querySelector('.hero .quick-call').getBoundingClientRect(); return [Math.round(r.top + scrollY), Math.round(r.height), document.getElementById('hero-bg').currentSrc]; });
+    const antes = await pos();
+    await page.click('[data-audience="empresa"]');
+    await page.waitForTimeout(200);
+    const depois = await pos();
+    ok(JSON.stringify(antes) === JSON.stringify(depois) && await page.getAttribute('[data-audience="empresa"]', 'aria-pressed') === 'true'
+      && /Climatização de espaços comerciais|Climate control for commercial spaces/.test(await page.textContent('#audience-note')), `9b: ${url} «Comércio e serviços» muda só a frase`, [antes, depois]);
+    await page.context().close();
+  }
+  ok(hero['/index.html'] && hero['/en/index.html'] && hero['/index.html'].cls === hero['/en/index.html'].cls && JSON.stringify(hero['/index.html'].urls) === JSON.stringify(hero['/en/index.html'].urls), '9b: PT e EN com as mesmas classes e as mesmas imagens');
+  // 9c. topo azul-marinho com texto branco nos dois temas; rótulo em 36 px com o traço ao lado da primeira linha
+  for (const scheme of ['light', 'dark']) for (const url of ['/index.html', '/en/index.html']) {
+    const ctx = await browser.newContext({ viewport: { width: 412, height: 860 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+    const pg = await ctx.newPage();
+    pg.on('pageerror', (er) => { falhas++; console.log('erro JS', url, er.message); });
+    await pg.goto(B + url);
+    const c = await pg.evaluate(() => {
+      const s = document.querySelector('section.hero'), eb = s.querySelector('.hero-copy>.eyebrow'), dash = eb.querySelector('span').getBoundingClientRect();
+      const tn = [...eb.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim()), r = document.createRange(); r.selectNodeContents(tn);
+      const l1 = [...r.getClientRects()].filter((x) => x.width > 2).sort((a, b) => a.top - b.top)[0];
+      return { tema: document.documentElement.dataset.theme, h1: getComputedStyle(s.querySelector('h1')).color, slogan: !!s.querySelector('h1 em, h1 br'), h1eb: s.querySelector('h1') === eb,
+        fundo: getComputedStyle(s).backgroundColor, eb: getComputedStyle(eb).color, ebH: eb.getBoundingClientRect().height, meio: dash.top + dash.height / 2, l1: [l1.top, l1.bottom] };
+    });
+    ok(c.tema === scheme && c.h1 === 'rgb(255, 255, 255)' && c.h1eb && !c.slogan && c.fundo === 'rgb(11, 26, 51)', `9c: ${url} tema ${scheme}: o título é a linha com o traço (sem slogan); topo azul-marinho com texto branco`, c);
+    ok(c.ebH <= 70 && c.meio >= c.l1[0] && c.meio <= c.l1[1], `9c: ${url} tema ${scheme}: o título cabe em duas linhas e o traço fica ao lado da primeira linha`, c);
+    await ctx.close();
+  }
+  // 9d. no computador, a fotografia inteira em AVIF
+  page = await nova('/index.html', 1440);
+  await page.waitForLoadState('load');
+  const fundoPc = await page.evaluate(() => document.getElementById('hero-bg').currentSrc);
+  ok(/\/assets\/img\/hero-fundo-obra28-v1-d-(1280|1600)\.avif$/.test(fundoPc), '9d: no computador carrega a fotografia inteira em AVIF', fundoPc);
+  await page.context().close();
+  // 10. menus do cabeçalho: abrem ao tocar, um de cada vez, fecham com Esc; no telemóvel dentro do menu
+  page = await nova('/servicos/manutencao.html', 1280);
+  await page.click('.nav-item:nth-of-type(1) .nav-drop');
+  ok(await page.locator('#nav-p1').isVisible() && await page.locator('#nav-p1 a[href="/servicos/ar-condicionado.html"]').isVisible() && await page.getAttribute('#nav-p1 a[href="/servicos/manutencao.html"]', 'aria-current') === 'page', '10: «Soluções» abre os cinco serviços e marca a página atual');
+  await page.click('.nav-item:nth-of-type(2) .nav-drop');
+  ok(await page.locator('#nav-p2').isVisible() && await page.locator('#nav-p1').isHidden() && await page.locator('#nav-p2 a[href="/obras.html"]').isVisible(), '10: abrir «Obras realizadas» fecha «Soluções»');
+  await page.keyboard.press('Escape');
+  ok(await page.locator('#nav-p2').isHidden() && await page.evaluate(() => document.activeElement.classList.contains('nav-drop')), '10: Esc fecha o menu e devolve o foco ao botão');
+  await page.context().close();
+  page = await nova('/en/obras.html', 390);
+  await page.click('.nav-item:nth-of-type(3) .nav-drop');
+  const cartao = await page.locator('#nav-p3').boundingBox();
+  ok(await page.locator('#nav-p3 a[href="/en/#avaliacoes"]').isVisible() && await page.locator('#nav-p3 a[href="/en/#certificacoes"]').isVisible() && cartao && cartao.x >= 0 && cartao.x + cartao.width <= 390, '10: no telemóvel, a faixa de baixo desliza e «About MDM» abre um cartão dentro do ecrã, em inglês', cartao);
+  ok(await page.locator('.header .nav-phone').isVisible() && await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '10: no telemóvel, o telefone fica à vista na faixa de baixo, sem a página fugir para o lado');
+  await page.context().close();
+  // 11. tema claro / escuro automático: sem botão, segue sempre o sistema (também quando muda) e ignora a escolha antiga guardada
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
+    const pg = await ctx.newPage();
+    await pg.goto(B + '/servicos/manutencao.html');
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark' && await pg.locator('.theme-toggle').count() === 0, '11: sem botão do tema; segue o tema escuro do sistema');
+    const fundoEscuro = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    await pg.emulateMedia({ colorScheme: 'light' });
+    await pg.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+    const fundoClaro = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    ok(fundoClaro !== fundoEscuro, '11: quando o sistema passa a claro, a página muda logo, sem recarregar', [fundoEscuro, fundoClaro]);
+    await pg.evaluate(() => localStorage.setItem('mdm-tema', 'dark'));
+    await pg.goto(B + '/en/obras.html');
+    ok(await pg.evaluate(() => [document.documentElement.dataset.theme, localStorage.getItem('mdm-tema')]).then((x) => x[0] === 'light' && x[1] === null) && await pg.locator('.theme-toggle').count() === 0, '11: a escolha antiga guardada no aparelho é ignorada e apagada (página em inglês)');
+    const semHorario = await pg.$$eval('.header .nav-phone', (a) => a.length === 1 && !a[0].querySelector('small') && /218 935 050/.test(a[0].textContent));
+    ok(semHorario, '11: no cabeçalho, o telefone aparece sem o horário ao lado');
+    await ctx.close();
+  }
+  // 11b. pedido rápido reativo: o campo fica «pronto» com 9 dígitos, o número fica formatado ao sair; no computador aparece o cartão ao descer
+  for (const url of ['/index.html', '/en/index.html']) {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const pg = await ctx.newPage();
+    await pg.goto(B + url);
+    ok(!(await pg.evaluate(() => document.body.classList.contains('quick-bar-on'))) && await pg.locator('.quick-bar').isHidden(), `11b: ${url} no computador o cartão fica escondido enquanto o pedido do topo se vê`);
+    await pg.fill('#quick-phone', '91234');
+    const meio = await pg.getAttribute('.hero .quick-row', 'class');
+    await pg.fill('#quick-phone', '912345678');
+    const cheio = await pg.getAttribute('.hero .quick-row', 'class');
+    await pg.locator('#quick-phone').blur();
+    ok(!/is-ready/.test(meio) && /is-ready/.test(cheio) && await pg.inputValue('#quick-phone') === '912 345 678', `11b: ${url} o campo reage ao escrever e o número fica 912 345 678 ao sair`, [meio, cheio]);
+    await pg.evaluate(() => window.scrollTo(0, 1600));
+    await pg.waitForFunction(() => document.body.classList.contains('quick-bar-on'), null, { timeout: 4000 }).catch(() => {});
+    await pg.waitForTimeout(400);
+    const card = await pg.locator('.quick-bar').boundingBox();
+    ok(card && await pg.locator('.quick-bar .quick-bar-title').isVisible() && card.x + card.width <= 1440 - 16 && card.y + card.height <= 900 - 16 && card.width <= 400, `11b: ${url} ao descer, aparece no computador o cartão «Ligamos-lhe nós» em baixo à direita`, card);
+    await ctx.close();
+  }
+  // 11c. imagens para o Google e para as partilhas: mapa do site com imagens, imagem de partilha JPG 1200×630, AVIF com reserva WebP, ImageObject nas obras
+  {
+    const mapa = fs.readFileSync(path.join(PUB, 'sitemap.xml'), 'utf8');
+    const imgsMapa = [...mapa.matchAll(/<image:loc>https:\/\/www\.mdmassist\.pt(\/assets\/img\/[^<]+)<\/image:loc>/g)].map((m) => m[1]);
+    ok(mapa.includes('xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"') && imgsMapa.length >= 200 && imgsMapa.every((u) => fs.existsSync(path.join(PUB, u))), '11c: o mapa do site lista as fotografias e todas existem', imgsMapa.length);
+    const paginas = [];
+    const anda = (d) => { for (const n of fs.readdirSync(d)) { const f = path.join(d, n); if (fs.statSync(f).isDirectory()) { if (!['equipa', 'registo', 'marcar', 'assets'].includes(n)) anda(f); } else if (n.endsWith('.html') && !['formularios.html', '404.html'].includes(n)) paginas.push(f); } };
+    anda(PUB);
+    const mas = [];
+    for (const f of paginas) {
+      const h = fs.readFileSync(f, 'utf8');
+      const og = (h.match(/<meta property="og:image" content="https:\/\/www\.mdmassist\.pt(\/assets\/img\/partilha-foto-\d+-1200x630\.jpg)">/) || [])[1];
+      if (!og || !fs.existsSync(path.join(PUB, og)) || !h.includes('og:image:width" content="1200"') || !h.includes('og:image:height" content="630"') || !/og:image:alt" content="[^"]{10,}"/.test(h) || !h.includes('name="twitter:image"')) mas.push('og ' + f);
+      for (const m of h.matchAll(/(<picture><source type="image\/avif" srcset="([^"]+)"[^>]*>)?<img\b[^>]*src="\/assets\/img\/foto-\d+-\d+\.webp"[^>]*>/g)) {
+        if (!m[1] || !m[2].split(',').every((u) => fs.existsSync(path.join(PUB, u.trim().split(' ')[0])))) mas.push('avif ' + f);
+      }
+      if (/[\\/]obras[\\/]/.test(f) && !h.includes('"@type": "ImageObject"')) mas.push('ImageObject ' + f);
+    }
+    ok(paginas.length >= 68 && mas.length === 0, '11c: todas as páginas têm imagem de partilha JPG 1200×630 com descrição, fotografias em AVIF com reserva WebP e, nas obras, ImageObject', mas.slice(0, 5));
+    const dim = fs.readFileSync(path.join(PUB, 'assets/img/partilha-foto-28-1200x630.jpg'));
+    let k = 2, w = 0, hh = 0;
+    while (k < dim.length) { if (dim[k] === 0xff && dim[k + 1] >= 0xc0 && dim[k + 1] <= 0xc2) { hh = dim.readUInt16BE(k + 5); w = dim.readUInt16BE(k + 7); break; } k += 2 + dim.readUInt16BE(k + 2); }
+    ok(w === 1200 && hh === 630, '11c: a imagem de partilha mede mesmo 1200×630', [w, hh]);
+  }
+  // 12. as 67 páginas com a folha têm a confiança, os passos e a planta (PT e EN)
+  {
+    const paginas = [];
+    const anda = (d) => { for (const n of fs.readdirSync(d)) { const f = path.join(d, n); if (fs.statSync(f).isDirectory()) { if (!['equipa', 'registo', 'marcar'].includes(n)) anda(f); } else if (n.endsWith('.html')) paginas.push(f); } };
+    anda(PUB);
+    const folhas = paginas.map((f) => fs.readFileSync(f, 'utf8')).filter((x) => x.includes('id="short-dialog"')).map((x) => { const i = x.indexOf('<dialog id="short-dialog"'); return x.slice(i, x.indexOf('</dialog>', i)); });
+    const ruins = folhas.filter((d) => (d.match(/<li>/g) || []).length !== 10 || !d.includes('class="short-next"') || !d.includes('id="short-plan-wa"') || !d.includes('id="short-plan-mail"')
+      || !d.includes('href="https://wa.me/351910307579"') || !d.includes('href="mailto:mdmassist@mdmassist.com"'));
+    ok(folhas.length === 67 && ruins.length === 0, '12: as 67 páginas com a folha têm a confiança, os passos e a planta', { folhas: folhas.length, ruins: ruins.length });
+  }
 } finally {
   await browser.close();
   servidor.close();

@@ -8,12 +8,12 @@
   "impic": {
     "grupo": "Certificações",
     "pedido": "Tipo e número do título IMPIC, por exemplo o alvará (aparece por baixo do selo IMPIC)",
-    "valor": ""
+    "valor": "Alvará de empreiteiro de obras públicas n.º 49930-PUB"
   },
   "gasesFluorados": {
     "grupo": "Certificações",
     "pedido": "Número do certificado da empresa para gases fluorados (aparece por baixo do selo F-gas)",
-    "valor": ""
+    "valor": "CERTIF SAC-0330/2015"
   },
   "eletricista": {
     "grupo": "Certificações",

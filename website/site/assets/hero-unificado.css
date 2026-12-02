@@ -1,0 +1,142 @@
+/* Topo da página inicial com um só fundo: a fotografia real da MDM numa cobertura em Lisboa, sem o autocolante do
+   modelo nem o logótipo da marca, por baixo de um véu azul-marinho que garante a leitura. Igual nos dois temas: o texto
+   do topo é sempre branco. Telemóvel (até 760 px) com recorte próprio; tablet e computador com a fotografia inteira.
+   /assets/img fica um ano em cache: uma imagem alterada leva sempre um nome novo (hero-fundo-obra28-v2-..., nunca por cima). */
+
+.hero-immersive.hero-unificado{position:relative;isolation:isolate;overflow:hidden;color:#fff;background:#0b1a33;color-scheme:dark}
+:root .hero-immersive.hero-unificado{color:#fff;background:#0b1a33}
+.hero-unificado .quick-row{color-scheme:light}
+
+/* camada de fundo: imagem + véu */
+.hero-unificado>.hero-bg{position:absolute;left:0;right:0;top:0;height:100%;z-index:0;overflow:hidden;pointer-events:none;background:#0b1a33}
+.hero-unificado>.hero-bg>picture{display:contents}
+.hero-unificado>.hero-bg img{position:absolute;inset:0;display:block;width:100%;height:100%;max-width:none;object-fit:cover;object-position:50% 15%}
+.hero-unificado>.hero-bg::before,.hero-unificado>.hero-bg::after{content:"";position:absolute;inset:0;pointer-events:none}
+.hero-immersive.hero-unificado>.hero-copy{position:relative;z-index:2}
+
+/* ---------- computador: fotografia à direita, a margem esquerda funde-se no azul; véu forte atrás do texto ---------- */
+@media (min-width:901px){
+ .hero-immersive.hero-unificado{--ld:25%;align-items:flex-start;min-height:max(600px,calc(100svh - 156px));padding-top:56px;padding-bottom:64px}
+ .hero-unificado>.hero-bg{height:min(100%,max(600px,calc(100svh - 156px)))}
+ .hero-unificado>.hero-bg img{left:var(--ld);width:calc(100% - var(--ld));object-position:50% 15%;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 min(360px,45%));mask-image:linear-gradient(90deg,transparent 0,#000 min(360px,45%))}
+ .hero-immersive.hero-unificado>.hero-copy{width:auto;margin-left:0;margin-right:auto;max-width:min(560px,calc(52vw - var(--hero-gutter) - 40px))}
+ .hero-unificado>.hero-bg::after{background:
+  linear-gradient(90deg,rgba(11,26,51,.92) 0,rgba(11,26,51,.86) calc(var(--hero-gutter) + 440px),rgba(11,26,51,.56) calc(var(--hero-gutter) + 640px),rgba(11,26,51,.18) calc(var(--hero-gutter) + 860px),rgba(11,26,51,.04) calc(var(--hero-gutter) + 1080px)),
+  linear-gradient(0deg,#0b1a33 0,rgba(11,26,51,.55) 11%,rgba(11,26,51,0) 30%),
+  linear-gradient(180deg,rgba(11,26,51,.42) 0,rgba(11,26,51,0) 110px)}
+}
+
+/* ---------- tablet (761 a 900 px): fotografia inteira no topo, título sobre a parte de baixo ---------- */
+@media (max-width:900px){
+ .hero-immersive.hero-unificado{--pt-m:clamp(200px,34vw,300px);display:block;min-height:0;padding:var(--pt-m) var(--hero-gutter) 48px}
+ .hero-unificado>.hero-bg{height:calc(var(--pt-m) + 300px)}
+ .hero-unificado>.hero-bg img{object-position:82% 100%;transform:scale(1.12);transform-origin:82% 100%}
+ .hero-unificado:not(.is-nophoto)>.hero-bg::after{background:linear-gradient(180deg,rgba(11,26,51,.3) 0,rgba(11,26,51,0) 56px,rgba(11,26,51,0) calc(var(--pt-m) - 64px),rgba(11,26,51,.74) calc(var(--pt-m) - 2px),rgba(11,26,51,.86) calc(var(--pt-m) + 64px),#0b1a33 100%)}
+}
+
+/* tablet: o selo Google (margem negativa de site.css) passava 8 px para cima da frase seguinte */
+@media (min-width:761px) and (max-width:900px){
+ :root .hero-immersive.hero-unificado .hero-copy>.hero-proof{align-items:center}
+ :root .hero-immersive.hero-unificado .hero-copy>.hero-proof>a.hero-reviews{margin:0}
+}
+
+/* ---------- telemóvel: recorte próprio; a altura da fotografia encolhe com a altura do ecrã, o formulário fica no 1.º ecrã ---------- */
+@media (max-width:760px){
+ .hero-immersive.hero-unificado{--pt-m:clamp(132px,calc(100svh - 672px),50vw)}
+ .hero-unificado>.hero-bg{height:calc(var(--pt-m) + 214px)}
+ .hero-unificado>.hero-bg img{object-position:50% 50%;transform:none}
+ .hero-unificado:not(.is-nophoto)>.hero-bg::after{background:linear-gradient(180deg,rgba(11,26,51,.3) 0,rgba(11,26,51,0) 56px,rgba(11,26,51,0) calc(var(--pt-m) - 64px),rgba(11,26,51,.74) calc(var(--pt-m) - 2px),rgba(11,26,51,.86) calc(var(--pt-m) + 64px),#0b1a33 100%)}
+ /* o rótulo ocupa sempre o espaço de duas linhas (PT cabe numa, EN precisa de duas): o formulário não muda de sítio.
+    O texto encosta ao fundo do espaço e o traço vermelho fica ao lado da PRIMEIRA linha (0,75em = meia linha de 1,5). */
+ .hero-immersive.hero-unificado .hero-copy>.eyebrow{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:end;align-items:start;gap:0 10px;min-height:36px;text-wrap:balance}
+ .hero-immersive.hero-unificado .hero-copy>.eyebrow>span{align-self:start;margin:calc(.75em - 1px) 0 0}
+ .hero-immersive.hero-unificado .hero-copy>h1{font-size:clamp(2.5rem,10.8vw,3.1rem);line-height:1.02;margin:12px 0 0}
+ .hero-immersive.hero-unificado .hero-copy>.quick-call{margin-top:16px}
+}
+@supports not (height:1svh){
+ @media (min-width:901px){
+  .hero-immersive.hero-unificado{min-height:max(600px,calc(100vh - 156px))}
+  .hero-unificado>.hero-bg{height:min(100%,max(600px,calc(100vh - 156px)))}
+ }
+ @media (max-width:760px){.hero-immersive.hero-unificado{--pt-m:clamp(132px,calc(100vh - 672px),50vw)}}
+}
+
+/* ---------- mais contraste pedido pelo sistema: véu quase opaco atrás do texto ---------- */
+@media (prefers-contrast:more),(prefers-reduced-transparency:reduce){
+ @media (min-width:901px){
+  .hero-unificado:not(.is-nophoto)>.hero-bg::after{background:
+   linear-gradient(90deg,rgba(11,26,51,.97) 0,rgba(11,26,51,.95) calc(var(--hero-gutter) + 600px),rgba(11,26,51,.6) calc(var(--hero-gutter) + 800px),rgba(11,26,51,.2) calc(var(--hero-gutter) + 1000px)),
+   linear-gradient(0deg,#0b1a33 0,rgba(11,26,51,.55) 11%,rgba(11,26,51,0) 30%)}
+ }
+ @media (max-width:900px){
+  .hero-unificado:not(.is-nophoto)>.hero-bg::after{background:linear-gradient(180deg,rgba(11,26,51,.3) 0,rgba(11,26,51,0) 56px,rgba(11,26,51,0) calc(var(--pt-m) - 72px),rgba(11,26,51,.9) calc(var(--pt-m) - 2px),rgba(11,26,51,.94) calc(var(--pt-m) + 64px),#0b1a33 100%)}
+ }
+}
+
+/* ---------- cores do topo iguais nos dois temas (ganham às regras de tema.css, incluindo as duas com !important) ---------- */
+:root .hero-immersive.hero-unificado .hero-copy>h1,:root .hero-immersive.hero-unificado .hero-copy>h1 em{color:#fff}
+:root .hero-immersive.hero-unificado .hero-copy>.eyebrow{color:#f4f6f8}
+:root .hero-immersive.hero-unificado .hero-copy>.eyebrow>span{background:#ec4250}
+:root .hero-immersive.hero-unificado .hero-copy>:is(.eyebrow,h1){text-shadow:0 1px 2px rgba(3,8,18,.35),0 2px 22px rgba(3,8,18,.35)}
+:root .hero-immersive.hero-unificado .quick-call label,:root .hero-immersive.hero-unificado .quick-call .quick-status{color:#fff}
+:root .hero-immersive.hero-unificado .quick-call label{text-shadow:0 1px 10px rgba(3,8,18,.45)}
+/* confirmação do pedido rápido: caixa verde-escura com texto branco nos dois temas (a caixa verde-clara de hero.css ficava com texto branco ilegível) */
+:root .hero-immersive.hero-unificado .quick-call.is-sent .quick-status{background:#112340;color:#fff;text-shadow:none}
+:root .hero-immersive.hero-unificado .quick-row{background:#fff;border:0;box-shadow:0 10px 30px rgba(3,8,18,.32)}
+:root .hero-immersive.hero-unificado .quick-row input{color:#19232c}
+:root .hero-immersive.hero-unificado .quick-trust{color:#d6dfe6}
+:root .hero-immersive.hero-unificado .quick-trust a{text-decoration-color:#ffffff66}
+:root .hero-immersive.hero-unificado .quick-trust svg{color:#7fd29b}
+:root .hero-immersive.hero-unificado .hero-copy>.hero-proof{color:#d6dfe6;border-color:#ffffff33}
+:root .hero-immersive.hero-unificado .hero-copy>.hero-proof b{color:#fff}
+:root .hero-immersive.hero-unificado .hero-copy>.hero-proof>a.hero-reviews{background:rgba(11,26,51,.35)!important;border-color:#ffffff2e!important}
+:root .hero-immersive.hero-unificado .hero-copy>.hero-proof>a.hero-reviews:is(:hover,:focus-visible){background:#ffffff14!important}
+:root .hero-immersive.hero-unificado .hero-copy>.hero-proof>a.hero-reviews b{color:#f6b73c}
+:root .hero-immersive.hero-unificado .g-stars{background:linear-gradient(90deg,#f6b73c var(--g,100%),#4a5a73 var(--g,100%));-webkit-background-clip:text;background-clip:text}
+:root .hero-immersive.hero-unificado .hero-copy>:is(.hero-intro,.audience-note){color:#e3e8ee}
+:root .hero-immersive.hero-unificado .hero-services a{color:#eef2f5;border-color:#ffffff3d;background:#ffffff0f}
+:root .hero-immersive.hero-unificado .hero-services a:is(:hover,:focus-visible){background:#fff;color:#19232c;border-color:#fff}
+:root .hero-immersive.hero-unificado .audience{background:rgba(11,21,36,.6);border:1px solid #ffffff40}
+:root .hero-immersive.hero-unificado .audience button{color:#fff;background:none}
+:root .hero-immersive.hero-unificado .audience button[aria-pressed=true]{background:#fff;color:#0b1a33}
+:root .hero-immersive.hero-unificado .text-link{color:#fff;text-decoration-color:#ffffff88}
+:root .hero-immersive.hero-unificado :is(button,a):focus-visible{outline-color:#fff}
+/* confirmação do pedido rápido: os três passos e a planta, sobre o azul-marinho */
+.hero-unificado .quick-done{margin-top:14px;display:flex;flex-direction:column;gap:14px}
+.hero-unificado .quick-done[hidden]{display:none}
+:root .hero-immersive.hero-unificado .quick-done .next-title{color:#d6dfe6;margin-bottom:-8px}
+:root .hero-immersive.hero-unificado .quick-done .next-steps li{color:#fff}
+:root .hero-immersive.hero-unificado .quick-done .next-steps li::before{background:#fff;color:#0b1a33}
+:root .hero-immersive.hero-unificado .quick-done .plan-send p{color:#e3e8ee}
+:root .hero-immersive.hero-unificado .quick-done .plan-wa{border-radius:10px;background:#fff;color:#0b1a33;font-weight:700;font-size:1rem;text-decoration:none}
+:root .hero-immersive.hero-unificado .quick-done .plan-wa:is(:hover,:focus-visible){background:#e7ecf2}
+:root .hero-immersive.hero-unificado .quick-done .plan-mail{color:#fff;text-decoration-color:#ffffff88}
+
+/* ---------- variante sem fotografia (reserva): fundo da marca com gradientes e grelha ---------- */
+.hero-unificado.is-nophoto>.hero-bg{height:100%;background:
+ radial-gradient(70% 60% at 86% 10%,rgba(46,86,142,.52) 0,rgba(11,26,51,0) 70%),
+ radial-gradient(55% 45% at 100% 88%,rgba(192,20,43,.13) 0,rgba(11,26,51,0) 70%),
+ linear-gradient(180deg,#0f2245 0,#0b1a33 72%)}
+.hero-unificado.is-nophoto>.hero-bg::before{
+ background-image:linear-gradient(rgba(255,255,255,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.055) 1px,transparent 1px);
+ background-size:44px 44px;background-position:right -1px top -1px;
+ -webkit-mask-image:radial-gradient(70% 75% at 84% 22%,#000 0,rgba(0,0,0,.4) 45%,transparent 78%);mask-image:radial-gradient(70% 75% at 84% 22%,#000 0,rgba(0,0,0,.4) 45%,transparent 78%)}
+/* (as linhas de ar em SVG do protótipo ficam de fora: publica.py recusa endereços %23 dentro de data: e a opção A não usa esta variante) */
+
+/* O título do topo é a própria linha com o traço vermelho (sem o slogan grande): maiúsculas, branco, um pouco maior que um rótulo. */
+.hero-immersive.hero-unificado .hero-copy>h1.hero-line{font-size:clamp(1.05rem,1.5vw,1.375rem);line-height:1.5;letter-spacing:.08em;text-transform:uppercase;font-weight:700;margin:0;min-height:0}
+.hero-immersive.hero-unificado .hero-copy>h1.hero-line{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:0 12px;text-wrap:balance}
+.hero-immersive.hero-unificado .hero-copy>h1.hero-line>span{width:30px;height:2px;align-self:start;margin:calc(.75em - 1px) 0 0}
+@media (max-width:760px){
+ .hero-immersive.hero-unificado .hero-copy>h1.hero-line{font-size:clamp(1rem,4.4vw,1.2rem);letter-spacing:.06em;margin:0}
+}
+:root .hero-immersive.hero-unificado .hero-copy>h1.hero-line{color:#fff}
+
+/* ---------- Limpeza do topo (02/12/2026): uma linha de provas, sem caixas, sem verde ---------- */
+:root .hero-immersive.hero-unificado .hero-copy>.hero-proof{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px 24px}
+:root .hero-immersive.hero-unificado .hero-copy>.hero-proof>a.hero-reviews{background:none!important;border:0!important;padding:0;margin:0;width:auto;min-height:44px}
+:root .hero-immersive.hero-unificado .hero-copy>.hero-proof>a.hero-reviews:is(:hover,:focus-visible){background:none!important;text-decoration:underline}
+.hero-creds{display:inline-flex;align-items:center;min-height:44px;font-size:.875rem;line-height:1.4;color:#d6dfe6;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#8494aa}
+.hero-creds:is(:hover,:focus-visible){color:#fff;text-decoration-color:#fff}
+:root .hero-immersive.hero-unificado .quick-row.is-ready{box-shadow:0 0 0 3px #fff,0 10px 30px rgba(3,8,18,.32)!important}
+:root .hero-immersive.hero-unificado .quick-call.is-sent .quick-status::before{background-color:transparent;box-shadow:inset 0 0 0 2px #fff}
