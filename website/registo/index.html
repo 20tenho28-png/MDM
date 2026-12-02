@@ -2354,6 +2354,12 @@ if (!Element.prototype.replaceChildren) {
   // calculados a partir dos custos. As notas do histórico escritas por outros (a folha guarda «(X € a debitar)») perdem,
   // só no ecrã dele, a parte do dinheiro; o escritório e o chefe leem-nas inteiras.
   function histTexto(t) { t = String(t == null ? '' : t); return souTecnico() ? t.replace(/\s*\([^()]*€ a debitar\)/g, '') : t; }
+  // O motor de seguimentos escreve a cobrança no próprio pedido: a próxima ação («Enviar Pagamento 1/3 por ...», «Cobrança em
+  // atraso: fatura FT 1/2026 com 70 dias»), as notas do histórico e o alerta da escalada. Ao técnico nada disto chega: a ação
+  // aparece como «Com o escritório», as notas saem do histórico e da atividade, e a procura não as encontra.
+  const COBRANCA_TXT = /^Cobrança em atraso|^Aguardar o pagamento|\bPagamento(?: \d+\/\d+|: fatura emitida)/;
+  const acaoTxt = t => { t = t == null ? '' : String(t); return t && souTecnico() && COBRANCA_TXT.test(t) ? 'Com o escritório' : t; };
+  const histVisivel = lista => souTecnico() ? (lista || []).filter(x => !COBRANCA_TXT.test(String(x.texto == null ? '' : x.texto))) : (lista || []);
   // Modo simples (Definições › «Neste aparelho», guardado neste aparelho; ligado por omissão): a barra só com Hoje,
   // Pedidos, A contactar e «Mais». Nada se apaga: o resto abre-se em «Mais». O técnico fica como estava.
   function modoSimples() {
@@ -2496,7 +2502,7 @@ if (!Element.prototype.replaceChildren) {
     fill(box, vis.map(({r, rel, sem, pe}) => h('button',{class:`lp u-${pe.p}`, type:'button', style:`--stripe:var(--u);--tone:var(--${semTone(sem)})`, onclick:() => openSheet(r.id)},
       h('span',{class:'ld'}, pe.p, h('small',null, (ESTADOS[r.estado] || ESTADOS.novo).bola === 'MDM' ? 'MDM' : 'espera')),
       h('span',{class:'ln'}, r.cliente || 'Sem nome'),
-      h('span',{class:'la'}, r.proximaAcao ? `${r.dono || 'Sem dono'} · ${r.proximaAcao}` : 'Falta dono, próxima ação e data'),
+      h('span',{class:'la'}, r.proximaAcao ? `${r.dono || 'Sem dono'} · ${acaoTxt(r.proximaAcao)}` : 'Falta dono, próxima ação e data'),
       r.porConfirmar ? h('span',{class:'lt', style:'--tone:var(--ink-2);font-weight:500'}, 'por confirmar') : h('span',{class:'lt'}, sem === 'vermelho' ? motivoVermelho(r, rel) : tempoTxt(r, rel)))),
       xs.length > vis.length ? h('button',{class:'lp', type:'button', onclick:() => irPara('vermelhos')}, h('span',{class:'ld'},'…'), h('span',{class:'ln', style:'color:var(--accent)'}, `Ver os outros ${xs.length - vis.length} na triagem`)) : null);
   }
@@ -2636,7 +2642,7 @@ if (!Element.prototype.replaceChildren) {
     const box = F('atividade');
     if (status !== 'ok') { box.replaceChildren(stateMsg()); return; }
     const ev = [];
-    for (const r of rows) for (const x of (r.historico || [])) if (x.em) ev.push({em: x.em, texto: x.texto, id: r.id, cliente: r.cliente || r.id});
+    for (const r of rows) for (const x of histVisivel(r.historico)) if (x.em) ev.push({em: x.em, texto: x.texto, id: r.id, cliente: r.cliente || r.id});
     ev.sort((a, b) => b.em.localeCompare(a.em));
     if (!ev.length) { box.replaceChildren(h('p',{class:'empty'}, 'Ainda não há movimentos.')); return; }
     box.replaceChildren(h('ul',{class:'ativ'}, ev.slice(0, 12).map(x => h('li',null, h('span',{class:'when'}, quando(new Date(x.em))),
@@ -2707,7 +2713,7 @@ if (!Element.prototype.replaceChildren) {
         h('span',{class:'tl'}, h('span',{class:`prio p-${pe.p}`}, pe.p), h('span',null, e.l)),
         meta ? h('span',{class:'muted'}, meta) : null));
     const col2 = h('div',{class:'t-acao'}, aberto
-      ? (r.proximaAcao ? [r.proximaAcao, r.dataProximaAcao ? h('span',{class:'quando' + (acaoAtrasada ? ' late' : '')}, `${r.dono || 'Sem dono'} · ${acaoAtrasada ? 'atrasada desde ' + dataCurta(r.dataProximaAcao) : r.dataProximaAcao === today() ? 'hoje' : 'até ' + dataCurta(r.dataProximaAcao)}`) : null]
+      ? (r.proximaAcao ? [acaoTxt(r.proximaAcao), r.dataProximaAcao ? h('span',{class:'quando' + (acaoAtrasada ? ' late' : '')}, `${r.dono || 'Sem dono'} · ${acaoAtrasada ? 'atrasada desde ' + dataCurta(r.dataProximaAcao) : r.dataProximaAcao === today() ? 'hoje' : 'até ' + dataCurta(r.dataProximaAcao)}`) : null]
         : h('span',{class:'over'}, 'Falta dono, próxima ação e data'))
       : h('span',{class:'muted'}, r.motivo || ''));
     const col3 = h('div',{class:'t-ativ', style: aberto && !r.porConfirmar && rel && rel.vence && rel.atrasoH > 0 ? '--tone:var(--bad)' : '--tone:var(--ink-2)'},
@@ -2761,7 +2767,7 @@ if (!Element.prototype.replaceChildren) {
       .filter(x => vista !== 'fechados' || !ABERTOS.includes(x.r.estado))
       .filter(x => !F('fDono').value || (x.r.dono || 'Sem dono') === F('fDono').value)
       .filter(x => !fPrio || x.pe.p === fPrio)
-      .filter(x => !q || norm([x.r.id, x.r.num, x.r.cliente, x.r.localidade, x.r.descricao, x.r.contacto, x.r.proximaAcao].join(' ')).includes(q))
+      .filter(x => !q || norm([x.r.id, x.r.num, x.r.cliente, x.r.localidade, x.r.descricao, x.r.contacto, acaoTxt(x.r.proximaAcao)].join(' ')).includes(q))
       .filter(x => !fCli || chaveCli(x.r.cliente || '') === fCli.k);
     // Vindo de Contactos: só os pedidos desse cliente (pela chave do nome, a mesma que junta o SAF-T e o registo).
     F('fCliBox').hidden = !fCli; F('fCliChip').textContent = fCli ? `Cliente: ${fCli.nome}  ✕` : '';
@@ -3077,7 +3083,7 @@ if (!Element.prototype.replaceChildren) {
     id: x => x.r.id,
     nomeDe: x => x.r.cliente || x.r.id,
     extraDe: x => x.r.extra,
-    ler: (x, c) => c.extra ? (x.r.extra || {})[c.id] : x.r[c.id],
+    ler: (x, c) => c.extra ? (x.r.extra || {})[c.id] : c.id === 'proximaAcao' ? acaoTxt(x.r.proximaAcao) : x.r[c.id],
     guardar: (x, alvo, valor, rotulo, antesTxt, depoisTxt, motivo) => tbGuardar(x.r, alvo, valor, rotulo, antesTxt, depoisTxt, motivo),
     texto: (campo, v) => tbTexto(campo, v),
     obrigatorio: (x, c, curto) => !c.extra && tbObrigatorio(x.r, c.id) ? (curto ? 'Um pedido aberto tem sempre dono.' : 'Um pedido aberto tem sempre dono, próxima ação e data.') : null,
@@ -3104,7 +3110,7 @@ if (!Element.prototype.replaceChildren) {
         case 'prioridade': return tbTd(tbPill(x.pe.p, TOM_P[x.pe.p], 'cheia'), aberto ? td => tbPrioridade(td, r) : null, 'tb-estado tb-p');
         case 'dono': return tbTd(r.dono ? h('span',{class:'tb-dono'}, h('i',null, iniciais(r.dono)), r.dono) : h('span',{class:'tb-vazio'}, 'Sem dono'),
           td => tbEscolher(Q, td, x, {id:'dono', nome:'Dono'}, donosConhecidos().map(d => [d, d])));
-        case 'proximaAcao': return tbTd(r.proximaAcao || '', td => tbEditarTexto(Q, td, x, {id:'proximaAcao', nome:'Próxima ação'}, 'text'));
+        case 'proximaAcao': return tbTd(acaoTxt(r.proximaAcao), td => tbEditarTexto(Q, td, x, {id:'proximaAcao', nome:'Próxima ação'}, 'text'));
         case 'dataProximaAcao': return tbTd(r.dataProximaAcao ? ddmm(r.dataProximaAcao) : '', td => tbEditarTexto(Q, td, x, {id:'dataProximaAcao', nome:'Data da próxima ação'}, 'date'),
           aberto && r.dataProximaAcao && r.dataProximaAcao < today() ? 'tb-late' : '');
         case 'prazo': return h('td',{class:'tb-c tb-prazo'}, aberto && !r.porConfirmar ? [h('i',{class:'tb-dot', style:`--c:var(--${semTone(x.sem)})`}), tempoTxt(r, x.rel)] : '');
@@ -4460,6 +4466,8 @@ if (!Element.prototype.replaceChildren) {
   }
   function renderContactos() {
     if (tab !== 'contactos') return;
+    // Sem faturação, o técnico não tem as situações que dela dependem (cobrar, a esfriar, sem faturação há mais de um ano).
+    if (souTecnico()) Array.from(F('cliEstado').options).filter(o => ['cobrar', 'frio', 'perdido'].indexOf(o.value) >= 0).forEach(o => o.remove());
     if (status !== 'ok') { F('cliListaCount').textContent = ''; F('btnCliCSV').hidden = true; tbRender(TB_CLI, []); F('cliLista').replaceChildren(stateMsg()); return; }
     if (!cliUltima) { renderClientes(); return; }
     const xs = cliFiltrados(), ref = cliUltima.ref, largo = window.innerWidth >= 768;
@@ -4827,7 +4835,7 @@ if (!Element.prototype.replaceChildren) {
           const falta = k === 'em_execucao' ? obraFalta(r) : null;
           return h('button',{class:`kcard u-${pe.p}`, type:'button', 'data-id': r.id, style:`--tone:var(--${r.porConfirmar ? 'ink-2' : semTone(sem)})`, onclick:() => { if (!kSoltou) openSheet(r.id); }},
             h('span',{class:'kn'}, h('span',{class:'kp'}, pe.p), r.cliente || 'Sem nome'),
-            h('span',{class:'ka'}, falta ? `Falta: ${falta[1].toLowerCase()}` : `${r.dono || 'Sem dono'} · ${r.proximaAcao || 'sem ação'}`),
+            h('span',{class:'ka'}, falta ? `Falta: ${falta[1].toLowerCase()}` : `${r.dono || 'Sem dono'} · ${acaoTxt(r.proximaAcao) || 'sem ação'}`),
             r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : h('span',{class:'kt'}, tempoTxt(r, rel)));
         }) : h('p',{class:'vazio'}, 'Nenhum pedido neste passo.')));
     }));
@@ -5172,12 +5180,14 @@ if (!Element.prototype.replaceChildren) {
     const cab = ['Cliente','Situação','Motivo','Tipo','Dono','Prioridade','Pessoa de contacto','Telefone','Email','NIF','Morada','Localidade','Próximo contacto','Contactado em','Contrato','Ritmo (meses)','Próxima visita','Faturas','Faturado 12 meses s/IVA','Última fatura','Por cobrar c/IVA','Pedidos','Pedidos abertos','Valor em aberto s/IVA','Notas', ...ext.map(c => c.nome)];
     const ref = cliUltima ? cliUltima.ref : dataRef();
     const tx = v => ({tx: v});
+    // O técnico não leva as colunas de faturação (Faturas, Faturado 12 meses, Última fatura, Por cobrar).
+    const fora = souTecnico() ? cab.map((n, i) => ['Faturas', 'Faturado 12 meses s/IVA', 'Última fatura', 'Por cobrar c/IVA'].indexOf(n) >= 0 ? i : -1).filter(i => i >= 0) : [];
     const linhas = lista.map(c => { const f = c.cfg; return [
       tx(c.nome), MOTIVO[c.estado], motivoTxt(c, ref), cliTexto('tipoCliente', f.tipoCliente).replace(/^vazio$/, ''), tx(f.dono), cliTexto('prioridade', f.prioridade).replace(/^vazio$/, ''), tx(f.contacto), tx(f.telefone), tx(f.email), tx(f.nif), tx(f.morada), tx(c.localidade),
       f.proximoContacto, c.contactado, c.contrato ? 'Sim' : '', c.cadencia || '', c.proxima, c.n, dec(c.total12), c.ultima, dec(c.porCobrar), c.pedidos.length, c.abertos.length, dec(c.valorAberto), tx(f.notas),
       ...ext.map(z => { const v = (f.extra || {})[z.id]; return z.tipo === 'caixa' ? (v ? 'Sim' : '') : z.tipo === 'numero' && v != null && v !== '' ? String(v).replace('.', ',') : tx(v); }),
-    ].map(v => v && typeof v === 'object' && 'tx' in v ? csvTxt(v.tx) : typeof v === 'number' ? `"${v}"` : csvCell(v)).join(','); });
-    return [cab.map(csvCell).join(','), ...linhas].join('\n') + '\n';
+    ].filter((v, i) => fora.indexOf(i) < 0).map(v => v && typeof v === 'object' && 'tx' in v ? csvTxt(v.tx) : typeof v === 'number' ? `"${v}"` : csvCell(v)).join(','); });
+    return [cab.filter((n, i) => fora.indexOf(i) < 0).map(csvCell).join(','), ...linhas].join('\n') + '\n';
   }
 
   /* ---------- Folha na Drive ---------- */
@@ -5190,7 +5200,7 @@ if (!Element.prototype.replaceChildren) {
     const cab = ['Pedido','ORC','Cliente','Contacto','Localidade','Tipo','P','Estado','Bola com','No estado desde','Dono','Próxima ação','Data da ação','Semáforo','Tempo','Valor s/IVA','Data do pedido','Data da visita','Data de envio','Enviado por','Seguimentos','Motivo','Por confirmar','Notas', 'Probabilidade', 'Previsão s/IVA', 'Fecho previsto', ...tbCfg().extra.map(c => c.nome)];
     const linhas = [...abertos, ...fechados].map(({r, rel, sem, pe}) => [
       r.id, r.num, r.cliente, r.contacto, r.localidade, TIPOS[r.tipo] || '', pe.p, (ESTADOS[r.estado] || {}).l || r.estado,
-      (ESTADOS[r.estado] || {}).bola || '', r.entrouNoEstado && !r.porConfirmar ? iso(new Date(r.entrouNoEstado)) : '', r.dono, r.proximaAcao, r.dataProximaAcao,
+      (ESTADOS[r.estado] || {}).bola || '', r.entrouNoEstado && !r.porConfirmar ? iso(new Date(r.entrouNoEstado)) : '', r.dono, acaoTxt(r.proximaAcao), r.dataProximaAcao,
       sem || '', sem ? tempoTxt(r, rel) : '', dec(r.valor), r.dataPedido, r.dataVisita, r.dataEnvio,
       [r.enviadoPor, POR_ONDE[r.enviadoPorOnde]].filter(Boolean).join(', '), r.seguimentos || 0, r.motivo, r.porConfirmar ? 'Sim' : '', r.notas,
       probDe(r) + '%', dec(previsaoDe(r)), r.dataFechoPrevista, ...tbCfg().extra.map(c => { const v = (r.extra || {})[c.id]; return c.tipo === 'caixa' ? (v ? 'Sim' : '') : c.tipo === 'numero' && v != null && v !== '' ? String(v).replace('.', ',') : v; }),
@@ -5311,7 +5321,7 @@ if (!Element.prototype.replaceChildren) {
     // Com técnicos na agenda, a visita marca-se no bloco «Agenda» (sugestões, à mão ou pelo cliente), não com uma data escrita.
     const pelaAgenda = agPronto(), marcada = pelaAgenda && agMarc.some(m => m.pedido_id === r.id && m.tipo !== 'instalacao' && m.estado !== 'feita' && new Date(m.fim) > new Date());
     // O técnico não regista faturas nem pagamentos (nem lembra a cobrança, nem dá o pedido faturado por perdido).
-    const semFat = souTecnico() && (r.estado === 'por_faturar' || r.estado === 'faturado');
+    const semFat = souTecnico() && [r.estado, r.estado === 'espera_cliente' || r.estado === 'espera_fornecedor' ? r.esperaDe : null].some(e => e === 'por_faturar' || e === 'faturado');
     const add = (id, label, para, o) => { if (o && o.pedeVisita && pelaAgenda && (!o.remarcar || marcada)) return; if (semFat && (o && (o.fatura || o.pago || o.seguimento) || id === 'perd')) return; T.push({id, label, para, ...(o || {})}); };
     const origem = ESTADOS[r.esperaDe] ? ESTADOS[r.esperaDe].l : null;
     switch (r.estado) {
@@ -5422,7 +5432,7 @@ if (!Element.prototype.replaceChildren) {
         h('span',{class:'small', style:'text-align:right'}, r.seguimentos ? `${r.seguimentos} seguimento${r.seguimentos > 1 ? 's' : ''}` : '')));
       const acaoAtrasada = r.dataProximaAcao && r.dataProximaAcao < today();
       blocos.push(h('div',{class:`acao s-${sem}`},
-        h('div',{style:'min-width:0'}, h('div',{class:'what'}, r.proximaAcao || 'Sem próxima ação'),
+        h('div',{style:'min-width:0'}, h('div',{class:'what'}, acaoTxt(r.proximaAcao) || 'Sem próxima ação'),
           h('div',{class:'who'}, `${r.dono || 'Sem dono'} · ${r.dataProximaAcao ? (acaoAtrasada ? 'devia ser a ' : 'até ') + ddmm(r.dataProximaAcao) : 'sem data'}`)),
         canWrite ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirTrans({id:'acao', label:'Mudar a próxima ação', para:null, soAcao:true})}, 'Mudar ação') : null));
       blocos.push(contactoRapido(r));
@@ -5461,7 +5471,7 @@ if (!Element.prototype.replaceChildren) {
     }
     if (r.estado === 'em_execucao' || (r.estado === 'espera_fornecedor' && r.esperaDe === 'em_execucao')) blocos.push(formObra(r));
     blocos.push(formDados(r));
-    const hist = (r.historico || []).slice().reverse();
+    const hist = histVisivel(r.historico).slice().reverse();
     if (hist.length) blocos.push(h('div',{class:'block'}, h('h3',null,'Histórico'), h('ul',{class:'hist'}, hist.map(x => h('li',null, h('span',{class:'when'}, x.em ? quando(new Date(x.em)) : ''), h('span',null, histTexto(x.texto)))))));
     body.replaceChildren(...blocos);
   }
@@ -5536,7 +5546,7 @@ if (!Element.prototype.replaceChildren) {
       ? campo('t-motivo','Motivo', sel('t-motivo', MOTIVOS.map(m => [m,m]), t.motivo || '', 'Escolher…'), null, true)
       : campo('t-motivo','Como ficou resolvido', inp('t-motivo', t.motivo || ''), null, true)));
     if (!fecho) {
-      const dflt = t.soAcao ? {acao: r.proximaAcao, data: r.dataProximaAcao || today()}
+      const dflt = t.soAcao ? {acao: acaoTxt(r.proximaAcao), data: r.dataProximaAcao || today()}
         : t.seguimento ? {acao: r.estado === 'espera_fornecedor' ? 'Voltar a perguntar ao fornecedor' : 'Fazer o seguimento seguinte', data: iso(new Date(Date.now() + (prazoDe(r.estado, p) || 3) * (r.estado === 'espera_cliente' ? 86400000 : 86400000 * 7 / 5)))}
         : segLigado() && para === 'espera_cliente' && t.decisao ? (x => ({acao: `Aguardar resposta; a seguir ${x.rotulo} a ${ddmm(x.data)}`, data: x.data}))(segPrimeiro('C', p, today()))
         : segLigado() && para === 'espera_cliente' && t.pausa ? {acao: 'Enviar ao cliente o pedido do que falta', data: diaEnvio(today())}
@@ -9442,7 +9452,7 @@ if (!Element.prototype.replaceChildren) {
       h('span',null, `${segRotulo(x.sequencia, x.numero, segTotal(x.sequencia, r.prioridade))} · ${CANAIS[x.canal] || x.canal} · ${estadoTxt(x)}${x.enviado_por ? ` (${x.enviado_por})` : ''}`)))));
     prox.forEach(x => { if (x.tipo !== 'enviar') els.push(h('p',{class:'hint'}, x.tipo === 'perdido' ? `Sem resposta, fica perdido a ${ddmm(x.devido)} (${(segCfg().sequencias[x.sequencia] || {}).motivo || 'sem resposta'}).`
       : x.tipo === 'escalar' ? `Sem pagamento, a cobrança passa à gerência (P1) a ${ddmm(x.devido)}.` : `A seguir: ${x.rotulo} a ${ddmm(x.devido)}, por ${CANAIS[x.canal] || x.canal}.`)); });
-    if (r.cobrancaEscalada) els.push(h('p',{class:'hint alert'}, `Cobrança em atraso desde ${ddmm(r.cobrancaEscalada)}: tarefa P1 de ${r.dono || 'o chefe'}.`));
+    if (r.cobrancaEscalada && !souTecnico()) els.push(h('p',{class:'hint alert'}, `Cobrança em atraso desde ${ddmm(r.cobrancaEscalada)}: tarefa P1 de ${r.dono || 'o chefe'}.`));
     const bts = [];
     if (canWrite && ativo) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => segRespondeu(r.id)}, 'O cliente respondeu'));
     if (canWrite && !ativo && seqDe(r)) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => segRpc('seg_recomecar', {p_pedido: r.id}, 'Seguimentos recomeçados a partir de hoje')}, 'Recomeçar os seguimentos'));
@@ -10207,7 +10217,7 @@ if (!Element.prototype.replaceChildren) {
     const conteudo = [h('h4',null, 'Mudar a próxima ação'),
       h('div',{class:'chips', role:'group', 'aria-label':'Dono'}, donosConhecidos().slice(0, 5).map(d => h('button',{class:'chip', type:'button', onclick:() => poe('mr-dono', d)}, d))),
       ...donoInput('mr-dono', r.dono || meuNome()),
-      h('label',{class:'lbl', for:'mr-acao', style:'display:block;margin-top:10px'}, 'Próxima ação'), inp('mr-acao', r.proximaAcao || ''),
+      h('label',{class:'lbl', for:'mr-acao', style:'display:block;margin-top:10px'}, 'Próxima ação'), inp('mr-acao', acaoTxt(r.proximaAcao)),
       h('div',{class:'chips', role:'group', 'aria-label':'Data'}, [['Hoje', today()], ['Amanhã', addDays(today(), 1)], ['+2 úteis', addUteis(today(), 2)]]
         .map(([l, d]) => h('button',{class:'chip', type:'button', onclick:() => poe('mr-data', d)}, l))),
       inp('mr-data', r.dataProximaAcao || today(), {type:'date'}),
@@ -10230,7 +10240,7 @@ if (!Element.prototype.replaceChildren) {
   const meuTecnico = () => agTec.find(t => eu && t.email && t.email.toLowerCase() === String(eu.email || '').toLowerCase()) || null;
   // A fila: os pedidos em aberto pela ordem do trabalho (o mais urgente primeiro), os meus ou os da equipa.
   // O chefe é o de Seguimentos › Definições; sem chefe escolhido, ninguém vê os números aqui (os técnicos usam o mesmo iPad).
-  const souChefe = () => !souTecnico() && !!((eu && eu.papel === 'chefe') || (segCfg().chefe && segCfg().chefe === meuNome()));
+  const souChefe = () => !!((eu && eu.papel === 'chefe') || (segCfg().chefe && segCfg().chefe === meuNome()));
   const porPagar60 = () => rows.filter(r => r.estado === 'faturado' && !r.dataPagamento && r.dataFatura && r.dataFatura < addDays(today(), -60));
   function paraDecidir(all) {
     const out = [], visto = {};
@@ -10239,7 +10249,7 @@ if (!Element.prototype.replaceChildren) {
     all.forEach(x => { if (ABERTOS.includes(x.r.estado) && x.r.porConfirmar) poe(x, 'Dados por confirmar'); });
     all.forEach(x => { if (x.r.estado === 'espera_cliente' && x.r.esperaMotivo === 'decisao' && (x.r.seguimentos || 0) >= 3) poe(x, '3 seguimentos sem resposta: perdido?'); });
     all.forEach(x => { if (semContacto30(x.r)) poe(x, 'Sem contacto há 30 dias'); });
-    const p60 = porPagar60().map(r => r.id);
+    const p60 = souTecnico() ? [] : porPagar60().map(r => r.id);
     all.forEach(x => { if (p60.indexOf(x.r.id) >= 0) poe(x, `Fatura ${x.r.fatura || ''} por pagar desde ${ddmm(x.r.dataFatura)}`); });
     return out;
   }
@@ -10251,10 +10261,12 @@ if (!Element.prototype.replaceChildren) {
     const obj = objetivosAtuais(), mensal = obj.mensal || (obj.anual ? obj.anual / 12 : 0);
     const noMes = faturadoMes(today().slice(0, 7)).v, p60 = porPagar60();
     const tile = (l, v, tone, fn) => h('button',{class:'kpi' + (tone ? ' t-' + tone : ''), type:'button', onclick:fn}, h('span',{class:'k-l'}, l), h('span',{class:'k-v'}, String(v)));
+    // O técnico que o escritório escolha como chefe não vê a faturação (AGENTES.md, secção 6): sem «Faturado no mês» nem «Por pagar +60 dias».
+    const semFat = souTecnico();
     fill(box,
       tile('Previsão em aberto', kEur(ab.reduce((t, r) => t + previsaoDe(r), 0)), '', () => { tabelaNoTablet = true; setTab('gerir'); tbAgrupar('estado'); }),
-      tile('Faturado no mês', mensal ? `${kEur(noMes)} de ${kEur(mensal)}` : kEur(noMes), '', () => setTab('painel')),
-      tile('Por pagar +60 dias', p60.length, p60.length ? 'warn' : '', () => irPara('faturado')),
+      semFat ? null : tile('Faturado no mês', mensal ? `${kEur(noMes)} de ${kEur(mensal)}` : kEur(noMes), '', () => setTab('painel')),
+      semFat ? null : tile('Por pagar +60 dias', p60.length, p60.length ? 'warn' : '', () => irPara('faturado')),
       tile('Para decidir', decidir.length, decidir.length ? 'warn' : '', () => { try { localStorage.setItem('registo-fila', 'decidir'); } catch (e) {} renderFila(all); }));
   }
   function renderFila(all) {
@@ -10282,7 +10294,7 @@ if (!Element.prototype.replaceChildren) {
         })())); });
       all.filter(x => ABERTOS.includes(x.r.estado) && x.r.dono === eu1 && !vistos[x.r.id] && (x.sem === 'vermelho' || (x.r.dataProximaAcao && x.r.dataProximaAcao <= hoje))).sort(ordem)
         .forEach(x => linhas.push(hjLinha(x.sem === 'vermelho' ? 'bad' : 'warn', x.r.cliente || x.r.id, () => openSheet(x.r.id),
-          [h('span',{class:'prio p-' + x.pe.p}, x.pe.p), x.r.proximaAcao || 'Sem próxima ação'],
+          [h('span',{class:'prio p-' + x.pe.p}, x.pe.p), acaoTxt(x.r.proximaAcao) || 'Sem próxima ação'],
           canWrite ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: ev => mudarRapido(ev.currentTarget, x.r)}, 'Mudar') : null)));
       hjLista('hjFila', 'hjFilaCount', linhas, 'Nada para hoje.', null, 12);
       return;
@@ -10295,7 +10307,7 @@ if (!Element.prototype.replaceChildren) {
     }
     const fila = all.filter(x => ABERTOS.includes(x.r.estado) && (de !== 'meus' || x.r.dono === eu1)).sort(ordem);
     hjLista('hjFila', 'hjFilaCount', fila.map(x => hjLinha(x.sem === 'vermelho' ? 'bad' : x.sem === 'amarelo' ? 'warn' : 'info', x.r.cliente || x.r.id, () => openSheet(x.r.id),
-      [h('span',{class:'prio p-' + x.pe.p}, x.pe.p), `${x.r.proximaAcao || 'Sem próxima ação'}${de === 'meus' ? '' : ' · ' + (x.r.dono || 'sem dono')}`],
+      [h('span',{class:'prio p-' + x.pe.p}, x.pe.p), `${acaoTxt(x.r.proximaAcao) || 'Sem próxima ação'}${de === 'meus' ? '' : ' · ' + (x.r.dono || 'sem dono')}`],
       canWrite ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: ev => mudarRapido(ev.currentTarget, x.r)}, 'Mudar') : null)),
       de === 'meus' ? 'Nada na tua fila.' : 'Nada em aberto.', () => { tabelaNoTablet = false; setTab('gerir'); }, 6);
   }
@@ -10561,7 +10573,7 @@ if (!Element.prototype.replaceChildren) {
   // Procurar (tablet): pedidos e clientes de uma vez. Sem acentos nem maiúsculas; o telefone compara só os dígitos.
   function procuraTexto(r) {
     const f = fichas[chaveCli(r.cliente || '')] || {};
-    return norm([r.id, r.num, r.orcamento && r.orcamento.num, r.cliente, r.localidade, r.contacto, r.proximaAcao, souTecnico() ? '' : r.fatura, f.nif, f.email, f.telefone, f.morada].join(' '));
+    return norm([r.id, r.num, r.orcamento && r.orcamento.num, r.cliente, r.localidade, r.contacto, acaoTxt(r.proximaAcao), souTecnico() ? '' : r.fatura, f.nif, f.email, f.telefone, f.morada].join(' '));
   }
   function procuraDigitos(r) { const f = fichas[chaveCli(r.cliente || '')] || {}; return [r.contacto, f.telefone, f.nif].join(' ').replace(/\D/g, ''); }
   function linhaProcura(titulo, sub, fn) { return h('button',{class:'pr-l', type:'button', onclick:fn}, h('b',null, titulo), sub ? h('span',null, sub) : null); }
