@@ -109,8 +109,8 @@ begin
 end;
 $$;
 -- Só o visitante do site (anon, com a chave certa) e a chave de serviço; a equipa com sessão não a usa.
-revoke all on function public.pedido_do_site(text, text, text, text, text, text, text, text, text) from public, authenticated;
-grant execute on function public.pedido_do_site(text, text, text, text, text, text, text, text, text) to anon, service_role;
+revoke all on function public.pedido_do_site(text, text, text, text, text, text, text, text, text) from public;
+grant execute on function public.pedido_do_site(text, text, text, text, text, text, text, text, text) to anon, authenticated, service_role;
 
 create or replace view public.v_funil_canal with (security_invoker = true) as
   with p as (

@@ -89,7 +89,7 @@ try {
 
   const fn = await bd.json(`select has_function_privilege('anon', 'public.pedido_do_site(text,text,text,text,text,text,text,text,text)', 'execute') as anon,
     has_function_privilege('authenticated', 'public.pedido_do_site(text,text,text,text,text,text,text,text,text)', 'execute') as aut`);
-  ok(fn[0] && fn[0].anon && !fn[0].aut, 'pedido_do_site: só o visitante do site (anon) a corre', fn);
+  ok(fn[0] && fn[0].anon && fn[0].aut, 'pedido_do_site: o visitante do site (anon) e a equipa com sessão (como no projeto real) correm-na', fn);
   const antes = Number((await bd.sql(`select count(*) from public.pedidos`)).trim());
   ok(await recusado(ANON, PEDIDO_SITE('chave-errada', 'REF-1')) === '42501', 'o formulário com chave errada é recusado');
   ok(Number((await bd.sql(`select count(*) from public.pedidos`)).trim()) === antes, 'a chave errada não cria pedidos');
