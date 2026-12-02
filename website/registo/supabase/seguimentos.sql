@@ -224,11 +224,13 @@ $$;
 -- ---------- Regras: que sequência corre em cada estado, os dias e os textos ----------
 
 -- A sequência do estado atual do pedido, ou nula (bola com a MDM ou com o fornecedor, fechado, por confirmar).
+-- Um pedido de contrato (origem «contrato», contratos.sql) não é um cliente novo: sem primeiro contacto automático (A),
+-- por isso sem rascunhos nem «perdido por silêncio»; o escritório marca a visita na agenda.
 create or replace function public.seg_sequencia_de(d jsonb)
 returns text language sql immutable set search_path = public as $$
   select case
     when coalesce(d ->> 'porConfirmar', 'false') = 'true' then null
-    when d ->> 'estado' in ('novo', 'visita_por_marcar') then 'A'
+    when d ->> 'estado' in ('novo', 'visita_por_marcar') and coalesce(d ->> 'origem', '') <> 'contrato' then 'A'
     when d ->> 'estado' = 'espera_cliente' and d ->> 'esperaMotivo' = 'pausa' then 'B'
     when d ->> 'estado' = 'espera_cliente' then 'C'
     when d ->> 'estado' = 'faturado' then 'D'

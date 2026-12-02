@@ -1,8 +1,8 @@
 /* Registo: o que um visitante sem sessão (papel anon, a chave publicável que está no código das páginas) alcança na base
    de dados, e o que a equipa com sessão continua a alcançar. Sem browser: só o Postgres local com os SQL de produção
-   (migracao, papeis, painel, seguimentos, agenda, orcamento-calculo, relatorios, faturacao, site).
-   - anon não tem privilégios nas tabelas do registo nem na vista v_funil_canal: ler e escrever são recusados (42501),
-     não apenas filtrados pela RLS (achado live-db-2);
+   (migracao, papeis, painel, seguimentos, agenda, contratos, orcamento-calculo, relatorios, faturacao, site).
+   - anon não tem privilégios nas tabelas do registo (com as dos contratos, contratos.sql) nem na vista v_funil_canal: ler
+     e escrever são recusados (42501), não apenas filtrados pela RLS (achado live-db-2);
    - anon não corre autorizado(), papel(), do_escritorio(), guardar_pedido() nem apagar_pedido(); a equipa continua a
      correr as funções e a RLS continua a deixá-la ler e escrever (live-db-4);
    - o que o público precisa continua a funcionar sem sessão: pedido_do_site() (o formulário do site entra no registo, com
@@ -33,7 +33,7 @@ async function recusado(quem, q) {
   try { await como(...quem, q); return null; } catch (e) { return e.code; }
 }
 
-const TABELAS = ['pedidos', 'clientes', 'colaboradores', 'config', 'eventos', 'faturacao', 'ausencias'];
+const TABELAS = ['pedidos', 'clientes', 'colaboradores', 'config', 'eventos', 'faturacao', 'ausencias', 'contratos', 'contrato_visitas'];
 const CHAVE_TESTE = 'chave-de-teste-inventada-do-site';
 const HASH_TESTE = crypto.createHash('sha256').update(CHAVE_TESTE).digest('hex');
 const PEDIDO_SITE = (chave, ref) => `select public.pedido_do_site('${chave}', '${ref}', 'orcamento', 'Cliente Inventado', '910000000', 'inventado@exemplo.invalid', 'instalacao', 'Lisboa', 'Quero um ar condicionado na sala.')`;
@@ -158,7 +158,7 @@ try {
 
   // ---------- live-db-3: site.sql e os SQL todos podem correr outra vez ----------
   await bd.sql(`insert into public.ausencias (tecnico, tipo, inicio, fim) select id, 'ferias', '2030-01-07 00:00+00', '2030-01-08 00:00+00' from public.tecnicos limit 1`);
-  for (const f of ['migracao.sql', 'papeis.sql', 'painel.sql', 'agenda.sql', 'site.sql']) bd.sqlFicheiro(path.join(W, 'registo/supabase', f), 'registo');
+  for (const f of ['migracao.sql', 'papeis.sql', 'painel.sql', 'agenda.sql', 'contratos.sql', 'site.sql']) bd.sqlFicheiro(path.join(W, 'registo/supabase', f), 'registo');
   const depois = await bd.json(`select (select count(*) from public.segredos) as segredos, (select count(*) from public.pedidos where dados ->> 'origem' = 'site') as site`);
   ok(depois[0].segredos === 1 && depois[0].site === 2, 'correr os SQL outra vez não apaga linhas', depois);
   ok((await bd.sql(`select count(*) from public.ausencias`)).trim() === '1', 'correr os SQL outra vez não apaga as ausências');

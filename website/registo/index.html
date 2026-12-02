@@ -960,6 +960,24 @@ button.i:hover,button.i[aria-expanded="true"]{border-color:var(--accent);color:v
 .dias-b{font-size:12px;font-weight:700;color:#fff;background:var(--tone,var(--bad));border-radius:999px;padding:1px 8px;white-space:nowrap}
 .sg-h .dias-b{margin-left:auto}
 @media (pointer:coarse){.btn-sm{min-height:40px}.mais-b{width:44px;height:40px}.chip{min-height:38px}}
+/* Contratos (Agenda › Contratos): tabela no computador, cartões abaixo de 768 px */
+.ct-cab{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px}
+.ct-cob{margin:0;font-size:15px;font-weight:600}
+.ct-acoes{display:flex;gap:8px;align-items:center}
+.ct-t td{vertical-align:top}
+.ct-t tr.ct-g td{background:var(--sunk);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);padding:7px 12px}
+.ct-pills{display:flex;flex-wrap:wrap;gap:4px}
+.ct-cli{background:none;border:0;padding:0;font:inherit;font-weight:600;color:var(--ink);cursor:pointer;text-align:left}
+.ct-vs{padding:4px 0 6px}
+.ct-v{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 0;border-top:1px solid var(--line)}
+.ct-v:first-child{border-top:0}
+.ct-v .ag-acao{flex-basis:100%}
+.ct-meses{display:flex;flex-wrap:wrap;gap:6px}
+.ct-eqs{display:flex;flex-direction:column;gap:6px}
+.ct-eqs label{display:flex;gap:8px;align-items:center;font-size:14px}
+.f input.ct-chk{width:22px;height:22px;min-height:0;margin:8px 0;align-self:flex-start;accent-color:var(--accent)}
+@media (max-width:767px){.ct-t thead{display:none}.ct-t tr{display:block;border-top:1px solid var(--line);padding:8px 0}.ct-t tbody tr:first-child{border-top:0}
+  .ct-t td{display:block;border:0;padding:3px 12px}.ct-t td[data-l]::before{content:attr(data-l) ' · ';color:var(--ink-2);font-size:12px}}
 /* Agenda */
 .ag-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
 .ag-bar .ag-semtxt{font-weight:600;font-size:17px;margin-right:auto}
@@ -1413,6 +1431,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
     <button class="tab" role="tab" type="button" id="tab-painel" aria-controls="v-painel" aria-selected="false" tabindex="-1">Painel</button>
     <button class="tab" role="tab" type="button" id="tab-seguimentos" aria-controls="v-seguimentos" aria-selected="false" tabindex="-1">Seguimentos</button>
     <button class="tab" role="tab" type="button" id="tab-agenda" aria-controls="v-agenda" aria-selected="false" tabindex="-1">Agenda</button>
+    <button class="tab" role="tab" type="button" id="tab-contratos" aria-controls="v-contratos" aria-selected="false" tabindex="-1">Contratos</button>
     <button class="tab" role="tab" type="button" id="tab-gerir" aria-controls="v-gerir" aria-selected="true">Gerir pedidos</button>
     <button class="tab" role="tab" type="button" id="tab-pipeline" aria-controls="v-pipeline" aria-selected="false" tabindex="-1">Pipeline</button>
     <button class="tab" role="tab" type="button" id="tab-contactos" aria-controls="v-contactos" aria-selected="false" tabindex="-1">Contactos</button>
@@ -1603,6 +1622,15 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
     <section aria-labelledby="h-ag-por" style="margin-top:22px">
       <div class="sec-h"><h2 id="h-ag-por">Por marcar</h2><span class="count" id="agPorCount"></span></div>
       <div class="panel sg-list" id="agPor"></div>
+    </section>
+  </div>
+
+  <div id="v-contratos" role="tabpanel" aria-labelledby="tab-contratos" hidden>
+    <section aria-labelledby="h-ct">
+      <div class="sec-h"><h2 id="h-ct">Contratos de manutenção</h2><span class="count" id="ctCount"></span></div>
+      <div class="ct-cab" id="ctCab"></div>
+      <div class="panel" id="ctLista"></div>
+      <p class="note">Cada contrato tem as visitas do ano. «Gerar visitas do ano» escreve-as (correr outra vez não duplica nada) e «Marcar» cria o pedido dessa visita e mostra as melhores horas da agenda. Os contratos não têm preços nem valores.</p>
     </section>
   </div>
 
@@ -2015,7 +2043,7 @@ if (!Element.prototype.replaceChildren) {
   const PRIOS = ['P1','P2','P3'];
   const PRIO_NOME = {P1:'P1 · Urgente', P2:'P2 · Alta', P3:'P3 · Normal'};
   const TIPOS = {instalacao:'Instalação', manutencao:'Manutenção', reparacao:'Avaria / reparação', obra:'Obra'};
-  const ORIGENS = {site:'Site', telefone:'Telefone', email:'Email', whatsapp:'WhatsApp', outro:'Outro'};
+  const ORIGENS = {site:'Site', telefone:'Telefone', email:'Email', whatsapp:'WhatsApp', outro:'Outro', contrato:'Contrato'};
   const MOTIVOS = ['Foi com outra empresa','Preço','Prazo','Desistiu ou adiou','Sem resposta','Não fazemos este trabalho','Resolvido ao telefone (sem fatura)','Sem fatura (garantia ou contrato)','Outro'];
   const POR_ONDE = {email:'Email', whatsapp:'WhatsApp', em_mao:'Em mão', outro:'Outro'};
   // A chave publicável do Supabase pode estar à vista: quem lê e escreve é decidido pelas regras da base de dados
@@ -2356,11 +2384,11 @@ if (!Element.prototype.replaceChildren) {
   const lerFicheiro = f => new Promise((ok, falha) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => falha(r.error); r.readAsArrayBuffer(f); });
 
   /* ---------- Separadores ---------- */
-  const TABS = ['hoje','painel','seguimentos','agenda','gerir','pipeline','contactos','clientes','faturacao','prazos'];
+  const TABS = ['hoje','painel','seguimentos','agenda','contratos','gerir','pipeline','contactos','clientes','faturacao','prazos'];
   // A barra tem cinco grupos; cada grupo mostra por baixo do título as suas vistas (só as que estão instaladas).
-  const SECOES = [['hoje', 'Hoje', ['hoje','seguimentos','painel']], ['gerir', 'Pedidos', ['gerir','pipeline']], ['agenda', 'Agenda', ['agenda']],
+  const SECOES = [['hoje', 'Hoje', ['hoje','seguimentos','painel']], ['gerir', 'Pedidos', ['gerir','pipeline']], ['agenda', 'Agenda', ['agenda','contratos']],
                   ['clientes', 'Clientes', ['contactos','clientes','faturacao']], ['prazos', 'Definições', ['prazos']]];
-  const SUB_NOME = {hoje:'Hoje', seguimentos:'Seguimentos', painel:'Números', gerir:'Tabela', pipeline:'Quadro', agenda:'Agenda', contactos:'Contactos', clientes:'A contactar', faturacao:'Faturação', prazos:'Definições'};
+  const SUB_NOME = {hoje:'Hoje', seguimentos:'Seguimentos', painel:'Números', gerir:'Tabela', pipeline:'Quadro', agenda:'Agenda', contratos:'Contratos', contactos:'Contactos', clientes:'A contactar', faturacao:'Faturação', prazos:'Definições'};
   const grupoDe = t => SECOES.find(g => g[2].indexOf(t) >= 0) || SECOES[0];
   // Vistas cuja parte da base de dados ainda não foi instalada não aparecem (as variáveis vêm mais abaixo).
   // O técnico trabalha os pedidos, a agenda e os clientes; os números do negócio e as definições não são para ele
@@ -2393,10 +2421,11 @@ if (!Element.prototype.replaceChildren) {
   // O botão da barra que fica aceso em cada vista, no modo simples.
   const naBarraSimples = t => t === 'hoje' || t === 'gerir' ? t : t === 'clientes' ? 'contactar' : 'mais';
   function disponivel(t) {
-    if (souTecnico() && ['painel', 'faturacao', 'clientes', 'prazos'].indexOf(t) >= 0) return false;
+    if (souTecnico() && ['painel', 'faturacao', 'clientes', 'prazos', 'contratos'].indexOf(t) >= 0) return false;
     try {
       if (t === 'seguimentos') return segTabela !== false;
       if (t === 'agenda') return agTabela !== false;
+      if (t === 'contratos') return ctTabela !== false;
     } catch (e) { return true; }
     return true;
   }
@@ -4278,6 +4307,8 @@ if (!Element.prototype.replaceChildren) {
         if (c.orcSemResposta.length) c.motivos.push('orcamento');
         if (!c.proxima && c.ultima && c.cadencia == null && mesesEntre(c.ultima, ref) >= 6 && mesesEntre(c.ultima, ref) < 12) c.motivos.push('frio');
         if (c.proxima && mesesEntre(c.proxima, ref) >= 3) { c.motivos = c.motivos.filter(m => m !== 'manutencao'); c.motivos.push('frio'); }
+        // Com um contrato ativo em Agenda › Contratos, as visitas vêm do plano do contrato: não aparece outra vez aqui.
+        if (ctComContrato(c.k)) c.motivos = c.motivos.filter(m => m !== 'manutencao');
         // Contactado há menos de 30 dias: sai da lista, menos para cobrar.
         if (c.contactado && mesesEntre(c.contactado, today()) < 1) c.motivos = c.motivos.filter(m => m === 'cobrar' || m === 'orcamento');
         c.estado = c.motivos.length ? MOTIVO_ORD.find(m => c.motivos.includes(m)) : c.ultima && mesesEntre(c.ultima, ref) >= 12 ? 'perdido' : 'ativo';
@@ -5261,7 +5292,7 @@ if (!Element.prototype.replaceChildren) {
       ['painel', () => renderVisitas(all)], ['painel', () => renderFila(all)], ['painel', () => renderDonos(all)], ['painel', renderMeses], ['painel', renderValor],
       ['painel', renderOrigem], ['painel', renderAtividade], ['prazos', renderPrazos], ['prazos', renderEquipa], ['faturacao', renderFaturacao],
       ['clientes contactos', renderClientes], ['prazos', renderExport], ['pipeline', () => renderPipeline(all)], ['seguimentos', renderSeg], ['prazos', renderSegCfg],
-      ['agenda', renderAgenda], ['agenda prazos', renderAgCfg], ['hoje', () => renderInicio(all)], ['prazos', renderProb], ['painel', renderDash],
+      ['agenda', renderAgenda], ['contratos', renderContratos], ['agenda prazos', renderAgCfg], ['hoje', () => renderInicio(all)], ['prazos', renderProb], ['painel', renderDash],
       ['prazos', renderObjCfg], ['prazos', renderOrcCfg], ['prazos', renderImportar]];
     const agora = fila.filter(x => x[0].split(' ').indexOf(tab) >= 0), depois = fila.filter(x => agora.indexOf(x) < 0);
     agora.forEach(x => x[1]());
@@ -5441,6 +5472,7 @@ if (!Element.prototype.replaceChildren) {
     sheetSujo = false;
     if (modo === 'novo') return renderNovo();
     if (modo === 'ficha') return renderFicha();
+    if (modo === 'contrato') return renderContratoForm();
     const r = cur();
     if (!r) { closeSheet(); return; }
     const e = ESTADOS[r.estado] || ESTADOS.novo;
@@ -9692,7 +9724,7 @@ if (!Element.prototype.replaceChildren) {
     toast(/permiss|row-level security/.test(t) || (e && e.code === '42501') ? 'A tua conta não tem autorização para isto.' : eRede(e) ? AG_SEM_REDE
       : /não encontrad|inválido/.test(t) ? t.replace(/^.*?:\s*/, '') : 'Não foi possível gravar. Recarrega e repete.');
   }
-  function agRedesenha() { renderAgenda(); if (currentId && !F('sheetWrap').hidden && !modo && !trans) renderSheet(); }
+  function agRedesenha() { renderAgenda(); renderContratos(); if (currentId && !F('sheetWrap').hidden && !modo && !trans) renderSheet(); }
 
   // Guarda o que já está escrito no formulário aberto, para não se perder quando a página se redesenha.
   function agGuardaForm() {
@@ -9701,12 +9733,13 @@ if (!Element.prototype.replaceChildren) {
   }
 
   // Abre as sugestões (ou o formulário) de um pedido, ou de uma marcação a mudar.
-  async function agAbrir(onde, pedido, tipo, id, modoA) {
+  // desde: o primeiro dia a procurar (uma visita de contrato procura a partir da data alvo); à mão, é o dia proposto.
+  async function agAbrir(onde, pedido, tipo, id, modoA, desde) {
     const chave = id ? 'm' + id : 'p' + pedido;
-    agAcao = {onde, chave, pedido, tipo, id: id || null, modo: modoA || 'sug', lista: null};
+    agAcao = {onde, chave, pedido, tipo, id: id || null, modo: modoA || 'sug', lista: null, desde: desde || null, vals: desde && modoA === 'form' ? {dia: desde} : null};
     agRedesenha();
     if (agAcao.modo !== 'sug') return;
-    const {data, error} = !navigator.onLine ? {data: null, error: {message: 'Sem rede', code: 'REDE'}} : await sb.rpc('agenda_sugerir', {p_pedido: pedido, p_n: 4, p_tipo: tipo, p_ignorar: id || null});
+    const {data, error} = !navigator.onLine ? {data: null, error: {message: 'Sem rede', code: 'REDE'}} : await sb.rpc('agenda_sugerir', {p_pedido: pedido, p_n: 4, p_tipo: tipo, p_ignorar: id || null, p_desde: desde || null});
     if (!agAcao || agAcao.chave !== chave) return;
     agAcao.lista = error ? [] : (data || []);
     agAcao.erro = error ? (eRede(error) ? 'Sem rede: as sugestões de horas precisam de rede. Uma data combinada com o cliente fica já na próxima ação do pedido («Mudar ação»).' : 'Não foi possível calcular as sugestões.') : null;
@@ -9851,7 +9884,7 @@ if (!Element.prototype.replaceChildren) {
       agMarcar(a.pedido, a.tipo, tecs, ini, fim, notas, a.id);
     }}, a.id ? 'Mudar' : 'Marcar');
     return h('div',{class:'ag-acao'}, els, err, h('div',{class:'sg-b'}, ok,
-      h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agAbrir(a.onde, a.pedido, a.tipo, a.id, 'sug')}, 'Ver sugestões'), fechar));
+      h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agAbrir(a.onde, a.pedido, a.tipo, a.id, 'sug', a.desde)}, 'Ver sugestões'), fechar));
   }
 
   // Uma marcação na grelha da semana.
@@ -10080,8 +10113,9 @@ if (!Element.prototype.replaceChildren) {
     fill(F('agDet'), m ? agDetalhe(m) : au ? agAusDetalhe(au) : null);
     renderAgAus();
     F('agBadge').textContent = agPor.length ? String(agPor.length) : '';
-    F('agPorCount').textContent = agPor.length ? String(agPor.length) : '';
-    fill(F('agPor'), agPor.length ? agPor.map(agPorMarcar) : h('p',{class:'empty'}, 'Nada por marcar.'));
+    const ctPor = ctPorMarcarSemana(dias[0], addDays(dias[0], 6));
+    F('agPorCount').textContent = agPor.length + ctPor.length ? String(agPor.length + ctPor.length) : '';
+    fill(F('agPor'), agPor.length + ctPor.length ? agPor.map(agPorMarcar).concat(ctPor.map(ctPorMarcarLinha)) : h('p',{class:'empty'}, 'Nada por marcar.'));
     renderAgDia();
   }
 
@@ -10119,6 +10153,311 @@ if (!Element.prototype.replaceChildren) {
             h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirFolha(m.pedido_id)}, 'Folha de obra'),
             canWrite && m.estado !== 'feita' ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agEstado(m.id, 'feita', 'Marcada como feita')}, 'Feita') : m.estado === 'feita' ? h('span',{class:'pill', style:'--tone:var(--good)'}, 'feita') : null));
       }) : h('p',{class:'empty'}, 'Nada marcado neste dia.')));
+  }
+
+  /* ---------- Contratos de manutenção (Agenda › Contratos; supabase/contratos.sql) ----------
+     Só para o chefe e o escritório: a base de dados recusa contratos e visitas ao técnico, que chega às visitas pelos
+     pedidos e pela agenda. Cada contrato tem o plano do ano em contrato_visitas: «Gerar visitas do ano» escreve-o (correr
+     outra vez não duplica) e «Marcar» cria o pedido dessa visita (só nesse momento) e abre as sugestões da agenda a
+     partir da data alvo. Sem preços: o formulário não tem valor nem faturação, e a base de dados recusa-os.
+     Gerar, marcar e gravar precisam de rede (trabalho de escritório); sem rede, a lista mostra a última leitura. */
+  let ctTabela = null, ctLista = [], ctVis = [], ctAberto = {}, ctBusy = false, ctEd = null;
+  const CT_SEM_REDE = 'Sem rede: os contratos só se mudam com rede. A lista mostra a última leitura.';
+  const CT_VISITAS = [[1, '1 (anual)'], [2, '2 (semestral)'], [3, '3 (quadrimestral)'], [4, '4 (trimestral)'], [6, '6 (bimestral)'], [12, '12 (mensal)']];
+  const CT_EST = {por_marcar: ['por marcar', '#E2445C'], marcada: ['marcada', '#579BFC'], feita: ['feita', '#00A86B'], retirada: ['retirada', '#7F8C8D'], saltada: ['saltada', '#7F8C8D']};
+  const ctLigado = () => ctTabela === true && !souTecnico();
+  const ctMesDe = s => String(s || '').slice(0, 7);
+  const ctAtivo = c => { const d = c.dados || {}; return d.ativo !== false && (!!d.renovaAnual || !d.fim || d.fim >= today()); };
+  const ctComContrato = k => ctLigado() && ctLista.some(c => c.cliente_id === k && ctAtivo(c));
+  const ctDoMes = mes => ctVis.filter(v => v.estado === 'prevista' && ctMesDe(v.data_alvo) === mes);
+  const ctAtrasadas = mes => ctVis.filter(v => v.estado === 'prevista' && v.estado_visita === 'por_marcar' && ctMesDe(v.janela_fim) < mes);
+  // O número da fase 3 neste aparelho: as visitas deste mês já marcadas ou feitas (igual a contratos_cobertura).
+  function ctCobertura(mes) {
+    const l = ctDoMes(mes), f = l.filter(v => v.estado_visita === 'marcada' || v.estado_visita === 'feita').length;
+    return {devidas: l.length, feitas: f, pct: l.length ? Math.round(100 * f / l.length) : 100};
+  }
+  function ctErro(e) {
+    const t = String((e && e.message) || '');
+    toast(/permiss|row-level/.test(t) ? 'A tua conta não tem autorização para isto.' : eRede(e) ? CT_SEM_REDE
+      : /não encontrad|já não está prevista|falta o motivo/.test(t) ? t.replace(/^.*?:\s*/, '') : 'Não foi possível gravar. Recarrega e repete.');
+  }
+
+  async function carregarContratos() {
+    if (!sb || souTecnico()) return;
+    try {
+      const ano = Number(today().slice(0, 4));
+      const res = await lerComCache('contratos', () => [
+        sb.from('contratos').select('id,cliente_id,dados,versao').order('criado'),
+        sb.from('v_contrato_visitas').select('*').gte('ano', ano - 1).lte('ano', ano + 1).order('data_alvo'),
+      ]);
+      if (!res || !sessao) return;
+      if (res[0].error) {
+        if (/relation|does not exist|schema cache|Could not find/i.test(res[0].error.message || '')) { ctTabela = false; renderContratos(); setTab(tab); }
+        return;
+      }
+      ctTabela = true;
+      ctLista = res[0].data || [];
+      if (!res[1].error) ctVis = res[1].data || [];
+      renderContratos(); renderAgenda(); renderInicio(enriquecidos()); renderClientes();
+    } catch (e) { /* sem rede: fica a última leitura */ }
+  }
+
+  async function ctGerar(id, ano, incluir) {
+    if (!sb || ctBusy) return;
+    if (semRede()) { toast(CT_SEM_REDE); return; }
+    ctBusy = true;
+    try {
+      const {data, error} = await sb.rpc('contrato_gerar', {p_contrato: id, p_ano: ano, p_desde: incluir ? `${ano}-01-01` : null});
+      if (error) throw error;
+      ctBusy = false; ctAberto[id] = true;
+      toast(ctGerarTxt(data));
+      await carregarContratos();
+    } catch (e) { ctErro(e); } finally { ctBusy = false; }
+  }
+  async function ctGerarTodos(incluir) {
+    if (!sb || ctBusy) return;
+    if (semRede()) { toast(CT_SEM_REDE); return; }
+    ctBusy = true;
+    try {
+      const ano = Number(today().slice(0, 4));
+      const {data, error} = await sb.rpc('contrato_gerar_todos', {p_ano: ano, p_desde: incluir ? `${ano}-01-01` : null});
+      if (error) throw error;
+      ctBusy = false;
+      toast(`${(data && data.contratos) || 0} contratos: ${ctGerarTxt(data)}`);
+      await carregarContratos();
+    } catch (e) { ctErro(e); } finally { ctBusy = false; }
+  }
+  function ctGerarTxt(r) {
+    const n = (r && r.criadas) || 0, u = (r && r.atualizadas) || 0, t = (r && r.retiradas) || 0;
+    const ex = [u ? `${u} ${u === 1 ? 'data acertada' : 'datas acertadas'}` : null, t ? `${t} ${t === 1 ? 'retirada' : 'retiradas'}` : null].filter(Boolean).join(', ');
+    return (n ? `${n} ${n === 1 ? 'visita criada' : 'visitas criadas'}` : ex ? 'Nenhuma visita nova' : 'Nada de novo: as visitas já existiam') + (ex ? ` (${ex})` : '');
+  }
+
+  // «Marcar»: o pedido da visita (criado só agora, ou o que já tem) e as sugestões da agenda a partir da data alvo.
+  // A agenda sugere até 60 dias à frente; mais longe que isso, abre o formulário à mão já nesse dia.
+  async function ctMarcar(v, onde) {
+    if (!sb || ctBusy) return;
+    if (semRede()) { toast(CT_SEM_REDE); return; }
+    onde = onde || 'contratos';
+    ctBusy = true;
+    try {
+      const {data, error} = await sb.rpc('contrato_visita_pedido', {p_visita: v.id});
+      if (error) throw error;
+      ctBusy = false;
+      ctAberto[v.contrato_id] = true;
+      if (onde === 'contratos' && tab !== 'contratos') setTab('contratos');
+      await carregar();
+      await carregarContratos();
+      const amanha = addDays(today(), 1), desde = v.data_alvo > amanha ? v.data_alvo : amanha;
+      agAbrir(onde, data, 'manutencao', null, desde > addDays(today(), 60) ? 'form' : 'sug', desde);
+    } catch (e) { ctErro(e); } finally { ctBusy = false; }
+  }
+
+  // Agenda › Por marcar: as visitas dos contratos com a janela nesta semana, ainda sem marcação.
+  function ctPorMarcarSemana(de, ate) {
+    if (!ctLigado()) return [];
+    return ctVis.filter(v => v.estado === 'prevista' && v.estado_visita === 'por_marcar' && v.data_alvo <= ate && v.janela_fim >= de
+      && !(v.pedido_id && agPor.some(p => p.pedido_id === v.pedido_id))).sort((a, b) => a.data_alvo.localeCompare(b.data_alvo));
+  }
+  function ctPorMarcarLinha(v) {
+    return h('div',{class:'sg u-P3', style:'--stripe:var(--u)', 'data-visita': v.id},
+      h('div',{class:'sg-h'},
+        h('button',{class:'sg-cli', type:'button', onclick:() => { ctAberto[v.contrato_id] = true; setTab('contratos'); }}, v.cliente),
+        h('span',{class:'pill', style:'--tone:var(--good)'}, 'Contrato')),
+      h('div',{class:'sg-meta'}, `Contrato · ${v.cliente} · visita ${v.ordem} de ${v.de} · até ${ddmm(v.janela_fim)}`),
+      canWrite ? h('div',{class:'sg-b'}, h('button',{class:'btn btn-sm', type:'button', onclick:() => ctMarcar(v, 'agenda')}, 'Marcar')) : null);
+  }
+
+  // Hoje (modo simples): as visitas deste mês, por marcar primeiro, e as atrasadas dos meses anteriores.
+  function renderHojeContratos(bt) {
+    const mes = ctMesDe(today()), ord = {por_marcar: 0, marcada: 1, feita: 2};
+    const linha = (v, atrasada) => hjLinha(v.estado_visita === 'feita' ? 'good' : v.estado_visita === 'marcada' ? 'info' : atrasada ? 'bad' : 'warn', v.cliente,
+      () => { ctAberto[v.contrato_id] = true; setTab('contratos'); },
+      `${atrasada ? 'Atrasada · ' : ''}Visita ${v.ordem} de ${v.de} · ${v.estado_visita === 'marcada' && v.marcacao_inicio ? 'marcada para ' + ddmm(agDiaDe(v.marcacao_inicio)) : v.estado_visita === 'feita' ? 'feita' : 'por marcar, até ' + ddmm(v.janela_fim)}`,
+      v.estado_visita === 'por_marcar' && canWrite ? bt('Marcar', () => ctMarcar(v), true) : null);
+    const itens = ctAtrasadas(mes).map(v => linha(v, true))
+      .concat(ctDoMes(mes).sort((a, b) => (ord[a.estado_visita] - ord[b.estado_visita]) || a.data_alvo.localeCompare(b.data_alvo)).map(v => linha(v, false)));
+    hjLista('hsCt', 'hsCtCount', itens, 'Nenhuma visita de contrato este mês.', () => setTab('contratos'), 6);
+    const c = ctCobertura(mes);
+    F('hsCtCount').textContent = c.devidas ? `${c.feitas} de ${c.devidas} marcadas ou feitas` : '';
+  }
+
+  // Uma visita na lista de um contrato (Ver visitas).
+  function ctVisitaLinha(v) {
+    const est = CT_EST[v.estado === 'prevista' ? v.estado_visita : v.estado] || CT_EST.por_marcar;
+    const quando = v.marcacao_inicio && v.estado_visita !== 'por_marcar' ? `${agDiaTxt(agDiaDe(v.marcacao_inicio))}, ${agHora(v.marcacao_inicio)}` : '';
+    const quem = (v.tecnicos || []).filter(Boolean).join(' e ');
+    return h('div',{class:'ct-v', 'data-visita': v.id},
+      h('b',null, `${v.ordem} de ${v.de}`), h('span',null, `${ddmmaa(v.data_alvo)}, até ${ddmm(v.janela_fim)}`), tbPill(est[0], est[1]),
+      quando || quem ? h('span',{class:'sub'}, [quando, quem].filter(Boolean).join(' · ')) : null,
+      v.pedido_id ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => openSheet(v.pedido_id)}, v.pedido_id) : null,
+      v.estado === 'prevista' && v.estado_visita === 'por_marcar' && canWrite ? h('button',{class:'btn btn-sm', type:'button', onclick:() => ctMarcar(v)}, 'Marcar') : null,
+      v.pedido_id ? agPainel('contratos', 'p' + v.pedido_id) : null);
+  }
+
+  // A lista: um contrato por linha, agrupada pelo estado deste mês («Por marcar» primeiro), com uma só ação à vista.
+  function renderContratos() {
+    const box = F('ctLista'); if (!box) return;
+    agGuardaForm();
+    if (!ctLigado()) {
+      fill(F('ctCab')); F('ctCount').textContent = '';
+      fill(box, h('p',{class:'empty'}, ctTabela === false ? 'Os contratos ainda não estão instalados (supabase/contratos.sql).' : 'A carregar os contratos…'));
+      return;
+    }
+    const hoje = today(), mes = ctMesDe(hoje), ano = Number(hoje.slice(0, 4)), cob = ctCobertura(mes);
+    F('ctCount').textContent = ctLista.length ? String(ctLista.length) : '';
+    fill(F('ctCab'),
+      h('p',{class:'ct-cob', id:'ctCob'}, cob.devidas ? `Este mês: ${cob.feitas} de ${cob.devidas} visitas marcadas ou feitas (${cob.pct} %)` : 'Este mês: nenhuma visita de contrato devida.'),
+      canWrite ? h('span',{class:'ct-acoes'}, h('button',{class:'btn', type:'button', id:'ctNovo', onclick:() => ctAbrirForm(null)}, 'Novo contrato'),
+        menu([['Gerar para todos os contratos', () => ctGerarTodos(false), 'cal'], ['Gerar para todos, com os meses que já passaram', () => ctGerarTodos(true), 'cal']])) : null);
+    if (!ctLista.length) { fill(box, h('p',{class:'empty'}, 'Ainda sem contratos. «Novo contrato» junta o primeiro.')); return; }
+    const grupos = {por_marcar: [], marcada: [], feita: [], nada: []};
+    ctLista.forEach(c => {
+      const d = c.dados || {}, vs = ctVis.filter(v => v.contrato_id === c.id);
+      const doMes = vs.filter(v => v.estado === 'prevista' && ctMesDe(v.data_alvo) === mes);
+      const atras = vs.filter(v => v.estado === 'prevista' && v.estado_visita === 'por_marcar' && ctMesDe(v.janela_fim) < mes);
+      const porMarcar = atras.concat(doMes.filter(v => v.estado_visita === 'por_marcar'));
+      const g = porMarcar.length ? 'por_marcar' : doMes.some(v => v.estado_visita === 'marcada') ? 'marcada' : doMes.length ? 'feita' : 'nada';
+      const prox = vs.filter(v => v.estado === 'prevista' && v.estado_visita !== 'feita' && v.janela_fim >= hoje).sort((a, b) => a.data_alvo.localeCompare(b.data_alvo))[0];
+      const semAno = !vs.some(v => v.ano === ano);
+      const nome = (vs[0] && vs[0].cliente) || (fichas[c.cliente_id] && fichas[c.cliente_id].nome) || c.cliente_id;
+      const acao = !canWrite ? null : semAno ? h('button',{class:'btn btn-sm', type:'button', onclick:() => ctGerar(c.id, ano)}, 'Gerar visitas do ano')
+        : porMarcar.length ? h('button',{class:'btn btn-sm', type:'button', onclick:() => ctMarcar(porMarcar[0])}, 'Marcar') : null;
+      const mn = menu([
+        canWrite ? ['Editar', () => ctAbrirForm(c.id), 'lapis'] : null,
+        canWrite ? ['Gerar visitas do ano', () => ctGerar(c.id, ano), 'cal'] : null,
+        canWrite ? ['Gerar visitas do ano, com os meses que já passaram', () => ctGerar(c.id, ano, true), 'cal'] : null,
+        canWrite && Number(hoje.slice(5, 7)) >= 11 ? [`Gerar visitas de ${ano + 1}`, () => ctGerar(c.id, ano + 1), 'cal'] : null,
+        [ctAberto[c.id] ? 'Esconder as visitas' : 'Ver visitas', () => { ctAberto[c.id] = !ctAberto[c.id]; renderContratos(); }, 'seta'],
+        ['Abrir a ficha do cliente', () => openFicha(c.cliente_id), 'seta'],
+      ]);
+      const pills = atras.map(() => tbPill('atrasada', CT_EST.por_marcar[1])).concat(doMes.map(v => tbPill((CT_EST[v.estado_visita] || CT_EST.por_marcar)[0], (CT_EST[v.estado_visita] || CT_EST.por_marcar)[1])));
+      const proxTxt = prox ? (prox.estado_visita === 'marcada' && prox.marcacao_inicio ? `${ddmmaa(agDiaDe(prox.marcacao_inicio))}, marcada` : `${ddmmaa(prox.data_alvo)}, visita ${prox.ordem} de ${prox.de}`) : semAno ? 'por gerar' : 'nenhuma';
+      grupos[g].push(h('tr',{'data-ct': c.id},
+        h('td',null, h('button',{class:'ct-cli', type:'button', onclick:() => { ctAberto[c.id] = !ctAberto[c.id]; renderContratos(); }}, nome)),
+        h('td',{'data-l':'Visitas por ano'}, String(d.visitasAno || '')),
+        h('td',{'data-l':'Período', class:'sub'}, `desde ${ddmmaa(d.inicio)}${d.renovaAnual ? ', renova todos os anos' : d.fim ? ', até ' + ddmmaa(d.fim) : ''}`),
+        h('td',{'data-l':'Este mês'}, pills.length ? h('span',{class:'ct-pills'}, pills) : h('span',{class:'sub'}, 'sem visita')),
+        h('td',{'data-l':'Próxima visita', class:'sub'}, proxTxt),
+        h('td',{style:'white-space:nowrap;text-align:right'}, acao, mn)));
+      if (ctAberto[c.id]) {
+        const lista = vs.filter(v => v.estado !== 'retirada').sort((a, b) => a.data_alvo.localeCompare(b.data_alvo));
+        grupos[g].push(h('tr',{class:'ct-aberto'}, h('td',{colspan:'6'}, h('div',{class:'ct-vs'},
+          lista.length ? lista.map(ctVisitaLinha) : h('p',{class:'hint'}, 'Ainda sem visitas: «Gerar visitas do ano» escreve-as.')))));
+      }
+    });
+    const tit = {por_marcar: 'Por marcar', marcada: 'Marcadas', feita: 'Feitas', nada: 'Sem visita este mês'};
+    const corpo = [];
+    ['por_marcar', 'marcada', 'feita', 'nada'].forEach(g => { if (grupos[g].length) corpo.push(h('tr',{class:'ct-g'}, h('td',{colspan:'6'}, tit[g])), ...grupos[g]); });
+    fill(box, h('div',{class:'tw'}, h('table',{class:'ct-t'},
+      h('thead',null, h('tr',null, h('th',null,'Cliente'), h('th',null,'Visitas/ano'), h('th',null,'Período'), h('th',null,'Este mês'), h('th',null,'Próxima visita'), h('th',null,''))),
+      h('tbody',null, corpo))));
+  }
+
+  // O formulário do contrato, na folha (como a ficha do cliente). Os equipamentos guardam-se como cópia (tipo, marca,
+  // modelo, série, local): os da ficha não têm identificador e «Tirar» muda a ordem.
+  const ctEqSnap = e => { const o = {}; ['tipo', 'marca', 'modelo', 'serie', 'local'].forEach(k => { if (e && e[k]) o[k] = e[k]; }); return o; };
+  const ctEqChave = e => ['tipo', 'marca', 'modelo', 'serie', 'local'].map(k => norm((e && e[k]) || '')).join('|');
+  function ctAbrirForm(id) {
+    if (!F('sheetWrap').hidden && sheetSujo && canWrite && !confirm('Há alterações por guardar. Abrir mesmo assim?')) return;
+    const c = id ? ctLista.find(x => x.id === id) : null;
+    const d = c ? JSON.parse(JSON.stringify(c.dados || {})) : {inicio: today(), renovaAnual: true, visitasAno: 2};
+    ctEd = {id: c ? c.id : null, versao: c ? c.versao : 0, cliente_id: c ? c.cliente_id : null, d, meses: (d.mesesPreferidos || []).slice()};
+    currentId = null; modo = 'contrato'; trans = null; sheetSujo = false; mostraSheet(true); renderContratoForm();
+    setTimeout(() => F('btnClose').focus(), 30);
+  }
+  function ctEqLista() {
+    const e = ctEd; if (!e) return [];
+    const k = e.cliente_id || chaveCli(F('cf-cli') ? F('cf-cli').value : '');
+    const daFicha = ((k && fichas[k] && fichas[k].equipamentos) || []).map(ctEqSnap);
+    const copia = (e.d.equipamentos || []).map(ctEqSnap);
+    return daFicha.concat(copia.filter(x => !daFicha.some(y => ctEqChave(y) === ctEqChave(x))));
+  }
+  function ctEqBloco() {
+    const e = ctEd, lista = ctEqLista(), marcados = new Set((e.d.equipamentos || []).map(ctEqChave));
+    return h('div',{class:'ct-eqs', id:'cf-eqs'}, lista.length
+      ? lista.map((x, i) => h('label',null, h('input',{type:'checkbox', id:'cf-eq-' + i, checked: marcados.has(ctEqChave(x)) || (!e.id && !e.d.equipamentos) ? true : null}),
+          [x.tipo, x.marca, x.modelo, x.serie ? 'n.º ' + x.serie : null, x.local ? '(' + x.local + ')' : null].filter(Boolean).join(' ')))
+      : h('p',{class:'hint'}, 'A ficha deste cliente ainda não tem equipamentos: juntam-se na ficha e depois escolhem-se aqui.'));
+  }
+  function renderContratoForm() {
+    const e = ctEd; if (!e) { closeSheet(); return; }
+    const d = e.d; sheetSujo = false;
+    const nomeCli = e.cliente_id ? ((fichas[e.cliente_id] && fichas[e.cliente_id].nome) || ((ctVis.find(v => v.contrato_id === e.id) || {}).cliente) || e.cliente_id) : '';
+    F('sheetTitle').textContent = e.id ? 'Contrato de ' + nomeCli : 'Novo contrato';
+    F('sheetSub').textContent = 'Manutenção · as visitas do ano vão para a agenda';
+    let nomes = [];
+    try { nomes = [...new Set(clientes().lista.map(c => c.nome).filter(Boolean))].sort((a, b) => a.localeCompare(b)); } catch (x) { nomes = []; }
+    const auxCli = () => { const k = chaveCli(val('cf-cli')); return !k ? 'Escolher da lista; um nome novo cria a ficha ao guardar.' : fichas[k] ? 'Com ficha: os equipamentos vêm dela.' : 'Sem ficha com este nome: cria-se uma ao guardar.'; };
+    const trocaEq = () => { const b = F('cf-eqs'); if (b) b.replaceWith(ctEqBloco()); const a = F('cf-cli-aux'); if (a) a.textContent = auxCli(); };
+    const cli = e.id ? inp('cf-cli', nomeCli, {disabled: true})
+      : [inp('cf-cli', '', {list: 'cf-cli-l', placeholder: 'Procurar o cliente pelo nome', oninput: trocaEq, onchange: trocaEq}), h('datalist',{id:'cf-cli-l'}, nomes.map(n => h('option',{value:n})))];
+    const meses = h('div',{class:'f full'}, h('label',null, 'Meses preferidos'), h('div',{class:'ct-meses', role:'group', 'aria-label':'Meses preferidos'},
+      MES.map((m, i) => h('button',{class:'chip', type:'button', id:'cf-mes-' + (i + 1), 'aria-pressed': String(e.meses.indexOf(i + 1) >= 0), onclick: ev => {
+        const j = e.meses.indexOf(i + 1); if (j >= 0) e.meses.splice(j, 1); else e.meses.push(i + 1);
+        ev.currentTarget.setAttribute('aria-pressed', String(j < 0)); sheetSujo = true; }}, m))),
+      h('span',{class:'aux'}, 'Sem meses escolhidos, as visitas seguem o mês de início.'));
+    const campos = h('div',{class:'fields'},
+      campo('cf-cli', 'Cliente', cli, e.id ? null : 'Escolher da lista; um nome novo cria a ficha ao guardar.', true),
+      campo('cf-ini', 'Início', inp('cf-ini', d.inicio || today(), {type:'date'})),
+      campo('cf-vis', 'Visitas por ano', sel('cf-vis', CT_VISITAS.map(([n, l]) => [String(n), l]), String(d.visitasAno || 2))),
+      campo('cf-renova', 'Renova todos os anos', h('input',{type:'checkbox', id:'cf-renova', class:'ct-chk', checked: d.renovaAnual ? true : null, onchange: ev => { F('cf-fim').disabled = ev.target.checked; }})),
+      campo('cf-fim', 'Fim', inp('cf-fim', d.fim || '', {type:'date', disabled: d.renovaAnual ? true : null})),
+      campo('cf-sem', 'Semana preferida', sel('cf-sem', [['1', '1.ª semana do mês'], ['2', '2.ª semana'], ['3', '3.ª semana'], ['4', '4.ª semana']], d.semanaPreferida ? String(d.semanaPreferida) : '', 'Qualquer')),
+      meses,
+      campo('cf-locais', 'Locais', inp('cf-locais', d.locais || '', {placeholder:'sala, cobertura, loja'}), null, true),
+      campo('cf-nota', 'Nota', h('textarea',{id:'cf-nota'}, d.nota || ''), 'Acessos, horários, o que o técnico deve saber.', true));
+    fill(F('sheetBody'),
+      h('div',{class:'block'}, h('h3',null, 'Contrato'), h('fieldset',{disabled: !canWrite}, campos)),
+      h('div',{class:'block'}, h('h3',null, 'Equipamentos cobertos'), h('fieldset',{disabled: !canWrite}, ctEqBloco())),
+      canWrite ? h('div',{class:'row-end'}, h('button',{class:'btn btn-ghost', type:'button', onclick:fecharSheetPedido}, 'Cancelar'),
+        h('button',{class:'btn', type:'button', id:'cf-ok', onclick:ctGuardar}, e.id ? 'Guardar contrato' : 'Criar contrato')) : null);
+    if (!e.id) foca(F('cf-cli'));
+  }
+  async function ctGuardar() {
+    const e = ctEd; if (!e || ctBusy || !canWrite) return;
+    const nome = e.id ? '' : val('cf-cli');
+    if (!e.id && !nome) { toast('Escolhe o cliente.'); return; }
+    const ini = val('cf-ini'), renova = F('cf-renova').checked, fimD = val('cf-fim'), vis = Number(val('cf-vis'));
+    if (!ini) { toast('Falta a data de início.'); return; }
+    if (!renova && !fimD) { toast('Indica o fim ou «Renova todos os anos».'); return; }
+    if (!renova && fimD < ini) { toast('O fim vem antes do início.'); return; }
+    const locais = val('cf-locais'), nota = F('cf-nota').value.trim();
+    if ([nome, locais, nota].some(x => /[\u2014\u2013]/.test(x || ''))) { toast('Sem travessões: usa vírgulas ou parênteses.'); return; }
+    if (semRede()) { toast(CT_SEM_REDE); return; }
+    const eqs = ctEqLista().filter((x, i) => F('cf-eq-' + i) && F('cf-eq-' + i).checked);
+    const sem = val('cf-sem');
+    const dados = Object.assign({}, e.d, {inicio: ini, fim: renova ? null : fimD, renovaAnual: renova, visitasAno: vis, tipo: 'manutencao',
+      mesesPreferidos: e.meses.slice().sort((a, b) => a - b), semanaPreferida: sem ? Number(sem) : null, equipamentos: eqs, locais: locais || null, nota: nota || null, ativo: true});
+    ['valor', 'preco', 'valorAnual', 'precoAnual'].forEach(x => { delete dados[x]; });
+    ctBusy = true;
+    try {
+      let k = e.cliente_id;
+      if (!k) {
+        k = chaveCli(nome);
+        if (!k) { toast('Nome inválido.'); return; }
+        // Cliente sem ficha (só das faturas ou dos pedidos): cria-se a ficha mínima, como em «Novo cliente».
+        if (!fichas[k] || fichas[k]._novo) {
+          const r = await gravarCliente(k, {nome}, null, 'Ficha criada a partir de um contrato');
+          if (r !== true) { toast('Não foi possível criar a ficha do cliente. Recarrega e repete.'); return; }
+        }
+      }
+      if (e.id) {
+        const {data, error} = await sb.from('contratos').update({dados, versao: e.versao + 1}).eq('id', e.id).eq('versao', e.versao).select('id,versao');
+        if (error) throw error;
+        if (!data || !data.length) {
+          toast('Alguém mudou este contrato entretanto. Vê o valor novo e repete.');
+          ctBusy = false; sheetSujo = false; await carregarContratos(); ctAbrirForm(e.id); return;
+        }
+      } else {
+        const {error} = await sb.from('contratos').insert({cliente_id: k, dados}).select('id');
+        if (error) throw error;
+      }
+      ctBusy = false; sheetSujo = false; ctEd = null;
+      toast(e.id ? 'Contrato guardado' : 'Contrato criado: «Gerar visitas do ano» põe as visitas na lista');
+      closeSheet();
+      await carregarContratos();
+    } catch (x) { ctErro(x); } finally { ctBusy = false; }
   }
 
   // Bloco «Agenda» na folha do pedido: o que está marcado e, se falta marcar, Sugerir, Escolher e a ligação.
@@ -10391,12 +10730,14 @@ if (!Element.prototype.replaceChildren) {
       .concat(all.filter(x => x.r.estado === 'faturado' && !x.r.dataPagamento && dFat(x.r) && dFat(x.r) < addDays(hoje, -30)).sort((a, b) => dFat(a.r).localeCompare(dFat(b.r)))
         .map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.fatura || 'Fatura'} de ${ddmm(dFat(x.r))}, por receber${x.r.valorFatura != null ? ' · ' + eur(x.r.valorFatura) : ''}`, passo(x.r.id, 'pago', 'Registar pagamento'))));
     let cts = [];
-    try { cts = clientes().lista.filter(c => c.contrato && c.proxima && c.motivos.indexOf('manutencao') >= 0).sort((a, b) => String(a.proxima).localeCompare(String(b.proxima))); } catch (e) { cts = []; }
+    if (!ctLigado()) try { cts = clientes().lista.filter(c => c.contrato && c.proxima && c.motivos.indexOf('manutencao') >= 0).sort((a, b) => String(a.proxima).localeCompare(String(b.proxima))); } catch (e) { cts = []; }
     const ct = cts.map(c => hjLinha(c.proxima < hoje ? 'warn' : 'info', c.nome, () => openFicha(c.k), `Visita prevista a ${ddmmaa(c.proxima)}${c.cadencia ? ` · de ${c.cadencia} em ${c.cadencia} ${c.cadencia === 1 ? 'mês' : 'meses'}` : ''}`,
       canWrite ? bt('Novo pedido', () => abrirNovoPara(c.nome), true) : bt('Ver ficha', () => openFicha(c.k))));
     hjLista('hsOrc', 'hsOrcCount', orc, 'Nenhum orçamento à tua espera.', () => irPara('orcamento_por_fazer'), 6);
     hjLista('hsFat', 'hsFatCount', fat, 'Nada por faturar nem por receber.', () => irPara('por_faturar'), 6);
-    hjLista('hsCt', 'hsCtCount', ct, 'Nenhum contrato com visita a vencer.', () => setTab('clientes'), 6);
+    // Com a tabela dos contratos: as visitas deste mês e as atrasadas; sem ela, a regra antiga de «A contactar».
+    if (ctLigado()) renderHojeContratos(bt);
+    else hjLista('hsCt', 'hsCtCount', ct, 'Nenhum contrato com visita a vencer.', () => setTab('clientes'), 6);
   }
   function renderInicio(all) {
     if (!F('hjEnv')) return;
@@ -10743,7 +11084,7 @@ if (!Element.prototype.replaceChildren) {
   F('rail-mais').addEventListener('click', ev => {
     ev.stopPropagation();
     const simp = modoSimples();
-    const vistas = (simp ? [['agenda','Agenda']] : []).concat([['seguimentos','Seguimentos'],['painel','Números'],['gerir','Tabela'],['pipeline','Quadro'],['contactos','Contactos'],['clientes','A contactar'],['faturacao','Faturação'],['prazos','Definições']])
+    const vistas = (simp ? [['agenda','Agenda'], ['contratos','Contratos']] : []).concat([['seguimentos','Seguimentos'],['painel','Números'],['gerir','Tabela'],['pipeline','Quadro'],['contactos','Contactos'],['clientes','A contactar'],['faturacao','Faturação'],['prazos','Definições']])
       .filter(([t]) => disponivel(t) && !(simp && t === 'clientes'));
     abrePop(F('rail-mais'), vistas.map(([t, l]) => h('button',{type:'button', role:'menuitem', onclick:() => { fechaPop(); if (t === 'gerir') tabelaNoTablet = true; setTab(t); }}, l))
       .concat([h('button',{type:'button', role:'menuitem', class:'perigo', onclick:() => { fechaPop(); F('btnSair').click(); }}, 'Sair')]), 'menu');
@@ -11059,7 +11400,7 @@ if (!Element.prototype.replaceChildren) {
   function guardaFila(k, v) {
     if (localGuarda(k, v)) return true;
     if (tiraCopiasDeOutros() && localGuarda(k, v)) return true;
-    for (const c of ['cache-painel', 'cache-agenda', 'cache-seg', 'cache-base']) {
+    for (const c of ['cache-painel', 'cache-contratos', 'cache-agenda', 'cache-seg', 'cache-base']) {
       localTira(c);
       if (localGuarda(k, v)) { espacoAviso('Pouco espaço neste aparelho: a cópia para usar sem rede foi apagada para guardar as alterações.'); return true; }
     }
@@ -11075,7 +11416,7 @@ if (!Element.prototype.replaceChildren) {
       passos.push(o => ({t: o.t, d: o.d.map((x, i) => i === 3 && x ? fat12(x) : x), parcial: ['fat12']}));
       passos.push(o => ({t: o.t, d: o.d.map((x, i) => i === 0 && x ? x.filter(abertoOuRecente) : x), parcial: ['pedidos', 'fat12']}));
       passos.push(o => ({t: o.t, d: o.d.map((x, i) => i === 3 ? null : x), parcial: ['pedidos', 'fat']}));
-      passos.push(o => { localTira('cache-agenda'); localTira('cache-seg'); return o; });
+      passos.push(o => { localTira('cache-contratos'); localTira('cache-agenda'); localTira('cache-seg'); return o; });
     }
     let o = obj;
     for (const p of passos) { o = p(o); if (localGuarda('cache-' + chave, o)) { espacoOk(); return true; } }
@@ -11096,8 +11437,8 @@ if (!Element.prototype.replaceChildren) {
   let sessaoN = 0; // muda a cada saída da conta: uma leitura de antes não entra depois
   const LER_PRAZO = 20000, LER_MAX = 120000; // com cópia, a página espera 20 s; a leitura lenta continua até 2 minutos
   // Quem mostra cada parte (uma leitura lenta entra por ele quando chega) e se já há alguma coisa dela no ecrã.
-  const leitores = {base: () => carregar(), painel: () => carregarPainel(), seg: () => carregarSeg(), agenda: () => carregarAgenda()};
-  const noEcra = {base: () => status === 'ok', painel: () => !!pn, seg: () => !!sg, agenda: () => agTabela === true};
+  const leitores = {base: () => carregar(), painel: () => carregarPainel(), seg: () => carregarSeg(), agenda: () => carregarAgenda(), contratos: () => carregarContratos()};
+  const noEcra = {base: () => status === 'ok', painel: () => !!pn, seg: () => !!sg, agenda: () => agTabela === true, contratos: () => ctTabela === true};
   const temEcra = chave => !!(noEcra[chave] && noEcra[chave]());
   // A meio de escrever (um campo com o cursor, um formulário do pedido por gravar): redesenhar apagava o que se escreve.
   const aEscrever = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !a.readOnly; };
@@ -11438,6 +11779,7 @@ if (!Element.prototype.replaceChildren) {
       carregarPainel();
       carregarSeg();
       carregarAgenda();
+      carregarContratos();
     } catch (e) {
       if (status !== 'ok') { status = 'error'; renderAll(); }
       if (eRede(e)) toast(status === 'ok' ? 'Sem rede: a mostrar a última leitura.' : 'Sem rede e sem cópia neste aparelho: abre o registo uma vez com rede.');
@@ -11456,6 +11798,8 @@ if (!Element.prototype.replaceChildren) {
       .on('postgres_changes', {event:'*', schema:'public', table:'marcacoes'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .on('postgres_changes', {event:'*', schema:'public', table:'tecnicos'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .on('postgres_changes', {event:'*', schema:'public', table:'ausencias'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
+      .on('postgres_changes', {event:'*', schema:'public', table:'contratos'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
+      .on('postgres_changes', {event:'*', schema:'public', table:'contrato_visitas'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .subscribe(st => { ligado = st === 'SUBSCRIBED'; const d = F('liveDot'); d.className = 'live ' + (ligado ? 'ok' : st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' ? 'err' : ''); d.title = ligado ? 'Atualizações em tempo real ligadas' : 'Sem tempo real; a página recarrega de minuto a minuto'; });
   }
   async function entrar(session) {
@@ -11512,7 +11856,7 @@ if (!Element.prototype.replaceChildren) {
     if (!F('folhaWrap').hidden) fecharFolha(true);
     if (!F('riWrap').hidden) fecharRI(true);
     document.documentElement.classList.remove('tecnico');
-    sessao = null; eu = null; rows = []; faturacao = {}; cfgClientes = {}; fichas = {}; pn = null; sg = null; segTabela = null; cfgSeg = null; segMotor = null; sgCorreu = false; sgEdit = null; agTabela = null; cfgAgenda = null; agTec = []; agMarc = []; agAus = []; agAusTabela = null; agAusForm = null; agAusSel = null; agConf = {}; agPor = []; agLinks = {}; agSel = null; agAcao = null; agCfgSujo = false; cfgControlo = null; cfgControloV = 0; imp.por = {}; imp.desm = new Set(); ctl.semana = null; ctl.msg = ''; cfgOrc = null; cfgOrcVersao = 0; cfgOrcNum = null; cfgOrcNumV = 0; ocEd = null; ocSujo = false; canWrite = false; status = 'loading'; ligado = false;
+    sessao = null; eu = null; rows = []; faturacao = {}; cfgClientes = {}; fichas = {}; pn = null; sg = null; segTabela = null; cfgSeg = null; segMotor = null; sgCorreu = false; sgEdit = null; agTabela = null; cfgAgenda = null; agTec = []; agMarc = []; agAus = []; agAusTabela = null; agAusForm = null; agAusSel = null; agConf = {}; agPor = []; agLinks = {}; agSel = null; agAcao = null; ctTabela = null; ctLista = []; ctVis = []; ctAberto = {}; ctEd = null; agCfgSujo = false; cfgControlo = null; cfgControloV = 0; imp.por = {}; imp.desm = new Set(); ctl.semana = null; ctl.msg = ''; cfgOrc = null; cfgOrcVersao = 0; cfgOrcNum = null; cfgOrcNumV = 0; ocEd = null; ocSujo = false; canWrite = false; status = 'loading'; ligado = false;
     semRedeDe = null; copiaParcial = null; copiaLenta = false; sessaoN++;
     emailPronto = null; F('toast').hidden = true; // o email preparado não passa para a conta seguinte
     Object.keys(frescas).forEach(k => { frescas[k] = null; }); Object.keys(aLer).forEach(k => { aLer[k] = 0; });
@@ -11548,7 +11892,7 @@ if (!Element.prototype.replaceChildren) {
     const lista = partes.length > 1 ? partes.slice(0, -1).join(', ') + ' e ' + partes[partes.length - 1] : partes[0];
     if (!confirm(partes.length ? `Há ${lista}. Se saíres, perdem-se. Sair mesmo assim?` : 'Sair do registo neste aparelho?')) return;
     // «fila-pdfs»: a fila de PDF que já não existe (fica a limpeza dos aparelhos que a tinham).
-    ['fila', 'fila-clientes', 'fila-pdfs', 'envios', 'conflitos', 'eu', 'links', 'calc', 'cache-base', 'cache-seg', 'cache-agenda', 'cache-painel', 'hora-base', 'hora-seg', 'hora-agenda', 'hora-painel'].forEach(localTira);
+    ['fila', 'fila-clientes', 'fila-pdfs', 'envios', 'conflitos', 'eu', 'links', 'calc', 'cache-base', 'cache-seg', 'cache-agenda', 'cache-painel', 'cache-contratos', 'hora-base', 'hora-seg', 'hora-agenda', 'hora-painel', 'hora-contratos'].forEach(localTira);
     try { localStorage.removeItem('registo-ultimo'); localStorage.removeItem('registo-envios'); } catch (e) {}
     sair();
     await sairLocal();
