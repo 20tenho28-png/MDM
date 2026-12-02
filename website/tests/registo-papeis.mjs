@@ -12,6 +12,14 @@
      sem efeito), mas pode avançar «orcamento_numero», a exceção de papeis.sql;
    - orcamento_calculo (orcamento-calculo.sql): o técnico não lê nem escreve;
    - a mesma recusa diretamente no Postgres, com as claims do técnico e o papel authenticated (sem BYPASSRLS).
+   Faturação (AGENTES.md, secção 6: «O técnico não vê custos, margens, faturação nem definições»), com o escritório
+   como prova de que o resto fica como estava:
+   - Dados do pedido sem n.º, data, valor da fatura nem data do pagamento; o histórico, o cartão da folha e a atividade
+     sem «X € a debitar» (sem preços de venda, esse total é o dos custos); sem «Fatura emitida», «Pagamento recebido»,
+     «Lembrei o pagamento» nem «Perdido» num pedido por faturar ou faturado, nem no menu «Passo» da Tabela, nem como
+     destino do arrastar no Quadro; a folha faturada aparece-lhe como «Concluída» e ele não a muda;
+   - a procura não encontra pelo n.º da fatura; Quadro sem o passo «Faturados» do funil nem os avisos de cobrança;
+     Contactos sem as colunas «Faturado 12 meses», «Por cobrar» e «Última fatura»; Seguimentos sem «Da fatura ao pagamento».
    Uso: node website/tests/registo-papeis.mjs (ou website/tests/registo/correr.sh). */
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, stub, bd, CONTAS, ANO, PED } from './registo/comum.mjs';
 import { SUPABASE_HOST } from './registo/stub-supabase.mjs';
@@ -36,6 +44,7 @@ async function entrar(conta, simples = true) {
   await page.waitForLoadState('networkidle');
   return { ctx, page };
 }
+const pedido = async (id) => (await bd.json(`select id, versao, dados from pedidos where id = '${id}'`))[0] || null;
 const visivel = (page, sel) => page.$eval(sel, (b) => !b.hidden && getComputedStyle(b).display !== 'none').catch(() => false);
 async function subnav(page, rail) {
   await page.click(rail); await espera(200);
@@ -109,9 +118,154 @@ try {
   const papel = await bd.json(`select rolbypassrls from pg_roles where rolname = 'authenticated'`);
   ok(papel[0] && papel[0].rolbypassrls === false, '4: o papel authenticated não passa por cima da RLS', papel);
 
+  // 5. O técnico não vê faturação. PED0004 fica «Por faturar», com a folha já faturada e custos sem preços de venda
+  // (o total «a debitar» gravado é então o dos custos); PED0005 «Faturado» há 60 dias (a cobrança estaria em atraso).
+  const ped4 = PED(4), ped5 = PED(5);
+  const folha = { num: `160/${ANO}`, estado: 'faturada', fatura: `FT 9/${ANO}`, emissao: '2026-01-10', guardadaEm: new Date().toISOString(),
+    linhas: [{ g: 'mo', ref: 'Hora_Técnico', desc: 'Mão de obra: técnico', qtd: 3, custo: 25, venda: null },
+             { g: 'mat', ref: '', desc: 'Material de teste', qtd: 1, custo: 40, venda: null }],
+    totalCustos: 115, totalDebito: 115 };
+  const agora = new Date().toISOString(), ha60 = new Date(Date.now() - 60 * 86400000).toISOString();
+  await bd.sql(`update pedidos set dados = dados || $j$${JSON.stringify({ estado: 'por_faturar', folha, historico: [{ em: agora, texto: `Folha de obra 160/${ANO} atualizada (115,00 € a debitar)` }] })}$j$::jsonb where id = '${ped4}'`);
+  await bd.sql(`update pedidos set dados = dados || $j$${JSON.stringify({ entrouNoEstado: ha60 })}$j$::jsonb where id = '${ped5}'`);
+  const abrePedido = async (page, id) => {
+    await page.evaluate((x) => { location.hash = '#p/' + x; }, id);
+    await page.waitForSelector('#sheetWrap:not([hidden]) #sheetBody h3');
+    await espera(300);
+  };
+  const fechaPedido = async (page) => { await page.keyboard.press('Escape'); await espera(200); };
+  const menuItens = async (page) => page.$$eval('[role=menuitem]', (xs) => xs.map((x) => x.textContent.trim()));
+  const corpo = (page) => page.$eval('#sheetBody', (b) => b.innerText);
+  const PROIBIDO = /Fatura emitida|Pagamento recebido|Lembrei o pagamento|Perdido|Registar fatura|Registar pagamento/;
+
+  const E5 = await entrar(CONTAS.escritorio, false);
+  const T5 = await entrar(CONTAS.tecnico, false);
+
+  // 5.1 Pedido por faturar: o cartão da folha, o histórico, os passos e os dados do pedido.
+  await abrePedido(E5.page, ped4);
+  let txt = await corpo(E5.page);
+  ok(/115,00.*a debitar/.test(txt), '5: o escritório vê «a debitar» no cartão da folha', txt.slice(0, 400));
+  ok(/115,00 € a debitar\)/.test(await E5.page.$eval('#sheetBody .hist', (b) => b.innerText)), '5: o escritório lê o histórico inteiro');
+  ok(!!(await E5.page.$('#sheetWrap .passo-bar button:has-text("Fatura emitida")')), '5: o escritório tem o passo «Fatura emitida»');
+  await E5.page.click('#sheetWrap details.dados summary'); await espera(150);
+  ok(!!(await E5.page.$('#d-fat-n')) && !!(await E5.page.$('#d-fat-v')) && !!(await E5.page.$('#d-pag')), '5: o escritório tem os campos da fatura e do pagamento em Dados do pedido');
+  await fechaPedido(E5.page);
+
+  await abrePedido(T5.page, ped4);
+  txt = await corpo(T5.page);
+  ok(!/a debitar|115,00|FT 9\//.test(txt), '5: o técnico não lê «a debitar» nem o total dos custos no pedido (cartão da folha e histórico)', txt.slice(0, 600));
+  ok(/Folha de obra 160\/\d+ atualizada/.test(txt), '5: o histórico continua a dizer que a folha foi atualizada', txt.slice(-300));
+  ok(!(await T5.page.$('#sheetWrap .passo-bar button:has-text("Fatura emitida")')), '5: o técnico não tem o passo «Fatura emitida»');
+  await T5.page.click('#sheetWrap .passo-bar .mais-b'); await espera(150);
+  let itens = await menuItens(T5.page);
+  ok(itens.length > 0 && !itens.some((x) => PROIBIDO.test(x)), '5: o menu «⋯» do técnico, por faturar, sem fatura nem «Perdido»', itens);
+  await T5.page.keyboard.press('Escape'); await espera(100);
+  await T5.page.click('#sheetWrap details.dados summary'); await espera(150);
+  ok(!(await T5.page.$('#d-fat-n')) && !(await T5.page.$('#d-fat-d')) && !(await T5.page.$('#d-fat-v')) && !(await T5.page.$('#d-pag')) && !(await T5.page.$('#d-fat-a')),
+    '5: Dados do pedido do técnico sem n.º, data, valor da fatura, pagamento nem adiantamento');
+
+  // 5.2 A folha faturada: o técnico lê «Concluída», não a muda, e a base de dados fica como estava.
+  await T5.page.click('#sheetWrap .acao:has-text("Folha de obra") button'); await espera(300);
+  await T5.page.waitForSelector('#f-estado');
+  const ops = await T5.page.$$eval('#f-estado option', (xs) => xs.map((x) => x.textContent.trim()));
+  ok(!ops.includes('Faturada') && ops.includes('Concluída'), '5: a folha faturada não mostra «Faturada» ao técnico', ops);
+  ok(await T5.page.$eval('#f-estado', (x) => x.disabled), '5: o técnico não muda o estado de uma folha faturada');
+  ok((await T5.page.$eval('#folhaEstadoPrint', (x) => x.textContent.trim())) === 'Concluída' && !(await T5.page.$('#f-fatura')), '5: na impressão da folha, «Concluída» e sem n.º da fatura');
+  await T5.page.keyboard.press('Escape'); await espera(200);
+  await fechaPedido(T5.page);
+  await abrePedido(E5.page, ped4);
+  await E5.page.click('#sheetWrap .acao:has-text("Folha de obra") button'); await E5.page.waitForSelector('#f-estado');
+  ok((await E5.page.$$eval('#f-estado option', (xs) => xs.map((x) => x.textContent.trim()))).includes('Faturada') && await E5.page.$eval('#f-estado', (x) => x.value === 'faturada'),
+    '5: o escritório continua a ver a folha «Faturada»');
+  await E5.page.keyboard.press('Escape'); await espera(200); await fechaPedido(E5.page);
+  ok((await pedido(ped4)).dados.folha.estado === 'faturada', '5: a folha ficou faturada na base de dados');
+
+  // 5.3 Pedido faturado: sem n.º, valor nem pagamento, sem «Pagamento recebido».
+  await abrePedido(E5.page, ped5);
+  await E5.page.click('#sheetWrap .passo-bar .mais-b'); await espera(150);
+  ok((await menuItens(E5.page)).includes('Pagamento recebido'), '5: o escritório tem «Pagamento recebido» no pedido faturado');
+  await E5.page.keyboard.press('Escape'); await espera(100);
+  await fechaPedido(E5.page);
+  await abrePedido(T5.page, ped5);
+  txt = await corpo(T5.page);
+  ok(!/FT 1\/|200|Pagamento recebido|Lembrei/.test(txt), '5: o técnico não lê o n.º nem o valor da fatura, nem o passo do pagamento', txt.slice(0, 500));
+  ok(!/Pagamento em atraso/.test(txt) && /Atrasado/.test(txt), '5: o técnico lê «Atrasado», não «Pagamento em atraso: cobrar»', txt.slice(0, 200));
+  await T5.page.click('#sheetWrap details.dados summary'); await espera(150);
+  ok(!(await T5.page.$('#d-fat-n')) && !(await T5.page.$('#d-pag')) && !/FT 1\//.test(await T5.page.$eval('#sheetBody', (b) => Array.from(b.querySelectorAll('input')).map((i) => i.value).join('|'))),
+    '5: nenhum campo do pedido faturado leva o n.º da fatura');
+  await T5.page.click('#sheetWrap .passo-bar .mais-b'); await espera(150);
+  itens = await menuItens(T5.page);
+  ok(!itens.some((x) => PROIBIDO.test(x)), '5: o menu «⋯» do técnico, faturado, sem pagamento nem «Perdido»', itens);
+  await T5.page.keyboard.press('Escape'); await fechaPedido(T5.page);
+
+  // 5.4 Tabela, Quadro, arrastar, Contactos, Seguimentos e atividade.
+  for (const [P, nome] of [[E5.page, 'escritório'], [T5.page, 'técnico']]) {
+    const tec = nome === 'técnico';
+    await P.click('#rail-gerir'); await espera(200);
+    await P.click('#subnav button:has-text("Tabela")'); await espera(400);
+    await P.click(`#tabela tr[data-id="${ped4}"] td.tb-estado`); await espera(200);
+    itens = await menuItens(P);
+    ok(tec ? !itens.some((x) => PROIBIDO.test(x)) && itens.some((x) => /Abrir o pedido/.test(x)) : itens.some((x) => /Fatura emitida/.test(x)), `5: menu «Passo» da Tabela (${nome})`, itens);
+    await P.keyboard.press('Escape'); await espera(100);
+    await P.click('#subnav button:has-text("Quadro")'); await espera(500);
+    const funil = await P.$eval('#funil', (b) => b.innerText), fugas = await P.$eval('#fugas', (b) => b.innerText);
+    ok(tec ? !/Faturados/i.test(funil) && /Ganhos/i.test(funil) : /Faturados/i.test(funil), `5: funil do Quadro (${nome})`, funil);
+    ok(tec ? !/Pagamento em atraso|fatura por cobrar|Ganho sem fatura/i.test(fugas) : /Pagamento em atraso/.test(fugas), `5: avisos do Quadro (${nome})`, fugas);
+    await P.click('#rail-clientes'); await espera(200);
+    if (!tec) await P.click('#sub-contactos'); // o técnico só tem Contactos em Clientes: a barra de vistas nem aparece
+    await espera(500);
+    const cols = await P.$$eval('#cliTabela thead th', (xs) => xs.map((x) => x.textContent.replace('⋯', '').trim()));
+    const dePagamento = ['Faturado 12 meses', 'Por cobrar', 'Última fatura'];
+    ok(tec ? !cols.some((c) => dePagamento.includes(c)) && cols.includes('Pedidos') : dePagamento.every((c) => cols.includes(c)), `5: colunas de Contactos (${nome})`, cols);
+    await P.click('#rail-hoje'); await espera(200);
+    await P.click('#subnav button:has-text("Seguimentos")'); await espera(400);
+    const pag = await P.$eval('#h-sg-pag', (x) => x.offsetParent !== null);
+    ok(pag === !tec, `5: «Da fatura ao pagamento» em Seguimentos (${nome})`, pag);
+    const ativ = await P.$eval('#atividade', (b) => b.textContent);
+    ok(tec ? !/a debitar/.test(ativ) : true, `5: a atividade de Hoje (${nome})`, ativ.slice(0, 300));
+    // Arrastar o pedido por faturar no Quadro (por último: o gesto do rato fica de fora das outras verificações).
+    await P.click('#rail-gerir'); await espera(200);
+    await P.click('#sub-pipeline'); await espera(500);
+    const card = await P.$(`#board .kcard[data-id="${ped4}"]`);
+    await card.scrollIntoViewIfNeeded();
+    const bb = await card.boundingBox();
+    await P.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await P.mouse.down();
+    await P.mouse.move(bb.x + bb.width / 2 + 30, bb.y + bb.height / 2 + 20, { steps: 4 });
+    const alvos = await P.$$eval('#board .col.alvo', (xs) => xs.map((x) => x.getAttribute('data-estado')));
+    await P.keyboard.press('Escape'); await P.mouse.up(); await espera(200);
+    ok(tec ? alvos.length > 0 && !alvos.includes('faturado') : alvos.includes('faturado'), `5: ao arrastar o pedido por faturar, o passo «Faturado» ${tec ? 'não acende' : 'acende'} (${nome})`, alvos);
+  }
+
+  // 5.5 Com todos os preços de venda postos, o técnico vê o débito ao cliente (o da folha dele), nunca o total dos custos.
+  folha.linhas[0].venda = 30; folha.linhas[1].venda = 50; folha.totalDebito = 140;
+  await bd.sql(`update pedidos set dados = dados || $j$${JSON.stringify({ folha })}$j$::jsonb where id = '${ped4}'`);
+  await T5.page.reload();
+  await T5.page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.tecnico.nome);
+  await T5.page.waitForLoadState('networkidle');
+  await abrePedido(T5.page, ped4);
+  txt = await corpo(T5.page);
+  ok(/140,00\s€ a debitar/.test(txt) && !/ · custo|115,00/.test(txt), '5: com preços de venda, o técnico vê o débito ao cliente e não o custo', txt.slice(0, 600));
+  await fechaPedido(T5.page);
+
+  // 5.6 A procura (tablet): o n.º da fatura só o escritório encontra.
+  for (const conta of [CONTAS.escritorio, CONTAS.tecnico]) {
+    const tec = conta === CONTAS.tecnico;
+    const ctx = await aparelho({ tatil: true });
+    const page = await abre(ctx);
+    await entra(page, conta);
+    await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
+    await page.waitForLoadState('networkidle');
+    await page.keyboard.press('/'); await page.waitForSelector('#procQ', { state: 'visible' });
+    await page.fill('#procQ', 'FT 1/'); await espera(500);
+    const res = await page.$eval('#procRes', (b) => b.innerText);
+    ok(tec ? !/Épsilon/.test(res) : /Épsilon/.test(res), `5: procura pelo n.º da fatura (${tec ? 'técnico' : 'escritório'})`, res.slice(0, 200));
+    await ctx.close();
+  }
+
+  ok(E5.ctx.erros.length === 0 && T5.ctx.erros.length === 0, '5: sem erros de JavaScript', E5.ctx.erros.concat(T5.ctx.erros));
   ok(E.ctx.erros.length === 0 && T.ctx.erros.length === 0, 'sem erros de JavaScript', E.ctx.erros.concat(T.ctx.erros));
   // Os 403 de cima foram pedidos de propósito: a consola só pode ter esses.
-  const consola = E.ctx.consola.concat(T.ctx.consola).filter((m) => !/status of 403/.test(m));
+  const consola = E.ctx.consola.concat(T.ctx.consola, E5.ctx.consola, T5.ctx.consola).filter((m) => !/status of 403/.test(m));
   ok(consola.length === 0, 'sem erros na consola (além das recusas pedidas)', consola);
   await fim();
 } catch (e) { await rebentou(e); }
