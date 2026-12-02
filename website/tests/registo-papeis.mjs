@@ -23,7 +23,10 @@
    - o motor de seguimentos (seg_diario) escreve a cobrança no pedido: o técnico não lê a ação, as notas, o alerta nem o n.º
      da fatura (pedido, lista, Tabela, Quadro, atividade, procura); sem «Perdido» no pedido em pausa que vinha de «Por faturar»;
      Contactos sem as situações de faturação, sem as colunas no CSV nem os mosaicos Faturas e Por cobrar na ficha; um técnico
-     escolhido chefe vê os números do dono em Hoje sem «Faturado no mês» nem «Por pagar +60 dias».
+     escolhido chefe vê os números do dono em Hoje sem «Faturado no mês» nem «Por pagar +60 dias»;
+   - «Mudar ação» (pedido e tablet) do técnico mostra «Com o escritório» e, mudando só a data, não grava esse texto por cima da
+     ação do motor; num pedido faturado não tem os botões dos seguimentos (cobrança ativa ou fechada); num pedido resolvido
+     não lê «Pago» nem a data do fecho (cartão, histórico, lista) e não o reabre; o ✕ da lista só fica ativo com «Perdido».
    Uso: node website/tests/registo-papeis.mjs (ou website/tests/registo/correr.sh). */
 import { readFileSync } from 'node:fs';
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, stub, bd, CONTAS, ANO, PED } from './registo/comum.mjs';
@@ -370,6 +373,102 @@ try {
     const kpis = await P.$eval('#hjDono', (b) => b.hidden ? '' : b.innerText).catch(() => '');
     ok(tec ? /Previsão em aberto/.test(kpis) && !/Faturado no mês|Por pagar/.test(kpis) : /Faturado no mês/.test(kpis) && /Por pagar/.test(kpis), `9: números do dono em Hoje (${tec ? 'técnico escolhido chefe' : 'escritório escolhido chefe'})`, kpis);
     await fechaPedido(P);
+  }
+
+  // 10. O que o técnico ainda mudava na cobrança e no pagamento, e o que ainda lia do pagamento. O escritório fica como prova.
+  await bd.sql(`update config set valor = valor || '{"chefe":""}'::jsonb where chave = 'seguimentos'`);
+  await recarrega(E5.page, CONTAS.escritorio); await recarrega(T5.page, CONTAS.tecnico);
+  // 10.1 «Mudar ação» (pedido e «Mudar» de Hoje no tablet): o campo diz «Com o escritório»; mudar só a data não grava esse
+  // texto por cima da ação escrita pelo motor, e a nota do histórico que leva a cobrança continua escondida ao técnico.
+  {
+    const acaoMotor = (await pedido(ped5)).dados.proximaAcao;
+    ok(COBRANCA.test(acaoMotor), '10: o motor deixou a cobrança na próxima ação do pedido faturado', acaoMotor);
+    await abrePedido(T5.page, ped5);
+    await T5.page.click('#sheetBody button:has-text("Mudar ação")'); await T5.page.waitForSelector('#t-acao');
+    const pre = await T5.page.$eval('#t-acao', (x) => x.value);
+    ok(pre === 'Com o escritório', '10: «Mudar ação» do técnico mostra «Com o escritório», não a cobrança', pre);
+    await T5.page.fill('#t-data', new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10));
+    await T5.page.click('#t-ok'); await espera(1500);
+    let dados = (await pedido(ped5)).dados;
+    ok(dados.proximaAcao === acaoMotor, '10: o técnico muda só a data e a ação escrita pelo motor fica', dados.proximaAcao);
+    await abrePedido(T5.page, ped5);
+    txt = await corpo(T5.page);
+    ok(!COBRANCA.test(txt) && !/Com o escritório \(/.test(txt), '10: a nota «Próxima ação» com a cobrança não aparece ao técnico', txt.split('\n').filter((l) => COBRANCA.test(l) || /Com o escritório \(/.test(l)));
+    await fechaPedido(T5.page);
+    const ctx = await aparelho({ tatil: true });
+    const page = await abre(ctx);
+    await entra(page, CONTAS.tecnico);
+    await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.tecnico.nome);
+    await page.waitForLoadState('networkidle');
+    await page.click('#hjFilaChips button:has-text("Equipa")'); await espera(300);
+    await page.click('#hjFila .hj-l:has-text("Épsilon") button:has-text("Mudar")'); await page.waitForSelector('#mr-acao');
+    const preT = await page.$eval('#mr-acao', (x) => x.value);
+    ok(preT === 'Com o escritório', '10: «Mudar» de Hoje no tablet mostra «Com o escritório» ao técnico', preT);
+    await page.fill('#mr-data', new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10));
+    await page.click('button:has-text("Guardar"):visible'); await espera(1500);
+    dados = (await pedido(ped5)).dados;
+    ok(dados.proximaAcao === acaoMotor && dados.dataProximaAcao === new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
+      '10: no tablet, o técnico muda só a data e a ação do motor fica', [dados.proximaAcao, dados.dataProximaAcao]);
+    ok(ctx.erros.length === 0, '10: sem erros de JavaScript no tablet', ctx.erros);
+    await ctx.close();
+  }
+  // 10.2 Num pedido faturado (cobrança, sequência D), o técnico não tem os botões dos seguimentos: nem com a cobrança ativa,
+  // nem depois de fechada (aí «Recomeçar os seguimentos» abria um ciclo novo da cobrança).
+  {
+    const botoesSeg = async (P) => P.$$eval('#sheetBody button', (xs) => xs.map((x) => x.textContent.trim()).filter((t) => /Recomeçar os seguimentos|O cliente respondeu/.test(t)));
+    await abrePedido(T5.page, ped5);
+    let bts = await botoesSeg(T5.page);
+    ok(bts.length === 0, '10: o técnico não tem os botões dos seguimentos no pedido faturado (cobrança por fechar)', bts);
+    await fechaPedido(T5.page);
+    await bd.sql(`update seguimentos set fechado_em = now(), fecho = 'respondeu' where pedido_id = '${ped5}' and fechado_em is null`);
+    const nD = async () => (await bd.json(`select count(*)::int n from seguimentos where pedido_id = '${ped5}' and sequencia = 'D'`))[0].n;
+    const nD0 = await nD();
+    await recarrega(E5.page, CONTAS.escritorio); await recarrega(T5.page, CONTAS.tecnico);
+    await abrePedido(E5.page, ped5);
+    bts = await botoesSeg(E5.page);
+    ok(bts.includes('Recomeçar os seguimentos'), '10: o escritório tem «Recomeçar os seguimentos» com a cobrança fechada', bts);
+    await fechaPedido(E5.page);
+    await abrePedido(T5.page, ped5);
+    bts = await botoesSeg(T5.page);
+    ok(bts.length === 0, '10: o técnico não tem «Recomeçar os seguimentos» com a cobrança fechada', bts);
+    await fechaPedido(T5.page);
+    ok((await nD()) === nD0, '10: a cobrança não recomeçou', [nD0, await nD()]);
+  }
+  // 10.3 Pedido resolvido (pago há 5 dias): o técnico não lê «Pago» nem a data do pagamento (cartão, histórico, lista) e não o
+  // reabre (reabrir apagava o registo do pagamento). Na lista, o ✕ «Fechar como perdido» só fica ativo a quem tem «Perdido».
+  // A nota do histórico fica com a hora em que foi escrita (a mudança de passo, que o técnico continua a ver): aqui, um dia antes.
+  {
+    const ped6 = PED(6), d5 = new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10);
+    const dd = `${d5.slice(8, 10)}/${d5.slice(5, 7)}`;
+    await bd.sql(`update pedidos set dados = dados || $j$${JSON.stringify({ dataFecho: d5, dataPagamento: d5, motivo: 'Pago',
+      historico: [{ em: new Date(Date.now() - 6 * 86400000).toISOString(), texto: 'Faturado, à espera do pagamento → Resolvido (Pago)' }] })}$j$::jsonb where id = '${ped6}'`);
+    await recarrega(E5.page, CONTAS.escritorio); await recarrega(T5.page, CONTAS.tecnico);
+    const reabrir = async (P) => P.$$eval('#sheetWrap button', (xs) => xs.map((x) => x.textContent.trim()).filter((t) => /Reabrir/.test(t)));
+    await abrePedido(E5.page, ped6);
+    txt = await corpo(E5.page);
+    ok(txt.includes(`Resolvido: Pago (${dd})`) && /\(Pago\)/.test(txt), '10: o escritório lê «Resolvido: Pago» com a data e o histórico inteiro', txt.slice(0, 300));
+    ok((await reabrir(E5.page)).length > 0, '10: o escritório pode reabrir o pedido pago', await reabrir(E5.page));
+    await fechaPedido(E5.page);
+    await abrePedido(T5.page, ped6);
+    txt = await corpo(T5.page);
+    ok(!/Pago/.test(txt) && !txt.includes(dd), '10: o técnico não lê «Pago» nem a data do pagamento no pedido resolvido', txt.split('\n').filter((l) => /Pago/.test(l) || l.includes(dd)));
+    ok((await reabrir(T5.page)).length === 0, '10: o técnico não reabre o pedido pago', await reabrir(T5.page));
+    await fechaPedido(T5.page);
+    for (const [P, tec] of [[E5.page, false], [T5.page, true]]) {
+      const nome = tec ? 'técnico' : 'escritório';
+      await P.click('#rail-gerir'); await espera(200);
+      await P.click('#sub-gerir'); await espera(300);
+      await P.selectOption('#fEstado', 'todos'); await espera(400);
+      const l6 = await P.$eval(`#v-gerir .t-row[data-id="${ped6}"]`, (x) => x.innerText).catch(() => '');
+      ok(tec ? !!l6 && !/Pago|há 5 dias/.test(l6) && !/Reabrir/.test(l6) : /Pago/.test(l6) && /Reabrir/.test(l6), `10: linha do pedido pago na lista (${nome})`, l6);
+      for (const id of [ped4, ped5]) {
+        const ativo = await P.$eval(`#v-gerir .t-row[data-id="${id}"] button[aria-label="Fechar como perdido"]`, (b) => !b.disabled);
+        ok(ativo === !tec, `10: o ✕ «Fechar como perdido» no pedido ${id === ped4 ? 'em pausa vindo de «Por faturar»' : 'faturado'} (${nome})`, ativo);
+      }
+      const ab = await P.$eval(`#v-gerir .t-row[data-id="${PED(1)}"] button[aria-label="Fechar como perdido"]`, (b) => !b.disabled);
+      ok(ab, `10: o ✕ continua ativo num pedido novo (${nome})`, ab);
+      await P.selectOption('#fEstado', 'abertos').catch(() => {});
+    }
   }
 
   ok(E5.ctx.erros.length === 0 && T5.ctx.erros.length === 0, '5: sem erros de JavaScript', E5.ctx.erros.concat(T5.ctx.erros));

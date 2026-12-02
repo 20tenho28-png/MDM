@@ -2353,12 +2353,20 @@ if (!Element.prototype.replaceChildren) {
   // O técnico não vê faturação (AGENTES.md, secção 6): nem números, datas, valores e pagamento da fatura, nem totais
   // calculados a partir dos custos. As notas do histórico escritas por outros (a folha guarda «(X € a debitar)») perdem,
   // só no ecrã dele, a parte do dinheiro; o escritório e o chefe leem-nas inteiras.
-  function histTexto(t) { t = String(t == null ? '' : t); return souTecnico() ? t.replace(/\s*\([^()]*€ a debitar\)/g, '') : t; }
+  // O mesmo para o «(Pago)» da nota do fecho com o pagamento.
+  function histTexto(t) { t = String(t == null ? '' : t); return souTecnico() ? t.replace(/\s*\([^()]*€ a debitar\)/g, '').replace(/\s*\(Pago\)/g, '') : t; }
   // O motor de seguimentos escreve a cobrança no próprio pedido: a próxima ação («Enviar Pagamento 1/3 por ...», «Cobrança em
   // atraso: fatura FT 1/2026 com 70 dias»), as notas do histórico e o alerta da escalada. Ao técnico nada disto chega: a ação
-  // aparece como «Com o escritório», as notas saem do histórico e da atividade, e a procura não as encontra.
-  const COBRANCA_TXT = /^Cobrança em atraso|^Aguardar o pagamento|\bPagamento(?: \d+\/\d+|: fatura emitida)/;
+  // aparece como «Com o escritório», as notas saem do histórico e da atividade, e a procura não as encontra. As notas
+  // «Próxima ação: ...» de quem muda só a data também levam a cobrança.
+  const COBRANCA_TXT = /^(?:Próxima ação: )?(?:Cobrança em atraso|Aguardar o pagamento)|\bPagamento(?: \d+\/\d+|: fatura emitida)/;
   const acaoTxt = t => { t = t == null ? '' : String(t); return t && souTecnico() && COBRANCA_TXT.test(t) ? 'Com o escritório' : t; };
+  // «Mudar ação»: o campo do técnico vem com o «Com o escritório» de acaoTxt. Se ele o deixar assim (mudou só o dono ou a
+  // data), grava-se a ação verdadeira, não esse texto.
+  const acaoGravar = (a, r) => a && a === acaoTxt(r.proximaAcao) && a !== String(r.proximaAcao == null ? '' : r.proximaAcao).trim() ? r.proximaAcao : a;
+  // Um pedido resolvido fechou-se com o pagamento: ao técnico não aparecem o motivo («Pago») nem a data do fecho, e ele
+  // não o reabre (reabrir apaga o registo do pagamento).
+  const fechoPago = r => souTecnico() && r.estado === 'resolvido';
   const histVisivel = lista => souTecnico() ? (lista || []).filter(x => !COBRANCA_TXT.test(String(x.texto == null ? '' : x.texto))) : (lista || []);
   // Modo simples (Definições › «Neste aparelho», guardado neste aparelho; ligado por omissão): a barra só com Hoje,
   // Pedidos, A contactar e «Mais». Nada se apaga: o resto abre-se em «Mais». O técnico fica como estava.
@@ -2705,7 +2713,7 @@ if (!Element.prototype.replaceChildren) {
     const pedido = r.dataPedido || (r.criado || '').slice(0,10);
     const acaoAtrasada = r.dataProximaAcao && r.dataProximaAcao < today();
     const seguinte = aberto ? passoSeguinte(r) : null;
-    const podePerder = aberto;
+    const podePerder = aberto && transicoes(r).some(t => t.para === 'perdido');
     const podeReabrir = !aberto && transicoes(r).some(t => t.reabrir);
     const nome = h('button',{class:'t-nome', type:'button', onclick:() => openSheet(r.id)}, r.cliente || 'Sem nome');
     const col1 = h('div',{style:'min-width:0'}, nome,
@@ -2715,10 +2723,10 @@ if (!Element.prototype.replaceChildren) {
     const col2 = h('div',{class:'t-acao'}, aberto
       ? (r.proximaAcao ? [acaoTxt(r.proximaAcao), r.dataProximaAcao ? h('span',{class:'quando' + (acaoAtrasada ? ' late' : '')}, `${r.dono || 'Sem dono'} · ${acaoAtrasada ? 'atrasada desde ' + dataCurta(r.dataProximaAcao) : r.dataProximaAcao === today() ? 'hoje' : 'até ' + dataCurta(r.dataProximaAcao)}`) : null]
         : h('span',{class:'over'}, 'Falta dono, próxima ação e data'))
-      : h('span',{class:'muted'}, r.motivo || ''));
+      : h('span',{class:'muted'}, fechoPago(r) ? '' : r.motivo || ''));
     const col3 = h('div',{class:'t-ativ', style: aberto && !r.porConfirmar && rel && rel.vence && rel.atrasoH > 0 ? '--tone:var(--bad)' : '--tone:var(--ink-2)'},
       aberto ? [r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : h('span',{class:'tempo'}, tempoTxt(r, rel)), e.bola !== 'MDM' ? `À espera do ${e.bola}` : null]
-        : [h('span',null, `${e.l}${r.dataFecho ? ' · ' + haDias(diasDesde(r.dataFecho)) : ''}`), podeReabrir && canWrite ? h('button',{class:'lk', type:'button', onclick:() => acaoRapida(r.id, 'reabrir')}, 'Reabrir') : null]);
+        : [h('span',null, `${e.l}${r.dataFecho && !fechoPago(r) ? ' · ' + haDias(diasDesde(r.dataFecho)) : ''}`), podeReabrir && canWrite ? h('button',{class:'lk', type:'button', onclick:() => acaoRapida(r.id, 'reabrir')}, 'Reabrir') : null]);
     const seg = h('div',{class:'seg', role:'group', 'aria-label':'Ações rápidas'},
       h('button',{type:'button', title: seguinte ? seguinte.label : 'Sem passo seguinte', 'aria-label': seguinte ? seguinte.label : 'Avançar', disabled: !(aberto && seguinte && canWrite), onclick:() => acaoRapida(r.id, 'ok')}, svg(ICO.ok)));
     const col4 = h('div',{class:'t-btns'}, seg, menu([
@@ -5202,7 +5210,7 @@ if (!Element.prototype.replaceChildren) {
       r.id, r.num, r.cliente, r.contacto, r.localidade, TIPOS[r.tipo] || '', pe.p, (ESTADOS[r.estado] || {}).l || r.estado,
       (ESTADOS[r.estado] || {}).bola || '', r.entrouNoEstado && !r.porConfirmar ? iso(new Date(r.entrouNoEstado)) : '', r.dono, acaoTxt(r.proximaAcao), r.dataProximaAcao,
       sem || '', sem ? tempoTxt(r, rel) : '', dec(r.valor), r.dataPedido, r.dataVisita, r.dataEnvio,
-      [r.enviadoPor, POR_ONDE[r.enviadoPorOnde]].filter(Boolean).join(', '), r.seguimentos || 0, r.motivo, r.porConfirmar ? 'Sim' : '', r.notas,
+      [r.enviadoPor, POR_ONDE[r.enviadoPorOnde]].filter(Boolean).join(', '), r.seguimentos || 0, fechoPago(r) ? '' : r.motivo, r.porConfirmar ? 'Sim' : '', r.notas,
       probDe(r) + '%', dec(previsaoDe(r)), r.dataFechoPrevista, ...tbCfg().extra.map(c => { const v = (r.extra || {})[c.id]; return c.tipo === 'caixa' ? (v ? 'Sim' : '') : c.tipo === 'numero' && v != null && v !== '' ? String(v).replace('.', ',') : v; }),
     ].map(v => typeof v === 'number' ? `"${v}"` : csvCell(v)).join(','));
     return [cab.map(csvCell).join(','), ...linhas].join('\n') + '\n';
@@ -5322,7 +5330,7 @@ if (!Element.prototype.replaceChildren) {
     const pelaAgenda = agPronto(), marcada = pelaAgenda && agMarc.some(m => m.pedido_id === r.id && m.tipo !== 'instalacao' && m.estado !== 'feita' && new Date(m.fim) > new Date());
     // O técnico não regista faturas nem pagamentos (nem lembra a cobrança, nem dá o pedido faturado por perdido).
     const semFat = souTecnico() && [r.estado, r.estado === 'espera_cliente' || r.estado === 'espera_fornecedor' ? r.esperaDe : null].some(e => e === 'por_faturar' || e === 'faturado');
-    const add = (id, label, para, o) => { if (o && o.pedeVisita && pelaAgenda && (!o.remarcar || marcada)) return; if (semFat && (o && (o.fatura || o.pago || o.seguimento) || id === 'perd')) return; T.push({id, label, para, ...(o || {})}); };
+    const add = (id, label, para, o) => { if (o && o.pedeVisita && pelaAgenda && (!o.remarcar || marcada)) return; if (semFat && (o && (o.fatura || o.pago || o.seguimento) || id === 'perd')) return; if (fechoPago(r) && o && o.reabrir) return; T.push({id, label, para, ...(o || {})}); };
     const origem = ESTADOS[r.esperaDe] ? ESTADOS[r.esperaDe].l : null;
     switch (r.estado) {
       case 'novo':
@@ -5443,8 +5451,8 @@ if (!Element.prototype.replaceChildren) {
       if (!segLigado() && r.esperaMotivo === 'decisao' && (r.seguimentos || 0) >= 3) blocos.push(h('p',{class:'hint alert'}, '3 seguimentos sem resposta: fecha como perdido, salvo data dada pelo cliente.'));
       if (semContacto30(r)) blocos.push(h('p',{class:'hint alert'}, 'Sem contacto há 30 dias: fecha como perdido ou dá-lhe uma ação para hoje.'));
     } else {
-      blocos.push(h('p',{class:'hint'}, `${e.l}${r.motivo ? ': ' + r.motivo : ''}${r.dataFecho ? ` (${ddmm(r.dataFecho)})` : ''}.`));
-      if (r.dataFecho && r.dataFecho < addDays(today(), -30)) blocos.push(h('p',{class:'note'}, 'Fechado há mais de 30 dias: se o cliente voltar, regista um pedido novo.'));
+      blocos.push(h('p',{class:'hint'}, `${e.l}${r.motivo && !fechoPago(r) ? ': ' + r.motivo : ''}${r.dataFecho && !fechoPago(r) ? ` (${ddmm(r.dataFecho)})` : ''}.`));
+      if (r.dataFecho && r.dataFecho < addDays(today(), -30) && !fechoPago(r)) blocos.push(h('p',{class:'note'}, 'Fechado há mais de 30 dias: se o cliente voltar, regista um pedido novo.'));
     }
     const bs = blocoSeg(r); if (bs) blocos.push(bs);
     const ba = blocoAgenda(r); if (ba) blocos.push(ba);
@@ -5760,7 +5768,7 @@ if (!Element.prototype.replaceChildren) {
     if (!t.fecho) {
       const d = val('t-dono'), a = val('t-acao'), dt = val('t-data');
       if (!d || !a || !dt) return erroT('Cada mudança precisa de dono, próxima ação e data.');
-      novo.dono = d; novo.proximaAcao = a; novo.dataProximaAcao = dt;
+      novo.dono = d; novo.proximaAcao = t.soAcao ? acaoGravar(a, r) : a; novo.dataProximaAcao = dt;
     }
     if (t.soAcao) {
       hist.push(nota(`Próxima ação: ${novo.proximaAcao} (${novo.dono}, ${ddmm(novo.dataProximaAcao)})`));
@@ -9439,6 +9447,8 @@ if (!Element.prototype.replaceChildren) {
     const lista = (sg.todos[r.id] || []).slice().sort((a, b) => a.criado_em < b.criado_em ? -1 : a.criado_em > b.criado_em ? 1 : a.numero - b.numero);
     const prox = sg.prox[r.id] || [];
     const ativo = lista.some(x => !x.fechado_em);
+    // A cobrança (sequência D, pedido faturado) não é do técnico: sem «O cliente respondeu» nem «Recomeçar os seguimentos».
+    const cobr = souTecnico() && seqDe(r) === 'D';
     const c = contactosDe(r), canal = canalDe(r);
     const estadoTxt = x => x.estado === 'pendente' ? (x.fechado_em ? 'não enviado' : `rascunho para ${ddmm(x.devido_em)}`)
       : x.estado === 'cancelado' ? 'cancelado' : x.estado === 'respondido' ? 'respondeu' : x.resultado === 'nao_atendeu' ? 'não atendeu'
@@ -9454,8 +9464,8 @@ if (!Element.prototype.replaceChildren) {
       : x.tipo === 'escalar' ? `Sem pagamento, a cobrança passa à gerência (P1) a ${ddmm(x.devido)}.` : `A seguir: ${x.rotulo} a ${ddmm(x.devido)}, por ${CANAIS[x.canal] || x.canal}.`)); });
     if (r.cobrancaEscalada && !souTecnico()) els.push(h('p',{class:'hint alert'}, `Cobrança em atraso desde ${ddmm(r.cobrancaEscalada)}: tarefa P1 de ${r.dono || 'o chefe'}.`));
     const bts = [];
-    if (canWrite && ativo) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => segRespondeu(r.id)}, 'O cliente respondeu'));
-    if (canWrite && !ativo && seqDe(r)) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => segRpc('seg_recomecar', {p_pedido: r.id}, 'Seguimentos recomeçados a partir de hoje')}, 'Recomeçar os seguimentos'));
+    if (canWrite && ativo && !cobr) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => segRespondeu(r.id)}, 'O cliente respondeu'));
+    if (canWrite && !ativo && seqDe(r) && !cobr) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => segRpc('seg_recomecar', {p_pedido: r.id}, 'Seguimentos recomeçados a partir de hoje')}, 'Recomeçar os seguimentos'));
     if (canWrite && r.estado === 'perdido' && r.perdidoSilencio && !r.perdidoSilencio.reabertoEm) bts.push(h('button',{class:'btn btn-sm', type:'button', onclick:() => segRpc('seg_reabrir', {p_pedido: r.id}, 'Reaberto: os seguimentos recomeçam hoje')}, 'Reabrir (perdido por silêncio)'));
     if (bts.length) els.push(h('div',{class:'trans'}, bts));
     if (!lista.length && !bts.length) return null;
@@ -10225,7 +10235,7 @@ if (!Element.prototype.replaceChildren) {
       err,
       h('div',{class:'row-end'}, h('button',{class:'btn btn-ghost', type:'button', onclick:fechaPop}, 'Cancelar'),
         h('button',{class:'btn', type:'button', onclick: async () => {
-          const d = val('mr-dono'), a = val('mr-acao'), dt = val('mr-data');
+          const d = val('mr-dono'), a = acaoGravar(val('mr-acao'), r), dt = val('mr-data');
           if (!d || !a || !dt) { err.textContent = 'Precisa de dono, próxima ação e data.'; err.hidden = false; return; }
           const atual = rows.find(x => x.id === r.id) || r, novo = JSON.parse(JSON.stringify(atual)); delete novo.id;
           const hist = novo.historico = (novo.historico || []).slice(-60);
