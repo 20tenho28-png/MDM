@@ -185,7 +185,7 @@ try {
   const e1 = await falha(equipa('escritorio'), chama(P2, DIA, '10:00', '11:00'));
   ok(e1 && e1.code === 'P0001' && /^confirmar: /.test(e1.message) && /Técnico Teste/.test(e1.message) && /férias/.test(e1.message), '4: marcar numa ausência avisa («confirmar:», com o técnico e «férias»)', e1 && e1.message);
   ok((await bd.sql(`select count(*) from public.marcacoes`)).trim() === n0, '4: o aviso não grava nada');
-  ok(!/[—–]/.test(e1 ? e1.message : ''), '4: o aviso não leva travessões');
+  ok(!/[\u2014\u2013]/.test(e1 ? e1.message : ''), '4: o aviso não leva travessões');
   const id = Number(await um(equipa('escritorio'), chama(P2, DIA, '10:00', '11:00', ', null, null, true')));
   ok(id > 0, '4: com p_confirmar a marcação grava-se', id);
   const c1 = await bd.json(`select tipo, texto from public.v_agenda_conflitos where marcacao_id = ${id} order by tipo`);
@@ -226,6 +226,351 @@ try {
   ok((await bd.sql(`select count(*) from pg_policies where tablename = 'ausencias'`)).trim() === '4', '5: as quatro regras da tabela (ler, inserir, mudar, apagar) sem duplicados');
   await limpaAus();
 
-  // ======================= Parte B: o browser (acrescentada abaixo) =======================
+  // ======================= Parte B: o browser =======================
+  bd.repoe();
+  const SUPABASE_HOST = (await import('./registo/stub-supabase.mjs')).SUPABASE_HOST;
+  // Um pedido REST feito de dentro da página, com a sessão que o supabase-js guardou (passa pelo stub, como a app).
+  const api = (page, metodo, caminho, corpo) => page.evaluate(async ({ metodo, caminho, corpo, host }) => {
+    const k = Object.keys(localStorage).find((x) => /-auth-token$/.test(x));
+    const sessao = JSON.parse(localStorage.getItem(k));
+    const r = await fetch(`https://${host}${caminho}`, { method: metodo, body: corpo ? JSON.stringify(corpo) : undefined,
+      headers: { apikey: 'chave-publica', authorization: 'Bearer ' + sessao.access_token, 'content-type': 'application/json', prefer: 'return=representation' } });
+    const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch (e) { j = t; }
+    return { status: r.status, corpo: j };
+  }, { metodo, caminho, corpo, host: SUPABASE_HOST });
+  const hojeLx = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' });
+  const soma = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); const x = new Date(Date.UTC(y, m - 1, d + n)); return x.toISOString().slice(0, 10); };
+  const segunda = (iso) => { const [y, m, d] = iso.split('-').map(Number); const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); return soma(iso, -((wd + 6) % 7)); };
+  const semanasAte = (de, ate) => Math.round((Date.parse(segunda(ate)) - Date.parse(segunda(de))) / (7 * 864e5));
+  const dm = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7);
+  const pascoaIso = (y) => {
+    const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+    const hh = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - hh - k) % 7, m = Math.floor((a + 11 * hh + 22 * l) / 451);
+    return `${y}-${String(Math.floor((hh + l - 7 * m + 114) / 31)).padStart(2, '0')}-${String(((hh + l - 7 * m + 114) % 31) + 1).padStart(2, '0')}`;
+  };
+  const FIXOS = { '01-01': 'Ano Novo', '04-25': 'Dia da Liberdade', '05-01': 'Dia do Trabalhador', '06-10': 'Dia de Portugal', '06-13': 'Santo António', '08-15': 'Assunção de Nossa Senhora',
+    '10-05': 'Implantação da República', '11-01': 'Todos os Santos', '12-01': 'Restauração da Independência', '12-08': 'Imaculada Conceição', '12-25': 'Natal' };
+  const nomeFeriado = (iso) => { const p = pascoaIso(Number(iso.slice(0, 4))); return FIXOS[iso.slice(5)] || (iso === soma(p, -2) ? 'Sexta-feira Santa' : iso === p ? 'Páscoa' : iso === soma(p, 60) ? 'Corpo de Deus' : null); };
+  const diaSemana = (iso) => new Date(iso + 'T12:00:00Z').getUTCDay();
+
+  async function entrar(conta, extra = {}) {
+    const ctx = await aparelho({ antes: () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) { /* sem armazenamento */ } } });
+    const page = await abre(ctx);
+    if (extra.rotas) await extra.rotas(page);
+    await entra(page, conta);
+    await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
+    await page.waitForLoadState('networkidle');
+    return { ctx, page };
+  }
+  async function agenda(page) {
+    await page.evaluate(() => { location.hash = '#agenda'; });
+    await page.waitForSelector('#v-agenda', { state: 'visible', timeout: 5000 });
+    await page.waitForSelector('#agSemana .ag-grid', { timeout: 5000 });
+    await espera(300);
+  }
+  async function semanaDe(page, dia) {
+    await page.click('#agHoje');
+    const k = semanasAte(hojeLx(), dia);
+    for (let i = 0; i < Math.abs(k); i++) await page.click(k > 0 ? '#agNext' : '#agPrev');
+    await espera(300);
+  }
+  // As caixas de «Feriados» estão numa secção que se recolhe: toca-se pela página, sem depender de estar aberta.
+  const caixa = (page, id, ligada) => page.evaluate(([i, v]) => { const x = document.getElementById(i); if (x.checked !== v) x.click(); }, [id, ligada]);
+  const textoGrelha = (page) => page.$eval('#agSemana', (x) => x.innerText);
+
+  // O primeiro dia em que a avaria (PED0002, P1, a primeira de «Por marcar») tem horas livres, pela própria base de dados.
+  const sugD = (await bd.json(`select to_char(inicio at time zone 'Europe/Lisbon', 'YYYY-MM-DD') as dia from public.agenda_sugerir('${P2}', 60, null) order by inicio limit 1`))[0];
+  const DB1 = sugD.dia, DB2 = soma(DB1, 1);
+  ok(!!DB1, 'B: a base de dados propõe horas para a avaria', sugD);
+
+  // ---------- 6. O escritório junta uma ausência pela agenda ----------
+  const E = await entrar(CONTAS.escritorio);
+  await agenda(E.page);
+  ok(await E.page.$eval('#agAusSec', (x) => !x.hidden), '6: o escritório vê a secção «Ausências»');
+  ok(/Sem ausências/.test(await E.page.$eval('#agAus', (x) => x.innerText)), '6: sem ausências a lista diz que não há');
+  await E.page.click('#ag-a-nova');
+  await formularioPronto(E.page, '#ag-a-de');
+  const campos = await E.page.evaluate(() => ({ tec: document.getElementById('ag-a-tec').value, nota: document.getElementById('ag-a-nota').maxLength,
+    aux: document.getElementById('ag-a-nota-aux').textContent, fonte: ['ag-a-tec', 'ag-a-de', 'ag-a-ate', 'ag-a-nota'].map((i) => parseFloat(getComputedStyle(document.getElementById(i)).fontSize)),
+    tipos: [...document.querySelectorAll('.ag-aus-f .chip')].map((c) => c.textContent + ':' + c.getAttribute('aria-pressed')) }));
+  ok(campos.nota === 80 && /Sem motivos de saúde/.test(campos.aux), '6: a nota tem 80 letras no máximo e o aviso «Sem motivos de saúde»', campos);
+  ok(campos.tipos.join() === 'Férias:true,Falta:false,Formação:false,Outro:false', '6: os quatro tipos, com Férias escolhido', campos.tipos);
+  ok(campos.fonte.every((f) => f >= 16), '6: os campos do formulário têm 16 px ou mais', campos.fonte);
+  ok(await E.page.$eval('#ag-a-parte', (x) => x.checked === false), '6: «Só parte do dia» começa desligado');
+  // Validações.
+  await E.page.fill('#ag-a-de', DB1); await E.page.fill('#ag-a-ate', DB2);
+  await E.page.fill('#ag-a-ate', soma(DB1, -1));
+  await E.page.click('#ag-a-ok');
+  ok(/não pode ser antes/.test(await E.page.$eval('#ag-a-err', (x) => x.hidden ? '' : x.textContent)), '6: o último dia antes do primeiro dá erro');
+  await E.page.fill('#ag-a-ate', DB1);
+  await E.page.fill('#ag-a-nota', 'f\u00e9rias \u2014 mar');
+  await E.page.click('#ag-a-ok');
+  ok(/travess/.test(await E.page.$eval('#ag-a-err', (x) => x.hidden ? '' : x.textContent)), '6: a nota com travessão é recusada');
+  ok((await bd.json(`select id from public.ausencias`)).length === 0, '6: os erros não gravam nada');
+  // Parte do dia só quando é um dia.
+  ok(await E.page.$eval('#ag-a-parte', (x) => x.closest('.f').offsetParent !== null), '6: com De = Até aparece «Só parte do dia»');
+  await E.page.fill('#ag-a-ate', DB2);
+  ok(await E.page.$eval('#ag-a-parte', (x) => x.closest('.f').offsetParent === null), '6: com mais de um dia, «Só parte do dia» desaparece');
+  // Sem rede: o formulário fica como está e diz porquê.
+  await E.page.fill('#ag-a-nota', 'Teste de rede');
+  await E.ctx.setOffline(true);
+  await E.page.click('#ag-a-ok');
+  ok(/Sem rede/.test(await E.page.$eval('#ag-a-err', (x) => x.hidden ? '' : x.textContent)), '6: sem rede, o formulário diz «Sem rede»');
+  const valores = await E.page.evaluate(() => ({ de: document.getElementById('ag-a-de').value, ate: document.getElementById('ag-a-ate').value, nota: document.getElementById('ag-a-nota').value }));
+  ok(valores.de === DB1 && valores.ate === DB2 && valores.nota === 'Teste de rede', '6: sem rede, o que se escreveu fica no ecrã', valores);
+  await E.ctx.setOffline(false);
+  await espera(300);
+  ok((await bd.json(`select id from public.ausencias`)).length === 0, '6: sem rede nada se grava');
+  // Guardar.
+  await E.page.fill('#ag-a-nota', 'Férias de teste');
+  await E.page.click('#ag-a-ok');
+  const aus = await ateQue(async () => { const r = await bd.json(`select tipo, nota, criado_por, to_char(inicio at time zone 'Europe/Lisbon', 'YYYY-MM-DD HH24:MI') as i, to_char(fim at time zone 'Europe/Lisbon', 'YYYY-MM-DD HH24:MI') as f from public.ausencias`); return r.length ? r : null; });
+  ok(aus && aus.length === 1 && aus[0].tipo === 'ferias' && aus[0].i === `${DB1} 00:00` && aus[0].f === `${soma(DB2, 1)} 00:00` && aus[0].criado_por === CONTAS.escritorio.nome && aus[0].nota === 'Férias de teste',
+    '6: a ausência fica gravada (férias, meia-noite de Lisboa, criada por «Escritório Teste»)', aus);
+  await E.page.waitForSelector('#agAus .sg[data-aus]', { timeout: 5000 });
+  const lista = await E.page.$eval('#agAus', (x) => x.innerText);
+  ok(/Técnico Teste/.test(lista) && /Férias/.test(lista) && new RegExp('férias de ' + dm(DB1) + ' a ' + dm(DB2)).test(lista), '6: a lista mostra o técnico, o tipo e as datas', lista);
+  // A grelha.
+  await semanaDe(E.page, DB1);
+  const grelha = await textoGrelha(E.page);
+  ok(/Férias/.test(grelha), '6: a grelha mostra «Férias» na semana da ausência', grelha);
+  ok(await E.page.$eval('#agSemana .ag-aus', (x) => getComputedStyle(x).borderTopStyle === 'dashed'), '6: o cartão da ausência é discreto (traço interrompido)');
+  // «Sugerir» já não propõe os dias da ausência.
+  stub.limpa();
+  await E.page.click('#agPor .sg:has-text("Cliente Fictício Beta") button:has-text("Sugerir")');
+  await E.page.waitForSelector('#agPor .ag-s', { timeout: 5000 });
+  const sug = await E.page.$$eval('#agPor .ag-s b', (xs) => xs.map((x) => x.textContent));
+  ok(sug.length > 0 && sug.every((t) => !t.includes(dm(DB1)) && !t.includes(dm(DB2))), '6: «Sugerir» não propõe nenhum dia da ausência', sug);
+  await E.page.click('#agPor .sg:has-text("Cliente Fictício Beta") button:has-text("Fechar")');
+  // Tocar no cartão abre a ausência, com «Apagar».
+  await E.page.click('#agSemana button.ag-aus');
+  ok(/Apagar/.test(await E.page.$eval('#agDet', (x) => x.innerText)), '6: tocar no cartão da ausência abre-a, com «Apagar»');
+  await E.page.click('#agDet button:has-text("Fechar")');
+  // Apagar pelo menu ⋯ e Desfazer.
+  await E.page.click('#agAus .sg[data-aus] .mais-b');
+  await E.page.click('.pop button:has-text("Apagar")');
+  const apagou = await ateQue(async () => (await bd.json(`select id from public.ausencias`)).length === 0);
+  ok(apagou, '6: «Apagar» tira a ausência da base de dados');
+  ok(await E.page.$eval('#toast', (x) => !x.hidden && /Ausência apagada/.test(x.innerText) && /Desfazer/.test(x.innerText)), '6: o aviso tem «Desfazer»');
+  await E.page.click('#toast button:has-text("Desfazer")');
+  const volta = await ateQue(async () => { const r = await bd.json(`select tipo, nota from public.ausencias`); return r.length ? r : null; });
+  ok(volta && volta.length === 1 && volta[0].tipo === 'ferias' && volta[0].nota === 'Férias de teste', '6: «Desfazer» repõe a ausência', volta);
+  await E.page.waitForSelector('#agAus .sg[data-aus]', { timeout: 5000 });
+
+  // Parte de um dia, e o aviso das marcações que já lá estavam.
+  const OUTRO = soma(DB1, 7);
+  await bd.sql(`insert into public.marcacoes (pedido_id, tipo, tecnicos, inicio, fim, origem) values ('${P3}', 'visita', array['${TEC}']::uuid[], public.ag_hora('${OUTRO}', '15:00'), public.ag_hora('${OUTRO}', '16:00'), 'escritorio')`);
+  await E.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); // a página lê as marcações outra vez
+  await ateQue(async () => { await semanaDe(E.page, OUTRO); return /Cliente Fictício Gama/.test(await textoGrelha(E.page)); }, 8000);
+  await E.page.click('#ag-a-nova');
+  await formularioPronto(E.page, '#ag-a-de');
+  await E.page.fill('#ag-a-de', OUTRO); await E.page.fill('#ag-a-ate', OUTRO);
+  await E.page.click('.ag-aus-f .chip:has-text("Formação")');
+  await E.page.check('#ag-a-parte');
+  ok(await E.page.$eval('#ag-a-h1', (x) => x.offsetParent !== null), '6: «Só parte do dia» mostra as horas');
+  await E.page.fill('#ag-a-h1', '14:00'); await E.page.fill('#ag-a-h2', '17:00');
+  await E.page.click('#ag-a-ok');
+  const parte = await ateQue(async () => { const r = await bd.json(`select tipo, to_char(inicio at time zone 'Europe/Lisbon', 'YYYY-MM-DD HH24:MI') as i, to_char(fim at time zone 'Europe/Lisbon', 'YYYY-MM-DD HH24:MI') as f from public.ausencias where tipo = 'formacao'`); return r.length ? r : null; });
+  ok(parte && parte[0].i === `${OUTRO} 14:00` && parte[0].f === `${OUTRO} 17:00`, '6: uma ausência de parte do dia guarda as horas desse dia', parte);
+  ok(await ateQue(() => E.page.$eval('#toast', (x) => !x.hidden && /Há 1 marcação de Técnico Teste nesses dias: muda-a na agenda\./.test(x.innerText)), 5000), '6: o aviso diz quantas marcações do técnico já estavam nesses dias');
+  await semanaDe(E.page, OUTRO);
+  ok(/Formação\s+14:00 a 17:00/.test(await textoGrelha(E.page)), '6: a grelha mostra «Formação» com as horas', await textoGrelha(E.page));
+  ok((await E.page.$$eval('#agSemana .ag-c.conf', (xs) => xs.length)) >= 1, '6: a marcação que ficou por cima da ausência aparece com o «!» de conflito');
+  await bd.sql(`delete from public.ausencias where tipo = 'formacao'; delete from public.marcacoes`);
+  await semanaDe(E.page, DB1);
+
+  // ---------- 7. O técnico vê, mas não escreve ----------
+  const T = await entrar(CONTAS.tecnico);
+  await agenda(T.page);
+  await semanaDe(T.page, DB1);
+  ok(/Férias/.test(await textoGrelha(T.page)), '7: o técnico vê «Férias» na grelha');
+  ok(await T.page.$('#agSemana button.ag-aus') === null && (await T.page.$$('#agSemana .ag-aus')).length > 0, '7: o cartão da ausência não é interativo para o técnico');
+  ok(await T.page.$('#ag-a-nova') === null && await T.page.$('#agAus .mais-b') === null && await T.page.$eval('#agAusSec', (x) => x.hidden), '7: o técnico não tem «Nova ausência» nem «Apagar»');
+  const tIns = await api(T.page, 'POST', '/rest/v1/ausencias', { tecnico: TEC, tipo: 'falta', inicio: '2030-06-03T00:00:00Z', fim: '2030-06-04T00:00:00Z' });
+  ok(tIns.status === 403 && /row-level security/.test(JSON.stringify(tIns.corpo)), '7: o técnico não consegue juntar uma ausência pela API (403)', tIns);
+  const tDel = await api(T.page, 'DELETE', '/rest/v1/ausencias?id=gt.0');
+  ok(tDel.status === 200 && Array.isArray(tDel.corpo) && tDel.corpo.length === 0, '7: nem apagar (nenhuma linha)', tDel);
+  ok((await bd.json(`select id from public.ausencias`)).length === 1, '7: a ausência continua lá');
+  ok(!/Nova ausência/.test(await T.page.evaluate(() => document.body.innerText)), '7: o texto «Nova ausência» não está em lado nenhum da página do técnico');
+
+  // ---------- 8. Marcar à mão por cima de uma ausência ----------
+  await E.page.click('#agPor .sg:has-text("Cliente Fictício Alfa") .mais-b');
+  await E.page.click('.pop button:has-text("Escolher à mão")');
+  await formularioPronto(E.page, '#ag-f-tec');
+  await E.page.selectOption('#ag-f-tec', TEC);
+  await E.page.fill('#ag-f-dia', DB1);
+  await E.page.fill('#ag-f-hora', '10:00');
+  const dialogos = [];
+  let aceita = false;
+  E.page.on('dialog', async (dlg) => { dialogos.push(dlg.message()); if (aceita) await dlg.accept(); else await dlg.dismiss(); });
+  const nMarc = (await bd.json(`select count(*)::int as n from public.marcacoes`))[0].n;
+  stub.limpa();
+  await E.page.click('.ag-acao button:has-text("Marcar")');
+  await ateQue(() => dialogos.length > 0, 5000);
+  ok(dialogos.length === 1 && /Técnico Teste/.test(dialogos[0]) && /férias/.test(dialogos[0]) && /Marcar mesmo assim/.test(dialogos[0]), '8: marcar por cima de uma ausência abre o aviso, com o técnico e «férias»', dialogos);
+  ok(!/[\u2014\u2013]/.test(dialogos[0] || ''), '8: o aviso não leva travessões');
+  await espera(400);
+  ok((await bd.json(`select count(*)::int as n from public.marcacoes`))[0].n === nMarc, '8: cancelar o aviso não grava nada');
+  const vals = await E.page.evaluate(() => ({ tec: document.getElementById('ag-f-tec').value, dia: document.getElementById('ag-f-dia').value, hora: document.getElementById('ag-f-hora').value }));
+  ok(vals.tec === TEC && vals.dia === DB1 && vals.hora === '10:00', '8: o formulário fica aberto, com os mesmos valores', vals);
+  ok(!(await E.page.$eval('#toast', (x) => !x.hidden && /Não foi possível|autorização/.test(x.innerText))), '8: cancelar não mostra erro');
+  aceita = true;
+  await E.page.click('.ag-acao button:has-text("Marcar")');
+  const marcada = await ateQue(async () => (await bd.json(`select count(*)::int as n from public.marcacoes`))[0].n > nMarc, 5000);
+  ok(marcada, '8: aceitar grava a marcação');
+  const chamadas = stub.registo.filter((x) => /rpc\/agenda_marcar/.test(x.caminho));
+  // Cancelar o aviso deixa o formulário aberto: o segundo «Marcar» repete sem p_confirmar (outro aviso, agora aceite) e só a repetição leva p_confirmar.
+  ok(chamadas.length === 3 && chamadas.slice(0, 2).every((x) => x.status === 400 && !('p_confirmar' in x.args)) && chamadas[2].status === 200 && chamadas[2].args.p_confirmar === true,
+    '8: as chamadas pedidas por cliques vão sem p_confirmar e só a repetição depois do aviso aceite leva p_confirmar = true', chamadas.map((x) => [x.status, x.args && x.args.p_confirmar]));
+  await semanaDe(E.page, DB1);
+  ok((await E.page.$$eval('#agSemana .ag-c .ag-w', (xs) => xs.length)) >= 1, '8: o cartão da marcação mostra o «!» de conflito');
+  ok(/férias/.test(await E.page.$$eval('#agSemana .ag-c.conf', (xs) => xs.map((x) => x.title).join('|'))), '8: o aviso do conflito diz «férias»');
+  // Clicar numa sugestão (sempre livre) nunca abre um aviso.
+  dialogos.length = 0;
+  await E.page.click('#agHoje');
+  await E.page.click('#agPor .sg:has-text("Cliente Fictício Beta") button:has-text("Sugerir")');
+  await E.page.waitForSelector('#agPor .ag-s', { timeout: 5000 });
+  await E.page.click('#agPor .ag-s >> nth=0');
+  await ateQue(async () => (await bd.json(`select count(*)::int as n from public.marcacoes`))[0].n > nMarc + 1, 5000);
+  ok(dialogos.length === 0, '8: marcar numa sugestão não abre aviso nenhum', dialogos);
+  await bd.sql(`delete from public.marcacoes`);
+
+  // ---------- 9. Cópia do aparelho: sem rede a ausência continua à vista ----------
+  const copia = await E.page.evaluate(() => { const k = Object.keys(localStorage).find((x) => /^registo-cache-agenda:/.test(x)); const c = k ? JSON.parse(localStorage.getItem(k)) : null; return c && c.d ? c.d.length : null; });
+  ok(copia === 5, '9: a cópia da agenda neste aparelho tem cinco partes (a quinta são as ausências)', copia);
+  await bd.sql(`delete from public.ausencias`);
+  stub.cortado = true;
+  await E.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await ateQue(() => E.page.$eval('#offBar', (x) => !x.hidden), 15000);
+  await espera(500);
+  await semanaDe(E.page, DB1);
+  ok(/Férias/.test(await textoGrelha(E.page)), '9: sem rede (rede cortada), a ausência aparece da cópia do aparelho');
+  stub.cortado = false;
+  await E.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await ateQue(async () => !/Férias/.test(await textoGrelha(E.page)), 8000);
+  ok(!/Férias/.test(await textoGrelha(E.page)), '9: com a rede de volta, a ausência apagada desaparece');
+  await bd.sql(`insert into public.ausencias (tecnico, tipo, inicio, fim) values ('${TEC}', 'ferias', public.ag_hora('${DB1}', '00:00'), public.ag_hora('${soma(DB1, 1)}', '00:00'))`);
+
+  // ---------- 10. Definições › Agenda: dias, almoço e feriados ----------
+  await E.page.evaluate(() => { location.hash = '#prazos'; });
+  await E.page.waitForSelector('#agCfgSec:not([hidden]) .agt', { timeout: 5000 });
+  const idT = `agt-${TEC}`;
+  ok(await E.page.$eval(`#${idT}-d-1`, (x) => x.checked) && await E.page.$eval(`#${idT}-d-5`, (x) => x.checked) && !(await E.page.$eval(`#${idT}-d-6`, (x) => x.checked)), '10: os dias do técnico aparecem (seg a sex ligados, sáb desligado)');
+  ok(await E.page.$eval(`#${idT}-alm1`, (x) => x.value) === '12:00' && await E.page.$eval(`#${idT}-alm2`, (x) => x.value) === '13:00', '10: o almoço aparece (12:00 às 13:00)');
+  const horarioAntes = (await bd.json(`select horario from public.tecnicos where id = '${TEC}'`))[0].horario;
+  await E.page.uncheck(`#${idT}-d-5`);
+  await E.page.click('#agCfg button:has-text("Guardar agenda")');
+  const h1 = await ateQue(async () => { const x = (await bd.json(`select horario from public.tecnicos where id = '${TEC}'`))[0].horario; return JSON.stringify(x.dias) === '[1,2,3,4]' ? x : null; });
+  ok(h1 && h1.inicio === horarioAntes.inicio && h1.fim === horarioAntes.fim && h1.cliente === horarioAntes.cliente && JSON.stringify(h1.almoco) === '["12:00","13:00"]', '10: sem sexta; a entrada, a saída e as outras chaves ficam', h1);
+  const semSexta = (await bd.json(`select count(*) filter (where extract(isodow from inicio at time zone 'Europe/Lisbon') = 5)::int as sex, count(*)::int as n from public.agenda_sugerir('${P1}', 60, 'visita')`))[0];
+  ok(semSexta.n > 0 && semSexta.sex === 0, '10: a sugestão já não propõe sextas-feiras para o técnico', semSexta);
+  // Nenhum dia e um almoço fora do horário são recusados.
+  await E.page.evaluate(() => { location.hash = '#prazos'; });
+  await E.page.waitForSelector(`#${idT}-d-1`);
+  for (const n of [1, 2, 3, 4, 5, 6]) await E.page.uncheck(`#${idT}-d-${n}`);
+  await E.page.click('#agCfg button:has-text("Guardar agenda")');
+  ok(/pelo menos um dia/.test(await E.page.$eval('#agc-err', (x) => x.hidden ? '' : x.textContent)), '10: sem nenhum dia dá erro');
+  for (const n of [1, 2, 3, 4]) await E.page.check(`#${idT}-d-${n}`);
+  await E.page.fill(`#${idT}-alm2`, '18:00');
+  await E.page.click('#agCfg button:has-text("Guardar agenda")');
+  ok(/almoço/.test(await E.page.$eval('#agc-err', (x) => x.hidden ? '' : x.textContent)), '10: o almoço fora do horário dá erro');
+  ok(JSON.stringify((await bd.json(`select horario from public.tecnicos where id = '${TEC}'`))[0].horario.dias) === '[1,2,3,4]', '10: os erros não gravam nada');
+  await E.page.fill(`#${idT}-alm2`, '13:30');
+  await E.page.check(`#${idT}-d-5`);
+    await caixa(E.page, 'agc-fer-sa', false);
+  await E.page.click('#agCfg button:has-text("Guardar agenda")');
+  const cfg1 = await ateQue(async () => { const x = (await bd.json(`select valor from public.config where chave = 'agenda'`))[0].valor; return x.feriados && x.feriados.santoAntonio === false ? x : null; });
+  ok(cfg1 && cfg1.feriados.carnaval === false && cfg1.sabado === false, '10: «13 de junho» desligado fica em config (santoAntonio falso, carnaval falso)', cfg1 && cfg1.feriados);
+  const h2 = (await bd.json(`select horario from public.tecnicos where id = '${TEC}'`))[0].horario;
+  ok(JSON.stringify(h2.dias) === '[1,2,3,4,5]' && JSON.stringify(h2.almoco) === '["12:00","13:30"]', '10: os dias e o almoço novos ficam gravados', h2);
+  ok((await bd.sql(`select coalesce(public.ag_feriado('2028-06-13', public.ag_cfg()), 'nenhum')`)).trim() === 'nenhum', '10: a base de dados deixa de contar o 13 de junho');
+  await E.page.evaluate(() => { location.hash = '#prazos'; });
+  await E.page.waitForSelector('#agc-fer-sa', { state: 'attached' });
+  await espera(600);
+    await caixa(E.page, 'agc-fer-sa', true); await caixa(E.page, 'agc-fer-car', true);
+  await E.page.fill(`#${idT}-alm2`, '13:00');
+  await E.page.click('#agCfg button:has-text("Guardar agenda")');
+  const cfg2 = await ateQue(async () => { const x = (await bd.json(`select valor from public.config where chave = 'agenda'`))[0].valor; return x.feriados && x.feriados.carnaval === true ? x : null; });
+  ok(cfg2 && cfg2.feriados.santoAntonio === true, '10: voltar a ligar funciona (santoAntonio e carnaval ligados)', cfg2 && cfg2.feriados);
+  await E.page.evaluate(() => { location.hash = '#prazos'; });
+  await E.page.waitForSelector('#agc-fer-car', { state: 'attached' });
+  await espera(600);
+    await caixa(E.page, 'agc-fer-car', false);
+  await E.page.click('#agCfg button:has-text("Guardar agenda")');
+  await ateQue(async () => (await bd.json(`select valor from public.config where chave = 'agenda'`))[0].valor.feriados.carnaval === false);
+  await T.page.evaluate(() => { location.hash = '#prazos'; });
+  await espera(300);
+  ok(await T.page.evaluate(() => { const s = document.getElementById('agCfgSec'); return !s || s.hidden || getComputedStyle(s).display === 'none' || s.offsetParent === null; }), '10: o técnico não chega a Definições › Agenda');
+
+  // ---------- 11. O feriado na grelha ----------
+  let fer = null;
+  for (let i = 1; i < 400 && !fer; i++) { const d = soma(hojeLx(), i), wd = diaSemana(d); if (wd >= 1 && wd <= 5 && nomeFeriado(d)) fer = d; }
+  await E.page.evaluate(() => { location.hash = '#agenda'; });
+  await E.page.waitForSelector('#agSemana .ag-grid');
+  await semanaDe(E.page, fer);
+  const cab = await E.page.$$eval('#agSemana .ag-th.fer', (xs) => xs.map((x) => x.innerText.replace(/\s+/g, ' ')));
+  ok(cab.some((t) => t.includes(dm(fer)) && t.includes('Feriado') && t.includes(nomeFeriado(fer))), `11: o feriado de ${fer} (${nomeFeriado(fer)}) vem marcado no cabeçalho da semana, com o nome`, cab);
+  ok((await E.page.$$eval('#agSemana .ag-td.fer', (xs) => xs.length)) >= 1, '11: e a coluna fica com a marca de dia sem trabalho');
+  await agenda(T.page); await semanaDe(T.page, fer);
+  ok((await T.page.$$eval('#agSemana .ag-th.fer', (xs) => xs.map((x) => x.innerText))).some((t) => t.includes('Feriado')), '11: o técnico vê o mesmo feriado');
+
+  // ---------- 12. Sem a tabela (SQL ainda por aplicar) a agenda abre na mesma ----------
+  const F2 = await entrar(CONTAS.escritorio, { rotas: async (page) => {
+    await page.route('**/rest/v1/ausencias*', (r) => r.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ code: 'PGRST205', message: "Could not find the table 'public.ausencias' in the schema cache", details: null, hint: null }) }));
+  } });
+  await agenda(F2.page);
+  ok(await F2.page.$eval('#agAusSec', (x) => x.hidden) && (await F2.page.$$('#agSemana .ag-tn')).length >= 1, '12: sem a tabela de ausências a agenda abre e a secção das ausências fica escondida');
+  ok(await F2.page.$eval('#agSemana', (x) => /Técnico Teste/.test(x.innerText)), '12: e a grelha continua com o técnico');
+  ok(F2.ctx.erros.length === 0, '12: sem erros de JavaScript quando a tabela falta', F2.ctx.erros);
+
+  // ---------- 13. O feriado de Lisboa, no relógio de 2028 ----------
+  // A página marca os feriados com o mesmo critério da base de dados: terça 13 de junho (Santo António, ligado) e quinta 15
+  // (Corpo de Deus); desligado o primeiro, só fica o segundo.
+  async function semana2028() {
+    const c = await aparelho({ antes: () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) { /* sem armazenamento */ } } });
+    await c.clock.setFixedTime(new Date('2028-06-12T10:00:00Z'));
+    const pg = await abre(c);
+    await entra(pg, CONTAS.escritorio);
+    await pg.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+    await pg.waitForLoadState('networkidle');
+    await agenda(pg);
+    return { c, pg, cab: await pg.$$eval('#agSemana .ag-th', (xs) => xs.map((x) => ({ fer: x.classList.contains('fer'), t: x.innerText.replace(/\s+/g, ' ') }))) };
+  }
+  let w = await semana2028();
+  ok(w.cab.length === 6 && w.cab[2].fer && /Santo António/.test(w.cab[2].t) && w.cab[4].fer && /Corpo de Deus/.test(w.cab[4].t) && !w.cab[1].fer && !w.cab[3].fer, '13: 12 a 16 de junho de 2028: terça «Santo António» e quinta «Corpo de Deus» marcadas', w.cab);
+  await w.c.close();
+  await bd.sql(`update public.config set valor = jsonb_set(valor, '{feriados}', '{"santoAntonio": false, "carnaval": false}') where chave = 'agenda'`);
+  w = await semana2028();
+  ok(!w.cab[2].fer && /Corpo de Deus/.test(w.cab[4].t), '13: com «13 de junho» desligado em Definições, só o Corpo de Deus fica marcado', w.cab);
+  await w.c.close();
+  await bd.sql(`update public.config set valor = jsonb_set(valor, '{feriados}', '{"santoAntonio": true, "carnaval": false}') where chave = 'agenda'`);
+
+  // ---------- 14. Disposição: iPad deitado e ao alto, telemóvel ----------
+  const medidas = [[1024, 768, true], [768, 1024, true], [390, 844, false]];
+  for (const [largura, altura, tatil] of medidas) {
+    const ctx = await aparelho({ largura, altura, tatil, antes: () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) { /* sem armazenamento */ } } });
+    const page = await abre(ctx);
+    await entra(page, CONTAS.escritorio);
+    await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => { location.hash = '#agenda'; });
+    await page.waitForSelector('#agAusSec:not([hidden]) #ag-a-nova', { timeout: 5000 });
+    await page.click('#ag-a-nova');
+    await formularioPronto(page, '#ag-a-de');
+    const m = await page.evaluate(() => ({ larg: document.documentElement.scrollWidth, janela: window.innerWidth,
+      fonte: ['ag-a-tec', 'ag-a-de', 'ag-a-ate', 'ag-a-nota'].map((i) => parseFloat(getComputedStyle(document.getElementById(i)).fontSize)),
+      alto: ['ag-a-ok', 'ag-a-nova'].map((i) => { const b = document.getElementById(i); return b ? b.getBoundingClientRect().height : 99; }) }));
+    ok(m.larg <= m.janela, `14: ${largura}x${altura}: a página não tem barra horizontal com a secção das ausências`, m);
+    ok(m.fonte.every((f) => f >= 16), `14: ${largura}x${altura}: os campos do formulário têm 16 px ou mais`, m.fonte);
+    ok(m.alto[0] >= 30, `14: ${largura}x${altura}: o botão Guardar tem altura de botão`, m.alto);
+    ok(ctx.erros.length === 0, `14: ${largura}x${altura}: sem erros de JavaScript`, ctx.erros);
+    await ctx.close();
+  }
+
+  const erros = E.ctx.erros.concat(T.ctx.erros), consola = E.ctx.consola.concat(T.ctx.consola);
+  ok(erros.length === 0, 'sem erros de JavaScript', erros);
+  // Os pedidos que caíram de propósito (rede cortada, a tabela em falta) aparecem na consola como falhas de recurso.
+  const consola2 = consola.filter((m) => !/net::ERR_(INTERNET_DISCONNECTED|BLOCKED_BY_CLIENT|FAILED)|Failed to load resource/.test(m));
+  ok(consola2.length === 0, 'sem erros na consola além dos que se provocaram', consola2);
   await fim();
 } catch (e) { await rebentou(e); }

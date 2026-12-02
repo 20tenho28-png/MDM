@@ -972,6 +972,12 @@ button.i:hover,button.i[aria-expanded="true"]{border-color:var(--accent);color:v
 .ag-tn{font-weight:600;font-size:13.5px;padding:8px 8px 8px 12px;border-top:1px solid var(--line);position:relative;overflow-wrap:anywhere}
 .ag-tn::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:4px;border-radius:2px;background:var(--tec)}
 .ag-td{border-top:1px solid var(--line);border-left:1px solid var(--line);padding:5px;display:flex;flex-direction:column;gap:5px;min-height:58px;min-width:0}
+.ag-th small{display:block;font-size:11px;font-weight:400;color:var(--ink-2);line-height:1.25;overflow-wrap:anywhere}
+.ag-c.ag-aus{--tom:var(--muted);border-style:dashed;background:transparent;color:var(--ink-2);cursor:default}
+button.ag-c.ag-aus{cursor:pointer}
+.ag-c.ag-aus .ag-cn{color:var(--ink-2)}
+.ag-aus-f{padding:14px 16px;display:flex;flex-direction:column;gap:12px;border-bottom:1px solid var(--line)}
+.ag-aus-f .chips{flex-wrap:wrap}
 .ag-th.hoje,.ag-td.hoje{background:rgba(13,103,136,.07)}
 .ag-th.fer,.ag-td.fer{background:var(--sunk)}
 .ag-c{display:flex;flex-direction:column;gap:1px;text-align:left;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--tom);border-radius:7px;padding:5px 7px;cursor:pointer;min-width:0;width:100%}
@@ -1590,6 +1596,10 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
       <div class="panel ag-scroll" id="agSemana"></div>
     </section>
     <section aria-label="O dia" class="ag-dia" id="agDia"></section>
+    <section aria-labelledby="h-ag-aus" id="agAusSec" style="margin-top:22px" hidden>
+      <div class="sec-h"><h2 id="h-ag-aus">Ausências</h2><span class="count" id="agAusCount"></span></div>
+      <div class="panel sg-list" id="agAus"></div>
+    </section>
     <section aria-labelledby="h-ag-por" style="margin-top:22px">
       <div class="sec-h"><h2 id="h-ag-por">Por marcar</h2><span class="count" id="agPorCount"></span></div>
       <div class="panel sg-list" id="agPor"></div>
@@ -9563,13 +9573,54 @@ if (!Element.prototype.replaceChildren) {
   const AG_TOM = {visita:'info', manutencao:'good', reparacao:'bad', instalacao:'copper', outro:'muted'};
   const AG_COMP = [['instalacao','Instalação'], ['manutencao','Manutenção'], ['reparacao','Reparação'], ['obra','Obra']];
   const AG_ZONAS = ['PN','Lisboa','Arredores'];
+  const AG_DIAS_SEM = [[1,'seg'], [2,'ter'], [3,'qua'], [4,'qui'], [5,'sex'], [6,'sáb']];
   const AG_DIA = ['dom','seg','ter','qua','qui','sex','sáb'];
-  const AG_PADRAO = {duracoes:{visita:60, reparacao:90, manutencaoUnidade:45, manutencaoMin:60, instalacaoDiasPorUnidade:1, instalacaoMaxDias:2}, sabado:false};
+  const AG_PADRAO = {duracoes:{visita:60, reparacao:90, manutencaoUnidade:45, manutencaoMin:60, instalacaoDiasPorUnidade:1, instalacaoMaxDias:2}, sabado:false, feriados:{santoAntonio:true, carnaval:false}};
   let agTabela = null, cfgAgenda = null, agTec = [], agMarc = [], agConf = {}, agPor = [], agLinks = {}, agSemana = null, agSel = null, agAcao = null, agBusy = false;
   let agDiaVer = null, agTecVer = '';
+  let agAus = [], agAusTabela = null, agAusForm = null, agAusSel = null;
   const agLigado = () => agTabela === true;
   const agPronto = () => agLigado() && agTec.some(t => t.ativo);
-  const agCfg = () => Object.assign({}, AG_PADRAO, cfgAgenda || {}, {duracoes: Object.assign({}, AG_PADRAO.duracoes, (cfgAgenda && cfgAgenda.duracoes) || {})});
+  const agCfg = () => Object.assign({}, AG_PADRAO, cfgAgenda || {}, {duracoes: Object.assign({}, AG_PADRAO.duracoes, (cfgAgenda && cfgAgenda.duracoes) || {}),
+    feriados: Object.assign({}, AG_PADRAO.feriados, (cfgAgenda && cfgAgenda.feriados) || {})});
+  // Feriados da agenda: os nacionais obrigatórios contam sempre; o de Lisboa (13 de junho) e o Carnaval vêm da configuração
+  // (por omissão o primeiro conta e o segundo não). Igual a ag_feriado na base de dados. Só a agenda os usa: os prazos
+  // (isUtil) continuam com a lista fixa.
+  const AG_FERIADOS = {'01-01':'Ano Novo', '04-25':'Dia da Liberdade', '05-01':'Dia do Trabalhador', '06-10':'Dia de Portugal', '08-15':'Assunção de Nossa Senhora',
+    '10-05':'Implantação da República', '11-01':'Todos os Santos', '12-01':'Restauração da Independência', '12-08':'Imaculada Conceição', '12-25':'Natal'};
+  function agFeriado(s) {
+    const y = Number(s.slice(0, 4)), md = s.slice(5, 10), p = pascoa(y), f = agCfg().feriados;
+    if (AG_FERIADOS[md]) return AG_FERIADOS[md];
+    if (s === addDays(p, -2)) return 'Sexta-feira Santa';
+    if (s === p) return 'Páscoa';
+    if (s === addDays(p, 60)) return 'Corpo de Deus';
+    if (md === '06-13' && f.santoAntonio !== false) return 'Santo António';
+    if (s === addDays(p, -47) && f.carnaval === true) return 'Carnaval';
+    return null;
+  }
+  // Dia de trabalho da agenda (sábado só se a configuração o marcar; as obras nunca contam o sábado).
+  function agUtil(s, sabado) {
+    const [y, m, d] = s.split('-').map(Number), wd = new Date(y, m - 1, d).getDay();
+    return wd !== 0 && (wd !== 6 || (sabado === undefined ? !!agCfg().sabado : sabado)) && !agFeriado(s);
+  }
+  const agMaisUm = (s, sabado) => { let d = addDays(s, 1); for (let i = 0; i < 15 && !agUtil(d, sabado); i++) d = addDays(d, 1); return d; };
+  const AG_AUS = {ferias:'Férias', falta:'Falta', formacao:'Formação', outro:'Ausente'};
+  const AG_AUS_FORM = [['ferias','Férias'], ['falta','Falta'], ['formacao','Formação'], ['outro','Outro']];
+  const AG_AUS_SEM_REDE = 'Sem rede: as ausências só se mudam com rede. O que escreveste fica no ecrã.';
+  const agMeiaNoite = t => { const x = new Date(t); return x.getHours() === 0 && x.getMinutes() === 0; };
+  const agAusInteiro = a => agMeiaNoite(a.inicio) && agMeiaNoite(a.fim);
+  // O texto curto de uma ausência, igual ao de ag_ausencia: «férias de 03/12 a 05/12», «formação em 03/12, 14:00 a 17:00».
+  function agAusTxt(a) {
+    const nome = {ferias:'férias', falta:'falta', formacao:'formação'}[a.tipo] || 'ausência', di = agDiaDe(a.inicio);
+    if (!agAusInteiro(a)) return `${nome} em ${ddmm(di)}, ${agHora(a.inicio)} a ${agHora(a.fim)}`;
+    const df = agDiaDe(new Date(new Date(a.fim).getTime() - 1000));
+    return df === di ? `${nome} em ${ddmm(di)}` : `${nome} de ${ddmm(di)} a ${ddmm(df)}`;
+  }
+  // As ausências de um técnico que apanham um dia (as de parte do dia também).
+  function agAusDoDia(dia, tec) {
+    const [y, m, d] = dia.split('-').map(Number), a0 = new Date(y, m - 1, d), a1 = new Date(y, m - 1, d + 1);
+    return agAus.filter(a => (!tec || a.tecnico === tec) && new Date(a.inicio) < a1 && new Date(a.fim) > a0).sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
+  }
   const agSeg = s => { const [y,m,d] = s.split('-').map(Number); return addDays(s, -((new Date(y, m - 1, d).getDay() + 6) % 7)); };
   const agDiaDe = t => iso(new Date(t));
   const agHora = t => hhmm(new Date(t));
@@ -9592,6 +9643,7 @@ if (!Element.prototype.replaceChildren) {
         sb.from('v_agenda').select('*').gte('fim', desde).lt('inicio', ate).order('inicio'),
         sb.from('v_agenda_conflitos').select('*'),
         sb.from('v_por_marcar').select('*'),
+        sb.from('ausencias').select('id,tecnico,tipo,inicio,fim,nota,criado_por').gte('fim', desde).lt('inicio', ate).order('inicio'),
       ]);
       if (!res || !sessao) return;
       if (res[0].error) {
@@ -9600,9 +9652,15 @@ if (!Element.prototype.replaceChildren) {
       }
       agTabela = true;
       agTec = res[0].data || []; agMarc = res[1].data || [];
-      agConf = {}; (res[2].data || []).forEach(c => { (agConf[c.marcacao_id] = agConf[c.marcacao_id] || []).push(c.texto); });
+      agConf = {}; (res[2].data || []).forEach(c => { const l = (agConf[c.marcacao_id] = agConf[c.marcacao_id] || []); if (l.indexOf(c.texto) < 0) l.push(c.texto); });
       const P = {P1:0, P2:1, P3:2};
       agPor = (res[3].data || []).slice().sort((a, b) => (P[a.prioridade] - P[b.prioridade]) || (b.dias_espera - a.dias_espera));
+      // As ausências são a quinta leitura: sem agenda.sql novo (tabela em falta) ou numa cópia de antes dela (só quatro
+      // leituras) a agenda abre na mesma, sem a secção das ausências.
+      const rA = res[4];
+      if (rA && !rA.error) { agAusTabela = true; agAus = rA.data || []; }
+      else if (!rA || /relation|does not exist|schema cache|Could not find/i.test((rA.error && rA.error.message) || '')) { agAusTabela = false; agAus = []; }
+      else if (agAusTabela === null) agAusTabela = false;
       // As ligações para o cliente escolher o dia já ficam prontas: «Enviar» abre o WhatsApp no mesmo toque (iOS).
       const ids = rows.filter(r => (r.estado === 'novo' || r.estado === 'visita_por_marcar') && !r.porConfirmar).map(r => r.id);
       // Também ficam neste aparelho (valem uma semana): sem rede, o primeiro contacto preparado continua a levar a ligação.
@@ -9631,7 +9689,7 @@ if (!Element.prototype.replaceChildren) {
   const AG_SEM_REDE = 'Sem rede: a agenda só se muda com rede. Uma data combinada com o cliente fica já na próxima ação do pedido («Mudar ação»), guardada no aparelho.';
   function agErro(e) {
     const t = String((e && e.message) || '');
-    toast(/permiss/.test(t) ? 'A tua conta não tem autorização para isto.' : eRede(e) ? AG_SEM_REDE
+    toast(/permiss|row-level security/.test(t) || (e && e.code === '42501') ? 'A tua conta não tem autorização para isto.' : eRede(e) ? AG_SEM_REDE
       : /não encontrad|inválido/.test(t) ? t.replace(/^.*?:\s*/, '') : 'Não foi possível gravar. Recarrega e repete.');
   }
   function agRedesenha() { renderAgenda(); if (currentId && !F('sheetWrap').hidden && !modo && !trans) renderSheet(); }
@@ -9655,12 +9713,22 @@ if (!Element.prototype.replaceChildren) {
     agRedesenha();
   }
 
-  async function agMarcar(pedido, tipo, tecs, inicio, fim, notas, id) {
+  async function agMarcar(pedido, tipo, tecs, inicio, fim, notas, id, confirmar) {
     if (!sb || agBusy) return false;
     if (!navigator.onLine) { toast(AG_SEM_REDE); return false; }
     agBusy = true;
     try {
-      const {data, error} = await sb.rpc('agenda_marcar', {p_pedido: pedido, p_tipo: tipo, p_tecnicos: tecs, p_inicio: new Date(inicio).toISOString(), p_fim: new Date(fim).toISOString(), p_notas: notas || null, p_id: id || null});
+      // A primeira chamada nunca leva p_confirmar (assim a página também serve a função antiga durante a mudança de versão).
+      const args = {p_pedido: pedido, p_tipo: tipo, p_tecnicos: tecs, p_inicio: new Date(inicio).toISOString(), p_fim: new Date(fim).toISOString(), p_notas: notas || null, p_id: id || null};
+      if (confirmar) args.p_confirmar = true;
+      const {data, error} = await sb.rpc('agenda_marcar', args);
+      if (error && !confirmar && /^confirmar:/.test(String(error.message || ''))) {
+        // Técnico ausente ou feriado: a base de dados não gravou nada; o escritório decide. Cancelar deixa o formulário como está.
+        agBusy = false;
+        const aviso = String(error.message).replace(/^confirmar:\s*/, '').split('. ').join('\n');
+        if (window.confirm(aviso + '\n\nMarcar mesmo assim?')) return agMarcar(pedido, tipo, tecs, inicio, fim, notas, id, true);
+        return false;
+      }
       if (error) throw error;
       agAcao = null;
       const nomes = tecs.map(t => (agTecDe(t) || {}).nome).filter(Boolean).join(' e ');
@@ -9751,7 +9819,7 @@ if (!Element.prototype.replaceChildren) {
     const els = h('div',{class:'fields'},
       campo('ag-f-tec', 'Técnico', sel('ag-f-tec', opts, v.tec != null ? v.tec : (m && m.tecnicos && m.tecnicos[0]) || '')),
       campo('ag-f-aj', 'Ajudante', sel('ag-f-aj', [['', 'Sem ajudante']].concat(ativos.map(t => [t.id, t.nome])), v.aj != null ? v.aj : (m && m.tecnicos && m.tecnicos[1]) || '')),
-      campo('ag-f-dia', inst ? 'Primeiro dia' : 'Dia', inp('ag-f-dia', v.dia || (m ? agDiaDe(m.inicio) : addUteis(today(), 1)), {type:'date'})),
+      campo('ag-f-dia', inst ? 'Primeiro dia' : 'Dia', inp('ag-f-dia', v.dia || (m ? agDiaDe(m.inicio) : agMaisUm(today())), {type:'date'})),
       inst ? campo('ag-f-dias', 'Dias de obra', sel('ag-f-dias', [['1','1 dia'], ['2','2 dias'], ['3','3 dias'], ['4','4 dias']], v.dias || (m ? String(Math.max(1, Math.round((new Date(m.fim) - new Date(m.inicio)) / 86400000 + 0.4))) : '1')))
         : campo('ag-f-hora', 'Hora', inp('ag-f-hora', v.hora || (m ? agHora(m.inicio) : '09:00'), {type:'time', step:'1800'})),
       inst ? null : campo('ag-f-dur', 'Duração (minutos)', inp('ag-f-dur', v.dur || String(dur), {type:'number', min:'15', step:'15', inputmode:'numeric'})),
@@ -9770,7 +9838,7 @@ if (!Element.prototype.replaceChildren) {
       if (inst) {
         const t = agTecDe(tec) || {}, hor = t.horario || {};
         const [hi, mi] = String(hor.inicio || '08:00').split(':').map(Number), [hf, mf] = String(hor.fim || '17:00').split(':').map(Number);
-        let ult = dia; for (let i = 1; i < Number(val('ag-f-dias') || 1); i++) ult = addUteis(ult, 1);
+        let ult = dia; for (let i = 1; i < Number(val('ag-f-dias') || 1); i++) ult = agMaisUm(ult, false);
         const [y2, mo2, d2] = ult.split('-').map(Number);
         ini = new Date(y, mo - 1, dd, hi, mi); fim = new Date(y2, mo2 - 1, d2, hf, mf);
       } else {
@@ -9792,10 +9860,126 @@ if (!Element.prototype.replaceChildren) {
     const t = agTecDe((m.tecnicos || [])[0]);
     return h('button',{class:'ag-c' + (agSel === m.id ? ' on' : '') + (conf ? ' conf' : '') + (m.estado === 'feita' ? ' feita' : ''), type:'button',
         style:`--tom:var(--${AG_TOM[m.tipo] || 'muted'});--tec:${(t && t.cor) || 'var(--line)'}`, title: conf ? conf.join('\n') : null,
-        onclick:() => { agSel = agSel === m.id ? null : m.id; agAcao = null; renderAgenda(); }},
+        onclick:() => { agSel = agSel === m.id ? null : m.id; agAusSel = null; agAcao = null; renderAgenda(); }},
       h('span',{class:'ag-ch'}, m.tipo === 'instalacao' ? 'Obra' : agHora(m.inicio), m.prioridade === 'P1' ? h('i',{class:'ag-p1'}, 'P1') : null, conf ? h('i',{class:'ag-w', 'aria-label':'Conflito'}, '!') : null),
       h('span',{class:'ag-cn'}, m.cliente || m.pedido_id),
       h('span',{class:'ag-cz'}, [AG_TIPO[m.tipo], m.zona].filter(Boolean).join(' · ')));
+  }
+
+  // Uma ausência na grelha: discreta, sem cor de estado. O escritório toca para a abrir (e apagar); o técnico só a vê.
+  function agAusCartao(a) {
+    const parte = agAusInteiro(a) ? null : `${agHora(a.inicio)} a ${agHora(a.fim)}`;
+    const attrs = {class:'ag-c ag-aus' + (agAusSel === a.id ? ' on' : ''), title: agAusTxt(a) + (a.nota ? ' (' + a.nota + ')' : ''), 'data-aus': a.id};
+    const corpo = [h('span',{class:'ag-cn'}, AG_AUS[a.tipo] || 'Ausente'), parte ? h('span',{class:'ag-cz'}, parte) : null, a.nota ? h('span',{class:'ag-cz'}, a.nota) : null];
+    if (!(canWrite && !souTecnico())) return h('div', attrs, corpo);
+    return h('button', Object.assign({type:'button', onclick:() => { agAusSel = agAusSel === a.id ? null : a.id; agSel = null; agAcao = null; renderAgenda(); }}, attrs), corpo);
+  }
+  function agAusDetalhe(a) {
+    const t = agTecDe(a.tecnico) || {};
+    return h('div',{class:'ag-det', style:'--tom:var(--muted)'},
+      h('div',{class:'sg-h'}, h('b',{class:'ag-dn'}, t.nome || 'Técnico'), h('span',{class:'pill', style:'--tone:var(--muted)'}, AG_AUS[a.tipo] || 'Ausente')),
+      h('div',{class:'sg-meta'}, [agAusTxt(a), a.nota].filter(Boolean).join(' · ')),
+      h('div',{class:'sg-b'},
+        h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agAusApagar(a)}, 'Apagar'),
+        h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { agAusSel = null; renderAgenda(); }}, 'Fechar')));
+  }
+  async function agAusApagar(a) {
+    if (!sb || agBusy) return;
+    if (!navigator.onLine) { toast(AG_AUS_SEM_REDE); return; }
+    agBusy = true;
+    try {
+      // .select() devolve as linhas apagadas: a RLS não dá erro a quem não pode, só não apaga nada.
+      const {data, error} = await sb.from('ausencias').delete().eq('id', a.id).select('id');
+      if (error) throw error;
+      if (!data || !data.length) { toast('A tua conta não tem autorização para isto.'); return; }
+      agAusSel = null;
+      const copia = {tecnico: a.tecnico, tipo: a.tipo, inicio: a.inicio, fim: a.fim, nota: a.nota || null};
+      toast('Ausência apagada', {label:'Desfazer', fn: async () => {
+        if (!navigator.onLine) { toast(AG_AUS_SEM_REDE); return; }
+        const r = await sb.from('ausencias').insert(copia);
+        if (r.error) agErro(r.error); else { toast('Ausência reposta'); await carregar(); }
+      }});
+      agBusy = false;
+      await carregar();
+    } catch (e) { agErro(e); } finally { agBusy = false; }
+  }
+  async function agAusSalvar() {
+    const err = F('ag-a-err'), e = m => { err.textContent = m; err.hidden = false; };
+    const tec = val('ag-a-tec'), de = val('ag-a-de'), ate = val('ag-a-ate') || de, nota = F('ag-a-nota').value.trim(), tipo = agAusForm && agAusForm.tipo;
+    if (!tec) return e('Escolhe o técnico.');
+    if (!tipo) return e('Escolhe o tipo.');
+    if (!de) return e('Escolhe o primeiro dia.');
+    if (ate < de) return e('O último dia não pode ser antes do primeiro.');
+    if (/[\u2014\u2013]/.test(nota)) return e('Sem travessões: usa vírgulas ou parênteses.');
+    const [y, m, d] = de.split('-').map(Number), [y2, m2, d2] = ate.split('-').map(Number);
+    let ini, fim;
+    if (de === ate && F('ag-a-parte').checked) {
+      const h1 = val('ag-a-h1'), h2 = val('ag-a-h2');
+      if (!/^\d{1,2}:\d{2}$/.test(h1) || !/^\d{1,2}:\d{2}$/.test(h2)) return e('Indica as horas.');
+      if (h2 <= h1) return e('A hora de fim tem de ser depois da de início.');
+      ini = new Date(y, m - 1, d, ...h1.split(':').map(Number)); fim = new Date(y, m - 1, d, ...h2.split(':').map(Number));
+    } else { ini = new Date(y, m - 1, d); fim = new Date(y2, m2 - 1, d2 + 1); }
+    err.hidden = true;
+    if (!navigator.onLine) return e(AG_AUS_SEM_REDE);
+    if (!sb || agBusy) return;
+    agBusy = true;
+    try {
+      const {error} = await sb.from('ausencias').insert({tecnico: tec, tipo, inicio: ini.toISOString(), fim: fim.toISOString(), nota: nota || null});
+      if (error) throw error;
+      const nome = (agTecDe(tec) || {}).nome || 'o técnico';
+      const n = agMarc.filter(x => (x.tecnicos || []).indexOf(tec) >= 0 && x.estado !== 'feita' && new Date(x.inicio) < fim && new Date(x.fim) > ini).length;
+      agAusForm = null;
+      toast(n ? `Há ${n} ${n === 1 ? 'marcação' : 'marcações'} de ${nome} nesses dias: muda-${n === 1 ? 'a' : 'as'} na agenda.` : 'Ausência junta');
+      agBusy = false;
+      await carregar();
+      renderAgAus();
+    } catch (x) { agErro(x); } finally { agBusy = false; }
+  }
+  function agAusFormEl() {
+    const f = agAusForm, tecs = agTec.filter(t => t.ativo), d0 = agMaisUm(today());
+    const parteL = h('div',{class:'f full'}, h('label',{class:'check'}, h('input',{type:'checkbox', id:'ag-a-parte'}), 'Só parte do dia'));
+    const horas = h('div',{class:'fields', hidden:true},
+      campo('ag-a-h1', 'Das', inp('ag-a-h1', '09:00', {type:'time', step:'900'})), campo('ag-a-h2', 'Até', inp('ag-a-h2', '13:00', {type:'time', step:'900'})));
+    const sync = () => { const um = !!val('ag-a-de') && val('ag-a-de') === (val('ag-a-ate') || val('ag-a-de')); parteL.hidden = !um; horas.hidden = !(um && F('ag-a-parte').checked); };
+    const chips = h('div',{class:'chips', role:'group', 'aria-label':'Tipo'}, AG_AUS_FORM.map(([k, l]) =>
+      h('button',{class:'chip', type:'button', 'data-tipo': k, 'aria-pressed': String(f.tipo === k), onclick:() => { f.tipo = k; chips.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute('data-tipo') === k))); }}, l)));
+    const de = inp('ag-a-de', d0, {type:'date'}), ate = inp('ag-a-ate', d0, {type:'date'});
+    de.addEventListener('change', () => { if (!F('ag-a-ate').value || F('ag-a-ate').value < de.value) F('ag-a-ate').value = de.value; sync(); });
+    ate.addEventListener('change', sync);
+    parteL.querySelector('input').addEventListener('change', sync);
+    const el = h('div',{class:'ag-aus-f'},
+      h('div',{class:'fields'},
+        campo('ag-a-tec', 'Técnico', sel('ag-a-tec', tecs.map(t => [t.id, t.nome]), tecs.length === 1 ? tecs[0].id : '', tecs.length === 1 ? null : 'Escolher')),
+        h('div',{class:'f'}, h('span',{class:'lbl'}, 'Tipo'), chips),
+        campo('ag-a-de', 'De', de), campo('ag-a-ate', 'Até', ate), parteL, horas,
+        campo('ag-a-nota', 'Nota (opcional)', inp('ag-a-nota', '', {maxlength:'80'}), 'Sem motivos de saúde.', true)),
+      h('p',{class:'hint alert', id:'ag-a-err', hidden:true}),
+      h('div',{class:'sg-b'},
+        h('button',{class:'btn btn-sm', type:'button', id:'ag-a-ok', onclick: agAusSalvar}, 'Guardar'),
+        h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { agAusForm = null; renderAgAus(); }}, 'Fechar')));
+    return el;
+  }
+  function agAusLinha(a) {
+    const t = agTecDe(a.tecnico) || {};
+    return h('div',{class:'sg', style:'--stripe:var(--muted)', 'data-aus': a.id},
+      h('div',{class:'sg-h'}, h('b',{class:'sg-cli', style:'cursor:default'}, t.nome || 'Técnico'), h('span',{class:'pill', style:'--tone:var(--muted)'}, AG_AUS[a.tipo] || 'Ausente'),
+        h('span',{class:'sg-due', style:'--tone:var(--ink-2)'}, agAusTxt(a))),
+      a.nota ? h('div',{class:'sg-meta'}, a.nota) : null,
+      h('div',{class:'sg-b'}, menu([['Apagar', () => agAusApagar(a), 'x', true]])));
+  }
+  // A secção «Ausências» (só chefe e escritório): as que vêm aí, e «Nova ausência».
+  function renderAgAus() {
+    const sec = F('agAusSec'); if (!sec) return;
+    const ver = agLigado() && agAusTabela === true && canWrite && !souTecnico();
+    sec.hidden = !ver;
+    if (!ver) return;
+    if (agAusForm && F('ag-a-tec')) return; // a meio de escrever: não se redesenha por cima
+    const agora = new Date();
+    const lista = agAus.filter(a => new Date(a.fim) > agora).sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
+    F('agAusCount').textContent = lista.length ? String(lista.length) : '';
+    fill(F('agAus'),
+      agAusForm ? agAusFormEl() : h('div',{class:'sg'}, h('div',{class:'sg-b'}, h('button',{class:'btn btn-sm', type:'button', id:'ag-a-nova', onclick:() => { agAusForm = {tipo: 'ferias'}; renderAgAus(); const t = F('ag-a-tec'); if (t) t.focus(); }}, 'Nova ausência'))),
+      lista.length ? lista.map(agAusLinha) : (agAusForm ? null : h('p',{class:'empty'}, 'Sem ausências marcadas.')));
   }
 
   // O detalhe da marcação escolhida, com as ações.
@@ -9862,7 +10046,7 @@ if (!Element.prototype.replaceChildren) {
     const av = F('agAviso');
     if (agTabela === false) {
       av.hidden = false; av.textContent = 'A agenda ainda não está instalada (supabase/agenda.sql). Até lá, a data da visita escreve-se no pedido.';
-      ['agSemana','agDia','agPor','agDet'].forEach(k => fill(F(k))); F('agBadge').textContent = ''; F('agPorCount').textContent = ''; F('agSemTxt').textContent = ''; return;
+      ['agSemana','agDia','agPor','agDet'].forEach(k => fill(F(k))); F('agBadge').textContent = ''; F('agPorCount').textContent = ''; F('agSemTxt').textContent = ''; F('agAusSec').hidden = true; return;
     }
     if (agTabela === null) { av.hidden = true; fill(box, h('p',{class:'empty'}, 'A carregar a agenda…')); return; }
     av.hidden = agTec.some(t => t.ativo);
@@ -9874,16 +10058,21 @@ if (!Element.prototype.replaceChildren) {
     const linhas = tecs.map(t => ({id: t.id, nome: t.nome, cor: t.cor}));
     if (dias.some(d => agDoDia(d, null).length)) linhas.push({id: null, nome: 'Por atribuir', cor: 'var(--line)'});
     const celulas = [h('div',{class:'ag-th ag-canto'})];
-    dias.forEach(d => celulas.push(h('div',{class:'ag-th' + (d === hoje ? ' hoje' : '') + (!isUtil(d) ? ' fer' : '')}, h('b',null, agDiaSem(d)), ' ', ddmm(d))));
+    dias.forEach(d => celulas.push(h('div',{class:'ag-th' + (d === hoje ? ' hoje' : '') + (!agUtil(d) ? ' fer' : '')}, h('b',null, agDiaSem(d)), ' ', ddmm(d),
+      agFeriado(d) ? h('small',null, 'Feriado · ' + agFeriado(d)) : null)));
     linhas.forEach(l => {
       celulas.push(h('div',{class:'ag-tn', style:`--tec:${l.cor}`}, l.nome));
-      dias.forEach(d => celulas.push(h('div',{class:'ag-td' + (d === hoje ? ' hoje' : '') + (!isUtil(d) ? ' fer' : '')}, agDoDia(d, l.id).map(agCartao))));
+      dias.forEach(d => celulas.push(h('div',{class:'ag-td' + (d === hoje ? ' hoje' : '') + (!agUtil(d) ? ' fer' : '')},
+        (l.id ? agAusDoDia(d, l.id).map(agAusCartao) : []), agDoDia(d, l.id).map(agCartao))));
     });
     const grelha = h('div',{class:'ag-grid', style:`--n:${dias.length}`}, celulas);
     fill(box, linhas.length ? grelha : h('p',{class:'empty'}, 'Sem técnicos nem marcações nesta semana.'));
     const m = agSel ? agMarc.find(x => x.id === agSel) : null;
     if (agSel && !m) agSel = null;
-    fill(F('agDet'), m ? agDetalhe(m) : null);
+    const au = !m && agAusSel ? agAus.find(x => x.id === agAusSel) : null;
+    if (agAusSel && !au) agAusSel = null;
+    fill(F('agDet'), m ? agDetalhe(m) : au ? agAusDetalhe(au) : null);
+    renderAgAus();
     F('agBadge').textContent = agPor.length ? String(agPor.length) : '';
     F('agPorCount').textContent = agPor.length ? String(agPor.length) : '';
     fill(F('agPor'), agPor.length ? agPor.map(agPorMarcar) : h('p',{class:'empty'}, 'Nada por marcar.'));
@@ -9893,13 +10082,14 @@ if (!Element.prototype.replaceChildren) {
   // Telemóvel: o dia de um técnico, por ordem, com mapa, telefone e folha de obra.
   function renderAgDia() {
     const box = F('agDia'); if (!box) return;
-    if (!agDiaVer) agDiaVer = isUtil(today()) ? today() : addUteis(today(), 1);
+    if (!agDiaVer) agDiaVer = agUtil(today()) ? today() : agMaisUm(today());
     if (agTecVer && !agTecDe(agTecVer)) agTecVer = '';
     const meu = agTec.find(t => eu && t.email && t.email.toLowerCase() === String(eu.email || '').toLowerCase());
     if (agTecVer === '' && meu && !box.dataset.escolhido) agTecVer = meu.id;
     const lista = agMarc.filter(m => agDiaDe(m.inicio) <= agDiaVer && agDiaDe(m.fim) >= agDiaVer && (!agTecVer || (m.tecnicos || []).indexOf(agTecVer) >= 0))
       .sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
-    const mudaDia = n => { let d = agDiaVer; do { d = addDays(d, n); } while (!agCfg().sabado && !isUtil(d)); agDiaVer = d; renderAgDia(); };
+    const mudaDia = n => { let d = agDiaVer; for (let i = 0; i < 15; i++) { d = addDays(d, n); if (agUtil(d)) break; } agDiaVer = d; renderAgDia(); };
+    const fer = agFeriado(agDiaVer), auss = agAusDoDia(agDiaVer, agTecVer || null);
     fill(box,
       h('div',{class:'ag-dnav'},
         h('button',{class:'btn btn-ghost btn-sm', type:'button', 'aria-label':'Dia anterior', onclick:() => mudaDia(-1)}, '‹'),
@@ -9908,6 +10098,8 @@ if (!Element.prototype.replaceChildren) {
       h('div',{class:'chips', role:'group', 'aria-label':'Técnico'},
         [h('button',{class:'chip', type:'button', 'aria-pressed': String(!agTecVer), onclick:() => { agTecVer = ''; box.dataset.escolhido = '1'; renderAgDia(); }}, 'Todos')]
           .concat(agTec.filter(t => t.ativo).map(t => h('button',{class:'chip', type:'button', 'aria-pressed': String(agTecVer === t.id), onclick:() => { agTecVer = t.id; box.dataset.escolhido = '1'; renderAgDia(); }}, t.nome)))),
+      fer ? h('p',{class:'hint'}, 'Feriado: ' + fer) : null,
+      auss.map(a => h('p',{class:'hint'}, `${(agTecDe(a.tecnico) || {}).nome || 'Técnico'}: ${agAusTxt(a)}${a.nota ? ' (' + a.nota + ')' : ''}`)),
       h('div',{class:'panel'}, lista.length ? lista.map(m => {
         const r = rows.find(x => x.id === m.pedido_id) || {}, c = contactosDe(r), conf = agConf[m.id];
         return h('div',{class:'ag-l', style:`--tom:var(--${AG_TOM[m.tipo] || 'muted'})`},
@@ -9968,6 +10160,7 @@ if (!Element.prototype.replaceChildren) {
     const linha = t => {
       const p = 'agt-' + (t.id || 'novo');
       const comp = t.competencias || AG_COMP.map(c => c[0]), zonas = t.zonas || [], hor = t.horario || {};
+      const dias = Array.isArray(hor.dias) && hor.dias.length ? hor.dias.map(Number) : [1, 2, 3, 4, 5];
       const ics = t.ical_token ? `${base}/api/agenda/${t.ical_token}.ics` : '';
       return h('div',{class:'agt', 'data-id': t.id || ''},
         h('div',{class:'fields'},
@@ -9976,7 +10169,10 @@ if (!Element.prototype.replaceChildren) {
           campo(p + '-tel', 'Telemóvel', inp(p + '-tel', t.telefone || '', {inputmode:'tel'})),
           campo(p + '-email', 'Email (para «O meu dia»)', inp(p + '-email', t.email || '', {type:'email'})),
           campo(p + '-ini', 'Entra', inp(p + '-ini', hor.inicio || '08:00', {type:'time'})),
-          campo(p + '-fim', 'Sai', inp(p + '-fim', hor.fim || '17:00', {type:'time'}))),
+          campo(p + '-fim', 'Sai', inp(p + '-fim', hor.fim || '17:00', {type:'time'})),
+          campo(p + '-alm1', 'Almoço das', inp(p + '-alm1', (hor.almoco || [])[0] || '12:00', {type:'time'})),
+          campo(p + '-alm2', 'Almoço até', inp(p + '-alm2', (hor.almoco || [])[1] || '13:00', {type:'time'}))),
+        h('div',{class:'agt-g'}, h('span',{class:'sub'}, 'Dias (os que trabalha)'), AG_DIAS_SEM.map(([n, l]) => h('label',{class:'check'}, h('input',{type:'checkbox', id:`${p}-d-${n}`, checked: dias.indexOf(n) >= 0 ? true : null}), l))),
         h('div',{class:'agt-g'}, h('span',{class:'sub'}, 'Faz'), AG_COMP.map(([k, l]) => h('label',{class:'check'}, h('input',{type:'checkbox', id:`${p}-c-${k}`, checked: comp.indexOf(k) >= 0 ? true : null}), l))),
         h('div',{class:'agt-g'}, h('span',{class:'sub'}, 'Zonas (nenhuma: todas)'), AG_ZONAS.map(z => h('label',{class:'check'}, h('input',{type:'checkbox', id:`${p}-z-${z}`, checked: zonas.indexOf(z) >= 0 ? true : null}), z)),
           h('label',{class:'check'}, h('input',{type:'checkbox', id:`${p}-ativo`, checked: t.ativo === false ? null : true}), 'Ativo')),
@@ -9999,6 +10195,11 @@ if (!Element.prototype.replaceChildren) {
           campo('agc-manut', 'Manutenção por máquina (min)', inp('agc-manut', d.manutencaoUnidade, {type:'number', min:'15', step:'15'})),
           campo('agc-inst', 'Instalação: dias por máquina', inp('agc-inst', d.instalacaoDiasPorUnidade, {type:'number', min:'1', step:'1'})),
           campo('agc-sab', 'Sábado', sel('agc-sab', [['nao','Não se marca'], ['sim','Também se marca']], agCfg().sabado ? 'sim' : 'nao')))),
+      h('details',null, h('summary',null,'Feriados'),
+        h('div',{class:'agt-g', style:'margin-top:8px'},
+          h('label',{class:'check'}, h('input',{type:'checkbox', id:'agc-fer-sa', checked: agCfg().feriados.santoAntonio !== false ? true : null}), '13 de junho (Santo António, Lisboa)'),
+          h('label',{class:'check'}, h('input',{type:'checkbox', id:'agc-fer-car', checked: agCfg().feriados.carnaval === true ? true : null}), 'Carnaval (terça-feira)')),
+        h('p',{class:'hint'}, 'Os feriados nacionais contam sempre. Só mudam a agenda; os prazos não mudam.')),
       h('p',{class:'hint alert', id:'agc-err', hidden:true}),
       canWrite ? h('div',{class:'row-end'}, h('button',{class:'btn', type:'button', onclick: guardarAgCfg}, 'Guardar agenda')) : null);
   }
@@ -10011,18 +10212,24 @@ if (!Element.prototype.replaceChildren) {
       if (!nome) return null;
       return {nome, cor: val(p + '-cor') || '#0D6788', telefone: val(p + '-tel') || null, email: val(p + '-email') || null,
         competencias: AG_COMP.map(c => c[0]).filter(k => F(`${p}-c-${k}`).checked), zonas: AG_ZONAS.filter(z => F(`${p}-z-${z}`).checked),
-        horario: Object.assign({}, (t && t.horario) || {cliente:'09:00', almoco:['12:00','13:00'], dias:[1,2,3,4,5]}, {inicio: val(p + '-ini') || '08:00', fim: val(p + '-fim') || '17:00'}),
+        horario: Object.assign({}, (t && t.horario) || {cliente:'09:00'}, {inicio: val(p + '-ini') || '08:00', fim: val(p + '-fim') || '17:00',
+          almoco: [val(p + '-alm1') || '12:00', val(p + '-alm2') || '13:00'], dias: AG_DIAS_SEM.map(x => x[0]).filter(n => F(`${p}-d-${n}`).checked)}),
         ativo: F(`${p}-ativo`).checked};
     };
     const mudas = [];
-    for (const t of agTec) { const n = lerT(t.id, t); if (!n) return erro(`Falta o nome de um técnico (era ${t.nome}).`); if (!n.competencias.length) return erro(`${n.nome}: escolhe pelo menos um trabalho.`); mudas.push(['u', t.id, n]); }
-    const novo = lerT(null, null); if (novo) { if (!novo.competencias.length) return erro(`${novo.nome}: escolhe pelo menos um trabalho.`); mudas.push(['i', null, novo]); }
+    // O horário tem de fazer sentido: pelo menos um dia, a saída depois da entrada e o almoço dentro do dia.
+    const horarioErro = n => !n.horario.dias.length ? `${n.nome}: escolhe pelo menos um dia de trabalho.`
+      : n.horario.fim <= n.horario.inicio ? `${n.nome}: a hora de saída tem de ser depois da de entrada.`
+      : (n.horario.almoco[0] >= n.horario.almoco[1] || n.horario.almoco[0] < n.horario.inicio || n.horario.almoco[1] > n.horario.fim) ? `${n.nome}: o almoço tem de ficar dentro do horário.` : null;
+    for (const t of agTec) { const n = lerT(t.id, t); if (!n) return erro(`Falta o nome de um técnico (era ${t.nome}).`); if (!n.competencias.length) return erro(`${n.nome}: escolhe pelo menos um trabalho.`); const he = horarioErro(n); if (he) return erro(he); mudas.push(['u', t.id, n]); }
+    const novo = lerT(null, null); if (novo) { if (!novo.competencias.length) return erro(`${novo.nome}: escolhe pelo menos um trabalho.`); const he = horarioErro(novo); if (he) return erro(he); mudas.push(['i', null, novo]); }
     const num = id => Number(val(id));
     const dur = {visita: num('agc-visita'), reparacao: num('agc-reparacao'), manutencaoUnidade: num('agc-manut'), instalacaoDiasPorUnidade: num('agc-inst')};
     if (Object.keys(dur).some(k => !(dur[k] > 0))) return erro('As durações são números maiores do que zero.');
     const c = JSON.parse(JSON.stringify(cfgAgenda || {}));
     c.duracoes = Object.assign({}, AG_PADRAO.duracoes, c.duracoes || {}, dur);
     c.sabado = val('agc-sab') === 'sim';
+    c.feriados = {santoAntonio: F('agc-fer-sa').checked, carnaval: F('agc-fer-car').checked};
     try {
       for (const [op, id, dados] of mudas) {
         const {error} = op === 'i' ? await sb.from('tecnicos').insert(dados) : await sb.from('tecnicos').update(dados).eq('id', id);
@@ -11236,6 +11443,7 @@ if (!Element.prototype.replaceChildren) {
       .on('postgres_changes', {event:'*', schema:'public', table:'seguimentos'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .on('postgres_changes', {event:'*', schema:'public', table:'marcacoes'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .on('postgres_changes', {event:'*', schema:'public', table:'tecnicos'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
+      .on('postgres_changes', {event:'*', schema:'public', table:'ausencias'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .subscribe(st => { ligado = st === 'SUBSCRIBED'; const d = F('liveDot'); d.className = 'live ' + (ligado ? 'ok' : st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' ? 'err' : ''); d.title = ligado ? 'Atualizações em tempo real ligadas' : 'Sem tempo real; a página recarrega de minuto a minuto'; });
   }
   async function entrar(session) {
@@ -11292,7 +11500,7 @@ if (!Element.prototype.replaceChildren) {
     if (!F('folhaWrap').hidden) fecharFolha(true);
     if (!F('riWrap').hidden) fecharRI(true);
     document.documentElement.classList.remove('tecnico');
-    sessao = null; eu = null; rows = []; faturacao = {}; cfgClientes = {}; fichas = {}; pn = null; sg = null; segTabela = null; cfgSeg = null; segMotor = null; sgCorreu = false; sgEdit = null; agTabela = null; cfgAgenda = null; agTec = []; agMarc = []; agConf = {}; agPor = []; agLinks = {}; agSel = null; agAcao = null; agCfgSujo = false; cfgControlo = null; cfgControloV = 0; imp.por = {}; imp.desm = new Set(); ctl.semana = null; ctl.msg = ''; cfgOrc = null; cfgOrcVersao = 0; cfgOrcNum = null; cfgOrcNumV = 0; ocEd = null; ocSujo = false; canWrite = false; status = 'loading'; ligado = false;
+    sessao = null; eu = null; rows = []; faturacao = {}; cfgClientes = {}; fichas = {}; pn = null; sg = null; segTabela = null; cfgSeg = null; segMotor = null; sgCorreu = false; sgEdit = null; agTabela = null; cfgAgenda = null; agTec = []; agMarc = []; agAus = []; agAusTabela = null; agAusForm = null; agAusSel = null; agConf = {}; agPor = []; agLinks = {}; agSel = null; agAcao = null; agCfgSujo = false; cfgControlo = null; cfgControloV = 0; imp.por = {}; imp.desm = new Set(); ctl.semana = null; ctl.msg = ''; cfgOrc = null; cfgOrcVersao = 0; cfgOrcNum = null; cfgOrcNumV = 0; ocEd = null; ocSujo = false; canWrite = false; status = 'loading'; ligado = false;
     semRedeDe = null; copiaParcial = null; copiaLenta = false; sessaoN++;
     emailPronto = null; F('toast').hidden = true; // o email preparado não passa para a conta seguinte
     Object.keys(frescas).forEach(k => { frescas[k] = null; }); Object.keys(aLer).forEach(k => { aLer[k] = 0; });
