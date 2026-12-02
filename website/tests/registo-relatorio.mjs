@@ -51,7 +51,11 @@ async function entrar(conta) {
 }
 async function abrePedido(page, n) {
   await page.goto(page.url().replace(/#.*$/, '') + '#p/' + PED(n));
-  await page.waitForSelector('#sheetWrap .acao');
+  // Com a máquina carregada, a página ainda pode pôr o endereço em «#hoje» depois do goto: se o pedido não abrir, repete-se o endereço.
+  await page.waitForSelector('#sheetWrap .acao', { timeout: 6000 }).catch(async () => {
+    await page.evaluate((h) => { location.hash = h; }, '#p/' + PED(n));
+    await page.waitForSelector('#sheetWrap .acao');
+  });
   await page.waitForLoadState('networkidle');
 }
 const cartaoRI = (page) => page.locator('#sheetWrap .acao', { hasText: 'Relatório de intervenção' });
