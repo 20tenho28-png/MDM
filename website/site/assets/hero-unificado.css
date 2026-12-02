@@ -81,7 +81,7 @@
 :root .hero-immersive.hero-unificado .quick-call label,:root .hero-immersive.hero-unificado .quick-call .quick-status{color:#fff}
 :root .hero-immersive.hero-unificado .quick-call label{text-shadow:0 1px 10px rgba(3,8,18,.45)}
 /* confirmação do pedido rápido: caixa verde-escura com texto branco nos dois temas (a caixa verde-clara de hero.css ficava com texto branco ilegível) */
-:root .hero-immersive.hero-unificado .quick-call.is-sent .quick-status{background:#163a2a;color:#fff;text-shadow:none}
+:root .hero-immersive.hero-unificado .quick-call.is-sent .quick-status{background:#112340;color:#fff;text-shadow:none}
 :root .hero-immersive.hero-unificado .quick-row{background:#fff;border:0;box-shadow:0 10px 30px rgba(3,8,18,.32)}
 :root .hero-immersive.hero-unificado .quick-row input{color:#19232c}
 :root .hero-immersive.hero-unificado .quick-trust{color:#d6dfe6}
@@ -131,3 +131,12 @@
  .hero-immersive.hero-unificado .hero-copy>h1.hero-line{font-size:clamp(1rem,4.4vw,1.2rem);letter-spacing:.06em;margin:0}
 }
 :root .hero-immersive.hero-unificado .hero-copy>h1.hero-line{color:#fff}
+
+/* ---------- Limpeza do topo (02/12/2026): uma linha de provas, sem caixas, sem verde ---------- */
+:root .hero-immersive.hero-unificado .hero-copy>.hero-proof{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:4px 24px}
+:root .hero-immersive.hero-unificado .hero-copy>.hero-proof>a.hero-reviews{background:none!important;border:0!important;padding:0;margin:0;width:auto;min-height:44px}
+:root .hero-immersive.hero-unificado .hero-copy>.hero-proof>a.hero-reviews:is(:hover,:focus-visible){background:none!important;text-decoration:underline}
+.hero-creds{display:inline-flex;align-items:center;min-height:44px;font-size:.875rem;line-height:1.4;color:#d6dfe6;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#8494aa}
+.hero-creds:is(:hover,:focus-visible){color:#fff;text-decoration-color:#fff}
+:root .hero-immersive.hero-unificado .quick-row.is-ready{box-shadow:0 0 0 3px #fff,0 10px 30px rgba(3,8,18,.32)!important}
+:root .hero-immersive.hero-unificado .quick-call.is-sent .quick-status::before{background-color:transparent;box-shadow:inset 0 0 0 2px #fff}

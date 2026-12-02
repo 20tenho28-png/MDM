@@ -75,3 +75,22 @@
 [data-theme=dark] .calc-cost{background:#221628;border-color:#5a3340}
 @media print{[data-theme=dark]{--paper:#fff;--ink:#19232c;--white:#fff;--muted:#5b636b;--line:#dce0e2}}
 [data-theme=dark] :is(.short-needs button[aria-pressed=true],.filter.active,.audience button[aria-pressed=true]){background:#fff;color:#0b1a33;border-color:#fff}
+
+/* ---------- Limpeza visual (02/12/2026) ----------
+   Sem caixas dentro de caixas, sem etiquetas por cima das fotografias, sem ícones de enfeite,
+   um só estilo para os títulos de secção. */
+:root .review{padding:0 24px 0 0;border:0;border-radius:0;background:none}
+:root .review+.review{padding-left:24px;border-left:1px solid var(--line)}
+:root .g-badge-lg{padding:0;border:0;border-radius:0}
+:root .cert-item{padding:0;border:0;border-radius:0;background:none}
+.image-label,.service-photo>span{display:none!important}
+.featured-grid .project-info>p{display:none}
+.service-tabs button>span:first-child{display:none}
+:root .team-photo figcaption{position:static;background:none;padding:10px 0 0;font-size:.875rem;letter-spacing:0;text-transform:none;border-radius:0;color:var(--muted)}
+.header .language-switch a::after{display:none}
+.reviews-head h2,.certs h2,.calc-entry h2,.faq-section h2{font-size:clamp(2.1rem,3.6vw,3.4rem);font-weight:500;line-height:1.09}
+.process-grid h3{font-size:1.25rem}
+@media(max-width:760px){.reviews-head h2,.certs h2,.calc-entry h2,.faq-section h2{font-size:2.3rem}
+ :root .review{padding:0 16px 0 0}:root .review+.review{padding-left:16px}}
+:root .team-photo{background:none;overflow:visible;height:auto;aspect-ratio:auto}
+:root[data-theme=dark] :is(.cert-item,.review){background:none!important;border-color:var(--line)}

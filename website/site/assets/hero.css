@@ -69,14 +69,14 @@
 .quick-call label{display:block;font-weight:600;font-size:1rem;margin-bottom:10px;color:#fff}
 .quick-row{display:flex;gap:6px;padding:5px;background:#fff;border-radius:12px}
 .quick-row input{flex:1 1 auto;min-width:0;height:52px;border:0;border-radius:8px;padding:0 12px;font-size:1.125rem;color:var(--ink);background:transparent}
-.quick-row input:focus-visible{outline:2px solid #226f9c;outline-offset:0}
+.quick-row input:focus-visible{outline:2px solid #19232c;outline-offset:0}
 .quick-row button{flex:0 0 auto;min-height:52px;padding:0 20px;border:0;border-radius:8px;background:var(--red);color:#fff;font-weight:700;font-size:1rem}
 .quick-row button:hover{background:var(--red-dark)}
 .quick-row button:disabled{opacity:.7}
 .quick-status{min-height:1.2em;margin-top:8px;font-size:.875rem;color:#fff}
 .quick-status:empty{margin-top:0}
 .quick-call.is-sent .quick-row,.quick-call.is-sent label{display:none}
-.quick-call.is-sent .quick-status{font-size:1rem;font-weight:600;padding:12px 14px;background:#e3efe6;color:var(--ink);border-radius:10px}
+.quick-call.is-sent .quick-status{font-size:1rem;font-weight:600;padding:12px 14px;background:#e9edef;color:var(--ink);border-radius:10px}
 .reviews{padding-block:56px 48px;background:#fff;border-bottom:1px solid var(--line)}
 .reviews-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:16px 32px;margin-bottom:24px}
 .reviews-head h2{font-size:clamp(2rem,3.4vw,3rem)}
@@ -153,11 +153,11 @@
 
 /* ---------- Pedido rápido mais reativo e cartão no computador (02/12/2026) ---------- */
 .quick-row{transition:box-shadow .18s ease}
-.quick-row.is-ready{box-shadow:0 0 0 3px #2e9e5b!important}
+.quick-row.is-ready{box-shadow:0 0 0 3px #19232c!important}
 .quick-bar-title{display:none}
 /* confirmação com um visto que aparece */
 .quick-call.is-sent .quick-status{display:flex;align-items:flex-start;gap:10px}
-.quick-call.is-sent .quick-status::before{content:"";flex:0 0 22px;height:22px;margin-top:1px;border-radius:50%;background:#2e9e5b url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/14px no-repeat}
+.quick-call.is-sent .quick-status::before{content:"";flex:0 0 22px;height:22px;margin-top:1px;border-radius:50%;background:#19232c url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center/14px no-repeat}
 @media (prefers-reduced-motion:no-preference){
  .quick-call.is-sent .quick-status::before{animation:visto .45s cubic-bezier(.3,1.6,.5,1) both}
  @keyframes visto{from{transform:scale(0)}to{transform:scale(1)}}

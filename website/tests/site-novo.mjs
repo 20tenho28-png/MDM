@@ -185,7 +185,7 @@ try {
     return envios.length > antes ? envios.at(-1) : null;
   };
   page = await nova('/index.html', 412);
-  await page.evaluate(() => document.querySelector('.hero-actions [data-quote]').click());
+  await page.evaluate(() => document.querySelector('.header [data-quote]').click());
   await page.waitForSelector('#short-dialog[open]');
   ok(!(await page.locator('#quote-dialog').evaluate((d) => d.open)) && /Ligamos-lhe nós/.test(await page.textContent('#short-title')) && await page.locator('#short-call').isHidden()
     && await page.locator('#short-form input[type=checkbox]').count() === 0, '8: «Pedir orçamento» abre a folha «Ligamos-lhe nós.» (não os 4 passos), sem caixa de autorização');
@@ -233,7 +233,7 @@ try {
   ok(e && e.campos['form-name'] === 'orcamento-comercial' && e.campos.triagem === '[P1 · Bomba de calor]' && e.campos.servico === 'Instalação: Bombas de calor', '8: numa página de serviço o pedido leva o serviço', e && e.campos);
   await page.context().close();
   page = await nova('/en/index.html', 412);
-  await page.evaluate(() => document.querySelector('.hero-actions [data-quote]').click());
+  await page.evaluate(() => document.querySelector('.header [data-quote]').click());
   await page.waitForSelector('#short-dialog[open]');
   await page.click('[data-need="Manutenção"]');
   await page.fill('input[name="short-name"]', 'John Smith');
