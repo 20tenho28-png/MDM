@@ -157,6 +157,15 @@ try {
   const quarta = instF.find((x) => x.dia === '2028-06-14');
   ok(!!quarta && quarta.f.slice(0, 10) === '2028-06-16', '3: uma instalação salta o feriado (Corpo de Deus) sem o contar e acaba na sexta', quarta);
   ok(!instF.some((x) => x.dia === '2028-06-13' || x.dia === '2028-06-15'), '3: nenhuma instalação começa num feriado', dias(instF));
+  // Com o sábado ligado, um técnico que só trabalha aos sábados nunca fecha uma obra (as instalações não contam o sábado):
+  // a sugestão tem de acabar e não propor esse técnico (antes ficava a rodar até o tempo da instrução acabar).
+  await bd.sql(`update public.config set valor = jsonb_set(valor, '{sabado}', 'true') where chave = 'agenda'`);
+  await bd.sql(`insert into public.tecnicos (nome, horario) values ('Só Sábados', '{"inicio":"08:00","fim":"17:00","cliente":"09:00","almoco":["12:00","13:00"],"dias":[6]}')`);
+  const eSab = await falha(equipa('escritorio'), `set local statement_timeout = '15s'; ${AGORA_MAR}; select count(*) from public.agenda_sugerir('${P4}', 10, 'instalacao')`);
+  ok(eSab === null, '3: um técnico só de sábados, com o sábado ligado, não faz a sugestão de instalações rodar sem fim', eSab && eSab.message);
+  const sSab = await sugestoes('escritorio', AGORA_MAR, P4, 'instalacao');
+  ok(sSab.length > 0, '3: e os outros técnicos continuam a ter sugestões de instalação', sSab);
+  await bd.sql(`delete from public.tecnicos where nome = 'Só Sábados'; update public.config set valor = jsonb_set(valor, '{sabado}', 'false') where chave = 'agenda'`);
   await bd.sql(`update public.pedidos set dados = dados || '{"unidades": 1}' where id = '${P4}'`);
 
   // A ligação do cliente: uma opção que cai numa ausência já não se oferece nem se marca.
@@ -211,6 +220,18 @@ try {
   const idM = Number(await um(equipa('escritorio'), `${AGORA_MAR}; select public.agenda_marcar('${P1}', 'visita', array['${TEC}']::uuid[], public.ag_hora('2028-03-21', '10:00'), public.ag_hora('2028-03-21', '11:00'), null, ${idV})`));
   ok(idM === idV, '4: mudar a marcação para um dia livre não pede confirmação', idM);
   ok(await codigo(ANON, `select public.agenda_marcar('${P1}', 'visita', array['${TEC}']::uuid[], now(), now() + interval '1 hour')`) === '42501', '4: anon não corre agenda_marcar (42501)');
+  // Uma instalação de sexta a segunda: uma ausência só num sábado ou domingo não é um choque (a obra salta o fim de semana).
+  await limpaAus();
+  await bd.sql(`delete from public.marcacoes`);
+  await ausencia('formacao', '2028-03-11', '2028-03-12');
+  const inst = (extra = '') => `${AGORA_MAR}; select public.agenda_marcar('${P4}', 'instalacao', array['${TEC}']::uuid[], public.ag_hora('2028-03-10', '08:00'), public.ag_hora('2028-03-13', '17:00')${extra})`;
+  const idI = Number(await um(equipa('escritorio'), inst()));
+  ok(idI > 0, '4: uma ausência só no fim de semana do meio de uma instalação não pede confirmação', idI);
+  ok((await bd.json(`select tipo from public.v_agenda_conflitos where marcacao_id = ${idI} and tipo = 'ausencia'`)).length === 0, '4: e não é um conflito');
+  await ausencia('falta', '2028-03-13', '2028-03-13');
+  const eI = await falha(equipa('escritorio'), inst(`, null, ${idI}`));
+  ok(eI && eI.code === 'P0001' && /falta/.test(eI.message), '4: uma ausência num dia de obra (a segunda-feira) continua a pedir confirmação', eI && eI.message);
+  ok((await bd.json(`select tipo from public.v_agenda_conflitos where marcacao_id = ${idI} and tipo = 'ausencia'`)).length === 1, '4: e a obra já marcada mostra o conflito dessa ausência');
   await limpaAus();
   await bd.sql(`delete from public.marcacoes`);
 
@@ -344,7 +365,10 @@ try {
   await E.page.click('#agPor .sg:has-text("Cliente Fictício Beta") button:has-text("Fechar")');
   // Tocar no cartão abre a ausência, com «Apagar».
   await E.page.click('#agSemana button.ag-aus');
-  ok(/Apagar/.test(await E.page.$eval('#agDet', (x) => x.innerText)), '6: tocar no cartão da ausência abre-a, com «Apagar»');
+  ok(/Técnico Teste/.test(await E.page.$eval('#agDet', (x) => x.innerText)) && await E.page.$('#agDet .mais-b') !== null, '6: tocar no cartão da ausência abre-a, com o menu ⋯');
+  await E.page.click('#agDet .mais-b');
+  ok(/Apagar/.test(await E.page.$eval('.pop', (x) => x.innerText)) && !/Apagar/.test(await E.page.$eval('#agDet', (x) => x.innerText)), '6: «Apagar» está no menu ⋯ e não como botão à vista');
+  await E.page.keyboard.press('Escape');
   await E.page.click('#agDet button:has-text("Fechar")');
   // Apagar pelo menu ⋯ e Desfazer.
   await E.page.click('#agAus .sg[data-aus] .mais-b');
@@ -377,6 +401,21 @@ try {
   ok(/Formação\s+14:00 a 17:00/.test(await textoGrelha(E.page)), '6: a grelha mostra «Formação» com as horas', await textoGrelha(E.page));
   ok((await E.page.$$eval('#agSemana .ag-c.conf', (xs) => xs.length)) >= 1, '6: a marcação que ficou por cima da ausência aparece com o «!» de conflito');
   await bd.sql(`delete from public.ausencias where tipo = 'formacao'; delete from public.marcacoes`);
+  // Férias marcadas com muitos meses de avanço (para lá da janela da grelha) aparecem na lista e apagam-se.
+  const LONGE = soma(hojeLx(), 220);
+  await E.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await espera(500);
+  await E.page.click('#ag-a-nova');
+  await formularioPronto(E.page, '#ag-a-de');
+  await E.page.fill('#ag-a-de', LONGE); await E.page.fill('#ag-a-ate', soma(LONGE, 4));
+  await E.page.fill('#ag-a-nota', 'Verão');
+  await E.page.click('#ag-a-ok');
+  await ateQue(async () => (await bd.json(`select id from public.ausencias where nota = 'Verão'`)).length === 1, 5000);
+  const longe = await ateQue(() => E.page.$eval('#agAus', (x, d) => x.innerText.includes(d) && /Verão/.test(x.innerText), dm(LONGE)), 6000);
+  ok(longe, '6: férias marcadas com mais de quatro meses de avanço aparecem na lista logo depois de guardar', await E.page.$eval('#agAus', (x) => x.innerText));
+  await E.page.click('#agAus .sg[data-aus]:has-text("Verão") .mais-b');
+  await E.page.click('.pop button:has-text("Apagar")');
+  ok(await ateQue(async () => (await bd.json(`select id from public.ausencias where nota = 'Verão'`)).length === 0, 5000), '6: e apagam-se a partir da lista');
   await semanaDe(E.page, DB1);
 
   // ---------- 7. O técnico vê, mas não escreve ----------
@@ -438,8 +477,9 @@ try {
   // ---------- 9. Cópia do aparelho: sem rede a ausência continua à vista ----------
   const copia = await E.page.evaluate(() => { const k = Object.keys(localStorage).find((x) => /^registo-cache-agenda:/.test(x)); const c = k ? JSON.parse(localStorage.getItem(k)) : null; return c && c.d ? c.d.length : null; });
   ok(copia === 5, '9: a cópia da agenda neste aparelho tem cinco partes (a quinta são as ausências)', copia);
-  await bd.sql(`delete from public.ausencias`);
+  // Primeiro corta-se a rede, depois muda-se a base de dados: assim nenhuma leitura entre os dois passos refresca a cópia.
   stub.cortado = true;
+  await bd.sql(`delete from public.ausencias`);
   await E.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await ateQue(() => E.page.$eval('#offBar', (x) => !x.hidden), 15000);
   await espera(500);
@@ -477,7 +517,7 @@ try {
   ok(JSON.stringify((await bd.json(`select horario from public.tecnicos where id = '${TEC}'`))[0].horario.dias) === '[1,2,3,4]', '10: os erros não gravam nada');
   await E.page.fill(`#${idT}-alm2`, '13:30');
   await E.page.check(`#${idT}-d-5`);
-    await caixa(E.page, 'agc-fer-sa', false);
+  await caixa(E.page, 'agc-fer-sa', false);
   await E.page.click('#agCfg button:has-text("Guardar agenda")');
   const cfg1 = await ateQue(async () => { const x = (await bd.json(`select valor from public.config where chave = 'agenda'`))[0].valor; return x.feriados && x.feriados.santoAntonio === false ? x : null; });
   ok(cfg1 && cfg1.feriados.carnaval === false && cfg1.sabado === false, '10: «13 de junho» desligado fica em config (santoAntonio falso, carnaval falso)', cfg1 && cfg1.feriados);
@@ -487,7 +527,7 @@ try {
   await E.page.evaluate(() => { location.hash = '#prazos'; });
   await E.page.waitForSelector('#agc-fer-sa', { state: 'attached' });
   await espera(600);
-    await caixa(E.page, 'agc-fer-sa', true); await caixa(E.page, 'agc-fer-car', true);
+  await caixa(E.page, 'agc-fer-sa', true); await caixa(E.page, 'agc-fer-car', true);
   await E.page.fill(`#${idT}-alm2`, '13:00');
   await E.page.click('#agCfg button:has-text("Guardar agenda")');
   const cfg2 = await ateQue(async () => { const x = (await bd.json(`select valor from public.config where chave = 'agenda'`))[0].valor; return x.feriados && x.feriados.carnaval === true ? x : null; });
@@ -495,9 +535,30 @@ try {
   await E.page.evaluate(() => { location.hash = '#prazos'; });
   await E.page.waitForSelector('#agc-fer-car', { state: 'attached' });
   await espera(600);
-    await caixa(E.page, 'agc-fer-car', false);
+  await caixa(E.page, 'agc-fer-car', false);
   await E.page.click('#agCfg button:has-text("Guardar agenda")');
   await ateQue(async () => (await bd.json(`select valor from public.config where chave = 'agenda'`))[0].valor.feriados.carnaval === false);
+  // «Sem pausa de almoço»: um técnico só da manhã não fica preso a um almoço inventado.
+  await E.page.evaluate(() => { location.hash = '#prazos'; });
+  await E.page.waitForSelector(`#${idT}-semalm`, { state: 'attached' });
+  await espera(600);
+  ok(await E.page.$eval(`#${idT}-semalm`, (x) => x.checked === false), '10: o almoço normal não tem «sem pausa» marcado');
+  await E.page.fill(`#${idT}-alm1`, '18:00'); await E.page.fill(`#${idT}-alm2`, '19:00');
+  await E.page.click('#agCfg button:has-text("Guardar agenda")');
+  ok(/almoço/.test(await E.page.$eval('#agc-err', (x) => x.hidden ? '' : x.textContent)), '10: um almoço fora do horário continua a dar erro');
+  await caixa(E.page, `${idT}-semalm`, true);
+  await E.page.click('#agCfg button:has-text("Guardar agenda")');
+  const semAlm = await ateQue(async () => { const x = (await bd.json(`select horario from public.tecnicos where id = '${TEC}'`))[0].horario; return JSON.stringify(x.almoco) === '["00:00","00:00"]' ? x : null; });
+  ok(!!semAlm, '10: com «sem pausa de almoço» o horário grava-se (sem erro de almoço)', semAlm);
+  const sem12 = (await bd.sql(`${AGORA_MAR.replace('set local', 'set')}; select count(*) from public.agenda_sugerir('${P2}', 200, null) where (inicio at time zone 'Europe/Lisbon')::time < '13:00' and (fim at time zone 'Europe/Lisbon')::time > '12:00'`)).trim().split('\n').pop();
+  ok(Number(sem12) > 0, '10: sem almoço a sugestão já propõe horas por cima das 12:00 às 13:00', sem12);
+  await E.page.evaluate(() => { location.hash = '#prazos'; });
+  await E.page.waitForSelector(`#${idT}-semalm`, { state: 'attached' });
+  await espera(600);
+  ok(await E.page.$eval(`#${idT}-semalm`, (x) => x.checked), '10: ao reabrir, «sem pausa de almoço» continua marcado');
+  await caixa(E.page, `${idT}-semalm`, false);
+  await E.page.click('#agCfg button:has-text("Guardar agenda")');
+  ok(!!(await ateQue(async () => JSON.stringify((await bd.json(`select horario from public.tecnicos where id = '${TEC}'`))[0].horario.almoco) === '["12:00","13:00"]')), '10: desmarcar volta ao almoço de 12:00 às 13:00');
   await T.page.evaluate(() => { location.hash = '#prazos'; });
   await espera(300);
   ok(await T.page.evaluate(() => { const s = document.getElementById('agCfgSec'); return !s || s.hidden || getComputedStyle(s).display === 'none' || s.offsetParent === null; }), '10: o técnico não chega a Definições › Agenda');

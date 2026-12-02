@@ -9643,7 +9643,7 @@ if (!Element.prototype.replaceChildren) {
         sb.from('v_agenda').select('*').gte('fim', desde).lt('inicio', ate).order('inicio'),
         sb.from('v_agenda_conflitos').select('*'),
         sb.from('v_por_marcar').select('*'),
-        sb.from('ausencias').select('id,tecnico,tipo,inicio,fim,nota,criado_por').gte('fim', desde).lt('inicio', ate).order('inicio'),
+        sb.from('ausencias').select('id,tecnico,tipo,inicio,fim,nota,criado_por').gte('fim', desde).order('inicio'),   // sem limite à frente: as férias marcam-se com meses de avanço
       ]);
       if (!res || !sessao) return;
       if (res[0].error) {
@@ -9726,7 +9726,7 @@ if (!Element.prototype.replaceChildren) {
         // Técnico ausente ou feriado: a base de dados não gravou nada; o escritório decide. Cancelar deixa o formulário como está.
         agBusy = false;
         const aviso = String(error.message).replace(/^confirmar:\s*/, '').split('. ').join('\n');
-        if (window.confirm(aviso + '\n\nMarcar mesmo assim?')) return agMarcar(pedido, tipo, tecs, inicio, fim, notas, id, true);
+        if (window.confirm(aviso + '\n\nMarcar mesmo assim?')) return await agMarcar(pedido, tipo, tecs, inicio, fim, notas, id, true);
         return false;
       }
       if (error) throw error;
@@ -9880,8 +9880,8 @@ if (!Element.prototype.replaceChildren) {
       h('div',{class:'sg-h'}, h('b',{class:'ag-dn'}, t.nome || 'Técnico'), h('span',{class:'pill', style:'--tone:var(--muted)'}, AG_AUS[a.tipo] || 'Ausente')),
       h('div',{class:'sg-meta'}, [agAusTxt(a), a.nota].filter(Boolean).join(' · ')),
       h('div',{class:'sg-b'},
-        h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agAusApagar(a)}, 'Apagar'),
-        h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { agAusSel = null; renderAgenda(); }}, 'Fechar')));
+        h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { agAusSel = null; renderAgenda(); }}, 'Fechar'),
+        menu([['Apagar', () => agAusApagar(a), 'x', true]])));
   }
   async function agAusApagar(a) {
     if (!sb || agBusy) return;
@@ -10161,6 +10161,7 @@ if (!Element.prototype.replaceChildren) {
       const p = 'agt-' + (t.id || 'novo');
       const comp = t.competencias || AG_COMP.map(c => c[0]), zonas = t.zonas || [], hor = t.horario || {};
       const dias = Array.isArray(hor.dias) && hor.dias.length ? hor.dias.map(Number) : [1, 2, 3, 4, 5];
+      const semAlm = Array.isArray(hor.almoco) && hor.almoco[0] === hor.almoco[1];   // «sem almoço» guarda-se como 00:00 a 00:00
       const ics = t.ical_token ? `${base}/api/agenda/${t.ical_token}.ics` : '';
       return h('div',{class:'agt', 'data-id': t.id || ''},
         h('div',{class:'fields'},
@@ -10170,8 +10171,9 @@ if (!Element.prototype.replaceChildren) {
           campo(p + '-email', 'Email (para «O meu dia»)', inp(p + '-email', t.email || '', {type:'email'})),
           campo(p + '-ini', 'Entra', inp(p + '-ini', hor.inicio || '08:00', {type:'time'})),
           campo(p + '-fim', 'Sai', inp(p + '-fim', hor.fim || '17:00', {type:'time'})),
-          campo(p + '-alm1', 'Almoço das', inp(p + '-alm1', (hor.almoco || [])[0] || '12:00', {type:'time'})),
-          campo(p + '-alm2', 'Almoço até', inp(p + '-alm2', (hor.almoco || [])[1] || '13:00', {type:'time'}))),
+          campo(p + '-alm1', 'Almoço das', inp(p + '-alm1', semAlm ? '12:00' : (hor.almoco || [])[0] || '12:00', {type:'time'})),
+          campo(p + '-alm2', 'Almoço até', inp(p + '-alm2', semAlm ? '13:00' : (hor.almoco || [])[1] || '13:00', {type:'time'}))),
+        h('div',{class:'agt-g'}, h('label',{class:'check'}, h('input',{type:'checkbox', id:`${p}-semalm`, checked: semAlm ? true : null}), 'Sem pausa de almoço (por exemplo, só de manhã)')),
         h('div',{class:'agt-g'}, h('span',{class:'sub'}, 'Dias (os que trabalha)'), AG_DIAS_SEM.map(([n, l]) => h('label',{class:'check'}, h('input',{type:'checkbox', id:`${p}-d-${n}`, checked: dias.indexOf(n) >= 0 ? true : null}), l))),
         h('div',{class:'agt-g'}, h('span',{class:'sub'}, 'Faz'), AG_COMP.map(([k, l]) => h('label',{class:'check'}, h('input',{type:'checkbox', id:`${p}-c-${k}`, checked: comp.indexOf(k) >= 0 ? true : null}), l))),
         h('div',{class:'agt-g'}, h('span',{class:'sub'}, 'Zonas (nenhuma: todas)'), AG_ZONAS.map(z => h('label',{class:'check'}, h('input',{type:'checkbox', id:`${p}-z-${z}`, checked: zonas.indexOf(z) >= 0 ? true : null}), z)),
@@ -10213,13 +10215,14 @@ if (!Element.prototype.replaceChildren) {
       return {nome, cor: val(p + '-cor') || '#0D6788', telefone: val(p + '-tel') || null, email: val(p + '-email') || null,
         competencias: AG_COMP.map(c => c[0]).filter(k => F(`${p}-c-${k}`).checked), zonas: AG_ZONAS.filter(z => F(`${p}-z-${z}`).checked),
         horario: Object.assign({}, (t && t.horario) || {cliente:'09:00'}, {inicio: val(p + '-ini') || '08:00', fim: val(p + '-fim') || '17:00',
-          almoco: [val(p + '-alm1') || '12:00', val(p + '-alm2') || '13:00'], dias: AG_DIAS_SEM.map(x => x[0]).filter(n => F(`${p}-d-${n}`).checked)}),
+          almoco: F(`${p}-semalm`).checked ? ['00:00', '00:00'] : [val(p + '-alm1') || '12:00', val(p + '-alm2') || '13:00'], dias: AG_DIAS_SEM.map(x => x[0]).filter(n => F(`${p}-d-${n}`).checked)}),
         ativo: F(`${p}-ativo`).checked};
     };
     const mudas = [];
     // O horário tem de fazer sentido: pelo menos um dia, a saída depois da entrada e o almoço dentro do dia.
     const horarioErro = n => !n.horario.dias.length ? `${n.nome}: escolhe pelo menos um dia de trabalho.`
       : n.horario.fim <= n.horario.inicio ? `${n.nome}: a hora de saída tem de ser depois da de entrada.`
+      : (n.horario.almoco[0] === '00:00' && n.horario.almoco[1] === '00:00') ? null
       : (n.horario.almoco[0] >= n.horario.almoco[1] || n.horario.almoco[0] < n.horario.inicio || n.horario.almoco[1] > n.horario.fim) ? `${n.nome}: o almoço tem de ficar dentro do horário.` : null;
     for (const t of agTec) { const n = lerT(t.id, t); if (!n) return erro(`Falta o nome de um técnico (era ${t.nome}).`); if (!n.competencias.length) return erro(`${n.nome}: escolhe pelo menos um trabalho.`); const he = horarioErro(n); if (he) return erro(he); mudas.push(['u', t.id, n]); }
     const novo = lerT(null, null); if (novo) { if (!novo.competencias.length) return erro(`${novo.nome}: escolhe pelo menos um trabalho.`); const he = horarioErro(novo); if (he) return erro(he); mudas.push(['i', null, novo]); }

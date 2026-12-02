@@ -247,6 +247,25 @@ returns text language sql stable set search_path = public as $$
   order by a.inicio, a.id limit 1;
 $$;
 
+-- A ausência que conta para uma marcação. Numa instalação só contam os dias em que o técnico trabalha na obra (o primeiro e
+-- o último sempre): uma ausência num sábado ou domingo do meio não choca com a obra, como a sugestão também as salta.
+create or replace function public.ag_ausencia_marc(p_tec uuid, p_tipo text, p_ini timestamptz, p_fim timestamptz)
+returns text language plpgsql stable set search_path = public as $$
+declare
+  cfg jsonb := public.ag_cfg() || '{"sabado": false}'::jsonb; dias int[]; d date; r text;
+  d0 date := (p_ini at time zone 'Europe/Lisbon')::date; d1 date := (p_fim at time zone 'Europe/Lisbon')::date;
+begin
+  if p_tipo is distinct from 'instalacao' then return public.ag_ausencia(p_tec, p_ini, p_fim); end if;
+  select array(select jsonb_array_elements_text(coalesce(t.horario -> 'dias', '[1,2,3,4,5]'))::int) into dias from public.tecnicos t where t.id = p_tec;
+  dias := coalesce(dias, '{1,2,3,4,5}');
+  for d in select g::date from generate_series(d0::timestamp, d1::timestamp, interval '1 day') g loop
+    continue when d not in (d0, d1) and not (public.ag_util(d, cfg) and extract(isodow from d)::int = any(dias));
+    r := public.ag_ausencia(p_tec, greatest(p_ini, public.ag_hora(d, '00:00')), least(p_fim, public.ag_hora(d + 1, '00:00')));
+    if r is not null then return r; end if;
+  end loop;
+  return null;
+end $$;
+
 -- ---------- Sugestão: o melhor técnico e a melhor hora ----------
 -- Percorre os próximos dias úteis; em cada um, cada técnico ativo com a competência e a zona certas; em cada técnico,
 -- as horas de 30 em 30 minutos dentro do horário, sem o almoço, sem o que já está marcado e com tempo para a viagem
@@ -307,6 +326,8 @@ begin
           -- pára aí, não se estica); fins de semana, feriados e dias que o técnico não trabalha saltam-se sem contar
           v_dias_inst := v_dur; livre := v_carga = 0 and cardinality(aus_i) = 0; k := 1; e := v_fim;
           while livre and k < v_dias_inst loop
+            -- um técnico que nunca trabalha em dias de instalação (por exemplo só aos sábados) não acaba a obra: parar aqui
+            if k > 120 then livre := false; exit; end if;
             v_dk := v_dia + k;
             if not public.ag_util(v_dk, cfg_inst) or not (extract(isodow from v_dk)::int = any(v_dias_tec)) then
               v_dias_inst := v_dias_inst + 1;
@@ -429,7 +450,7 @@ begin
   perform public.seg_exigir();
   if not coalesce(p_confirmar, false) then
     cfg := public.ag_cfg();
-    for r in select t.nome, public.ag_ausencia(t.id, p_inicio, p_fim) as txt from public.tecnicos t
+    for r in select t.nome, public.ag_ausencia_marc(t.id, p_tipo, p_inicio, p_fim) as txt from public.tecnicos t
              where t.id = any(coalesce(p_tecnicos, '{}')) order by array_position(p_tecnicos, t.id) loop
       if r.txt is not null then avisos := avisos || (r.nome || ': ' || r.txt); end if;
     end loop;
@@ -687,7 +708,7 @@ where a.tipo <> 'instalacao' and a.inicio < public.ag_hora(a.dia, coalesce(a.hor
   and a.fim > public.ag_hora(a.dia, coalesce(a.horario -> 'almoco' ->> 0, '12:00'))
 union all
 select a.id, a.tec, a.nome, 'ausencia', a.nome || ': ' || z.texto
-from x a cross join lateral (select public.ag_ausencia(a.tec, a.inicio, a.fim) as texto) z
+from x a cross join lateral (select public.ag_ausencia_marc(a.tec, a.tipo, a.inicio, a.fim) as texto) z
 where z.texto is not null
 union all
 select a.id, a.tec, a.nome, 'feriado', to_char(f.dia, 'DD/MM') || ' é feriado (' || f.nome || ')'
@@ -749,7 +770,7 @@ begin
   -- vista de conflitos e a sugestão chamam com os direitos de quem as usa).
   foreach f in array array['agenda_sugerir(text, int, text, bigint, date)', 'agenda_marcar(text, text, uuid[], timestamptz, timestamptz, text, bigint, boolean)',
                            'agenda_cancelar(bigint)', 'agenda_estado(bigint, text)', 'agenda_links_para(text[])', 'agenda_novo_token(uuid)',
-                           'ag_feriado(date, jsonb)', 'ag_util(date, jsonb)', 'ag_ausencia(uuid, timestamptz, timestamptz)'] loop
+                           'ag_feriado(date, jsonb)', 'ag_util(date, jsonb)', 'ag_ausencia(uuid, timestamptz, timestamptz)', 'ag_ausencia_marc(uuid, text, timestamptz, timestamptz)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
