@@ -9927,7 +9927,13 @@ if (!Element.prototype.replaceChildren) {
       const {error} = await sb.from('ausencias').insert({tecnico: tec, tipo, inicio: ini.toISOString(), fim: fim.toISOString(), nota: nota || null});
       if (error) throw error;
       const nome = (agTecDe(tec) || {}).nome || 'o técnico';
-      const n = agMarc.filter(x => (x.tecnicos || []).indexOf(tec) >= 0 && x.estado !== 'feita' && new Date(x.inicio) < fim && new Date(x.fim) > ini).length;
+      // As marcações desse técnico nesses dias, lidas da base de dados (a grelha só leu os próximos meses).
+      const doTec = xs => xs.filter(x => (x.tecnicos || []).indexOf(tec) >= 0 && x.estado !== 'feita' && x.estado !== 'proposta' && new Date(x.inicio) < fim && new Date(x.fim) > ini).length;
+      let n = doTec(agMarc);
+      try {
+        const r = await sb.from('v_agenda').select('id,tecnicos,estado,inicio,fim').lt('inicio', fim.toISOString()).gt('fim', ini.toISOString());
+        if (!r.error) n = doTec(r.data || []);
+      } catch (x) { /* fica a contagem da grelha */ }
       agAusForm = null;
       toast(n ? `Há ${n} ${n === 1 ? 'marcação' : 'marcações'} de ${nome} nesses dias: muda-${n === 1 ? 'a' : 'as'} na agenda.` : 'Ausência junta');
       agBusy = false;
@@ -10161,7 +10167,9 @@ if (!Element.prototype.replaceChildren) {
       const p = 'agt-' + (t.id || 'novo');
       const comp = t.competencias || AG_COMP.map(c => c[0]), zonas = t.zonas || [], hor = t.horario || {};
       const dias = Array.isArray(hor.dias) && hor.dias.length ? hor.dias.map(Number) : [1, 2, 3, 4, 5];
-      const semAlm = Array.isArray(hor.almoco) && hor.almoco[0] === hor.almoco[1];   // «sem almoço» guarda-se como 00:00 a 00:00
+      // «sem almoço» guarda-se como 00:00 a 00:00; um horário antigo sem almoço guardado, em que o das 12:00 às 13:00 cai
+      // fora (por exemplo só de manhã), também conta como sem pausa, como na sugestão
+      const semAlm = Array.isArray(hor.almoco) ? hor.almoco[0] === hor.almoco[1] : ((hor.fim || '17:00') <= '12:00' || (hor.inicio || '08:00') >= '13:00');
       const ics = t.ical_token ? `${base}/api/agenda/${t.ical_token}.ics` : '';
       return h('div',{class:'agt', 'data-id': t.id || ''},
         h('div',{class:'fields'},
@@ -10215,12 +10223,13 @@ if (!Element.prototype.replaceChildren) {
       return {nome, cor: val(p + '-cor') || '#0D6788', telefone: val(p + '-tel') || null, email: val(p + '-email') || null,
         competencias: AG_COMP.map(c => c[0]).filter(k => F(`${p}-c-${k}`).checked), zonas: AG_ZONAS.filter(z => F(`${p}-z-${z}`).checked),
         horario: Object.assign({}, (t && t.horario) || {cliente:'09:00'}, {inicio: val(p + '-ini') || '08:00', fim: val(p + '-fim') || '17:00',
-          almoco: F(`${p}-semalm`).checked ? ['00:00', '00:00'] : [val(p + '-alm1') || '12:00', val(p + '-alm2') || '13:00'], dias: AG_DIAS_SEM.map(x => x[0]).filter(n => F(`${p}-d-${n}`).checked)}),
+          almoco: F(`${p}-semalm`).checked ? ['00:00', '00:00'] : [val(p + '-alm1') || '12:00', val(p + '-alm2') || '13:00'], dias: AG_DIAS_SEM.map(x => x[0]).filter(n => F(`${p}-d-${n}`).checked)
+            .concat(t && t.horario && Array.isArray(t.horario.dias) && t.horario.dias.map(Number).indexOf(7) >= 0 ? [7] : [])}),   // o domingo não aparece aqui, mas não se perde
         ativo: F(`${p}-ativo`).checked};
     };
     const mudas = [];
     // O horário tem de fazer sentido: pelo menos um dia, a saída depois da entrada e o almoço dentro do dia.
-    const horarioErro = n => !n.horario.dias.length ? `${n.nome}: escolhe pelo menos um dia de trabalho.`
+    const horarioErro = n => !n.horario.dias.filter(d => d < 7).length ? `${n.nome}: escolhe pelo menos um dia de trabalho.`
       : n.horario.fim <= n.horario.inicio ? `${n.nome}: a hora de saída tem de ser depois da de entrada.`
       : (n.horario.almoco[0] === '00:00' && n.horario.almoco[1] === '00:00') ? null
       : (n.horario.almoco[0] >= n.horario.almoco[1] || n.horario.almoco[0] < n.horario.inicio || n.horario.almoco[1] > n.horario.fim) ? `${n.nome}: o almoço tem de ficar dentro do horário.` : null;

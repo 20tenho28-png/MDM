@@ -78,7 +78,7 @@ create index if not exists agenda_links_marcacao_idx on public.agenda_links (mar
 create table if not exists public.ausencias (
   id bigserial primary key,
   empresa text not null default 'mdm',
-  tecnico uuid not null references public.tecnicos(id) on delete cascade,
+  tecnico uuid not null references public.tecnicos(id) on delete restrict,
   tipo text not null check (tipo in ('ferias', 'falta', 'formacao', 'outro')),
   inicio timestamptz not null,
   fim timestamptz not null check (fim > inicio),
@@ -87,6 +87,15 @@ create table if not exists public.ausencias (
   criado_por text default public.seg_quem()
 );
 create index if not exists ausencias_tecnico_idx on public.ausencias (tecnico, inicio);
+-- Apagar um técnico não leva as ausências (em cascata passava por cima da RLS: quem pode apagar e repor a linha de tecnicos
+-- apagava as ausências). A página nunca apaga técnicos, desativa-os. Uma base que já tinha a versão em cascata muda aqui.
+do $$
+begin
+  if exists (select 1 from pg_constraint where conrelid = 'public.ausencias'::regclass and conname = 'ausencias_tecnico_fkey' and confdeltype = 'c') then
+    alter table public.ausencias drop constraint ausencias_tecnico_fkey;
+    alter table public.ausencias add constraint ausencias_tecnico_fkey foreign key (tecnico) references public.tecnicos(id) on delete restrict;
+  end if;
+end $$;
 
 alter table public.tecnicos enable row level security;
 alter table public.marcacoes enable row level security;
@@ -284,7 +293,7 @@ declare
   t record; h jsonb; v_dias_tec int[]; v_ini timestamptz; v_fim timestamptz; v_cli timestamptz; v_alm1 timestamptz; v_alm2 timestamptz;
   s timestamptz; e timestamptz; ok boolean; m record; v_carga int; v_mesma_zona boolean; v_pontos numeric; v_peso numeric;
   v_dias_inst int; k int; livre boolean; v_dk date; v_ik timestamptz; v_fk timestamptz;
-  aus_i timestamptz[]; aus_f timestamptz[];
+  aus_i timestamptz[]; aus_f timestamptz[]; v_aus_dia boolean; v_disp_dia boolean;
   cand_tec uuid[] := '{}'; cand_nome text[] := '{}'; cand_ini timestamptz[] := '{}'; cand_fim timestamptz[] := '{}';
   cand_pts numeric[] := '{}'; cand_raz text[] := '{}';
 begin
@@ -301,6 +310,7 @@ begin
 
   while v_n_dias < v_max_dias loop
     if public.ag_util(v_dia, cfg) then
+      v_aus_dia := false; v_disp_dia := false;
       for t in select * from public.tecnicos x where x.ativo and (v_comp = any(x.competencias) or cardinality(x.competencias) = 0)
                  and (cardinality(x.zonas) = 0 or v_zona = any(x.zonas)) order by x.nome loop
         h := t.horario;
@@ -315,7 +325,10 @@ begin
         select coalesce(array_agg(z.inicio order by z.inicio, z.id), '{}'), coalesce(array_agg(z.fim order by z.inicio, z.id), '{}')
           into aus_i, aus_f from public.ausencias z where z.tecnico = t.id and z.inicio < v_fim and z.fim > v_ini;
         -- ausente o horário inteiro: este técnico não entra neste dia
-        continue when exists (select 1 from unnest(aus_i, aus_f) as u(i, f) where u.i <= v_ini and u.f >= v_fim);
+        if exists (select 1 from unnest(aus_i, aus_f) as u(i, f) where u.i <= v_ini and u.f >= v_fim) then
+          v_aus_dia := true; continue;
+        end if;
+        v_disp_dia := true;
         select count(*), bool_or(x.zona = v_zona) into v_carga, v_mesma_zona from public.marcacoes x
           where t.id = any(x.tecnicos) and x.estado not in ('cancelada', 'proposta') and x.id is distinct from p_ignorar
             and x.inicio < v_fim and x.fim > v_ini;
@@ -376,7 +389,9 @@ begin
           s := s + (v_passo || ' minutes')::interval;
         end loop;
       end loop;
-      v_n_dias := v_n_dias + 1;
+      -- um dia em que todos os técnicos que o podiam fazer estão ausentes não gasta a procura (férias longas); o limite
+      -- dos 60 dias continua a parar a procura
+      if v_disp_dia or not v_aus_dia then v_n_dias := v_n_dias + 1; end if;
     end if;
     v_dia := v_dia + 1;
     exit when v_dia > v_hoje + 60;
@@ -685,8 +700,8 @@ where m.estado <> 'cancelada';
 -- feriado (a instalação, se começa ou acaba num).
 create view public.v_agenda_conflitos with (security_invoker = true) as
 with x as (
-  select m.id, m.tipo, m.inicio, m.fim, m.zona, u.tec, t.nome, t.horario, (m.inicio at time zone 'Europe/Lisbon')::date as dia
-  from public.marcacoes m cross join lateral unnest(m.tecnicos) as u(tec) join public.tecnicos t on t.id = u.tec
+  select m.id, m.tipo, m.inicio, m.fim, m.zona, u.tec, u.ord, t.nome, t.horario, (m.inicio at time zone 'Europe/Lisbon')::date as dia
+  from public.marcacoes m cross join lateral unnest(m.tecnicos) with ordinality as u(tec, ord) join public.tecnicos t on t.id = u.tec
   where m.estado not in ('cancelada', 'proposta')
 )
 select a.id as marcacao_id, a.tec as tecnico, a.nome, 'sobreposicao' as tipo, a.nome || ' tem outra marcação à mesma hora' as texto
@@ -716,7 +731,7 @@ from x a cross join lateral (
   select d.dia, public.ag_feriado(d.dia, public.ag_cfg()) as nome
   from (select a.dia union select (a.fim at time zone 'Europe/Lisbon')::date where a.tipo = 'instalacao') d(dia)
   order by (public.ag_feriado(d.dia, public.ag_cfg()) is null), d.dia limit 1) f
-where f.nome is not null;
+where f.nome is not null and a.ord = 1;   -- o feriado é do dia: uma linha por marcação (no primeiro técnico), não uma por técnico
 
 -- Por marcar: visitas que ainda não têm dia, e obras em execução sem data de instalação.
 create view public.v_por_marcar with (security_invoker = true) as
