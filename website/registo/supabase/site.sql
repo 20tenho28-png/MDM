@@ -1,0 +1,148 @@
+-- Entrada dos pedidos do site no registo: o que já corre no projeto Supabase da MDM e não estava no repositório, escrito
+-- aqui a partir do que lá está (só esquema, nenhuma linha de nenhuma tabela, nenhuma chave).
+-- Corre-se no SQL Editor do projeto Supabase da MDM, depois de migracao.sql, painel.sql e seguimentos.sql (usa a tabela
+-- pedidos, as funções data_de e instante_de e a coluna calculada pagamento_data). Pode correr outra vez sem estragar nada.
+--
+-- * segredos: o resumo (SHA-256) de chaves que só o servidor conhece. Ninguém da API a lê ou escreve (RLS ligada, sem
+--   regras, sem privilégios para anon nem authenticated); só o SQL Editor e a chave de serviço lhe chegam. A linha
+--   «site_entrada» guarda o resumo da chave que o formulário do site envia; põe-se (e muda-se) à mão no SQL Editor, com
+--   a chave no sítio de <a chave>, e a chave em si nunca se escreve num ficheiro do repositório:
+--     insert into public.segredos (nome, hash) values ('site_entrada', encode(extensions.digest('<a chave>', 'sha256'), 'hex'))
+--       on conflict (nome) do update set hash = excluded.hash, atualizado = now();
+-- * pedido_do_site(): a entrada do formulário do site. Quem a chama (sem sessão, com a chave publicável) tem de enviar a
+--   chave certa; com a chave errada, ou sem a linha em segredos, recusa com «sem permissão». Cria o pedido «novo», sem dono,
+--   com o número seguinte do ano (PEDnnnn_AAAA), e o evento correspondente. A mesma referência do site devolve o pedido
+--   que já existe. É a única função que anon corre para além das ligações de marcação (agenda.sql); os privilégios de anon
+--   nas tabelas foram retirados (migracao.sql).
+-- * origem_canal() e v_funil_canal: de que canal veio cada pedido (site, WhatsApp, telefone, presencial) e o funil de cada
+--   um por mês. Só a equipa autorizada lê a vista (as regras das tabelas aplicam-se por baixo, via security_invoker).
+
+create table if not exists public.segredos (
+  nome text primary key,
+  hash text not null,
+  atualizado timestamptz not null default now()
+);
+alter table public.segredos enable row level security;
+revoke all on table public.segredos from public, anon, authenticated;
+grant select, insert, update, delete on table public.segredos to service_role;
+
+create or replace function public.origem_canal(t text)
+returns text
+language sql
+immutable
+set search_path = public
+as $$
+  select case
+    when nullif(btrim(coalesce(t,'')),'') is null then 'sem_origem'
+    when lower(t) like '%whats%' then 'whatsapp'
+    when lower(t) ~ '(site|web|form|imap|email|e-mail|mail)' then 'site'
+    when lower(t) ~ '(telef|chamada|call|tlm|movel|móvel|fixo)' then 'telefone'
+    when lower(t) ~ '(presencial|balc|walk|loja|escrit)' then 'presencial'
+    else 'outro' end
+$$;
+revoke all on function public.origem_canal(text) from public, anon;
+grant execute on function public.origem_canal(text) to authenticated;
+
+create or replace function public.pedido_do_site(p_chave text, p_referencia text, p_formulario text, p_cliente text, p_telefone text,
+  p_email text, p_tipo text, p_localidade text, p_descricao text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_hash text;
+  v_id text;
+  v_ano int := extract(year from (now() at time zone 'Europe/Lisbon'))::int;
+  v_hoje date := (now() at time zone 'Europe/Lisbon')::date;
+  v_agora text := to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
+  v_max int;
+  v_tipo text := case when p_tipo in ('instalacao','manutencao','reparacao','obra') then p_tipo else null end;
+  v_prio text;
+  v_contacto text;
+  v_cliente text := left(nullif(btrim(coalesce(p_cliente, '')), ''), 120);
+  v_ref text := left(nullif(btrim(coalesce(p_referencia, '')), ''), 60);
+  v_texto text;
+begin
+  select hash into v_hash from public.segredos where nome = 'site_entrada';
+  if v_hash is null or p_chave is null or encode(extensions.digest(p_chave, 'sha256'), 'hex') <> v_hash then
+    raise exception 'sem permissão' using errcode = '42501';
+  end if;
+  if v_ref is not null then
+    select id into v_id from public.pedidos where dados ->> 'referenciaSite' = v_ref limit 1;
+    if v_id is not null then return v_id; end if;
+  end if;
+  perform pg_advisory_xact_lock(hashtext('pedidos_numero'));
+  select coalesce(max((regexp_match(id, '^PED(\d{4})_(\d{4})$'))[1]::int), 0) into v_max
+    from public.pedidos where id ~ ('^PED\d{4}_' || v_ano || '$');
+  v_id := 'PED' || lpad((v_max + 1)::text, 4, '0') || '_' || v_ano;
+  v_prio := case v_tipo when 'reparacao' then 'P1' when 'obra' then 'P2' else 'P3' end;
+  v_contacto := coalesce(nullif(btrim(coalesce(p_telefone, '')), ''), nullif(btrim(coalesce(p_email, '')), ''));
+  v_texto := 'Pedido do site' || case when v_ref is not null then ' (' || v_ref || ')' else '' end;
+  insert into public.pedidos (id, dados, versao, atualizado, atualizado_por) values (v_id, jsonb_build_object(
+    'cliente', coalesce(v_cliente, 'Pedido do site'),
+    'contacto', left(v_contacto, 120),
+    'email', left(nullif(btrim(coalesce(p_email, '')), ''), 120),
+    'canal', case when nullif(btrim(coalesce(p_telefone, '')), '') is null and coalesce(p_email, '') like '%@%' then 'email' else 'telefone' end,
+    'localidade', left(nullif(btrim(coalesce(p_localidade, '')), ''), 200),
+    'tipo', v_tipo,
+    'origem', 'site',
+    'referenciaSite', v_ref,
+    'formularioSite', left(coalesce(p_formulario, ''), 40),
+    'descricao', left(coalesce(p_descricao, ''), 3000),
+    'dataPedido', to_char(v_hoje, 'YYYY-MM-DD'),
+    'estado', 'novo',
+    'entrouNoEstado', v_agora,
+    'criado', v_agora,
+    'prioridade', v_prio,
+    'prioridadeEntrada', v_prio,
+    'dono', null,
+    'proximaAcao', 'Responder ao cliente',
+    'dataProximaAcao', to_char(v_hoje, 'YYYY-MM-DD'),
+    'acumuladoH', 0, 'seguimentos', 0, 'escalado', false, 'porConfirmar', false,
+    'num', null, 'valor', null, 'dataImposta', false,
+    'atualizado', v_agora, 'atualizadoPor', 'site',
+    'historico', jsonb_build_array(jsonb_build_object('em', v_agora, 'texto', v_texto || ': entrou em Novo, sem dono'))
+  ), 1, now(), 'site');
+  insert into public.eventos (pedido_id, por, texto, estado, prioridade) values (v_id, 'site', v_texto, 'novo', v_prio);
+  return v_id;
+end;
+$$;
+-- Só o visitante do site (anon, com a chave certa) e a chave de serviço; a equipa com sessão não a usa.
+revoke all on function public.pedido_do_site(text, text, text, text, text, text, text, text, text) from public, authenticated;
+grant execute on function public.pedido_do_site(text, text, text, text, text, text, text, text, text) to anon, service_role;
+
+create or replace view public.v_funil_canal with (security_invoker = true) as
+  with p as (
+    select public.origem_canal(pedidos.dados ->> 'origem') as canal,
+      coalesce(public.data_de(pedidos.dados ->> 'dataPedido'), (public.instante_de(pedidos.dados ->> 'criado') at time zone 'Europe/Lisbon')::date) as dia,
+      public.instante_de(pedidos.dados ->> 'criado') as entrada,
+      public.instante_de(pedidos.dados ->> 'ultimoContacto') as primeiro_contacto,
+      public.data_de(pedidos.dados ->> 'dataVisita') is not null as com_visita,
+      public.data_de(pedidos.dados ->> 'dataAceite') is not null as aceite,
+      (pedidos.dados ->> 'estado') = 'perdido' as perdido,
+      nullif(pedidos.dados ->> 'num', '') is not null as com_num,
+      public.data_de(pedidos.dados ->> 'dataEnvio') is not null or coalesce((pedidos.dados ->> 'envioConfirmado')::boolean, false) as com_envio,
+      pedidos.pagamento_data is not null as pago
+    from public.pedidos
+  ), q as (
+    select p.canal, p.dia, p.entrada, p.primeiro_contacto, p.com_visita, p.aceite, p.perdido, p.com_num, p.com_envio, p.pago,
+      p.com_num and p.com_envio or p.aceite or p.perdido and p.com_num as orcamento_enviado
+    from p
+  )
+  select to_char(date_trunc('month', dia::timestamptz), 'YYYY-MM') as mes,
+    canal,
+    count(*) as pedidos,
+    count(*) filter (where com_visita) as visitas,
+    count(*) filter (where orcamento_enviado) as orcamentos_enviados,
+    count(*) filter (where aceite) as aceites,
+    count(*) filter (where pago) as pagos,
+    count(*) filter (where perdido) as perdidos,
+    round(100.0 * count(*) filter (where aceite)::numeric / nullif(count(*), 0)::numeric, 1) as pct_pedido_aceite,
+    round(avg(extract(epoch from primeiro_contacto - entrada) / 3600.0) filter (where primeiro_contacto >= entrada), 1) as horas_ate_contacto,
+    count(*) filter (where primeiro_contacto is null) as sem_contacto_registado
+  from q
+  where dia is not null
+  group by (to_char(date_trunc('month', dia::timestamptz), 'YYYY-MM')), canal;
+revoke all on public.v_funil_canal from public, anon, authenticated;
+grant select on public.v_funil_canal to authenticated;

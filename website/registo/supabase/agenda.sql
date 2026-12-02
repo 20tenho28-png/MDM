@@ -62,6 +62,8 @@ create table if not exists public.agenda_links (
   marcacao_id bigint references public.marcacoes(id) on delete set null
 );
 create index if not exists agenda_links_pedido_idx on public.agenda_links (pedido_id);
+-- A chave estrangeira marcacao_id precisa de índice (apagar uma marcação procura as ligações que a usam).
+create index if not exists agenda_links_marcacao_idx on public.agenda_links (marcacao_id);
 
 alter table public.tecnicos enable row level security;
 alter table public.marcacoes enable row level security;
@@ -98,8 +100,10 @@ insert into public.config (chave, valor) values ('agenda', $json$
 $json$::jsonb)
 on conflict (chave) do nothing;
 
+-- SECURITY INVOKER: quem a chama diretamente só lê a chave «agenda» se a RLS de config lho permitir (só colaboradores).
+-- As funções internas que correm com os direitos do dono (ag_link, ag_opcoes, ligações públicas) continuam a lê-la.
 create or replace function public.ag_cfg()
-returns jsonb language sql stable security definer set search_path = public as $$
+returns jsonb language sql stable security invoker set search_path = public as $$
   select coalesce((select valor from public.config where chave = 'agenda'), '{}'::jsonb);
 $$;
 

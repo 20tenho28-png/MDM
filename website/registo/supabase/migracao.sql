@@ -48,7 +48,8 @@ as $$
     where lower(c.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
   );
 $$;
-revoke all on function public.autorizado() from public;
+-- O Supabase dá EXECUTE a anon por omissão (não vem de «public»), por isso sai-se também de anon.
+revoke all on function public.autorizado() from public, anon;
 grant execute on function public.autorizado() to authenticated;
 
 alter table public.colaboradores enable row level security;
@@ -59,7 +60,7 @@ alter table public.eventos enable row level security;
 drop policy if exists "colaboradores: ver a própria conta" on public.colaboradores;
 create policy "colaboradores: ver a própria conta" on public.colaboradores
   for select to authenticated
-  using (lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')) or public.autorizado());
+  using (lower(email) = lower(coalesce((select auth.jwt()) ->> 'email', '')) or public.autorizado());
 
 drop policy if exists "pedidos: colaboradores" on public.pedidos;
 create policy "pedidos: colaboradores" on public.pedidos
@@ -112,7 +113,7 @@ begin
   return v_nova;
 end;
 $$;
-revoke all on function public.guardar_pedido(text, jsonb, integer, text) from public;
+revoke all on function public.guardar_pedido(text, jsonb, integer, text) from public, anon;
 grant execute on function public.guardar_pedido(text, jsonb, integer, text) to authenticated;
 
 create or replace function public.apagar_pedido(p_id text)
@@ -130,8 +131,15 @@ begin
   delete from public.pedidos where id = p_id;
 end;
 $$;
-revoke all on function public.apagar_pedido(text) from public;
+revoke all on function public.apagar_pedido(text) from public, anon;
 grant execute on function public.apagar_pedido(text) to authenticated;
+
+-- Quem não entrou (anon, a chave publicável que está no código das páginas) não tem nada a fazer nestas tabelas: o
+-- Supabase dá-lhe todos os privilégios por omissão e a RLS é a única barreira. Tira-se também o privilégio. O formulário
+-- do site entra por pedido_do_site() (site.sql), que corre com os direitos do dono e não precisa dos privilégios de anon.
+-- As tabelas clientes e faturacao são criadas mais abaixo: a mesma revogação está lá, a seguir a cada uma.
+revoke all on table public.pedidos, public.config, public.eventos, public.colaboradores from public, anon;
+revoke all on sequence public.eventos_id_seq from public, anon;
 
 -- Tempo real: a página ouve as mudanças nestas duas tabelas.
 do $$
@@ -158,6 +166,7 @@ drop policy if exists "faturacao: colaboradores" on public.faturacao;
 create policy "faturacao: colaboradores" on public.faturacao
   for all to authenticated
   using (public.autorizado()) with check (public.autorizado());
+revoke all on table public.faturacao from public, anon;
 do $$
 begin
   if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'faturacao') then
@@ -180,6 +189,7 @@ drop policy if exists "clientes: colaboradores" on public.clientes;
 create policy "clientes: colaboradores" on public.clientes
   for all to authenticated
   using (public.autorizado()) with check (public.autorizado());
+revoke all on table public.clientes from public, anon;
 do $$
 begin
   if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'clientes') then
