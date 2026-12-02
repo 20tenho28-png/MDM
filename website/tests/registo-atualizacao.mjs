@@ -12,8 +12,12 @@
    5. Sem rede nenhuma: nenhum pedido (nem ao fim dos 10 minutos nem ao voltar ao primeiro plano) e nenhum aviso; com a rede de volta, avisa.
    6. Um erro (pedido cortado, resposta 500, ou uma página que não é o registo, como a de um Wi-Fi com entrada) fica sem aviso
       e sem erros na página; na vez seguinte, com a página nova, avisa.
+   7. Com trabalho por gravar (um pedido novo a meio): «Recarregar» pergunta primeiro («Há alterações por guardar»); se se
+      recusa, nada recarrega e o que se escreveu fica. «Mais tarde» esconde o aviso (sem recarregar) e, como a página
+      continua velha, volta a avisar na vez seguinte. Se se aceita, recarrega.
+   O service worker ligado (a página e os scripts na cópia guardada) está em registo-atualizacao-sw.mjs.
    Uso: node website/tests/registo-atualizacao.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, CONTAS } from './registo/comum.mjs';
 
 const paginaIndex = (u) => u.pathname === '/registo/index.html';
 let sufixo = '';          // o que o «servidor» junta à página: mudá-lo é publicar uma versão nova
@@ -28,7 +32,7 @@ try {
   // O Chromium não manda cabeçalho nenhum para cache: 'no-store': vê-se no próprio fetch da página.
   await ctx.addInitScript(() => {
     const f = window.fetch; window.__cacheDoIndex = [];
-    window.fetch = function (u, o) { if (/\/registo\/index\.html$/.test(String(u && u.url || u))) window.__cacheDoIndex.push(o && o.cache); return f.apply(this, arguments); };
+    window.fetch = function (u, o) { if (/\/registo\/index\.html(\?versao)?$/.test(String(u && u.url || u))) window.__cacheDoIndex.push(o && o.cache); return f.apply(this, arguments); };
   });
   await ctx.route(paginaIndex, async (route) => {
     const req = route.request();
@@ -47,7 +51,7 @@ try {
   const aviso = (page) => page.$eval('#versaoNova', (x) => ({ visivel: !x.hidden && x.getBoundingClientRect().height > 0, texto: x.innerText, botao: !!x.querySelector('button') })).catch(() => null);
   const voltaAoPrimeiroPlano = (page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   const entrada = async () => {
-    const page = await abre(ctx, '#p/' + PED(1));
+    const page = await abre(ctx);
     await entra(page, CONTAS.escritorio);
     await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
     await page.waitForLoadState('networkidle');
@@ -82,7 +86,7 @@ try {
   ok(caixa.h > 0 && caixa.h < 90 && caixa.w <= caixa.vw, '3: o aviso é uma faixa pequena, que não tapa o ecrã', caixa);
   await espera(800);
   ok(await page.evaluate(() => window.__mesmaJanela === 1) && aberturas === aberturas0, '3: a página não recarrega sozinha', [aberturas, aberturas0]);
-  await page.click('#versaoNova button');
+  await page.click('#versaoRecarregar');
   await ateQue(() => aberturas === aberturas0 + 1);
   await page.waitForFunction(() => document.getElementById('userTxt') && document.getElementById('userTxt').textContent.trim() !== '', null, { timeout: 15000 });
   await page.waitForLoadState('networkidle');
@@ -104,7 +108,7 @@ try {
   ok(a && a.visivel && /Há uma versão nova do registo/.test(a.texto), '4: e avisa, porque a página mudou', a);
 
   // 5. Sem rede nenhuma.
-  await page.click('#versaoNova button');
+  await page.click('#versaoRecarregar');
   await ateQue(() => aberturas === aberturas0 + 2);
   await page.waitForFunction(() => document.getElementById('userTxt') && document.getElementById('userTxt').textContent.trim() !== '', null, { timeout: 15000 });
   await page.waitForLoadState('networkidle');
@@ -125,7 +129,7 @@ try {
   ok(a && a.visivel, '5: com a rede de volta, avisa', a);
 
   // 6. Erros: em silêncio.
-  await page.click('#versaoNova button');
+  await page.click('#versaoRecarregar');
   await ateQue(() => aberturas === aberturas0 + 3);
   await page.waitForFunction(() => document.getElementById('userTxt') && document.getElementById('userTxt').textContent.trim() !== '', null, { timeout: 15000 });
   await page.waitForLoadState('networkidle');
@@ -143,6 +147,36 @@ try {
   await page.waitForFunction(() => { const x = document.getElementById('versaoNova'); return x && !x.hidden; }, null, { timeout: 8000 }).catch(() => {});
   a = await aviso(page);
   ok(a && a.visivel, '6: na vez seguinte, com a página nova, avisa', a);
+
+  // 7. Trabalho por gravar.
+  const dialogos = [];
+  let responde = false;
+  page.on('dialog', (d) => { dialogos.push(d.message()); return responde ? d.accept() : d.dismiss(); });
+  await page.click('#railNovo');
+  await formularioPronto(page, '#d-cliente');
+  await page.fill('#d-cliente', 'Cliente a meio');
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  a = await aviso(page);
+  ok(a && a.visivel, '7: o aviso está à vista com o formulário aberto', a);
+  await page.evaluate(() => { window.__mesmaJanela = 1; });
+  const a7 = aberturas;
+  await page.click('#versaoRecarregar');
+  await espera(1200);
+  ok(dialogos.length === 1 && /por guardar/.test(dialogos[0]), '7: «Recarregar» com um formulário a meio pergunta primeiro', dialogos);
+  ok(aberturas === a7 && await page.evaluate(() => window.__mesmaJanela === 1), '7: recusando, a página não recarrega', [aberturas, a7]);
+  ok(await page.inputValue('#d-cliente') === 'Cliente a meio', '7: e o que se escreveu fica');
+  ok(/Mais tarde/.test((await aviso(page)).texto), '7: o aviso tem o botão «Mais tarde»');
+  await page.click('#versaoDepois');
+  a = await aviso(page);
+  ok(a && !a.visivel && aberturas === a7, '7: «Mais tarde» esconde o aviso sem recarregar', a);
+  await voltaAoPrimeiroPlano(page);
+  await page.waitForFunction(() => { const x = document.getElementById('versaoNova'); return x && !x.hidden; }, null, { timeout: 8000 }).catch(() => {});
+  a = await aviso(page);
+  ok(a && a.visivel, '7: como a página continua velha, volta a avisar na vez seguinte', a);
+  responde = true;
+  await page.click('#versaoRecarregar');
+  await ateQue(() => aberturas === a7 + 1);
+  ok(dialogos.length === 2 && aberturas === a7 + 1, '7: aceitando, recarrega', [dialogos.length, aberturas, a7]);
 
   await espera(200);
   ok(ctx.erros.length === 0, 'sem erros de JavaScript', ctx.erros);

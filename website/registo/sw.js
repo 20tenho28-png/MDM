@@ -65,6 +65,9 @@ self.addEventListener('fetch', function (ev) {
   // A base de dados (Supabase) nunca: os dados guardam-se na página, com a pessoa que entrou.
   if (/supabase\.co$/.test(url.hostname)) return;
   var mesmo = url.origin === self.location.origin;
+  // A verificação de versão nova da página (index.html?versao) vai direta à rede: não passa pela cópia, que só muda com a
+  // página e os scripts da mesma altura (redePrimeiro).
+  if (mesmo && url.searchParams.has('versao')) return;
   if (mesmo && (req.mode === 'navigate' || /\/registo\/(index\.html)?$/.test(url.pathname))) {
     redePrimeiro(ev, req, function () { return caches.match(req, {ignoreSearch: true}).then(function (r) { return r || caches.match('index.html'); }); }, true);
     return;

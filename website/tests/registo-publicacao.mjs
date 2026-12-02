@@ -5,10 +5,13 @@
       build.py (código) nunca se apaga, mesmo com a marca. Escreve a marca na pasta que gera.
    2. A sequência do CI repete-se: o build.py --check a seguir ao publica.py, na mesma pasta, passa (e o contrário também),
       e o publica.py a seguir a si próprio.
+   2b. Um website/public deixado por um publica.py antigo (sem a marca) também passa o build.py --check, como já passa o
+      publica.py: um clone velho não fica preso até apagar a pasta à mão. Prova-se no próprio saida_antiga do build.py,
+      numa pasta que faz de website/ (sem tocar no website/public verdadeiro).
    3. Nenhum teste do site fixa o caminho de um Chromium (chromium-NNNN): cada um deixa o Playwright achar o seu, ou usa
       o caminho de CHROMIUM se estiver definido.
    Uso: node website/tests/registo-publicacao.mjs (ou website/tests/registo/correr.sh). */
-import { ok, fim, rebentou, W } from './registo/comum.mjs';
+import { ok, fim, rebentou, nomeia, W } from './registo/comum.mjs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
@@ -26,6 +29,7 @@ const corre = (script, out, ...args) => {
 };
 
 try {
+  nomeia('registo-publicacao');
   // 1. O publica.py e as pastas que não são dele.
   const alheia = pasta();
   fs.writeFileSync(path.join(alheia, 'meu-ficheiro.txt'), 'não apagar');
@@ -66,6 +70,24 @@ try {
   ok(r.rc === 0, '2: o publica.py a seguir ao build.py, na mesma pasta, passa', [r.rc, r.texto.slice(-400)]);
   r = corre('publica.py', seq);
   ok(r.rc === 0, '2: e a seguir a si próprio', [r.rc, r.texto.slice(-400)]);
+
+  // 2b. O public/ de um publica.py antigo, sem a marca.
+  const falso = pasta();
+  fs.mkdirSync(path.join(falso, 'site'));
+  for (const f of ['index.html', 'contacto.html']) fs.writeFileSync(path.join(falso, 'site', f), '<html></html>');
+  const velho = path.join(falso, 'public');
+  fs.mkdirSync(path.join(velho, 'assets'), { recursive: true });
+  for (const f of ['index.html', 'contacto.html', '_headers']) fs.writeFileSync(path.join(velho, f), 'x');
+  const ve2b = (extra) => {
+    if (extra) fs.writeFileSync(path.join(velho, extra), 'x');
+    const py = 'import sys, json; sys.path.insert(0, sys.argv[1]); import build; from pathlib import Path; build.ROOT = Path(sys.argv[2]); print(json.dumps(build.saida_antiga(Path(sys.argv[2]) / "public")))';
+    const r = spawnSync('python3', ['-c', py, path.join(W), falso], { encoding: 'utf8' });
+    return { rc: r.status, saida: (r.stdout || '').trim(), erro: (r.stderr || '').slice(-300) };
+  };
+  let q = ve2b();
+  ok(q.rc === 0 && q.saida === 'true', '2b: o build.py reconhece o public/ de um publica.py antigo (só nomes que o publica.py escreve)', q);
+  q = ve2b('meu-ficheiro.txt');
+  ok(q.rc === 0 && q.saida === 'false', '2b: com um ficheiro que não é do publica.py, já não', q);
 
   // 3. Os testes do site não fixam o caminho de um Chromium.
   const fixos = [];
