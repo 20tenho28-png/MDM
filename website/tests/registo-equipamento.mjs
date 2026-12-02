@@ -193,6 +193,44 @@ try {
   ok(e.length === n8b + 2 && e.some((y) => y.modelo === 'Sala-3') && e.some((y) => y.modelo === 'Quarto-4'), '7b: duas unidades com «sem nº» ficam as duas na ficha, nenhuma se perde', e.map((y) => y.modelo));
   await guardaEFecha(page);
 
+  // 7c. Enchimento com um número à frente («s/n 1», «sem nº 2», «S/N 2019») também não é série; a mesma série com
+  // outra marca é outro equipamento (fica à parte, nunca escreve por cima); «S/N: 54321» e «54321» são a mesma série.
+  await abreRI(page, true);
+  for (const [i, ph] of ['s/n 1', 'S/N 2', 'sem nº 2', 'sem série 2024', 'n/d 1', 'S/N 2019', 'nao tem 1', 'n.º 3'].entries()) {
+    await linha(page, 0, { marca: 'Fujitsu', modelo: 'C' + i, serie: ph });
+    ok(/Sem n\.º de série/.test(await page.$eval('#riEquip .ri-eq:nth-of-type(1)', (x) => x.innerText)), `7c: «${ph}» avisa que não há n.º de série`);
+  }
+  const n8c = (await equips()).length;
+  await linha(page, 0, { marca: 'Daikin', modelo: 'Sala-5', serie: 's/n 1', local: 'Sala' });
+  await page.click(botao(0));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n8c + 1 ? x : null; }) || await equips();
+  await linha(page, 1, { marca: 'Mitsubishi', modelo: 'Quarto-6', serie: 's/n 1', local: 'Quarto' });
+  ok((await page.textContent(botao(1))).trim() === 'Criar ficha', '7c: «s/n 1» noutra linha não acha o equipamento anterior (continua «Criar ficha»)', await page.textContent(botao(1)));
+  await page.click(botao(1));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n8c + 2 ? x : null; }) || await equips();
+  ok(e.length === n8c + 2 && e.some((y) => y.marca === 'Daikin' && y.modelo === 'Sala-5' && y.local === 'Sala') && e.some((y) => y.modelo === 'Quarto-6'), '7c: duas unidades com «s/n 1» ficam as duas na ficha, a primeira fica como estava', e.map((y) => [y.marca, y.modelo, y.local]));
+  await linha(page, 2, { marca: 'LG', modelo: 'Escritorio', serie: 'XYZ98765' });
+  await page.click(botao(2));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n8c + 3 ? x : null; }) || await equips();
+  await linha(page, 3, { marca: 'Samsung', modelo: 'Cozinha', serie: 'xyz-98765' });
+  ok((await page.textContent(botao(3))).trim() === 'Criar ficha', '7c: a mesma série com outra marca não acha o equipamento (continua «Criar ficha»)', await page.textContent(botao(3)));
+  ok(/outra marca/.test(await page.$eval('#riEquip .ri-eq:nth-of-type(4)', (x) => x.innerText)), '7c: a linha avisa que a série já está noutro equipamento de outra marca', await page.$eval('#riEquip .ri-eq:nth-of-type(4)', (x) => x.innerText));
+  await page.click(botao(3));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n8c + 4 ? x : null; }) || await equips();
+  ok(e.length === n8c + 4 && e.some((y) => y.marca === 'LG' && y.modelo === 'Escritorio') && e.some((y) => y.marca === 'Samsung'), '7c: a mesma série com outra marca fica à parte, a LG não se perde', e.map((y) => [y.marca, y.serie]));
+  ok(/outra marca/.test(await toast(page)), '7c: o aviso do toque também o diz', await toast(page));
+  await linha(page, 4, { marca: 'Toshiba', modelo: 'Hall', serie: 'S/N: 54321' });
+  await page.click(botao(4));
+  e = await ateQue(async () => { const x = await equips(); return x.length === n8c + 5 ? x : null; }) || await equips();
+  await linha(page, 5, { marca: 'Toshiba', modelo: 'Hall', serie: '54321' });
+  ok((await page.textContent(botao(5))).trim() === 'Atualizar ficha', '7c: «54321» acha o equipamento guardado com «S/N: 54321»', await page.textContent(botao(5)));
+  // Uma série só com letras não conta: sem marca nem modelo o botão não aparece e a linha diz porquê.
+  await linha(page, 6, { serie: 'ABCDEF' });
+  ok(await page.$eval(botao(6), (b) => b.hidden), '7c: só com uma série sem algarismos não há botão');
+  ok(/não é um n\.º de série/.test(await page.$eval('#riEquip .ri-eq:nth-of-type(7)', (x) => x.innerText)), '7c: e a linha diz que isso não é um n.º de série', await page.$eval('#riEquip .ri-eq:nth-of-type(7)', (x) => x.innerText));
+  await page.click('#riEquip .ri-eq:nth-of-type(7) button:text-is("Tirar da lista")');
+  await guardaEFecha(page);
+
   // 8. «Criar ficha» usa o cliente do pedido, nunca o campo Cliente do relatório (texto livre).
   const clientesAntes = (await bd.json(`select id from clientes order by id`)).map((x) => x.id);
   await abreRI(page, true);

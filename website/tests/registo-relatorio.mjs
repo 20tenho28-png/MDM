@@ -481,6 +481,15 @@ try {
   const f13 = p13 ? ficheiro(p13.pdf.caminho) : '';
   const b13 = f13 && fs.existsSync(f13) ? fs.readFileSync(f13).toString('latin1') : '';
   ok(b13.includes('(Aguarda pe\xe7a\x85 \x9cuvre \x99 5\x89 \x8aumice teste)'), '13: o PDF leva …, œ, ™, ‰ e Š nos códigos WinAnsi (133, 156, 153, 137, 138), sem «?»', b13.match(/\(Aguarda[^)]*\)/));
+  // As larguras dos códigos 128 a 159 (para alinhar e partir as linhas) são as dos ficheiros AFM da Helvetica e da
+  // Helvetica-Bold (0 onde a WinAnsi não tem carácter), e o texto a negrito usa as da Helvetica-Bold.
+  const src13 = fs.readFileSync(new URL('../registo/index.html', import.meta.url), 'utf8');
+  const larg13 = (nome) => { const m = new RegExp(`const ${nome} = \\[([0-9,]+)\\]`).exec(src13); return m ? m[1].split(',').map(Number) : []; };
+  const AFM_REG = [556, 0, 222, 556, 333, 1000, 556, 556, 333, 1000, 667, 333, 1000, 0, 611, 0, 0, 222, 222, 333, 333, 350, 556, 1000, 333, 1000, 500, 333, 944, 0, 500, 667];
+  const AFM_NEG = [556, 0, 278, 556, 500, 1000, 556, 556, 333, 1000, 667, 333, 1000, 0, 611, 0, 0, 278, 278, 500, 500, 350, 556, 1000, 333, 1000, 556, 333, 944, 0, 500, 667];
+  ok(JSON.stringify(larg13('PDF_W128')) === JSON.stringify(AFM_REG), '13: as larguras 128 a 159 da Helvetica são as do AFM', larg13('PDF_W128'));
+  ok(JSON.stringify(larg13('PDF_W128B')) === JSON.stringify(AFM_NEG), '13: as larguras 128 a 159 da Helvetica-Bold são as do AFM', larg13('PDF_W128B'));
+  ok(/\(b \? PDF_W128B : PDF_W128\)/.test(src13), '13: o texto a negrito mede-se com as larguras da Helvetica-Bold');
   try {
     const out13 = execFileSync('pdftotext', ['-layout', f13, '-'], { encoding: 'utf8' });
     ok(out13.includes('Aguarda peça… œuvre ™ 5‰ Šumice teste'), '13: o pdftotext lê o texto como foi escrito', out13);
@@ -490,7 +499,7 @@ try {
   }
 
   // 15. O PDF leva tudo o que o cliente escreveu: o nome e as três linhas de observações do cliente continuam na caixa
-  // (que cresce), não ficam cortados (o aviso de impressão diz «O PDF leva-o todo»).
+  // (que cresce), não ficam cortados.
   const nome15 = 'Maria dos Santos Fictícia de Almeida e Sousa Pereira Barbosa NOMEFIM';
   const obsC = ['L1 o cliente diz que ouviu um barulho na unidade exterior e que o equipamento ficou a fazer ruído OBS1FIM', 'L2 depois da limpeza o aparelho continua a pingar água na parede da sala OBS2FIM', 'L3 pediu para ligar antes de voltar para confirmar a hora da visita OBS3FIM'];
   await X.page.fill('input[aria-label="Nome do cliente"]', nome15);
@@ -509,7 +518,8 @@ try {
   await X.page.fill('input[aria-label="Nome do cliente"]', '');
   for (let i = 0; i < 3; i++) await X.page.fill(`input[aria-label="Observações do cliente${i ? ' ' + (i + 1) : ''}"]`, '');
 
-  // 14. O papel não corta texto em silêncio: antes de imprimir, o que não cabe na linha é dito (e o PDF leva tudo).
+  // 14. O papel não corta texto em silêncio: antes de imprimir, o que não cabe na linha é dito. O aviso não promete que o
+  // PDF leva tudo (as horas a facturar, por exemplo, são uma só linha no PDF).
   const longo = (n) => Array.from({ length: 30 }, (_, i) => `palavra${n}x${i}`).join(' '); // cerca de 300 caracteres
   const dialogos = [];
   let aceita = false;
@@ -521,6 +531,7 @@ try {
   await X.page.click('#riImprimir');
   await ateQue(async () => (dialogos.length ? true : null), 8000);
   ok(dialogos.length === 1 && /Observações 1\b/.test(dialogos[0]) && /Observações 6\b/.test(dialogos[0]) && /Material/.test(dialogos[0]), '14: antes de imprimir, o aviso diz que campos não cabem na linha do papel', dialogos);
+  ok(dialogos.length === 1 && !/leva-o todo/.test(dialogos[0]) && /maior parte dos campos/.test(dialogos[0]), '14: o aviso não promete que o PDF leva tudo', dialogos);
   ok(await X.page.evaluate(() => window.__imp) === 0, '14: e se a pessoa cancela, não imprime');
   aceita = true;
   await X.page.click('#riImprimir');

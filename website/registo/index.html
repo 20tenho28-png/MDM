@@ -6983,7 +6983,8 @@ if (!Element.prototype.replaceChildren) {
   /* Equipamentos do RI (tarefa 3.3): só no ecrã (não vão para o papel). Cada linha tem marca, modelo, série, gás, carga,
      instalação e onde; «Criar ficha» (ou «Atualizar ficha») põe-na na ficha do cliente (equipamentos, o mesmo sítio da
      ficha) com um toque, ligada ao pedido e ao n.º do RI, com «Desfazer». Mesmo cliente e mesma série (sem contar
-     espaços, hífenes nem maiúsculas) é o mesmo equipamento: atualiza e acrescenta a intervenção ao histórico. Sem série
+     espaços, hífenes nem maiúsculas) e a mesma marca (quando as duas a têm) é o mesmo equipamento: atualiza e acrescenta a
+     intervenção ao histórico; a mesma série com outra marca fica à parte e avisa. Sem série
      (ou com um enchimento como «s/n», «n/d» ou «---», que não é série), cria sempre um novo e avisa. A ficha é a do cliente
      do pedido, nunca a do campo Cliente do relatório (texto livre). Grava por guardarCliente: com versão e, sem rede, na
      fila de fichas do aparelho. */
@@ -6991,14 +6992,37 @@ if (!Element.prototype.replaceChildren) {
   const RI_EQ_CAMPOS = [['marca', 'Marca', 'Daikin, Midea'], ['modelo', 'Modelo', ''], ['serie', 'N.º de série', ''], ['gas', 'Gás', 'R32'], ['carga', 'Carga (kg)', '0,75'], ['local', 'Onde está', 'sala, quarto'], ['instaladoEm', 'Instalado em', '']];
   // A série sem espaços, hífenes nem maiúsculas; vazia quando não é uma série. Uma série tem sempre algum algarismo e não
   // é o mesmo carácter repetido: assim «s/n», «n/d», «sem nº», «s/ número», «sem chapa», «não sei», «---» ou «0000» são
-  // enchimento sem ser preciso listar todas as escritas. Esse nunca serve para achar nem juntar equipamentos.
-  const serieChave = v => { const c = String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return /[0-9]/.test(c) && !/^(.)\1*$/.test(c) ? c : ''; };
+  // enchimento sem ser preciso listar todas as escritas. O que começa por uma negação («sem», «não», «ñ», «s/ ...», «n/d»,
+  // «n/a») é sempre enchimento, tenha o número que tiver a seguir («sem nº 2», «sem série 2024»), e uma contagem também
+  // («unidade 1», «s/n (unid. 2)»). Um rótulo à frente («S/N:», «SN», «N.º de série») tira-se, para «S/N: 12345» ser a
+  // mesma série que «12345»; se depois do rótulo só ficam até 4 algarismos («s/n 1», «S/N 2019», «n.º 3»), é uma
+  // contagem ou um ano e não uma série. Enchimento nunca serve para achar nem juntar equipamentos.
+  const RI_SERIE_NEG = /^(ñ|(sem|nao|n\/[da]|nd|na|unid|unidade|aparelho|maquina|equipamento)(?![a-z0-9])|s\s*\/(?!\s*n(?![a-z])))/;
+  const RI_SERIE_ROT = /^(s\s*\/\s*n|sn|n\s*\/\s*s|ns|n\s*\.?\s*[º°o]\.?|nr\.?|num\.?|numero|n\.|de|serie|serial)(?![a-z])[\s:.#º°ª\-\/]*/;
+  const serieChave = v => {
+    let t = String(v || '').trim().toLowerCase();
+    if (/^ñ/.test(t)) return '';
+    t = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (RI_SERIE_NEG.test(t)) return '';
+    let rotulo = false, m;
+    while (t && (m = RI_SERIE_ROT.exec(t)) && m[0] && (rotulo || m[1] !== 'de')) { t = t.slice(m[0].length); rotulo = true; }
+    if (rotulo && RI_SERIE_NEG.test(t.replace(/^[^a-z0-9]+/, ''))) return '';
+    const c = t.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return /[0-9]/.test(c) && !/^(.)\1*$/.test(c) && !(rotulo && /^[0-9]{1,4}$/.test(c)) ? c : '';
+  };
   const riEqTxt = v => String(v == null ? '' : v).trim();
   const riEqUsavel = e => !!(riEqTxt(e.marca) || riEqTxt(e.modelo) || serieChave(e.serie));
+  // A marca sem acentos, espaços nem maiúsculas: a mesma série com outra marca é outro equipamento (fica à parte).
+  const riEqMarca = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const riEqOutraMarca = (x, e) => { const a = riEqMarca(x.marca), b = riEqMarca(e.marca); return !!(a && b && a !== b); };
   const riEqAchar = (lista, e) => {
     if (e.fichaId) { const i = lista.findIndex(x => x.id === e.fichaId); if (i >= 0) return i; }
-    const s = serieChave(e.serie); return s ? lista.findIndex(x => serieChave(x.serie) === s) : -1;
+    const s = serieChave(e.serie); return s ? lista.findIndex(x => serieChave(x.serie) === s && !riEqOutraMarca(x, e)) : -1;
   };
+  // Há na ficha outro equipamento com esta série mas outra marca (e por isso esta linha não o atualiza)?
+  const riEqSerieNoutro = (lista, e) => { const s = serieChave(e.serie); return !!s && riEqAchar(lista, e) < 0 && lista.some(x => serieChave(x.serie) === s && riEqOutraMarca(x, e)); };
+  const RI_EQ_OUTRA = 'Esta série já está na ficha noutro equipamento, de outra marca: fica à parte';
+  const RI_EQ_NAO_SERIE = 'Isso não é um n.º de série (precisa de algarismos): indica a marca ou o modelo';
   const riEqCliente = r => chaveCli(r.cliente || '');
   // O texto do botão (e se aparece) e o aviso da linha, a partir do que está escrito agora.
   function riEqBotao(e, btn, aviso) {
@@ -7006,8 +7030,9 @@ if (!Element.prototype.replaceChildren) {
     if (btn) {
       const k = r ? riEqCliente(r) : '', lista = (k && fichas[k] && fichas[k].equipamentos) || [];
       btn.hidden = !usa; btn.textContent = riEqAchar(lista, e) >= 0 ? 'Atualizar ficha' : 'Criar ficha';
+      if (aviso && usa && riEqSerieNoutro(lista, e)) { aviso.textContent = RI_EQ_OUTRA; return; }
     }
-    if (aviso) aviso.textContent = usa && !serieChave(e.serie) ? 'Sem n.º de série: pode ficar repetido' : '';
+    if (aviso) aviso.textContent = !usa ? (riEqTxt(e.serie) ? RI_EQ_NAO_SERIE : '') : !serieChave(e.serie) ? 'Sem n.º de série: pode ficar repetido' : '';
   }
   function renderRiEquip() {
     const box = F('riEquip'), d = riDoc(); if (!box) return;
@@ -7032,13 +7057,13 @@ if (!Element.prototype.replaceChildren) {
   async function riEqFicha(i) {
     const r = rows.find(x => x.id === riId), d = riDoc(); if (!r || !d || !canWrite || riVista) return;
     const e = (d.equip || [])[i]; if (!e) return;
-    if (!riEqUsavel(e)) { toast('Indica pelo menos a marca, o modelo ou o n.º de série.'); return; }
+    if (!riEqUsavel(e)) { toast(riEqTxt(e.serie) ? RI_EQ_NAO_SERIE + '.' : 'Indica pelo menos a marca, o modelo ou o n.º de série.'); return; }
     const k = riEqCliente(r); if (!k) { toast('Falta o cliente no pedido.'); return; }
     const campos = {}; ['marca', 'modelo', 'serie', 'gas', 'carga', 'local', 'instaladoEm'].forEach(c => { if (riEqTxt(e[c])) campos[c] = riEqTxt(e[c]); });
     if (['marca', 'modelo', 'serie', 'gas', 'carga', 'local'].some(c => /[\u2014\u2013]/.test(campos[c] || ''))) { toast('Sem travessões: usa vírgulas ou parênteses.'); return; }
     const antes = ((fichas[k] || {}).equipamentos || []).slice(), lista = antes.slice();
     const interv = {data: d.dataInicio || today(), pedido: r.id, ri: d.num || null, riId: d.id};
-    const j = riEqAchar(antes, e), fichaIdAntes = e.fichaId || null; let reg;
+    const j = riEqAchar(antes, e), outra = riEqSerieNoutro(antes, e), fichaIdAntes = e.fichaId || null; let reg;
     if (j >= 0) {
       reg = Object.assign({}, antes[j], campos); if (serieChave(antes[j].serie)) reg.serie = antes[j].serie; // a série guardada manda (a de agora só difere em espaços ou maiúsculas)
       if (!reg.id) reg.id = 'eq' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -7055,7 +7080,7 @@ if (!Element.prototype.replaceChildren) {
     e.fichaId = reg.id; if (riD && riD.id === d.id) riMuda();
     renderRiEquip();
     const naFila = cliFilaLe().some(x => x.k === k);
-    const avisos = [naFila ? 'Sem rede: fica guardado neste aparelho e grava quando houver rede.' : '', serieChave(campos.serie) ? '' : 'Sem n.º de série: pode ficar repetido.'].filter(Boolean).join(' ');
+    const avisos = [naFila ? 'Sem rede: fica guardado neste aparelho e grava quando houver rede.' : '', outra ? RI_EQ_OUTRA + '.' : serieChave(campos.serie) ? '' : 'Sem n.º de série: pode ficar repetido.'].filter(Boolean).join(' ');
     toast(`Ficha ${verbo}: ${nome}.${avisos ? ' ' + avisos : ''}`, {label:'Desfazer', fn: async () => {
       if (await guardarCliente(k, {equipamentos: antes.length ? antes : null}, 'Ficha desfeita', {equipamentos: lista}, `Ficha de equipamento desfeita: ${nome}`)) {
         if (fichaIdAntes) e.fichaId = fichaIdAntes; else delete e.fichaId;
@@ -7154,9 +7179,10 @@ if (!Element.prototype.replaceChildren) {
       .map(el => { const tr = el.closest('tbody tr'); return el.getAttribute('aria-label') + (tr ? ` (linha ${Array.prototype.indexOf.call(tr.parentNode.children, tr) + 1})` : ''); });
   }
   function imprimirRI() {
-    // O papel não corta texto em silêncio: o que não cabe na linha diz-se antes (o PDF leva-o todo).
+    // O papel não corta texto em silêncio: o que não cabe na linha diz-se antes. No PDF a maior parte dos campos continua
+    // na linha seguinte, mas não todos (as horas a facturar, por exemplo, são uma só linha): o aviso não promete mais.
     const cortados = riCortados();
-    if (cortados.length && !confirm(`Este texto não cabe na linha e ficava cortado no papel: ${cortados.slice(0, 8).join(', ')}${cortados.length > 8 ? ` e mais ${cortados.length - 8}` : ''}. O PDF leva-o todo. Imprimir mesmo assim?`)) return;
+    if (cortados.length && !confirm(`Este texto não cabe na linha e ficava cortado no papel: ${cortados.slice(0, 8).join(', ')}${cortados.length > 8 ? ` e mais ${cortados.length - 8}` : ''}. Pode encurtá-lo, ou usar o PDF, onde a maior parte dos campos continua na linha seguinte. Imprimir mesmo assim?`)) return;
     const d = riDoc() || {}, r = rows.find(x => x.id === riId), pg = r ? riPagina(riLista(r), d) : {pag: 1};
     document.body.classList.add('a-imprimir-ri');
     const titulo = document.title;
