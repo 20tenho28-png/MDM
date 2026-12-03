@@ -26,6 +26,8 @@
    7. O PDF do cliente leva o bloco «Gases fluorados» só quando há intervenção no circuito (uma página A4, sem custos).
    8. Ecrã: o bloco novo não aparece no papel (#riEquip escondido ao imprimir) e, no iPad, os campos têm 16 px e os botões
       44 px, sem deslocação horizontal.
+   J. RI antigo assinado sem a resposta do circuito: abre sem avisos, «Desbloquear», nova assinatura, PDF e «Fechar o
+      trabalho» sem nada a pedir. «Criar ficha» com o circuito por completar recusa (nada vai para o histórico).
    Sem erros de JavaScript.
    Uso: node website/tests/registo-gases.mjs (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
@@ -192,13 +194,18 @@ try {
   await page.fill(campo(0, 'fgAdic'), 'abc');
   const fabc = await page.$eval(`${EQ(0)} .ri-eq-falta`, (x) => x.innerText).catch(() => '');
   ok(/quantidade adicionada não é um número/i.test(fabc), '3: «abc» na quantidade adicionada é recusado na linha', fabc);
+  ok((await page.getAttribute(campo(0, 'fgAdic'), 'aria-invalid')) === 'true' && (await page.getAttribute(campo(0, 'carga'), 'aria-invalid')) === null, '3: o campo que não serve fica com aria-invalid (os outros não)');
   await page.click('#riGuardar');
   const t3f = await esperaToast(page, /não é um número/);
   ok(/a quantidade adicionada do equipamento 1 \(Daikin FTXM25R\) não é um número/.test(t3f), '3: e «Guardar» diz qual é o valor que não serve', t3f);
   await page.fill(campo(0, 'fgAdic'), '');
   await page.fill(campo(0, 'carga'), '2abc');
   const fcar = await page.$eval(`${EQ(0)} .ri-eq-falta`, (x) => x.innerText).catch(() => '');
-  ok(/carga tem de ser maior que zero/i.test(fcar), '3: «2abc» na carga não conta como 2 kg', fcar);
+  ok(/carga não é um número \(escreve só os quilos\)/i.test(fcar) && !/maior que zero/.test(fcar), '3: «2abc» na carga não conta como 2 kg (e diz que não é um número)', fcar);
+  await page.fill(campo(0, 'carga'), '1,2 kg');
+  const fkg = await page.$eval(`${EQ(0)} .ri-eq-falta`, (x) => x.innerText).catch(() => '');
+  ok(/carga não é um número \(escreve só os quilos\)/i.test(fkg), '3: «1,2 kg» na carga pede só os quilos (e não «maior que zero»)', fkg);
+  ok((await page.getAttribute(campo(0, 'carga'), 'aria-invalid')) === 'true', '3: a carga que não serve fica com aria-invalid');
   await page.fill(campo(0, 'carga'), '0,5');
   await page.fill(campo(0, 'fgRecup'), '9'); await page.fill(campo(0, 'fgAdic'), '');
   const co2r = await page.$eval(`${EQ(0)} .ri-eq-co2`, (x) => x.innerText).catch(() => '');
@@ -219,6 +226,7 @@ try {
   await page.fill(campo(0, 'fgAdic'), '0,2'); await page.fill(campo(0, 'fgRecup'), '0');
   await page.selectOption(campo(0, 'fgOrigem'), 'virgem'); await page.selectOption(campo(0, 'fgFugas'), 'sim'); await page.selectOption(campo(0, 'fgFugasRes'), 'sem');
   ok(!/Falta/.test(await page.$eval(`${EQ(0)} .ri-eq-falta`, (x) => x.innerText).catch(() => '')), '3: completa, a linha já não diz o que falta');
+  ok((await page.$$(`${EQ(0)} [aria-invalid="true"]`)).length === 0, '3: completa, nenhum campo fica com aria-invalid');
   stub.limpa();
   await page.click('#riPdf');
   await ateQue(() => uploads().length === 1);
@@ -256,6 +264,15 @@ try {
   await page.click(CIRC(0, 'sim'));
   await page.fill(campo(0, 'fgAdic'), '0,3'); await page.fill(campo(0, 'fgRecup'), '0,1');
   await page.selectOption(campo(0, 'fgOrigem'), 'reciclado'); await page.selectOption(campo(0, 'fgFugas'), 'sim'); await page.selectOption(campo(0, 'fgFugasRes'), 'reparada');
+  // Com o circuito por completar (sem carga, quantidade com letras) a ficha não recebe nada: o histórico é o registo dos gases.
+  await page.fill(campo(0, 'carga'), ''); await page.fill(campo(0, 'fgRecup'), 'abc');
+  stub.limpa();
+  await page.click(`${EQ(0)} .ri-eq-ficha`);
+  const t5r = await esperaToast(page, /Completa antes de pôr na ficha/);
+  ok(/falta a carga do equipamento 1 \(Midea Xtreme\)/.test(t5r) && /quantidade recuperada do equipamento 1 \(Midea Xtreme\) não é um número/.test(t5r), '5: «Criar ficha» com o circuito por completar recusa e diz o que falta e o que não serve', t5r);
+  await espera(400);
+  ok((await equips()).length === 0 && !stub.registo.some((r) => /\/clientes/.test(r.caminho) && r.metodo !== 'GET'), '5: e nada vai para a ficha do cliente', await equips());
+  await page.fill(campo(0, 'carga'), '7,5'); await page.fill(campo(0, 'fgRecup'), '0,1');
   await page.click(`${EQ(0)} .ri-eq-ficha`);
   let eqs = (await ateQue(async () => { const x = await equips(); return x.length ? x : null; })) || [];
   const f5 = eqs[0] || {};
@@ -273,6 +290,7 @@ try {
   const tab = await page.$eval('#sheetWrap .block:has(h3:text-is("Equipamentos instalados")) table', (x) => x.innerText.replace(/\s+/g, ' '));
   ok(/5,06 t CO2e/.test(tab) && /verificação de fugas de 12 em 12 meses/.test(tab), '5: a ficha do cliente mostra a t CO2e e a verificação de fugas', tab);
   ok(/fugas: Fuga encontrada e reparada/i.test(tab), '5: e o resultado da última verificação de fugas', tab);
+  ok(/adicionado 0,4 kg · recuperado 0,1 kg · fugas: Fuga encontrada e reparada/i.test(tab), '5: por baixo da última intervenção, o adicionado e o recuperado', tab);
   await page.click('#btnClose');
   // Uma verificação de fugas marcada como não feita não leva resultado (nem na ficha, nem na ficha do cliente, nem no PDF).
   // O gás e os quilos escritos de outra maneira («r-32», «7.5») saem no PDF como na lista e com vírgula.
@@ -321,6 +339,27 @@ try {
   try {
     const out = execFileSync('pdftotext', ['-layout', ficheiro(riNeg ? riNeg.pdf.caminho : ''), '-'], { encoding: 'utf8' });
     ok(!/Gases fluorados/.test(out) && !/t CO2e/.test(out), '7: com «Não» no circuito o PDF não leva o bloco «Gases fluorados»', out);
+  } catch (e) {
+    if (e.code === 'ENOENT' && !process.env.CI) console.log('AVISO: poppler (pdftotext) não está instalado; as verificações do PDF não correram (instalar: poppler-utils)');
+    else ok(false, '7: o pdftotext abriu o ficheiro', String(e.message).slice(0, 300));
+  }
+  await fechaRI(page);
+  // Uma linha com circuito sem marca, modelo nem série sai no PDF como «Equipamento 1» (sem célula vazia nem «:» sozinho).
+  await abreRI(page, 2, true);
+  await linha(page, 0, { gas: 'R32', carga: '1' });
+  await page.fill('input[aria-label="Técnico responsável"]', 'Técnico Teste');
+  await page.click(CIRC(0, 'sim'));
+  await linha(page, 1, { marca: 'LG', modelo: 'S12', serie: 'SN-GAS-S12', gas: 'R32', carga: '2' });
+  await page.click(CIRC(1, 'sim'));
+  stub.limpa();
+  await page.click('#riPdf');
+  await ateQue(() => uploads().length === 1);
+  const riSem = await ateQue(async () => (await pedido(2)).dados.ris.find((x) => x.pdf && (x.equip || []).some((e) => e.serie === 'SN-GAS-S12')) || null);
+  ok(!!riSem, '7: o PDF do RI com uma linha sem nome sobe', stub.registo.map((r) => r.caminho));
+  try {
+    const out = execFileSync('pdftotext', ['-layout', ficheiro(riSem ? riSem.pdf.caminho : ''), '-'], { encoding: 'utf8' });
+    ok(/Equipamento 1\s+R32/.test(out) && /Equipamento 1:/.test(out) && /LG S12:/.test(out), '7: a linha sem nome sai «Equipamento 1» na tabela e nas frases', out);
+    ok(!out.split('\n').some((l) => l.trim() === ':'), '7: sem uma linha só com «:»', out);
   } catch (e) {
     if (e.code === 'ENOENT' && !process.env.CI) console.log('AVISO: poppler (pdftotext) não está instalado; as verificações do PDF não correram (instalar: poppler-utils)');
     else ok(false, '7: o pdftotext abriu o ficheiro', String(e.message).slice(0, 300));
@@ -427,7 +466,8 @@ try {
   const p3b = await ateQue(async () => { const x = await pedido(3); return x.dados.estado !== 'em_execucao' ? x : null; });
   const ri43 = p3b && (p3b.dados.ris || [])[0];
   const l43 = ri43 && (ri43.equip || [])[0];
-  ok(l43 && l43.circuito === true && l43.gas === 'R32' && l43.carga === '0,75' && l43.marca === 'Fujitsu' && l43.fgTec === 'Escritório Teste', '4: com o gás e a carga fecha e a linha vai para o RI de hoje', l43);
+  ok(l43 && l43.circuito === true && l43.gas === 'R32' && l43.carga === '0,75' && l43.marca === 'Fujitsu', '4: com o gás e a carga fecha e a linha vai para o RI de hoje', l43);
+  ok(l43 && l43.fgTec && l43.fgTec === ri43.tecResp && l43.fgTec !== CONTAS.escritorio.nome, '4: o técnico certificado por omissão é o responsável do RI, não quem fecha', { fgTec: l43 && l43.fgTec, tecResp: ri43 && ri43.tecResp });
 
   // 4c. Duas páginas do mesmo dia (PED0001 passa a em execução): a porta olha para todos os relatórios por assinar e o
   // formulário põe os dados na linha escolhida, não numa linha sem nome de outra página.
@@ -619,6 +659,44 @@ try {
   ok(!/custo|margem/i.test(await T.page.textContent(EQ(0))), 'G: o painel do técnico não tem custos nem margens');
   await fechaRI(T.page);
 
+  // J. Um RI antigo assinado (linha de equipamento sem a resposta do circuito): abre sem avisos, «Desbloquear» e a nova
+  // assinatura não ficam presas, o PDF não leva o bloco e «Fechar o trabalho» não pede nada.
+  await bd.sql(`update pedidos p set dados = jsonb_set(jsonb_set(p.dados, '{estado}', '"em_execucao"'), '{ris}', jsonb_build_array(
+    ((select q.dados->'ris'->0 from pedidos q where q.id = '${PED(2)}') - 'pdf' - 'assinados' - 'cliNome')
+    || '{"id":"riAntigoJ","grupo":"riAntigoJ","equip":[{"marca":"Antigo","modelo":"A1","serie":"SN-ANT-J","gas":"R410A","carga":"3","local":"","instaladoEm":""}]}'::jsonb))
+    where p.id = '${PED(5)}'`);
+  ok(!!(await pedido(5)).dados.ris[0].assCli, 'J: o RI antigo injetado está assinado');
+  await recarrega(page, CONTAS.escritorio.nome);
+  await abreRI(page, 5, false);
+  ok(!/Falta|não é um número|maior que zero/.test(await page.textContent(EQ(0))), 'J: o RI antigo abre sem avisos do circuito');
+  ok(await page.$(`${EQ(0)} .ri-eq-fg`) === null, 'J: e sem o bloco dos gases');
+  await page.click('button:text-is("Desbloquear")');
+  await page.waitForSelector(CIRC(0, 'sim'));
+  ok((await page.getAttribute(CIRC(0, 'sim'), 'aria-pressed')) === 'false' && (await page.getAttribute(CIRC(0, 'nao'), 'aria-pressed')) === 'false', 'J: desbloqueado, a pergunta do circuito fica sem resposta');
+  await traco(page, 'Assinatura do cliente');
+  await page.fill('input[aria-label="Nome do cliente"]', 'Cliente Antigo');
+  ok(!/não pode|Completa antes/.test(await toastTxt(page)), 'J: a nova assinatura não é recusada', await toastTxt(page));
+  stub.limpa();
+  await page.click('#riPdf');
+  await ateQue(() => uploads().length === 1);
+  const rJ = await ateQue(async () => { const x = (await pedido(5)).dados.ris[0]; return x.pdf && x.assCli && (x.assinados || []).length ? x : null; });
+  ok(!!rJ && rJ.equip[0].circuito === undefined, 'J: grava assinado outra vez (com a versão desbloqueada guardada) e sem resposta inventada', rJ && { equip: rJ.equip, assinados: (rJ.assinados || []).length });
+  try {
+    const out = execFileSync('pdftotext', ['-layout', ficheiro(rJ ? rJ.pdf.caminho : ''), '-'], { encoding: 'utf8' });
+    ok(!/Gases fluorados/.test(out), 'J: o PDF do RI antigo não leva o bloco «Gases fluorados»', out);
+  } catch (e) {
+    if (e.code === 'ENOENT' && !process.env.CI) console.log('AVISO: poppler (pdftotext) não está instalado; as verificações do PDF não correram (instalar: poppler-utils)');
+    else ok(false, 'J: o pdftotext abriu o ficheiro', String(e.message).slice(0, 300));
+  }
+  await fechaRI(page);
+  await page.click('#btnFecharT');
+  await formularioPronto(page, '#fc-feito');
+  await page.fill('#fc-feito', 'Revisão do equipamento antigo.');
+  await page.check('input[name="fc-estado"][value="concluido"]');
+  await page.click('#t-ok');
+  const p5J = await ateQue(async () => { const x = await pedido(5); return x.dados.estado !== 'em_execucao' ? x : null; });
+  ok(!!p5J, 'J: «Fechar o trabalho» com o RI antigo não fica preso', p5J && p5J.dados.estado);
+
   // 8. Ecrã: papel e iPad.
   const I = await entrar(CONTAS.escritorio, { largura: 820, altura: 1180, tatil: true });
   await abreRI(I.page, 2, true);
@@ -637,6 +715,15 @@ try {
   await I.page.emulateMedia({ media: 'print' });
   await I.page.evaluate(() => document.body.classList.add('a-imprimir-ri'));
   ok(await I.page.isHidden('#riEquip'), '8: ao imprimir o painel dos equipamentos (e o bloco dos gases) não aparece');
+  const folha = () => I.page.$eval('#riPg .ri-sheet', (x) => { const b = x.getBoundingClientRect(); return [b.width, b.height].map((v) => Math.round(v)).join('x'); });
+  const comDados = await folha();
+  await I.page.evaluate(() => document.body.classList.remove('a-imprimir-ri'));
+  await I.page.emulateMedia({ media: 'screen' });
+  await I.page.click(CIRC(0, 'nao'));
+  await I.page.emulateMedia({ media: 'print' });
+  await I.page.evaluate(() => document.body.classList.add('a-imprimir-ri'));
+  const semDados = await folha();
+  ok(comDados === semDados && !/^0x|x0$/.test(comDados), '8: a folha impressa tem o mesmo tamanho com e sem dados do circuito', { comDados, semDados });
   await I.page.evaluate(() => document.body.classList.remove('a-imprimir-ri'));
 
   await espera(200);

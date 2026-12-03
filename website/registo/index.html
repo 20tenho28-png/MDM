@@ -4763,7 +4763,7 @@ if (!Element.prototype.replaceChildren) {
     const ultimaInterv = e => (e.intervencoes || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data)))[0] || null;
     const eqRows = equip.map((e, i) => h('tr',null, h('td',null, e.tipo || ''), h('td',null, [e.marca, e.modelo].filter(Boolean).join(' ')), h('td',{class:'sub'}, e.serie || ''), h('td',{class:'sub'}, [e.gas, e.carga ? e.carga + ' kg' : '', fgTexto(e.gas, e.carga)].filter(Boolean).join(' · ')), h('td',{class:'sub'}, e.local || ''), h('td',{class:'sub', style:'white-space:nowrap'}, e.instaladoEm ? `${ddmm(e.instaladoEm)}/${e.instaladoEm.slice(2, 4)}` : ''),
       h('td',{class:'sub', style:'white-space:nowrap'}, (ui => ui && ui.data ? (ui.pedido && rows.some(r => r.id === ui.pedido) ? h('button',{class:'lk', type:'button', style:'background:none;border:0;padding:0;font:inherit;color:var(--ink);cursor:pointer', title:'Abrir o pedido', onclick:() => openSheet(ui.pedido)}, `${ddmm(ui.data)}/${String(ui.data).slice(2, 4)}`) : `${ddmm(ui.data)}/${String(ui.data).slice(2, 4)}`) : '')(ultimaInterv(e)),
-        fgUltimaFuga(e) ? h('div',{class:'sub', style:'white-space:normal'}, fgUltimaFuga(e)) : null),
+        fgUltimaLinha(e, ultimaInterv(e)) ? h('div',{class:'sub', style:'white-space:normal'}, fgUltimaLinha(e, ultimaInterv(e))) : null),
       h('td',null, canWrite ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => guardarCliente(c.k, {equipamentos: equip.filter((_, j) => j !== i)}, 'Equipamento retirado', {equipamentos: f.equipamentos || null}, `Equipamento retirado: ${[e.tipo, e.marca, e.modelo].filter(Boolean).join(' ')}`)}, 'Tirar') : null)));
     const eqForm = canWrite ? h('div',{class:'fields', style:'margin-top:10px'},
       campo('e-tipo','Tipo', sel('e-tipo', EQUIP_TIPOS.map(t => [t, t]), 'Split')), campo('e-marca','Marca', inp('e-marca', '', {placeholder:'Mitsubishi Electric, Daikin, Midea…'})),
@@ -5765,7 +5765,8 @@ if (!Element.prototype.replaceChildren) {
     // As linhas de todos os relatórios de hoje por assinar (as páginas do mesmo dia); o relatório que o fecho preenche é o último.
     const abertosDe = q => { const hoje = today(), lista = riLista(q); return {lista, ks: lista.map((x, k) => x.dataInicio === hoje && !x.assCli ? k : -1).filter(k => k >= 0)}; };
     const a0 = abertosDe(r), ri = a0.lista[a0.ks[a0.ks.length - 1]];
-    const tec0 = (meuTecnico() || {}).nome || meuNome(), e = {fgTec: tec0}, estado = fcFg = {e, ri: '', j: -1, chave: '', base: null, lidos: {}};
+    // O técnico certificado por omissão é o responsável do RI (o de hoje, ou o que um RI novo teria), não quem fecha.
+    const tec0 = riEqTxt(ri && ri.tecResp) || riTecnicosDe(r)[0] || (meuTecnico() || {}).nome || meuNome(), e = {fgTec: tec0}, estado = fcFg = {e, ri: '', j: -1, chave: '', base: null, lidos: {}};
     const ent = (c, l, extra) => h('label',null, l, h('input',Object.assign({'data-eq': c, autocomplete:'off', value: e[c] == null ? '' : e[c], oninput: ev => { e[c] = ev.target.value; }}, extra || {})));
     const novo = h('div',{class:'fc-fg', id:'fc-fg-novo'}, ent('marca', 'Marca'), ent('modelo', 'Modelo'), ent('serie', 'N.º de série'));
     const fgEls = riFgCamposEl(e, true, '', null, 'fcFgTecs');
@@ -7176,8 +7177,9 @@ if (!Element.prototype.replaceChildren) {
   const RI_FG_SO = {fgFugasRes: e => e.fgFugas === 'sim'};
   const fgVale = (e, c) => !RI_FG_SO[c] || RI_FG_SO[c](e);
   // O que o relatório não fecha sem: chave, nome curto, nome com artigo, e o teste de «está preenchido».
-  // O 5.º é o que se diz quando há um valor mas não serve (a carga negativa não é «falta»).
-  const RI_FG_OBRIG = [['gas', 'gás', 'o gás', e => !!riEqTxt(e.gas)], ['carga', 'carga', 'a carga', e => fgKg(e.carga) > 0, 'a carga tem de ser maior que zero']];
+  // O 5.º é o que se diz quando há um valor mas não serve (a carga negativa não é «falta»; «1,2 kg» não é um número).
+  const RI_FG_OBRIG = [['gas', 'gás', 'o gás', e => !!riEqTxt(e.gas)],
+    ['carga', 'carga', 'a carga', e => fgKg(e.carga) > 0, e => fgKg(e.carga) == null ? 'a carga não é um número (escreve só os quilos)' : 'a carga tem de ser maior que zero']];
   // Quantidades que não podem ser negativas (não são obrigatórias): chave e nome com artigo.
   const RI_FG_NEG = [['fgAdic', 'a quantidade adicionada'], ['fgRecup', 'a quantidade recuperada']];
   // Quilos escritos à portuguesa: «0,75», «1.000,5» (com vírgula, os pontos são de milhares). Sem vírgula, o ponto é decimal.
@@ -7224,9 +7226,11 @@ if (!Element.prototype.replaceChildren) {
   // O que falta (ou não serve) numa linha: {falta: [[curto, comArtigo]], invalido: [texto]}.
   function fgFaltaEq(e) {
     return {falta: RI_FG_OBRIG.filter(o => !riEqTxt(e[o[0]])).map(o => [o[1], o[2]]),
-      invalido: RI_FG_OBRIG.filter(o => riEqTxt(e[o[0]]) && !o[3](e) && o[4]).map(o => o[4]).concat(RI_FG_NEG.filter(n => fgKg(e[n[0]]) < 0).map(n => `${n[1]} não pode ser negativa`),
+      invalido: RI_FG_OBRIG.filter(o => riEqTxt(e[o[0]]) && !o[3](e) && o[4]).map(o => typeof o[4] === 'function' ? o[4](e) : o[4]).concat(RI_FG_NEG.filter(n => fgKg(e[n[0]]) < 0).map(n => `${n[1]} não pode ser negativa`),
         RI_FG_NEG.filter(n => riEqTxt(e[n[0]]) && fgKg(e[n[0]]) == null).map(n => `${n[1]} não é um número`))};
   }
+  // As chaves dos campos a marcar com aria-invalid (os que faltam ou não servem), só com intervenção no circuito.
+  const fgMal = e => e.circuito !== true ? [] : RI_FG_OBRIG.filter(o => !o[3](e)).map(o => o[0]).concat(RI_FG_NEG.filter(n => riEqTxt(e[n[0]]) && (fgKg(e[n[0]]) == null || fgKg(e[n[0]]) < 0)).map(n => n[0]));
   // As linhas com intervenção no circuito a que falta o gás ou a carga (ou com um valor que não serve).
   function riFgFalta(d) {
     return ((d && d.equip) || []).map((e, i) => Object.assign({n: i + 1, e, nome: [riEqTxt(e.marca), riEqTxt(e.modelo)].filter(Boolean).join(' ') || riEqTxt(e.serie)}, fgFaltaEq(e)))
@@ -7247,6 +7251,12 @@ if (!Element.prototype.replaceChildren) {
     const ivs = (e.intervencoes || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data))), u = ivs.find(x => x.fugasRes && fgVale({fgFugas: x.fugas}, 'fgFugasRes'));
     const t = u && fgOpcao('fgFugasRes', u.fugasRes);
     return t ? 'fugas: ' + t.charAt(0).toLowerCase() + t.slice(1) + (String(u.data) !== String(ivs[0].data) ? ' em ' + dmaDe(u.data) : '') : '';
+  }
+  // A linha por baixo da data da última intervenção na ficha do cliente: «adicionado 0,3 kg · recuperado 0,1 kg» (quando a
+  // última intervenção foi no circuito) e a última verificação de fugas; '' sem nada.
+  function fgUltimaLinha(e, ui) {
+    const q = ui && ui.circuito === true ? [['adicionado', 'adicionado'], ['recuperado', 'recuperado']].filter(([k]) => riEqTxt(ui[k])).map(([k, l]) => `${l} ${fgKgTxt(ui[k])} kg`) : [];
+    return q.concat([fgUltimaFuga(e)]).filter(Boolean).join(' · ');
   }
   // O que a linha do RI põe no histórico do equipamento (intervencoes[]), só o que foi preenchido; sem resposta, nada.
   function riFgInterv(e) {
@@ -7324,6 +7334,8 @@ if (!Element.prototype.replaceChildren) {
         if (e.circuito === true && !dentro) slot.append(h('div',{class:'ri-eq-fg'}, riFgCamposEl(e, pode, nome, () => { riMuda(); fgVivo(); })));
         if (e.circuito !== true && dentro) dentro.remove();
         slot.hidden = e.circuito !== true;
+        const mal = fgMal(e); // o leitor de ecrã ouve o que falta ou não serve
+        Object.values(ins).concat(Array.from(slot.querySelectorAll('[data-eq]'))).forEach(x => { if (mal.includes(x.dataset.eq)) x.setAttribute('aria-invalid', 'true'); else x.removeAttribute('aria-invalid'); });
       };
       fgVivo();
       return h('section',{class:'ri-eq'}, campos,
@@ -7343,6 +7355,7 @@ if (!Element.prototype.replaceChildren) {
     const e = (d.equip || [])[i]; if (!e) return;
     if (!riEqUsavel(e)) { toast(riEqTxt(e.serie) ? RI_EQ_NAO_SERIE + '.' : 'Indica pelo menos a marca, o modelo ou o n.º de série.'); return; }
     const k = riEqCliente(r); if (!k) { toast('Falta o cliente no pedido.'); return; }
+    const fgF = riFgFalta(d).filter(x => x.e === e); if (fgF.length) { toast(`${riFgMsg(fgF)} Completa antes de pôr na ficha do cliente.`); return; } // gases fluorados (tarefa 2.4)
     const campos = {}; ['marca', 'modelo', 'serie', 'gas', 'carga', 'local', 'instaladoEm'].forEach(c => { if (riEqTxt(e[c])) campos[c] = riEqTxt(e[c]); });
     if (['marca', 'modelo', 'serie', 'gas', 'carga', 'local'].some(c => /[\u2014\u2013]/.test(campos[c] || ''))) { toast('Sem travessões: usa vírgulas ou parênteses.'); return; }
     const antes = ((fichas[k] || {}).equipamentos || []).slice(), lista = antes.slice();
@@ -7637,7 +7650,7 @@ if (!Element.prototype.replaceChildren) {
     // Gases fluorados (tarefa 2.4): só quando houve intervenção no circuito frigorífico (RI_PDF_FG = false tira o bloco).
     const fgs = RI_PDF_FG ? (d.equip || []).filter(e => e.circuito === true) : [];
     if (fgs.length) {
-      const nomeEq = e => [e.marca, e.modelo].filter(x => String(x || '').trim()).join(' ') || e.serie || '';
+      const nomeEq = e => [e.marca, e.modelo].filter(x => String(x || '').trim()).join(' ') || String(e.serie || '').trim() || 'Equipamento ' + (d.equip.indexOf(e) + 1);
       precisa(14 + 16 + 15); T(M, y + 10, 'Gases fluorados (intervenção no circuito frigorífico)', 9, true); y += 15;
       tabela([{t: 'Equipamento', w: .28}, {t: 'Gás', w: .09}, {t: 'Carga (kg)', w: .12, a: 'r'}, {t: 'Adicionado (kg)', w: .15, a: 'r'}, {t: 'Recuperado (kg)', w: .15, a: 'r'}, {t: 't CO2e', w: .10, a: 'r'}, {t: 'Fugas', w: .11}],
         fgs.map(e => { const x = fgTco2e(e.gas, e.carga); return [nomeEq(e), fgGasNome(e.gas), fgKgTxt(e.carga), fgKgTxt(e.fgAdic), fgKgTxt(e.fgRecup), x && x.t != null ? fgNum(x.t) : '',
