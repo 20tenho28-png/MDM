@@ -354,17 +354,38 @@ try {
   await page.click('.nav-item:nth-of-type(1) .nav-drop');
   ok(await page.locator('#nav-p1').isVisible() && await page.locator('#nav-p1 a[href="/servicos/ar-condicionado.html"]').isVisible() && await page.getAttribute('#nav-p1 a[href="/servicos/manutencao.html"]', 'aria-current') === 'page', '10: «Soluções» abre os cinco serviços e marca a página atual');
   {
-    const subs = await page.$$eval('#nav-p1 a', (as) => as.map((a) => [a.className, a.getAttribute('href'), a.textContent.trim(), a.offsetParent !== null]));
-    const pares = ['ar-condicionado', 'bombas-de-calor', 'ventilacao', 'eletricidade', 'manutencao'].map((sv) => { const k = subs.findIndex((x) => x[1] === `/servicos/${sv}.html`); return k >= 0 && subs[k + 1] && subs[k + 1][0] === 'nav-sub' && subs[k + 1][1] === `/servicos/${sv}.html#obras-servico` && /^Obras realizadas de /.test(subs[k + 1][2]) && subs[k + 1][3]; });
-    ok(pares.every(Boolean) && subs.length === 11, '10: em «Soluções», por baixo de cada serviço vêm as obras realizadas desse serviço', subs);
+    // computador: sem o menu «Obras realizadas»; o painel da direita mostra as obras do serviço atual e muda ao passar o rato
+    const itens = await page.$$eval('.header nav > .nav-item > .nav-drop, .header nav > .nav-plain', (xs) => xs.map((x) => x.textContent.trim()));
+    ok(JSON.stringify(itens) === JSON.stringify(['Soluções', 'A MDM', 'Contactos']) && await page.locator('#nav-p2').count() === 0, '10: o menu de cima tem Soluções, A MDM e Contactos (sem «Obras realizadas»)', itens);
+    const visivel = () => page.$$eval('#nav-p1 .mega-works', (ds) => ds.filter((d) => d.offsetParent !== null).map((d) => [d.dataset.megaPanel, d.querySelector('p').textContent, d.querySelectorAll('a').length]));
+    const ini = await visivel();
+    ok(ini.length === 1 && ini[0][0] === 'manutencao' && ini[0][1] === 'Obras realizadas de manutenção' && ini[0][2] === 3 && await page.locator('#nav-p1 a.nav-sub').first().isHidden(), '10: ao abrir «Soluções» na página da manutenção, o painel da direita mostra as 3 obras de manutenção', ini);
+    await page.hover('#nav-p1 a[data-mega="ar-condicionado"]');
+    const ac = await visivel();
+    const caixas = await page.evaluate(() => { const l = document.querySelector('#nav-p1 a[data-mega="ar-condicionado"]').getBoundingClientRect(), d = document.querySelector('#nav-p1 .mega-works.is-on').getBoundingClientRect(), pn = document.getElementById('nav-p1').getBoundingClientRect(); return { aDireita: d.left >= l.right, dentro: d.right <= pn.right && d.bottom <= pn.bottom + 1 && pn.right <= innerWidth }; });
+    ok(ac.length === 1 && ac[0][0] === 'ar-condicionado' && ac[0][2] === 7 && caixas.aDireita && caixas.dentro
+      && await page.getAttribute('#nav-p1 .mega-works.is-on a.mega-all', 'href') === '/servicos/ar-condicionado.html#obras-servico' && /15 obras/.test(await page.textContent('#nav-p1 .mega-works.is-on a.mega-all'))
+      && await page.locator('#nav-p1 > a[href="/obras.html"]').isVisible(), '10: passar o rato em «Ar condicionado» mostra ao lado 6 obras e «Ver as 15 obras de ar condicionado»; «Ver as 24 obras» fica na lista', [ac, caixas]);
+    const alvos = await page.$$eval('#nav-p1 .mega-works a', (as) => as.map((x) => x.getAttribute('href')));
+    ok(alvos.length === 18 && alvos.every((h) => fs.existsSync(path.join(PUB, h.split('#')[0]))), '10: todas as ligações de obras do menu existem', alvos.length);
   }
   await page.click('.nav-item:nth-of-type(2) .nav-drop');
-  ok(await page.locator('#nav-p2').isVisible() && await page.locator('#nav-p1').isHidden() && await page.locator('#nav-p2 a[href="/obras.html"]').isVisible(), '10: abrir «Obras realizadas» fecha «Soluções»');
+  ok(await page.locator('#nav-p3').isVisible() && await page.locator('#nav-p1').isHidden() && await page.locator('#nav-p3 a[href="/#certificacoes"]').isVisible(), '10: abrir «A MDM» fecha «Soluções»');
   await page.keyboard.press('Escape');
-  ok(await page.locator('#nav-p2').isHidden() && await page.evaluate(() => document.activeElement.classList.contains('nav-drop')), '10: Esc fecha o menu e devolve o foco ao botão');
+  ok(await page.locator('#nav-p3').isHidden() && await page.evaluate(() => document.activeElement.classList.contains('nav-drop')), '10: Esc fecha o menu e devolve o foco ao botão');
   await page.context().close();
+  {
+    // telemóvel: sem painel ao lado; por baixo de cada serviço fica a ligação às obras desse serviço
+    page = await nova('/index.html', 390);
+    await page.click('.nav-item:nth-of-type(1) .nav-drop');
+    const subs = await page.$$eval('#nav-p1 > a', (as) => as.map((a) => [a.className, a.getAttribute('href'), a.textContent.trim(), a.offsetParent !== null]));
+    const pares = ['ar-condicionado', 'bombas-de-calor', 'ventilacao', 'eletricidade', 'manutencao'].map((sv) => { const k = subs.findIndex((x) => x[1] === `/servicos/${sv}.html`); return k >= 0 && subs[k + 1] && subs[k + 1][0] === 'nav-sub' && subs[k + 1][1] === `/servicos/${sv}.html#obras-servico` && /^Obras realizadas de /.test(subs[k + 1][2]) && subs[k + 1][3]; });
+    const cx = await page.locator('#nav-p1').boundingBox();
+    ok(pares.every(Boolean) && subs.length === 12 && await page.locator('#nav-p1 .mega-works').first().isHidden() && cx.x >= 0 && cx.x + cx.width <= 390, '10: no telemóvel, por baixo de cada serviço vêm as obras realizadas desse serviço, dentro do ecrã', [subs.length, cx]);
+    await page.context().close();
+  }
   page = await nova('/en/obras.html', 390);
-  await page.click('.nav-item:nth-of-type(3) .nav-drop');
+  await page.click('.nav-item:nth-of-type(2) .nav-drop');
   const cartao = await page.locator('#nav-p3').boundingBox();
   ok(await page.locator('#nav-p3 a[href="/en/#avaliacoes"]').isVisible() && await page.locator('#nav-p3 a[href="/en/#certificacoes"]').isVisible() && cartao && cartao.x >= 0 && cartao.x + cartao.width <= 390, '10: no telemóvel, a faixa de baixo desliza e «About MDM» abre um cartão dentro do ecrã, em inglês', cartao);
   ok(await page.locator('.header .nav-phone').isVisible() && await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '10: no telemóvel, o telefone fica à vista na faixa de baixo, sem a página fugir para o lado');

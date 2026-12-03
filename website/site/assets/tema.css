@@ -110,7 +110,20 @@
  .work-mini img{width:96px}
 }
 
-/* ---------- Menu «Soluções»: por baixo de cada serviço, as obras realizadas desse serviço (03/12/2026) ---------- */
-.header .nav-panel a.nav-sub{padding:8px 0 16px 18px;margin-top:-12px;border-top:0;font-size:.9375rem;font-weight:500;line-height:1.35;color:#c3cbd6}
+/* ---------- Menu «Soluções» com as obras de cada serviço (03/12/2026, desenho do dono) ----------
+   Computador: à esquerda os serviços; à direita abre o painel com as obras do serviço onde o rato (ou o foco) está.
+   Telemóvel, tablet e ecrãs de toque: sem painel ao lado; por baixo de cada serviço fica a ligação às suas obras. */
 .header #nav-p1{width:380px;max-height:calc(100vh - 150px);overflow-y:auto}
+.header #nav-p1>a:not(.nav-sub):not(:first-child){border-top:1px solid #26354f}
+.header .nav-panel a.nav-sub{padding:8px 0 16px 18px;margin-top:-12px;border-top:0;font-size:.9375rem;font-weight:500;line-height:1.35;color:#c3cbd6}
+.header #nav-p1 .mega-works{display:none}
 @media(max-width:760px){.header #nav-p1{width:min(380px,calc(100% - 32px))}}
+@media(hover:hover) and (min-width:1000px){
+ .header #nav-p1{width:780px;padding-right:420px;max-height:none;overflow:visible;min-height:420px}
+ .header #nav-p1 a.nav-sub{display:none}
+ .header #nav-p1 a[data-mega].is-on{color:#ff8a94}
+ .header #nav-p1 .mega-works.is-on{display:block;position:absolute;top:10px;bottom:10px;right:24px;width:372px;padding-left:24px;border-left:1px solid #26354f}
+ .header #nav-p1 .mega-works p{margin:0;padding:15px 0 9px;font-size:.8125rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#a9b4c1}
+ .header #nav-p1 .mega-works a{padding:10px 0;font-size:1rem;font-weight:500;border-top:1px solid #1c2c49}
+ .header #nav-p1 .mega-works a.mega-all{font-weight:700}
+}
