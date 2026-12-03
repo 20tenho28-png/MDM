@@ -92,7 +92,7 @@ try {
   const lp = await abre(L);
   let presa = null, solta = null, aCaminho = null;
   const prende = () => { presa = new Promise((r) => { solta = r; }); return new Promise((r) => { aCaminho = r; }); };
-  await lp.route((u) => u.hostname === SUPABASE_HOST && u.pathname === '/rest/v1/pedidos', async (route) => { aCaminho(); await presa; await route.fallback(); });
+  await L.route((u) => u.hostname === SUPABASE_HOST && u.pathname === '/rest/v1/pedidos', async (route) => { aCaminho(); await presa; await route.fallback(); });
   const hash = () => lp.evaluate(() => location.hash);
   const endereco = (h) => lp.goto(lp.url().replace(/#.*$/, '') + h);
   let pedida = prende();

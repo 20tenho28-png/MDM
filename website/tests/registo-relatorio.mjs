@@ -386,7 +386,10 @@ try {
   let outro = null;
   const noEnvio = async (route) => { if (outro && route.request().method() === 'POST') { const q8 = outro; outro = null; await bd.sql(q8); } await route.fallback(); };
   const doEnvio = (u) => u.hostname === SUPABASE_HOST && /^\/storage\/v1\/object\/relatorios\//.test(u.pathname);
-  await R.page.route(doEnvio, noEnvio);
+  // A rota fica no contexto, não na página: tirar a última rota de uma página (page.unroute) com pedidos em curso faz o
+  // Playwright deixá-los seguir para a rede por conta dele, e o stub, ao responder depois, rebenta com «Route is already
+  // handled!». No contexto o stub continua lá, e tirar esta rota não mexe nos pedidos em curso.
+  await R.ctx.route(doEnvio, noEnvio);
   outro = `update pedidos set versao = versao + 1, dados = dados || '{"proximaAcao": "Ação do outro aparelho"}'::jsonb where id = '${PED(5)}'`;
   stub.limpa();
   await R.page.click('#riPdf');
@@ -408,7 +411,7 @@ try {
   const p8b = await pedido(PED(5));
   ok(/O PDF ficou guardado, mas não ficou no relatório/.test(t8b) && /Guardar PDF/.test(t8b), '8: com o relatório mudado noutro aparelho, diz que o PDF ficou guardado sem ficar no relatório e para carregar outra vez em «Guardar PDF»', t8b);
   ok(p8b.dados.ris[0].obs[0] === 'Do outro aparelho' && p8b.dados.ris[0].guardadoEm === 'outro-aparelho' && igualPdf(p8b.dados.ris[0].pdf, pdf8), '8: o relatório do outro aparelho fica, com o pdf que já tinha', p8b.dados.ris[0]);
-  await R.page.unroute(doEnvio, noEnvio);
+  await R.ctx.unroute(doEnvio, noEnvio);
   await R.page.click('#riFechar');
   await R.page.waitForSelector('#riWrap', { state: 'hidden' });
 
