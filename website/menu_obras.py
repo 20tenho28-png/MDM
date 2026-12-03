@@ -1,6 +1,6 @@
 import re,pathlib
 exec(open('agrupa_obras.py').read().split("L={'pt'")[0].split('G={')[0])  # só os imports e caminhos
-G={ 'ar-condicionado':['escritorio-com-vista-para-a-ponte','unidade-midea-sobre-moscavide','par-de-unidades-em-cobertura','vrf-ao-lado-do-solar-termico','central-de-sete-unidades','cozinha-em-acabamento-escuro','sala-com-mobiliario-protegido','quarto-com-cortinados-claros','mural-em-parede-lisa','unidade-de-condutas-em-teto','montagem-em-consola','substituicao-em-rua-comercial','tubagem-a-prumo-no-terraco','tres-unidades-em-pavilhao','parque-de-unidades-em-pavilhao'],
+G={ 'ar-condicionado':['escritorio-com-vista-para-a-ponte','unidade-midea-sobre-moscavide','par-de-unidades-em-cobertura','vrf-ao-lado-do-solar-termico','central-de-sete-unidades','cozinha-em-acabamento-escuro','sala-com-mobiliario-protegido','quarto-com-cortinados-claros','mural-em-parede-lisa','unidade-de-condutas-em-teto','montagem-em-consola','substituicao-em-rua-comercial','tres-unidades-em-pavilhao','parque-de-unidades-em-pavilhao'],
  'bombas-de-calor':['bomba-de-calor-para-moradia','chiller-e-deposito-na-varanda','termoacumulador-em-armario'],
  'ventilacao':['condutas-espiraladas-em-fachada','grupo-de-aspiracao-em-cave','revisao-de-conduta-em-teto-falso','parque-de-unidades-em-pavilhao'],
  'eletricidade':['unidade-suspensa-quadro-aberto'],
@@ -12,7 +12,7 @@ tit={}
 for lang,pre in (('pt',''),('en','/en')):
     lista=(pathlib.Path('site')/('en' if lang=='en' else '.')/'obras.html').read_text()
     tit[lang]={m.group(1):m.group(2) for m in re.finditer(r'<a class="project-card"[^>]*href="'+pre+r'/obras/([\w-]+)\.html">.*?<h3>([^<]*)</h3>',lista,re.S)}
-    assert len(tit[lang])==24
+    assert len(tit[lang])==23
 n=0
 for f in pathlib.Path('site').rglob('*.html'):
     s=f.read_text()

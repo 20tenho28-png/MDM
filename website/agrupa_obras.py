@@ -1,25 +1,25 @@
 import re,pathlib,shutil,html
 SITE=pathlib.Path('site'); IMG=SITE/'assets/img'; SRC=pathlib.Path('assets/img/obras')
 G={ # serviço -> obras (as três primeiras aparecem na página inicial)
- 'ar-condicionado':['escritorio-com-vista-para-a-ponte','unidade-midea-sobre-moscavide','par-de-unidades-em-cobertura','vrf-ao-lado-do-solar-termico','central-de-sete-unidades','cozinha-em-acabamento-escuro','sala-com-mobiliario-protegido','quarto-com-cortinados-claros','mural-em-parede-lisa','unidade-de-condutas-em-teto','montagem-em-consola','substituicao-em-rua-comercial','tubagem-a-prumo-no-terraco','tres-unidades-em-pavilhao','parque-de-unidades-em-pavilhao'],
+ 'ar-condicionado':['escritorio-com-vista-para-a-ponte','unidade-midea-sobre-moscavide','par-de-unidades-em-cobertura','vrf-ao-lado-do-solar-termico','central-de-sete-unidades','cozinha-em-acabamento-escuro','sala-com-mobiliario-protegido','quarto-com-cortinados-claros','mural-em-parede-lisa','unidade-de-condutas-em-teto','montagem-em-consola','substituicao-em-rua-comercial','tres-unidades-em-pavilhao','parque-de-unidades-em-pavilhao'],
  'manutencao':['diagnostico-com-a-maquina-aberta','reparacao-no-telhado','revisao-de-conduta-em-teto-falso'],
  'bombas-de-calor':['bomba-de-calor-para-moradia','chiller-e-deposito-na-varanda','termoacumulador-em-armario'],
  'ventilacao':['condutas-espiraladas-em-fachada','grupo-de-aspiracao-em-cave','revisao-de-conduta-em-teto-falso','parque-de-unidades-em-pavilhao'],
  'eletricidade':['unidade-suspensa-quadro-aberto'],
 }
-assert len({o for v in G.values() for o in v})==24
+assert len({o for v in G.values() for o in v})==23
 L={'pt':dict(pre='',nome={'ar-condicionado':'ar condicionado','manutencao':'manutenção','bombas-de-calor':'bombas de calor e águas quentes','ventilacao':'ventilação','eletricidade':'eletricidade'},
    tit=lambda n,s:f'Obras de {s}', todas=lambda n,s:f'Ver as {n} obras de {s}',
-   h2={'ar-condicionado':'15 obras<br>de ar condicionado.','manutencao':'3 obras<br>de manutenção.','bombas-de-calor':'3 obras de bombas de calor<br>e águas quentes.','ventilacao':'4 obras<br>de ventilação.','eletricidade':'1 obra<br>de eletricidade.'}),
+   h2={'ar-condicionado':'14 obras<br>de ar condicionado.','manutencao':'3 obras<br>de manutenção.','bombas-de-calor':'3 obras de bombas de calor<br>e águas quentes.','ventilacao':'4 obras<br>de ventilação.','eletricidade':'1 obra<br>de eletricidade.'}),
  'en':dict(pre='/en',nome={'ar-condicionado':'air conditioning','manutencao':'maintenance','bombas-de-calor':'heat pump and hot water','ventilacao':'ventilation','eletricidade':'electrical'},
    tit=lambda n,s:f'{s[0].upper()+s[1:]} projects', todas=lambda n,s:f'See all {n} {s} projects',
-   h2={'ar-condicionado':'15 air conditioning<br>projects.','manutencao':'3 maintenance<br>projects.','bombas-de-calor':'3 heat pump and<br>hot water projects.','ventilacao':'4 ventilation<br>projects.','eletricidade':'1 electrical<br>project.'})}
+   h2={'ar-condicionado':'14 air conditioning<br>projects.','manutencao':'3 maintenance<br>projects.','bombas-de-calor':'3 heat pump and<br>hot water projects.','ventilacao':'4 ventilation<br>projects.','eletricidade':'1 electrical<br>project.'})}
 for lang,t in L.items():
     base=SITE/('en' if lang=='en' else '.')
     lista=(base/'obras.html').read_text()
     card={}
     for m in re.finditer(r'<a class="project-card"[^>]*href="'+t['pre']+r'/obras/([\w-]+)\.html">.*?</a>',lista,re.S): card[m.group(1)]=m.group(0)
-    assert len(card)==24,(lang,len(card))
+    assert len(card)==23,(lang,len(card))
     def mini(o):
         c=card[o]; foto=re.search(r'/assets/img/(foto-\d+)-800\.webp',c).group(1)
         alt=re.search(r'alt="([^"]*)"',c).group(1); h3=re.search(r'<h3>([^<]*)</h3>',c).group(1)

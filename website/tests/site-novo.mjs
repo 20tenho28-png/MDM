@@ -356,7 +356,7 @@ try {
   {
     // computador: sem o menu «Obras realizadas»; o painel da direita mostra as obras do serviço atual e muda ao passar o rato
     const itens = await page.$$eval('.header nav > .nav-item > .nav-drop, .header nav > .nav-plain', (xs) => xs.map((x) => x.textContent.trim()));
-    ok(JSON.stringify(itens) === JSON.stringify(['Soluções', 'A MDM', 'Contactos']) && await page.locator('#nav-p2').count() === 0, '10: o menu de cima tem Soluções, A MDM e Contactos (sem «Obras realizadas»)', itens);
+    ok(JSON.stringify(itens) === JSON.stringify(['Soluções', 'A MDM', 'Calculadora de potência', 'Contactos']) && await page.locator('#nav-p2').count() === 0, '10: o menu de cima tem Soluções, A MDM, Calculadora de potência e Contactos (sem «Obras realizadas»)', itens);
     const visivel = () => page.$$eval('#nav-p1 .mega-works', (ds) => ds.filter((d) => d.offsetParent !== null).map((d) => [d.dataset.megaPanel, d.querySelector('p').textContent, d.querySelectorAll('a').length]));
     const ini = await visivel();
     ok(ini.length === 1 && ini[0][0] === 'manutencao' && ini[0][1] === 'Obras realizadas de manutenção' && ini[0][2] === 3 && await page.locator('#nav-p1 a.nav-sub').first().isHidden(), '10: ao abrir «Soluções» na página da manutenção, o painel da direita mostra as 3 obras de manutenção', ini);
@@ -364,8 +364,10 @@ try {
     const ac = await visivel();
     const caixas = await page.evaluate(() => { const l = document.querySelector('#nav-p1 a[data-mega="ar-condicionado"]').getBoundingClientRect(), d = document.querySelector('#nav-p1 .mega-works.is-on').getBoundingClientRect(), pn = document.getElementById('nav-p1').getBoundingClientRect(); return { aDireita: d.left >= l.right, dentro: d.right <= pn.right && d.bottom <= pn.bottom + 1 && pn.right <= innerWidth }; });
     ok(ac.length === 1 && ac[0][0] === 'ar-condicionado' && ac[0][2] === 7 && caixas.aDireita && caixas.dentro
-      && await page.getAttribute('#nav-p1 .mega-works.is-on a.mega-all', 'href') === '/servicos/ar-condicionado.html#obras-servico' && /15 obras/.test(await page.textContent('#nav-p1 .mega-works.is-on a.mega-all'))
-      && await page.locator('#nav-p1 > a[href="/obras.html"]').isVisible(), '10: passar o rato em «Ar condicionado» mostra ao lado 6 obras e «Ver as 15 obras de ar condicionado»; «Ver as 24 obras» fica na lista', [ac, caixas]);
+      && await page.getAttribute('#nav-p1 .mega-works.is-on a.mega-all', 'href') === '/servicos/ar-condicionado.html#obras-servico' && /14 obras/.test(await page.textContent('#nav-p1 .mega-works.is-on a.mega-all'))
+      && await page.locator('#nav-p1 > a[href="/obras.html"]').isVisible(), '10: passar o rato em «Ar condicionado» mostra ao lado 6 obras e «Ver as 14 obras de ar condicionado»; «Ver as 23 obras» fica na lista', [ac, caixas]);
+    ok(await page.getAttribute('.header nav > a.nav-plain[href="/calculadora.html"]', 'aria-current') === null && !fs.existsSync(path.join(PUB, 'obras/tubagem-a-prumo-no-terraco.html')) && !fs.existsSync(path.join(PUB, 'en/obras/tubagem-a-prumo-no-terraco.html'))
+      && !fs.readFileSync(path.join(PUB, 'obras.html'), 'utf8').includes('tubagem-a-prumo') && /23 obras/.test(fs.readFileSync(path.join(PUB, 'obras.html'), 'utf8')), '10: a calculadora está no menu de cima; a obra retirada não tem página nem aparece na lista (23 obras)');
     const alvos = await page.$$eval('#nav-p1 .mega-works a', (as) => as.map((x) => x.getAttribute('href')));
     ok(alvos.length === 18 && alvos.every((h) => fs.existsSync(path.join(PUB, h.split('#')[0]))), '10: todas as ligações de obras do menu existem', alvos.length);
   }
@@ -445,13 +447,13 @@ try {
       }
       if (/[\\/]obras[\\/]/.test(f) && !h.includes('"@type": "ImageObject"')) mas.push('ImageObject ' + f);
     }
-    ok(paginas.length >= 68 && mas.length === 0, '11c: todas as páginas têm imagem de partilha JPG 1200×630 com descrição, fotografias em AVIF com reserva WebP e, nas obras, ImageObject', mas.slice(0, 5));
+    ok(paginas.length >= 66 && mas.length === 0, '11c: todas as páginas têm imagem de partilha JPG 1200×630 com descrição, fotografias em AVIF com reserva WebP e, nas obras, ImageObject', mas.slice(0, 5));
     const dim = fs.readFileSync(path.join(PUB, 'assets/img/partilha-foto-28-1200x630.jpg'));
     let k = 2, w = 0, hh = 0;
     while (k < dim.length) { if (dim[k] === 0xff && dim[k + 1] >= 0xc0 && dim[k + 1] <= 0xc2) { hh = dim.readUInt16BE(k + 5); w = dim.readUInt16BE(k + 7); break; } k += 2 + dim.readUInt16BE(k + 2); }
     ok(w === 1200 && hh === 630, '11c: a imagem de partilha mede mesmo 1200×630', [w, hh]);
   }
-  // 12. as 67 páginas com a folha têm a confiança, os passos e a planta (PT e EN)
+  // 12. as 65 páginas com a folha têm a confiança, os passos e a planta (PT e EN)
   {
     const paginas = [];
     const anda = (d) => { for (const n of fs.readdirSync(d)) { const f = path.join(d, n); if (fs.statSync(f).isDirectory()) { if (!['equipa', 'registo', 'marcar'].includes(n)) anda(f); } else if (n.endsWith('.html')) paginas.push(f); } };
@@ -459,7 +461,7 @@ try {
     const folhas = paginas.map((f) => fs.readFileSync(f, 'utf8')).filter((x) => x.includes('id="short-dialog"')).map((x) => { const i = x.indexOf('<dialog id="short-dialog"'); return x.slice(i, x.indexOf('</dialog>', i)); });
     const ruins = folhas.filter((d) => (d.match(/<li>/g) || []).length !== 10 || !d.includes('class="short-next"') || !d.includes('id="short-plan-wa"') || !d.includes('id="short-plan-mail"')
       || !d.includes('href="https://wa.me/351910307579"') || !d.includes('href="mailto:mdmassist@mdmassist.com"'));
-    ok(folhas.length === 67 && ruins.length === 0, '12: as 67 páginas com a folha têm a confiança, os passos e a planta', { folhas: folhas.length, ruins: ruins.length });
+    ok(folhas.length === 65 && ruins.length === 0, '12: as 65 páginas com a folha têm a confiança, os passos e a planta', { folhas: folhas.length, ruins: ruins.length });
   }
 } finally {
   await browser.close();
