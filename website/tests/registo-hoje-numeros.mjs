@@ -51,6 +51,8 @@ try {
     update pedidos set dados = jsonb_set(dados, '{dataProximaAcao}', to_jsonb(to_char(now() - interval '2 days', 'YYYY-MM-DD'))) where id = '${PED(1)}';
     update pedidos set dados = jsonb_set(jsonb_set(dados, '{proximaAcao}', '""'), '{dataProximaAcao}', 'null') where id = '${PED(2)}';
   `);
+  // A página só corre o motor depois das 07:00 (como a tarefa das 07:00); o teste corre-o já, para não depender da hora a que corre.
+  await bd.sql(`select public.seg_diario(public.seg_hoje())`);
   const seg = await bd.json(`select p.id, q.devido::text as devido, q.tipo, q.sequencia, (select count(*) from v_seguimentos_hoje h where h.pedido_id = p.id) as hoje from pedidos p cross join lateral seg_proximo(p.id) q where p.id = '${PED(3)}'`);
   const hojeLisboa = (await bd.sql(`select (now() at time zone 'Europe/Lisbon')::date`)).trim();
   const devidoGama = (seg.find((s) => s.sequencia === 'C') || {}).devido;

@@ -284,11 +284,14 @@ try {
   });
 
   /* 7. O diagrama do processo. */
-  for (const [nome, dim, tatil] of [['ao alto', ALTO, true], ['deitado', DEITADO, true], ['no computador', PC, false]]) {
+  // «com letra larga»: noutro sistema a letra é mais larga (no CI, o texto saía das caixas); o diagrama encolhe o que não cabe.
+  for (const [nome, dim, tatil, larga] of [['ao alto', ALTO, true], ['deitado', DEITADO, true], ['no computador', PC, false], ['com letra larga', PC, false, true]]) {
     await seccao('7 ' + nome, async () => {
       const E = await entrar(CONTAS.escritorio, dim, tatil);
       const p = E.page;
+      if (larga) await p.addStyleTag({ content: '.fluxo-in svg{font-family:monospace!important}' });
       await vista(p, 'pipeline');
+      await p.waitForTimeout(100);
       const r = await p.evaluate(() => {
         const svg = document.querySelector('#h-fluxo').closest('section').querySelector('svg');
         const vb = svg.viewBox.baseVal, esc = svg.getBoundingClientRect().width / vb.width;

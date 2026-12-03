@@ -2401,6 +2401,7 @@ if (!Element.prototype.replaceChildren) {
     if (focus) F('tab-' + t).focus();
     document.documentElement.classList.toggle('ver-tabela', tabelaNoTablet);
     desenharVista(t);
+    if (t === 'pipeline') requestAnimationFrame(encaixaFluxo);
     if (t === 'contactos' && status === 'ok') renderContactos();
   }
   TABS.forEach(k => { F('tab-' + k).addEventListener('click', () => setTab(k)); });
@@ -4775,7 +4776,22 @@ if (!Element.prototype.replaceChildren) {
   }
   const irCli = m => { cliMotivo = m; setTab('clientes'); renderClientes(); };
 
+  // O diagrama do processo tem caixas de largura fixa; com uma letra mais larga (outro sistema), o texto que não cabe encolhe até caber.
+  function encaixaFluxo() {
+    const svg = document.querySelector('.fluxo-in svg');
+    if (!svg || !svg.getBoundingClientRect().width) return;
+    const caixas = [...svg.querySelectorAll('rect[rx="8"]')].map(r => ({ x: +r.getAttribute('x'), y: +r.getAttribute('y'), w: +r.getAttribute('width'), h: +r.getAttribute('height') }));
+    for (const t of svg.querySelectorAll('text[text-anchor="middle"]')) {
+      const cx = +t.getAttribute('x'), cy = +t.getAttribute('y');
+      const c = caixas.find(q => Math.abs(q.x + q.w / 2 - cx) < 0.6 && cy > q.y && cy < q.y + q.h);
+      if (!c) continue;
+      t.removeAttribute('textLength'); t.removeAttribute('lengthAdjust');
+      const larg = t.getComputedTextLength();
+      if (larg > c.w - 10) { t.setAttribute('textLength', String(c.w - 10)); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
+    }
+  }
   function renderPipeline(all) {
+    requestAnimationFrame(encaixaFluxo);
     const box = F('fugas');
     if (status !== 'ok') { box.replaceChildren(stateMsg()); F('fugasCount').textContent = ''; F('fugaBadge').textContent = ''; F('board').replaceChildren(); F('funil').replaceChildren(stateMsg()); return; }
     const cli = cliUltima || clientes();
