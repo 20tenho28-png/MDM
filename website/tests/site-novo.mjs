@@ -353,6 +353,11 @@ try {
   page = await nova('/servicos/manutencao.html', 1280);
   await page.click('.nav-item:nth-of-type(1) .nav-drop');
   ok(await page.locator('#nav-p1').isVisible() && await page.locator('#nav-p1 a[href="/servicos/ar-condicionado.html"]').isVisible() && await page.getAttribute('#nav-p1 a[href="/servicos/manutencao.html"]', 'aria-current') === 'page', '10: «Soluções» abre os cinco serviços e marca a página atual');
+  {
+    const subs = await page.$$eval('#nav-p1 a', (as) => as.map((a) => [a.className, a.getAttribute('href'), a.textContent.trim(), a.offsetParent !== null]));
+    const pares = ['ar-condicionado', 'bombas-de-calor', 'ventilacao', 'eletricidade', 'manutencao'].map((sv) => { const k = subs.findIndex((x) => x[1] === `/servicos/${sv}.html`); return k >= 0 && subs[k + 1] && subs[k + 1][0] === 'nav-sub' && subs[k + 1][1] === `/servicos/${sv}.html#obras-servico` && /^Obras realizadas de /.test(subs[k + 1][2]) && subs[k + 1][3]; });
+    ok(pares.every(Boolean) && subs.length === 11, '10: em «Soluções», por baixo de cada serviço vêm as obras realizadas desse serviço', subs);
+  }
   await page.click('.nav-item:nth-of-type(2) .nav-drop');
   ok(await page.locator('#nav-p2').isVisible() && await page.locator('#nav-p1').isHidden() && await page.locator('#nav-p2 a[href="/obras.html"]').isVisible(), '10: abrir «Obras realizadas» fecha «Soluções»');
   await page.keyboard.press('Escape');

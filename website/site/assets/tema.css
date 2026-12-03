@@ -109,3 +109,8 @@
  .work-mini picture{display:block;flex:0 0 96px}
  .work-mini img{width:96px}
 }
+
+/* ---------- Menu «Soluções»: por baixo de cada serviço, as obras realizadas desse serviço (03/12/2026) ---------- */
+.header .nav-panel a.nav-sub{padding:8px 0 16px 18px;margin-top:-12px;border-top:0;font-size:.9375rem;font-weight:500;line-height:1.35;color:#c3cbd6}
+.header #nav-p1{width:380px;max-height:calc(100vh - 150px);overflow-y:auto}
+@media(max-width:760px){.header #nav-p1{width:min(380px,calc(100% - 32px))}}
