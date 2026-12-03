@@ -140,3 +140,16 @@
 .hero-creds:is(:hover,:focus-visible){color:#fff;text-decoration-color:#fff}
 :root .hero-immersive.hero-unificado .quick-row.is-ready{box-shadow:0 0 0 3px #fff,0 10px 30px rgba(3,8,18,.32)!important}
 :root .hero-immersive.hero-unificado .quick-call.is-sent .quick-status::before{background-color:transparent;box-shadow:inset 0 0 0 2px #fff}
+
+/* ---------- Certificações no topo, com os logótipos (03/12/2026, pedido do dono) ---------- */
+.hero-since{display:inline-flex;align-items:center;min-height:44px;font-size:.875rem;color:#d6dfe6}
+.hero-certs{margin-top:20px}
+.hero-certs-title{margin:0 0 12px;font-size:.875rem;font-weight:800;letter-spacing:.12em;color:#fff}
+.hero-certs-list{display:flex;flex-wrap:wrap;gap:14px 28px}
+.hero-certs-list a{display:flex;align-items:center;gap:12px;min-height:48px;color:#fff;font-size:.875rem;font-weight:600;line-height:1.35;text-decoration:none}
+.hero-certs-list a:is(:hover,:focus-visible) span:last-child{text-decoration:underline;text-underline-offset:3px}
+.hero-cert-logo{flex:0 0 auto;display:flex;align-items:center;height:48px;padding:8px 10px;border-radius:6px;background:#fff}
+.hero-cert-logo img{display:block;height:100%;width:auto}
+:root .hero-immersive.hero-unificado .hero-copy>.hero-certs+.hero-intro{margin-top:28px}
+.hero-cert-logo{justify-content:center}
+@media (max-width:760px){.hero-cert-logo{min-width:120px}}
