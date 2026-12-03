@@ -41,6 +41,13 @@ async function linha(page, n, v) {
   for (const [campo, valor] of Object.entries(v)) await page.fill(`#riEquip .ri-eq:nth-of-type(${n + 1}) [data-eq="${campo}"]`, valor);
 }
 const botao = (n) => `#riEquip .ri-eq:nth-of-type(${n + 1}) .ri-eq-ficha`;
+// «Tirar da lista» passou para o menu «⋯» da linha (no iPad, só a ação principal fica à vista).
+async function tiraDaLista(page, n) {
+  const antes = (await page.$$('#riEquip .ri-eq')).length;
+  await page.click(`#riEquip .ri-eq:nth-of-type(${n + 1}) .ri-eq-ac .mais-b`);
+  await page.click('[role=menuitem]:text-is("Tirar da lista")');
+  await page.waitForFunction((k) => document.querySelectorAll('#riEquip .ri-eq').length === k, antes - 1, { timeout: 5000 });
+}
 async function guardaEFecha(page) {
   await page.click('#riGuardar');
   await page.waitForFunction(() => /Guardado a/.test(document.getElementById('riBarEstado').textContent), null, { timeout: 8000 });
@@ -229,7 +236,7 @@ try {
   await linha(page, 6, { serie: 'ABCDEF' });
   ok(await page.$eval(botao(6), (b) => b.hidden), '7c: só com uma série sem algarismos não há botão');
   ok(/não é um n\.º de série/.test(await page.$eval('#riEquip .ri-eq:nth-of-type(7)', (x) => x.innerText)), '7c: e a linha diz que isso não é um n.º de série', await page.$eval('#riEquip .ri-eq:nth-of-type(7)', (x) => x.innerText));
-  await page.click('#riEquip .ri-eq:nth-of-type(7) button:text-is("Tirar da lista")');
+  await tiraDaLista(page, 6);
   await guardaEFecha(page);
 
   // 7d. Um número curto sem rótulo («01», «12», «123») e uma divisão com número («int 1», «sala 1», «u1») também são
@@ -260,7 +267,7 @@ try {
   await linha(page, 2, { marca: 'TOSHIBA Europe', modelo: 'Hall', serie: '54321' });
   const txt7e = await page.$eval('#riEquip .ri-eq:nth-of-type(3)', (x) => x.innerText);
   ok((await page.textContent(botao(2))).trim() === 'Atualizar ficha' && !/outra marca/.test(txt7e), '7d: «TOSHIBA Europe» é a mesma marca que «Toshiba» (acha o equipamento, sem aviso de outra marca)', [await page.textContent(botao(2)), txt7e]);
-  await page.click('#riEquip .ri-eq:nth-of-type(3) button:text-is("Tirar da lista")');
+  await tiraDaLista(page, 2);
   await guardaEFecha(page);
 
   // 8. «Criar ficha» usa o cliente do pedido, nunca o campo Cliente do relatório (texto livre).

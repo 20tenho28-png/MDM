@@ -130,6 +130,8 @@ try {
 
   // 5. O técnico não vê faturação. PED0004 fica «Por faturar», com a folha já faturada e custos sem preços de venda
   // (o total «a debitar» gravado é então o dos custos); PED0005 «Faturado» há 60 dias (a cobrança estaria em atraso).
+  // O relógio do pedido faturado segue a data do motor de seguimentos (a mesma de Hoje e de Números): a fatura e a âncora da
+  // cobrança (sequência D) recuam também 60 dias, senão o motor marca o primeiro lembrete para daqui a uns dias e nada atrasa.
   const ped4 = PED(4), ped5 = PED(5);
   const folha = { num: `160/${ANO}`, estado: 'faturada', fatura: `FT 9/${ANO}`, emissao: '2026-01-10', guardadaEm: new Date().toISOString(),
     linhas: [{ g: 'mo', ref: 'Hora_Técnico', desc: 'Mão de obra: técnico', qtd: 3, custo: 25, venda: null },
@@ -137,7 +139,8 @@ try {
     totalCustos: 115, totalDebito: 115 };
   const agora = new Date().toISOString(), ha60 = new Date(Date.now() - 60 * 86400000).toISOString();
   await bd.sql(`update pedidos set dados = dados || $j$${JSON.stringify({ estado: 'por_faturar', folha, historico: [{ em: agora, texto: `Folha de obra 160/${ANO} atualizada (115,00 € a debitar)` }] })}$j$::jsonb where id = '${ped4}'`);
-  await bd.sql(`update pedidos set dados = dados || $j$${JSON.stringify({ entrouNoEstado: ha60 })}$j$::jsonb where id = '${ped5}'`);
+  await bd.sql(`update pedidos set dados = dados || $j$${JSON.stringify({ entrouNoEstado: ha60, dataFatura: ha60.slice(0, 10) })}$j$::jsonb where id = '${ped5}'`);
+  await bd.sql(`update seguimentos set ancora = '${ha60.slice(0, 10)}', devido_em = '${ha60.slice(0, 10)}' where pedido_id = '${ped5}' and sequencia = 'D' and numero = 0`);
   const abrePedido = async (page, id) => {
     await page.evaluate((x) => { location.hash = '#p/' + x; }, id);
     await page.waitForSelector('#sheetWrap:not([hidden]) #sheetBody h3');
@@ -191,10 +194,9 @@ try {
   ok((await pedido(ped4)).dados.folha.estado === 'faturada', '5: a folha ficou faturada na base de dados');
 
   // 5.3 Pedido faturado: sem n.º, valor nem pagamento, sem «Pagamento recebido».
+  // No escritório, «Pagamento recebido» é o único passo em frente e fica à vista na barra (não no «⋯»).
   await abrePedido(E5.page, ped5);
-  await E5.page.click('#sheetWrap .passo-bar .mais-b'); await espera(150);
-  ok((await menuItens(E5.page)).includes('Pagamento recebido'), '5: o escritório tem «Pagamento recebido» no pedido faturado');
-  await E5.page.keyboard.press('Escape'); await espera(100);
+  ok(!!(await E5.page.$('#sheetWrap .passo-bar .trans > button:text-is("Pagamento recebido")')), '5: o escritório tem «Pagamento recebido» no pedido faturado');
   await fechaPedido(E5.page);
   await abrePedido(T5.page, ped5);
   txt = await corpo(T5.page);
@@ -463,12 +465,20 @@ try {
       await P.selectOption('#fEstado', 'todos'); await espera(400);
       const l6 = await P.$eval(`#v-gerir .t-row[data-id="${ped6}"]`, (x) => x.innerText).catch(() => '');
       ok(tec ? !!l6 && !/Pago|há 5 dias/.test(l6) && !/Reabrir/.test(l6) : /Pago/.test(l6) && /Reabrir/.test(l6), `10: linha do pedido pago na lista (${nome})`, l6);
+      // «Fechar como perdido» passou para o «⋯» da linha (no iPad, uma só ação principal à vista): só aparece a quem tem «Perdido».
+      // A lista de toque só se vê no tablet (no computador fica a Tabela), por isso o «⋯» abre-se com um clique no próprio botão.
+      const temPerdido = async (id) => {
+        await P.$eval(`#v-gerir .t-row[data-id="${id}"] .t-btns .mais-b`, (b) => b.click()); await espera(150);
+        const its = await menuItens(P);
+        await P.keyboard.press('Escape'); await espera(100);
+        return its.includes('Fechar como perdido');
+      };
       for (const id of [ped4, ped5]) {
-        const ativo = await P.$eval(`#v-gerir .t-row[data-id="${id}"] button[aria-label="Fechar como perdido"]`, (b) => !b.disabled);
-        ok(ativo === !tec, `10: o ✕ «Fechar como perdido» no pedido ${id === ped4 ? 'em pausa vindo de «Por faturar»' : 'faturado'} (${nome})`, ativo);
+        const ativo = await temPerdido(id);
+        ok(ativo === !tec, `10: «Fechar como perdido» no «⋯» do pedido ${id === ped4 ? 'em pausa vindo de «Por faturar»' : 'faturado'} (${nome})`, ativo);
       }
-      const ab = await P.$eval(`#v-gerir .t-row[data-id="${PED(1)}"] button[aria-label="Fechar como perdido"]`, (b) => !b.disabled);
-      ok(ab, `10: o ✕ continua ativo num pedido novo (${nome})`, ab);
+      const ab = await temPerdido(PED(1));
+      ok(ab, `10: «Fechar como perdido» continua no «⋯» de um pedido novo (${nome})`, ab);
       await P.selectOption('#fEstado', 'abertos').catch(() => {});
     }
   }
