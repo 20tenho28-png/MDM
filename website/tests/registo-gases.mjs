@@ -188,6 +188,18 @@ try {
   await page.fill(campo(0, 'carga'), '0,5'); await page.fill(campo(0, 'fgAdic'), '-3');
   const fneg2 = await page.$eval(`${EQ(0)} .ri-eq-falta`, (x) => x.innerText).catch(() => '');
   ok(/quantidade adicionada não pode ser negativa/i.test(fneg2), '3: uma quantidade adicionada negativa é recusada na linha', fneg2);
+  // Texto que não é um número não se aceita (nem na quantidade, nem na carga), para não chegar ao PDF do cliente.
+  await page.fill(campo(0, 'fgAdic'), 'abc');
+  const fabc = await page.$eval(`${EQ(0)} .ri-eq-falta`, (x) => x.innerText).catch(() => '');
+  ok(/quantidade adicionada não é um número/i.test(fabc), '3: «abc» na quantidade adicionada é recusado na linha', fabc);
+  await page.click('#riGuardar');
+  const t3f = await esperaToast(page, /não é um número/);
+  ok(/a quantidade adicionada do equipamento 1 \(Daikin FTXM25R\) não é um número/.test(t3f), '3: e «Guardar» diz qual é o valor que não serve', t3f);
+  await page.fill(campo(0, 'fgAdic'), '');
+  await page.fill(campo(0, 'carga'), '2abc');
+  const fcar = await page.$eval(`${EQ(0)} .ri-eq-falta`, (x) => x.innerText).catch(() => '');
+  ok(/carga tem de ser maior que zero/i.test(fcar), '3: «2abc» na carga não conta como 2 kg', fcar);
+  await page.fill(campo(0, 'carga'), '0,5');
   await page.fill(campo(0, 'fgRecup'), '9'); await page.fill(campo(0, 'fgAdic'), '');
   const co2r = await page.$eval(`${EQ(0)} .ri-eq-co2`, (x) => x.innerText).catch(() => '');
   ok(/recuperada é maior que a carga/i.test(co2r), '3: uma quantidade recuperada maior que a carga avisa (não bloqueia)', co2r);
@@ -220,6 +232,7 @@ try {
     const out = execFileSync('pdftotext', ['-layout', ficheiro(caminho), '-'], { encoding: 'utf8' });
     ok(/Gases fluorados/.test(out) && /R32/.test(out) && /0,75/.test(out) && /0,51/.test(out), '7: o PDF leva «Gases fluorados» com o gás, a carga e a t CO2e', out);
     ok(/Origem do gás adicionado: virgem/.test(out) && /Técnico certificado: Técnico Teste/.test(out), '7: e a origem e o técnico certificado', out);
+    ok(!/Equipamentos com intervenção no circuito/.test(out), '7: sem linha de totais (o bloco é só a tabela e as frases)', out);
     const info = execFileSync('pdfinfo', [ficheiro(caminho)], { encoding: 'utf8' });
     ok(/Pages:\s+1\b/.test(info), '7: continua numa página A4', info);
     ok(!/custo|margem/i.test(out), '7: sem custos nem margens', null);
@@ -295,6 +308,24 @@ try {
   const tabN = await page.$eval('#sheetWrap .block:has(h3:text-is("Equipamentos instalados")) table', (x) => x.innerText.replace(/\s+/g, ' '));
   ok(!/fugas: sem fugas/i.test(tabN) && /fugas: Fuga encontrada e reparada/i.test(tabN), '5: a ficha do cliente não mostra resultado para a verificação não feita (fica a última feita)', tabN);
   await page.click('#btnClose');
+  // O PDF de um relatório sem intervenção no circuito (linha com «Não») não leva o bloco dos gases (fica como sempre foi).
+  await abreRI(page, 2, true);
+  await linha(page, 0, { marca: 'Fujitsu', modelo: 'ASY-NEG', serie: 'SN-GAS-NEG', gas: 'R32', carga: '1' });
+  await page.fill('input[aria-label="Técnico responsável"]', 'Técnico Teste');
+  await page.click(CIRC(0, 'nao'));
+  stub.limpa();
+  await page.click('#riPdf');
+  await ateQue(() => uploads().length === 1);
+  const riNeg = await ateQue(async () => (await pedido(2)).dados.ris.find((x) => x.pdf && (x.equip || []).some((e) => e.serie === 'SN-GAS-NEG')) || null);
+  ok(!!riNeg, '7: o PDF do RI com «Não» sobe', stub.registo.map((r) => r.caminho));
+  try {
+    const out = execFileSync('pdftotext', ['-layout', ficheiro(riNeg ? riNeg.pdf.caminho : ''), '-'], { encoding: 'utf8' });
+    ok(!/Gases fluorados/.test(out) && !/t CO2e/.test(out), '7: com «Não» no circuito o PDF não leva o bloco «Gases fluorados»', out);
+  } catch (e) {
+    if (e.code === 'ENOENT' && !process.env.CI) console.log('AVISO: poppler (pdftotext) não está instalado; as verificações do PDF não correram (instalar: poppler-utils)');
+    else ok(false, '7: o pdftotext abriu o ficheiro', String(e.message).slice(0, 300));
+  }
+  await fechaRI(page);
   // «Desfazer».
   await abreRI(page, 2, true);
   await linha(page, 0, { marca: 'Gree', modelo: 'Pular', serie: 'SN-GAS-3', gas: 'R410A', carga: '1' });
@@ -346,6 +377,21 @@ try {
   ok(/falta a carga do equipamento 1/.test(e4) && /Carrier Opti/.test(e4), '4: «Fechar o trabalho» recusa a linha de circuito sem carga e diz qual', e4);
   const p4 = await pedido(4);
   ok(p4.versao === v4.versao && p4.dados.estado === 'em_execucao' && p4.dados.historico.length === v4.dados.historico.length, '4: nada mudou no pedido (versão, estado, histórico)', [v4.versao, p4.versao, p4.dados.estado]);
+  // O mesmo com «É preciso voltar» e «Falta material»: a porta é antes do estado escolhido.
+  await page.check('input[name="fc-estado"][value="voltar"]');
+  await page.fill('#fc-porque', 'Falta a peça.');
+  await page.evaluate(() => { document.getElementById('t-err').hidden = true; });
+  await page.click('#t-ok');
+  const e4v = await page.waitForSelector('#t-err:not([hidden])').then((x) => x.innerText()).catch(() => '');
+  ok(/falta a carga do equipamento 1/.test(e4v), '4: «É preciso voltar» também recusa a linha de circuito sem carga', e4v);
+  await page.check('input[name="fc-estado"][value="falta"]');
+  await page.fill('#fc-falta', 'Compressor.');
+  await page.evaluate(() => { document.getElementById('t-err').hidden = true; });
+  await page.click('#t-ok');
+  const e4f = await page.waitForSelector('#t-err:not([hidden])').then((x) => x.innerText()).catch(() => '');
+  ok(/falta a carga do equipamento 1/.test(e4f), '4: «Falta material» também recusa a linha de circuito sem carga', e4f);
+  const p4v = await pedido(4);
+  ok(p4v.versao === v4.versao && p4v.dados.estado === 'em_execucao', '4: e o pedido continua como estava', [p4v.versao, p4v.dados.estado]);
   await page.click('#sheetWrap .tform .row-end button:has-text("Voltar")');
   await abreRI(page, 4, false);
   await page.fill(campo(0, 'carga'), '0,75');
@@ -491,7 +537,9 @@ try {
   await page.fill('#fc-fg [data-eq="gas"]', 'R32'); await page.fill('#fc-fg [data-eq="carga"]', '0,75');
   await recarrega(B.page, CONTAS.chefe.nome);
   await abreRI(B.page, 5, false);
-  await B.page.click(`${EQ(0)} button:has-text("Tirar da lista")`);
+  // «Tirar da lista» está à vista, ou (depois do trabalho do iPad) no menu «⋯» da linha: serve nos dois casos.
+  if (await B.page.$(`${EQ(0)} button:has-text("Tirar da lista")`)) await B.page.click(`${EQ(0)} button:has-text("Tirar da lista")`);
+  else { await B.page.click(`${EQ(0)} .ri-eq-ac button[aria-label="Mais ações do equipamento"]`); await B.page.click('[role=menuitem]:has-text("Tirar da lista")'); }
   await guardaRI(B.page); await fechaRI(B.page);
   const r5 = await guardaFecho(page, 5);
   const p5 = await pedido(5), l5 = (p5.dados.ris[0].equip || []);

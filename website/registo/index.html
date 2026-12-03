@@ -7181,7 +7181,8 @@ if (!Element.prototype.replaceChildren) {
   // Quantidades que não podem ser negativas (não são obrigatórias): chave e nome com artigo.
   const RI_FG_NEG = [['fgAdic', 'a quantidade adicionada'], ['fgRecup', 'a quantidade recuperada']];
   // Quilos escritos à portuguesa: «0,75», «1.000,5» (com vírgula, os pontos são de milhares). Sem vírgula, o ponto é decimal.
-  function fgKg(v) { let x = String(v == null ? '' : v).replace(/\s/g, ''); if (x.includes(',')) x = x.replace(/\./g, ''); return numPT(x); }
+  // Texto que não é um número («abc», «2abc») não conta: dá null (e a linha avisa; nunca vai para o PDF do cliente como se fosse um valor).
+  function fgKg(v) { let x = String(v == null ? '' : v).replace(/\s/g, ''); if (x.includes(',')) x = x.replace(/\./g, ''); return /^-?\d+([.,]\d+)?$/.test(x) ? numPT(x) : null; }
   const fgOpcao = (chave, v) => { const c = RI_FG_CAMPOS.find(x => x[0] === chave), o = c && c[3] ? c[3].find(x => x[0] === v) : null; return o ? o[1] : ''; };
   const gasChave = g => String(g || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   // {pag, bruto, t} (t em toneladas, 2 casas), {naoFluorado, nota}, {desconhecido} ou null (sem gás). O arredondamento é
@@ -7223,7 +7224,8 @@ if (!Element.prototype.replaceChildren) {
   // O que falta (ou não serve) numa linha: {falta: [[curto, comArtigo]], invalido: [texto]}.
   function fgFaltaEq(e) {
     return {falta: RI_FG_OBRIG.filter(o => !riEqTxt(e[o[0]])).map(o => [o[1], o[2]]),
-      invalido: RI_FG_OBRIG.filter(o => riEqTxt(e[o[0]]) && !o[3](e) && o[4]).map(o => o[4]).concat(RI_FG_NEG.filter(n => fgKg(e[n[0]]) < 0).map(n => `${n[1]} não pode ser negativa`))};
+      invalido: RI_FG_OBRIG.filter(o => riEqTxt(e[o[0]]) && !o[3](e) && o[4]).map(o => o[4]).concat(RI_FG_NEG.filter(n => fgKg(e[n[0]]) < 0).map(n => `${n[1]} não pode ser negativa`),
+        RI_FG_NEG.filter(n => riEqTxt(e[n[0]]) && fgKg(e[n[0]]) == null).map(n => `${n[1]} não é um número`))};
   }
   // As linhas com intervenção no circuito a que falta o gás ou a carga (ou com um valor que não serve).
   function riFgFalta(d) {
@@ -7424,6 +7426,8 @@ if (!Element.prototype.replaceChildren) {
     const novo = JSON.parse(JSON.stringify(r)); delete novo.id;
     novo.ris = lista; delete novo.ri;
     const assinado = !!doc.assCli && (!(g && g.assCli) || desbloq);
+    // Rede de segurança (gases fluorados, tarefa 2.4): pelo ecrã a assinatura já não arranca com o circuito por completar
+    // (riAssinatura) e o relatório assinado fica bloqueado; isto só apanha um RI que chegue assinado por outro caminho.
     if (assinado && fg.length) { toast(`${riFgMsg(fg)} Limpa a assinatura do cliente, completa e pede a assinatura outra vez.`); return false; }
     // O n.º do RI e a data passam para a obra (o passo «Obra concluída» pede-os).
     novo.obra = Object.assign({}, novo.obra || {}, doc.num ? {riNum: doc.num} : {});
@@ -7617,6 +7621,7 @@ if (!Element.prototype.replaceChildren) {
         cols.forEach((c, i) => ls[i].forEach((l, k) => alinha(c, i, l, y + 10 + k * 10.5)));
         Rc(M, y, L, hh); xs.slice(1).forEach(x => Ln(x, y, x, y + hh)); y += hh;
       });
+      if (esq == null) { y += 8; return; } // sem linha de totais (o bloco dos gases fluorados não leva)
       precisa(16); Rc(M, y, L, 16, 0.93); Rc(M, y, L, 16); T(M + 3, y + 11, esq, 9, true); TD(W - M - 3, y + 11, dir, 9, true); y += 16 + 8;
     };
     const lin = (d.linhas || []).filter(l => !riLinhaVazia(l));
@@ -7636,8 +7641,7 @@ if (!Element.prototype.replaceChildren) {
       precisa(14 + 16 + 15); T(M, y + 10, 'Gases fluorados (intervenção no circuito frigorífico)', 9, true); y += 15;
       tabela([{t: 'Equipamento', w: .28}, {t: 'Gás', w: .09}, {t: 'Carga (kg)', w: .12, a: 'r'}, {t: 'Adicionado (kg)', w: .15, a: 'r'}, {t: 'Recuperado (kg)', w: .15, a: 'r'}, {t: 't CO2e', w: .10, a: 'r'}, {t: 'Fugas', w: .11}],
         fgs.map(e => { const x = fgTco2e(e.gas, e.carga); return [nomeEq(e), fgGasNome(e.gas), fgKgTxt(e.carga), fgKgTxt(e.fgAdic), fgKgTxt(e.fgRecup), x && x.t != null ? fgNum(x.t) : '',
-          e.fgFugas === 'nao' ? 'Não feita' : e.fgFugas === 'sim' ? fgOpcao('fgFugasRes', e.fgFugasRes) || 'Feita' : '']; }),
-        'Equipamentos com intervenção no circuito', String(fgs.length));
+          e.fgFugas === 'nao' ? 'Não feita' : e.fgFugas === 'sim' ? fgOpcao('fgFugasRes', e.fgFugasRes) || 'Feita' : '']; }));
       fgs.forEach(e => {
         const ls = [e.fgOrigem && 'Origem do gás adicionado: ' + fgOpcao('fgOrigem', e.fgOrigem).toLowerCase(), String(e.fgTec || '').trim() && 'Técnico certificado: ' + String(e.fgTec).trim(), (fgVerificacao(e.gas, e.carga) || {}).texto]
           .filter(Boolean).map(t => t.charAt(0).toUpperCase() + t.slice(1));
