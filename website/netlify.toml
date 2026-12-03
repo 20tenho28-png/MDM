@@ -9,10 +9,8 @@
   command = "python3 publica.py"
   publish = "public"
 
-# Imagens e letras não mudam de nome nem de conteúdo. Os pacotes de CSS e JS do site (/assets/b/, escritos por
-# publica.py) levam no nome o resumo do conteúdo: um conteúdo novo é um nome novo, por isso também ficam um ano em cache.
-# /assets/*.css e /assets/*.js (os nomes de sempre, sem resumo) ficam sem cache longa: podem mudar com o mesmo nome.
-# /assets/css/* e /assets/js/* são do site antigo (build.py, com ?v=<versão> no HTML).
+# Imagens e letras não mudam de nome nem de conteúdo. CSS e JS levam ?v=<versão> no HTML (build.py, pelo conteúdo do
+# ficheiro): uma versão nova é um endereço novo, por isso também podem ficar um ano em cache.
 [[headers]]
   for = "/assets/img/*"
   [headers.values]
@@ -20,11 +18,6 @@
 
 [[headers]]
   for = "/assets/fonts/*"
-  [headers.values]
-    Cache-Control = "public, max-age=31536000, immutable"
-
-[[headers]]
-  for = "/assets/b/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 

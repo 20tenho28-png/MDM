@@ -76,7 +76,7 @@
     const a = e.target.closest('a, button');
     if (!a) return;
     const href = a.getAttribute('href') || '';
-    if (href.startsWith('tel:')) track('call_click', { location: a.closest('header, footer, .mobile-actions, .quick-bar, main')?.tagName?.toLowerCase() || '' });
+    if (href.startsWith('tel:')) track('call_click', { location: a.closest('header, footer, .mobile-actions, main')?.tagName?.toLowerCase() || '' });
     else if (href.includes('wa.me')) track('whatsapp_click');
     else if (href.startsWith('mailto:')) track('email_click');
     else if (a.hasAttribute('data-quote')) track('quote_open');
