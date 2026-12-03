@@ -339,7 +339,7 @@ try {
       return { tema: document.documentElement.dataset.theme, h1: getComputedStyle(s.querySelector('h1')).color, slogan: !!s.querySelector('h1 em, h1 br'), h1eb: s.querySelector('h1') === eb,
         fundo: getComputedStyle(s).backgroundColor, eb: getComputedStyle(eb).color, ebH: eb.getBoundingClientRect().height, meio: dash.top + dash.height / 2, l1: [l1.top, l1.bottom] };
     });
-    ok(c.tema === scheme && c.h1 === 'rgb(255, 255, 255)' && c.h1eb && !c.slogan && c.fundo === 'rgb(11, 26, 51)', `9c: ${url} tema ${scheme}: o título é a linha com o traço (sem slogan); topo azul-marinho com texto branco`, c);
+    ok(c.tema === 'light' && c.h1 === 'rgb(255, 255, 255)' && c.h1eb && !c.slogan && c.fundo === 'rgb(11, 26, 51)', `9c: ${url} sistema em ${scheme}, site em claro: o título é a linha com o traço (sem slogan); topo azul-marinho com texto branco`, c);
     ok(c.ebH <= 70 && c.meio >= c.l1[0] && c.meio <= c.l1[1], `9c: ${url} tema ${scheme}: o título cabe em duas linhas e o traço fica ao lado da primeira linha`, c);
     await ctx.close();
   }
@@ -364,17 +364,17 @@ try {
   ok(await page.locator('#nav-p3 a[href="/en/#avaliacoes"]').isVisible() && await page.locator('#nav-p3 a[href="/en/#certificacoes"]').isVisible() && cartao && cartao.x >= 0 && cartao.x + cartao.width <= 390, '10: no telemóvel, a faixa de baixo desliza e «About MDM» abre um cartão dentro do ecrã, em inglês', cartao);
   ok(await page.locator('.header .nav-phone').isVisible() && await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '10: no telemóvel, o telefone fica à vista na faixa de baixo, sem a página fugir para o lado');
   await page.context().close();
-  // 11. tema claro / escuro automático: sem botão, segue sempre o sistema (também quando muda) e ignora a escolha antiga guardada
+  // 11. tema: o site abre sempre no tema claro, mesmo com o sistema em escuro; sem botão; ignora a escolha antiga guardada
   {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
     const pg = await ctx.newPage();
     await pg.goto(B + '/servicos/manutencao.html');
-    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark' && await pg.locator('.theme-toggle').count() === 0, '11: sem botão do tema; segue o tema escuro do sistema');
-    const fundoEscuro = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    await pg.emulateMedia({ colorScheme: 'light' });
-    await pg.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     const fundoClaro = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    ok(fundoClaro !== fundoEscuro, '11: quando o sistema passa a claro, a página muda logo, sem recarregar', [fundoEscuro, fundoClaro]);
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'light' && await pg.locator('.theme-toggle').count() === 0 && fundoClaro === 'rgb(248, 249, 249)', '11: com o sistema em escuro, o site abre no tema claro e não há botão do tema', fundoClaro);
+    await pg.emulateMedia({ colorScheme: 'light' });
+    await pg.emulateMedia({ colorScheme: 'dark' });
+    await pg.waitForTimeout(150);
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'light', '11: o tema fica claro quando o sistema muda');
     await pg.evaluate(() => localStorage.setItem('mdm-tema', 'dark'));
     await pg.goto(B + '/en/obras.html');
     ok(await pg.evaluate(() => [document.documentElement.dataset.theme, localStorage.getItem('mdm-tema')]).then((x) => x[0] === 'light' && x[1] === null) && await pg.locator('.theme-toggle').count() === 0, '11: a escolha antiga guardada no aparelho é ignorada e apagada (página em inglês)');

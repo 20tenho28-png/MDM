@@ -164,11 +164,5 @@ qa('.mdm-mapa__btn[data-map-src]').forEach(btn=>btn.addEventListener('click',()=
  document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const open=drops.find(b=>b.getAttribute('aria-expanded')==='true');if(open){close();open.focus();}});
 })();
 
-/* Tema claro / escuro automático: segue sempre o sistema do aparelho, também quando ele muda (ex.: ao anoitecer).
-   Sem botão. A escolha antiga que o botão guardava neste aparelho é apagada. */
-(()=>{
- const root=document.documentElement,mq=matchMedia('(prefers-color-scheme: dark)');
- const aplica=()=>{root.dataset.theme=mq.matches?'dark':'light'};
- aplica();try{localStorage.removeItem('mdm-tema')}catch(e){}
- mq.addEventListener?mq.addEventListener('change',aplica):mq.addListener&&mq.addListener(aplica);
-})();
+/* Tema: o site abre sempre no tema claro (pedido do dono, 03/12/2026). Apaga a escolha antiga guardada no aparelho. */
+(()=>{document.documentElement.dataset.theme='light';try{localStorage.removeItem('mdm-tema')}catch(e){}})();

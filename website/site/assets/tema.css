@@ -1,5 +1,5 @@
 /* Tema claro e escuro. A página escolhe pelo <html data-theme>, definido no <head> antes de desenhar
-   (sempre a preferência do sistema do aparelho, sem botão). Sem JavaScript fica como sempre foi. */
+   (o site abre sempre no tema claro; as regras do tema escuro ficam guardadas mas não são usadas). Sem JavaScript fica como sempre foi. */
 
 /* Logótipo: as imagens ficam um ano em cache (netlify.toml), por isso um desenho novo leva sempre um nome de ficheiro novo. */
 .header .brand-logo{display:block;height:40px;aspect-ratio:1251/262;background:currentColor;color:#fff;-webkit-mask:url(/assets/img/logo-mdm-letras.svg) center/contain no-repeat;mask:url(/assets/img/logo-mdm-letras.svg) center/contain no-repeat}
@@ -94,3 +94,18 @@
  :root .review{padding:0 16px 0 0}:root .review+.review{padding-left:16px}}
 :root .team-photo{background:none;overflow:visible;height:auto;aspect-ratio:auto}
 :root[data-theme=dark] :is(.cert-item,.review){background:none!important;border-color:var(--line)}
+
+/* ---------- Obras dentro de cada solução (03/12/2026) ---------- */
+.service-works{margin-top:32px;padding-top:24px;border-top:1px solid var(--line)}
+.service-works h4{margin:0 0 16px;font-size:1rem;font-weight:600;letter-spacing:-.01em}
+.work-minis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.work-mini{display:flex;flex-direction:column;gap:8px;color:var(--ink);text-decoration:none;font-size:.9375rem;line-height:1.35}
+.work-mini img{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:4px;background:#d4d9db}
+.work-mini:is(:hover,:focus-visible) span{text-decoration:underline;text-underline-offset:3px}
+.service-works>.text-link{display:inline-flex;align-items:center;min-height:44px;margin-top:12px}
+@media(max-width:760px){
+ .work-minis{grid-template-columns:1fr;gap:12px}
+ .work-mini{flex-direction:row;align-items:center;gap:14px;min-height:72px}
+ .work-mini picture{display:block;flex:0 0 96px}
+ .work-mini img{width:96px}
+}
