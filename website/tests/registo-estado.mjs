@@ -9,7 +9,7 @@
    - Recarregar a página: a lista mostra o pedido no estado novo (veio da base de dados, não da memória da página).
    - Tudo pelo RPC guardar_pedido, com a sessão do escritório; nenhum erro de JavaScript nem na consola.
    Uso: node website/tests/registo-estado.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED } from './registo/comum.mjs';
 
 const pedido = async (id) => (await bd.json(`select id, versao, atualizado_por, dados from pedidos where id = '${id}'`))[0] || null;
 const eventos = async (id) => bd.json(`select texto, estado, por from eventos where pedido_id = '${id}' order by id`);
@@ -20,6 +20,7 @@ try {
   const page = await abre(ctx);
   await entra(page, CONTAS.escritorio);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await esperaPronto(page);
   await page.waitForLoadState('networkidle');
   const novoId = PED(7);
 
@@ -69,6 +70,7 @@ try {
   await page.goto(page.url().replace(/#.*$/, '') + '#gerir');
   await page.reload();
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await esperaPronto(page);
   await page.click('#rail-gerir');
   await page.waitForSelector(`tr.tb-r[data-id="${novoId}"]`);
   const linha = await page.$eval(`tr.tb-r[data-id="${novoId}"]`, (x) => x.innerText);

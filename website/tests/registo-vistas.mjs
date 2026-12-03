@@ -9,7 +9,7 @@
    - O técnico abre Seguimentos e Agenda sem erros (Números não lhe aparece; ver registo-papeis.mjs).
    - Nenhum erro de JavaScript nem erro na consola.
    Uso: node website/tests/registo-vistas.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, CONTAS } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera, ateQue, stub, CONTAS } from './registo/comum.mjs';
 
 const VISTAS_SQL = ['v_passos', 'v_fila_humana', 'v_atrasos', 'v_funil', 'v_tempos', 'v_carga', 'v_followups', 'v_bloqueados', 'v_perdas', 'v_tendencia',
   'v_cobertura', 'v_config', 'v_seguimentos_hoje', 'v_seg_proximo', 'v_violacoes', 'v_taxa_resposta', 'v_perdidos_silencio_lista', 'v_dias_pagamento',
@@ -20,6 +20,7 @@ async function entrar(conta) {
   const page = await abre(ctx);
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
+  await esperaPronto(page);
   await page.waitForLoadState('networkidle');
   return { ctx, page };
 }

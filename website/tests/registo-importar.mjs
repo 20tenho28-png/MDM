@@ -22,7 +22,7 @@
    - Nenhum erro de JavaScript nem na consola.
    Uso: node website/tests/registo-importar.mjs (ou website/tests/registo/correr.sh). */
 import { xlsx, serie } from './registo/xlsx.mjs';
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED } from './registo/comum.mjs';
 
 /* ---------- Os três ficheiros inventados ---------- */
 const palavras = { nome: 'Folha2', linhas: [['Palavra'], ['inventada'], ['outra']] };
@@ -126,6 +126,7 @@ try {
   const page = await abre(ctx);
   await entra(page, CONTAS.escritorio);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await esperaPronto(page);
   await page.waitForLoadState('networkidle');
   await paraDefinicoes(page);
 
@@ -211,6 +212,7 @@ try {
   // 5. Recarregar e escolher os mesmos ficheiros: tudo «Já no registo», nada se importa.
   await page.reload();
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await esperaPronto(page);
   await page.waitForLoadState('networkidle');
   await paraDefinicoes(page);
   await page.setInputFiles('#impInput', FICHEIROS);
@@ -349,6 +351,7 @@ try {
   const T = await abre(ctxT);
   await entra(T, CONTAS.tecnico);
   await T.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.tecnico.nome);
+  await esperaPronto(T);
   await T.waitForLoadState('networkidle');
   await T.evaluate(() => { location.hash = '#prazos'; });
   await espera(400);

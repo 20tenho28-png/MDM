@@ -11,7 +11,7 @@
       a página volta ao primeiro plano (visibilitychange: relê), a primeira resposta boa envia a fila: a mudança fica
       gravada e a fila vazia.
    Uso: node website/tests/registo-sem-rede.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED } from './registo/comum.mjs';
 
 const pedido = async (id) => (await bd.json(`select versao, atualizado_por, dados from pedidos where id = '${id}'`))[0];
 const eventos = async (id) => bd.json(`select texto, por from eventos where pedido_id = '${id}' order by id`);
@@ -35,6 +35,7 @@ try {
   const page = await abre(ctx, '#p/' + PED(1));
   await entra(page, CONTAS.escritorio);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await esperaPronto(page);
   await page.waitForSelector('#sheetWrap button:has-text("Precisa de visita")');
   await page.waitForLoadState('networkidle');
 

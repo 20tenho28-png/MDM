@@ -3,7 +3,7 @@
    - o CSS da página não tem o bloco SEM-GAP (nem regras «html.sem-gap»);
    - o texto da página já não traz o teste do «gap» que punha a classe.
    Uso: node website/tests/registo-sem-ios12.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, CONTAS } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, CONTAS } from './registo/comum.mjs';
 
 try {
   await prepara('registo-sem-ios12');
@@ -26,6 +26,7 @@ try {
 
   await entra(page, CONTAS.chefe);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.chefe.nome);
+  await esperaPronto(page);
   await page.waitForLoadState('networkidle');
   ok(!/\bsem-gap\b/.test(await classe()), '5: depois de entrar, o <html> continua sem a classe sem-gap', await classe());
   ok(ctx.erros.length === 0, '6: nenhum erro de JavaScript', ctx.erros);

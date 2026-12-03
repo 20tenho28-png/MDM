@@ -13,7 +13,7 @@
    7. O técnico também o faz (e fica o email dele como quem gravou).
    Sem erros de JavaScript.
    Uso: node website/tests/registo-equipamento.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED } from './registo/comum.mjs';
 
 const CLI = 'cliente ficticio beta';
 const ficha = async () => (await bd.json(`select versao, atualizado_por, dados from clientes where id = '${CLI}'`))[0] || null;
@@ -50,6 +50,7 @@ try {
   const page = await abre(ctx, '#p/' + PED(2));
   await entra(page, CONTAS.escritorio);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await esperaPronto(page);
   await page.waitForSelector('#sheetWrap button:has-text("Mudar ação")');
   await page.waitForLoadState('networkidle');
   page.on('dialog', (d) => d.accept());
@@ -152,6 +153,7 @@ try {
   const pt = await abre(ct, '#p/' + PED(2));
   await entra(pt, CONTAS.tecnico);
   await pt.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.tecnico.nome);
+  await esperaPronto(pt);
   await pt.waitForSelector('#sheetWrap button:text-is("Novo relatório"), #sheetWrap button:text-is("Relatório")');
   await pt.waitForLoadState('networkidle');
   pt.on('dialog', (d) => d.accept());

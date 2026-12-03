@@ -9,7 +9,7 @@
    - Na impressão os valores saem em texto simples (o estado e a data de execução em .so-print).
    - Nenhum erro de JavaScript nem na consola.
    Uso: node website/tests/registo-folha.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera, ateQue, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
 
 const pedido = async (id) => (await bd.json(`select id, versao, dados from pedidos where id = '${id}'`))[0] || null;
 const hoje = new Date().toISOString().slice(0, 10);
@@ -45,6 +45,7 @@ try {
   page.on('dialog', (d) => d.accept()); // «Fechar mesmo assim?» com alterações por guardar
   await entra(page, CONTAS.escritorio);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await esperaPronto(page);
   await page.waitForLoadState('networkidle');
   const id = PED(4);
 
@@ -119,6 +120,7 @@ try {
   // 7. Depois de recarregar, a folha mostra o que está na base de dados.
   await page.reload();
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await esperaPronto(page);
   await abreFolha(page, id);
   ok((await page.inputValue('#f-estado')) === 'concluida' && (await page.inputValue('#f-dataExecucao')) === hoje && (await page.inputValue('#f-pat')) === PAT1,
     '7: depois de recarregar, a folha mostra o estado, a data e o PAT gravados');
@@ -129,6 +131,7 @@ try {
   const pageT = await abre(ctxT);
   await entra(pageT, CONTAS.tecnico);
   await pageT.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.tecnico.nome);
+  await esperaPronto(pageT);
   await pageT.waitForLoadState('networkidle');
   await abreFolha(pageT, id);
   ok(await pageT.$('#f-fatura') === null, '8: o técnico não vê o campo da fatura');

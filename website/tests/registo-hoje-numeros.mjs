@@ -17,7 +17,7 @@
    - 4 (perdido): quando o próximo da sequência é a perda automática, o relógio não lhe chama «próximo seguimento».
    Os pedidos da semente ficam com datas que não dependem da hora do dia (o relógio de cada pedido recomeça agora).
    Uso: node website/tests/registo-hoje-numeros.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
 
 const antes = () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) { /* sem armazenamento */ } };
 const pedido = async (id) => (await bd.json(`select id, versao, dados from pedidos where id = '${id}'`))[0] || null;
@@ -29,6 +29,7 @@ async function entrar(conta, opcoes) {
   const page = await abre(ctx);
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
+  await esperaPronto(page);
   await page.waitForLoadState('networkidle');
   return { ctx, page };
 }
@@ -203,6 +204,7 @@ try {
   ok(perda.length === 1 && perda[0].tipo === 'perdido', 'preparação: o motor tem a perda como próximo passo do Gama', perda);
   await ep.reload();
   await ep.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await esperaPronto(ep);
   await ep.waitForLoadState('networkidle');
   await espera(800);
   await ep.evaluate((id) => { location.hash = '#p/' + id; }, PED(3));
@@ -220,6 +222,7 @@ try {
   const np = await abre(Noite);
   await entra(np, CONTAS.escritorio);
   await np.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await esperaPronto(np);
   await np.waitForLoadState('networkidle');
   await espera(800);
   await np.evaluate((id) => { location.hash = '#p/' + id; }, PED(3));
