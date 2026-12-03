@@ -164,11 +164,13 @@ qa('.mdm-mapa__btn[data-map-src]').forEach(btn=>btn.addEventListener('click',()=
  document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const open=drops.find(b=>b.getAttribute('aria-expanded')==='true');if(open){close();open.focus();}});
 })();
 
-/* Tema claro / escuro automático: segue sempre o sistema do aparelho, também quando ele muda (ex.: ao anoitecer).
-   Sem botão. A escolha antiga que o botão guardava neste aparelho é apagada. */
+/* Tema: o site abre sempre no tema claro (pedido do dono, 03/12/2026). Apaga a escolha antiga guardada no aparelho. */
+(()=>{document.documentElement.dataset.theme='light';try{localStorage.removeItem('mdm-tema')}catch(e){}})();
+
+/* Menu «Soluções»: no computador, o painel da direita mostra as obras do serviço onde o rato ou o foco está. */
 (()=>{
- const root=document.documentElement,mq=matchMedia('(prefers-color-scheme: dark)');
- const aplica=()=>{root.dataset.theme=mq.matches?'dark':'light'};
- aplica();try{localStorage.removeItem('mdm-tema')}catch(e){}
- mq.addEventListener?mq.addEventListener('change',aplica):mq.addListener&&mq.addListener(aplica);
+ const p=document.getElementById('nav-p1');if(!p)return;const ls=[...p.querySelectorAll('a[data-mega]')];if(!ls.length)return;
+ const liga=k=>{ls.forEach(a=>a.classList.toggle('is-on',a.dataset.mega===k));p.querySelectorAll('.mega-works').forEach(d=>d.classList.toggle('is-on',d.dataset.megaPanel===k));};
+ liga((ls.find(a=>a.hasAttribute('aria-current'))||ls[0]).dataset.mega);
+ ls.forEach(a=>['mouseenter','focus'].forEach(e=>a.addEventListener(e,()=>liga(a.dataset.mega))));
 })();

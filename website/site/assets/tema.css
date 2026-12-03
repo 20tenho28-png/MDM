@@ -1,5 +1,5 @@
 /* Tema claro e escuro. A página escolhe pelo <html data-theme>, definido no <head> antes de desenhar
-   (sempre a preferência do sistema do aparelho, sem botão). Sem JavaScript fica como sempre foi. */
+   (o site abre sempre no tema claro; as regras do tema escuro ficam guardadas mas não são usadas). Sem JavaScript fica como sempre foi. */
 
 /* Logótipo: as imagens ficam um ano em cache (netlify.toml), por isso um desenho novo leva sempre um nome de ficheiro novo. */
 .header .brand-logo{display:block;height:40px;aspect-ratio:1251/262;background:currentColor;color:#fff;-webkit-mask:url(/assets/img/logo-mdm-letras.svg) center/contain no-repeat;mask:url(/assets/img/logo-mdm-letras.svg) center/contain no-repeat}
@@ -94,3 +94,36 @@
  :root .review{padding:0 16px 0 0}:root .review+.review{padding-left:16px}}
 :root .team-photo{background:none;overflow:visible;height:auto;aspect-ratio:auto}
 :root[data-theme=dark] :is(.cert-item,.review){background:none!important;border-color:var(--line)}
+
+/* ---------- Obras dentro de cada solução (03/12/2026) ---------- */
+.service-works{margin-top:32px;padding-top:24px;border-top:1px solid var(--line)}
+.service-works h4{margin:0 0 16px;font-size:1rem;font-weight:600;letter-spacing:-.01em}
+.work-minis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.work-mini{display:flex;flex-direction:column;gap:8px;color:var(--ink);text-decoration:none;font-size:.9375rem;line-height:1.35}
+.work-mini img{width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:4px;background:#d4d9db}
+.work-mini:is(:hover,:focus-visible) span{text-decoration:underline;text-underline-offset:3px}
+.service-works>.text-link{display:inline-flex;align-items:center;min-height:44px;margin-top:12px}
+@media(max-width:760px){
+ .work-minis{grid-template-columns:1fr;gap:12px}
+ .work-mini{flex-direction:row;align-items:center;gap:14px;min-height:72px}
+ .work-mini picture{display:block;flex:0 0 96px}
+ .work-mini img{width:96px}
+}
+
+/* ---------- Menu «Soluções» com as obras de cada serviço (03/12/2026, desenho do dono) ----------
+   Computador: à esquerda os serviços; à direita abre o painel com as obras do serviço onde o rato (ou o foco) está.
+   Telemóvel, tablet e ecrãs de toque: sem painel ao lado; por baixo de cada serviço fica a ligação às suas obras. */
+.header #nav-p1{width:380px;max-height:calc(100vh - 150px);overflow-y:auto}
+.header #nav-p1>a:not(.nav-sub):not(:first-child){border-top:1px solid #26354f}
+.header .nav-panel a.nav-sub{padding:8px 0 16px 18px;margin-top:-12px;border-top:0;font-size:.9375rem;font-weight:500;line-height:1.35;color:#c3cbd6}
+.header #nav-p1 .mega-works{display:none}
+@media(max-width:760px){.header #nav-p1{width:min(380px,calc(100% - 32px))}}
+@media(hover:hover) and (min-width:1000px){
+ .header #nav-p1{width:780px;padding-right:420px;max-height:none;overflow:visible;min-height:420px}
+ .header #nav-p1 a.nav-sub{display:none}
+ .header #nav-p1 a[data-mega].is-on{color:#ff8a94}
+ .header #nav-p1 .mega-works.is-on{display:block;position:absolute;top:10px;bottom:10px;right:24px;width:372px;padding-left:24px;border-left:1px solid #26354f}
+ .header #nav-p1 .mega-works p{margin:0;padding:15px 0 9px;font-size:.8125rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#a9b4c1}
+ .header #nav-p1 .mega-works a{padding:10px 0;font-size:1rem;font-weight:500;border-top:1px solid #1c2c49}
+ .header #nav-p1 .mega-works a.mega-all{font-weight:700}
+}

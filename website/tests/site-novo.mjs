@@ -339,7 +339,7 @@ try {
       return { tema: document.documentElement.dataset.theme, h1: getComputedStyle(s.querySelector('h1')).color, slogan: !!s.querySelector('h1 em, h1 br'), h1eb: s.querySelector('h1') === eb,
         fundo: getComputedStyle(s).backgroundColor, eb: getComputedStyle(eb).color, ebH: eb.getBoundingClientRect().height, meio: dash.top + dash.height / 2, l1: [l1.top, l1.bottom] };
     });
-    ok(c.tema === scheme && c.h1 === 'rgb(255, 255, 255)' && c.h1eb && !c.slogan && c.fundo === 'rgb(11, 26, 51)', `9c: ${url} tema ${scheme}: o título é a linha com o traço (sem slogan); topo azul-marinho com texto branco`, c);
+    ok(c.tema === 'light' && c.h1 === 'rgb(255, 255, 255)' && c.h1eb && !c.slogan && c.fundo === 'rgb(11, 26, 51)', `9c: ${url} sistema em ${scheme}, site em claro: o título é a linha com o traço (sem slogan); topo azul-marinho com texto branco`, c);
     ok(c.ebH <= 70 && c.meio >= c.l1[0] && c.meio <= c.l1[1], `9c: ${url} tema ${scheme}: o título cabe em duas linhas e o traço fica ao lado da primeira linha`, c);
     await ctx.close();
   }
@@ -353,28 +353,56 @@ try {
   page = await nova('/servicos/manutencao.html', 1280);
   await page.click('.nav-item:nth-of-type(1) .nav-drop');
   ok(await page.locator('#nav-p1').isVisible() && await page.locator('#nav-p1 a[href="/servicos/ar-condicionado.html"]').isVisible() && await page.getAttribute('#nav-p1 a[href="/servicos/manutencao.html"]', 'aria-current') === 'page', '10: «Soluções» abre os cinco serviços e marca a página atual');
+  {
+    // computador: sem o menu «Obras realizadas»; o painel da direita mostra as obras do serviço atual e muda ao passar o rato
+    const itens = await page.$$eval('.header nav > .nav-item > .nav-drop, .header nav > .nav-plain', (xs) => xs.map((x) => x.textContent.trim()));
+    ok(JSON.stringify(itens) === JSON.stringify(['Soluções', 'A MDM', 'Calculadora de potência', 'Contactos']) && await page.locator('#nav-p2').count() === 0, '10: o menu de cima tem Soluções, A MDM, Calculadora de potência e Contactos (sem «Obras realizadas»)', itens);
+    const visivel = () => page.$$eval('#nav-p1 .mega-works', (ds) => ds.filter((d) => d.offsetParent !== null).map((d) => [d.dataset.megaPanel, d.querySelector('p').textContent, d.querySelectorAll('a').length]));
+    const ini = await visivel();
+    ok(ini.length === 1 && ini[0][0] === 'manutencao' && ini[0][1] === 'Obras realizadas de manutenção' && ini[0][2] === 3 && await page.locator('#nav-p1 a.nav-sub').first().isHidden(), '10: ao abrir «Soluções» na página da manutenção, o painel da direita mostra as 3 obras de manutenção', ini);
+    await page.hover('#nav-p1 a[data-mega="ar-condicionado"]');
+    const ac = await visivel();
+    const caixas = await page.evaluate(() => { const l = document.querySelector('#nav-p1 a[data-mega="ar-condicionado"]').getBoundingClientRect(), d = document.querySelector('#nav-p1 .mega-works.is-on').getBoundingClientRect(), pn = document.getElementById('nav-p1').getBoundingClientRect(); return { aDireita: d.left >= l.right, dentro: d.right <= pn.right && d.bottom <= pn.bottom + 1 && pn.right <= innerWidth }; });
+    ok(ac.length === 1 && ac[0][0] === 'ar-condicionado' && ac[0][2] === 7 && caixas.aDireita && caixas.dentro
+      && await page.getAttribute('#nav-p1 .mega-works.is-on a.mega-all', 'href') === '/servicos/ar-condicionado.html#obras-servico' && /14 obras/.test(await page.textContent('#nav-p1 .mega-works.is-on a.mega-all'))
+      && await page.locator('#nav-p1 > a[href="/obras.html"]').isVisible(), '10: passar o rato em «Ar condicionado» mostra ao lado 6 obras e «Ver as 14 obras de ar condicionado»; «Ver as 23 obras» fica na lista', [ac, caixas]);
+    ok(await page.getAttribute('.header nav > a.nav-plain[href="/calculadora.html"]', 'aria-current') === null && !fs.existsSync(path.join(PUB, 'obras/tubagem-a-prumo-no-terraco.html')) && !fs.existsSync(path.join(PUB, 'en/obras/tubagem-a-prumo-no-terraco.html'))
+      && !fs.readFileSync(path.join(PUB, 'obras.html'), 'utf8').includes('tubagem-a-prumo') && /23 obras/.test(fs.readFileSync(path.join(PUB, 'obras.html'), 'utf8')), '10: a calculadora está no menu de cima; a obra retirada não tem página nem aparece na lista (23 obras)');
+    const alvos = await page.$$eval('#nav-p1 .mega-works a', (as) => as.map((x) => x.getAttribute('href')));
+    ok(alvos.length === 18 && alvos.every((h) => fs.existsSync(path.join(PUB, h.split('#')[0]))), '10: todas as ligações de obras do menu existem', alvos.length);
+  }
   await page.click('.nav-item:nth-of-type(2) .nav-drop');
-  ok(await page.locator('#nav-p2').isVisible() && await page.locator('#nav-p1').isHidden() && await page.locator('#nav-p2 a[href="/obras.html"]').isVisible(), '10: abrir «Obras realizadas» fecha «Soluções»');
+  ok(await page.locator('#nav-p3').isVisible() && await page.locator('#nav-p1').isHidden() && await page.locator('#nav-p3 a[href="/#certificacoes"]').isVisible(), '10: abrir «A MDM» fecha «Soluções»');
   await page.keyboard.press('Escape');
-  ok(await page.locator('#nav-p2').isHidden() && await page.evaluate(() => document.activeElement.classList.contains('nav-drop')), '10: Esc fecha o menu e devolve o foco ao botão');
+  ok(await page.locator('#nav-p3').isHidden() && await page.evaluate(() => document.activeElement.classList.contains('nav-drop')), '10: Esc fecha o menu e devolve o foco ao botão');
   await page.context().close();
+  {
+    // telemóvel: sem painel ao lado; por baixo de cada serviço fica a ligação às obras desse serviço
+    page = await nova('/index.html', 390);
+    await page.click('.nav-item:nth-of-type(1) .nav-drop');
+    const subs = await page.$$eval('#nav-p1 > a', (as) => as.map((a) => [a.className, a.getAttribute('href'), a.textContent.trim(), a.offsetParent !== null]));
+    const pares = ['ar-condicionado', 'bombas-de-calor', 'ventilacao', 'eletricidade', 'manutencao'].map((sv) => { const k = subs.findIndex((x) => x[1] === `/servicos/${sv}.html`); return k >= 0 && subs[k + 1] && subs[k + 1][0] === 'nav-sub' && subs[k + 1][1] === `/servicos/${sv}.html#obras-servico` && /^Obras realizadas de /.test(subs[k + 1][2]) && subs[k + 1][3]; });
+    const cx = await page.locator('#nav-p1').boundingBox();
+    ok(pares.every(Boolean) && subs.length === 12 && await page.locator('#nav-p1 .mega-works').first().isHidden() && cx.x >= 0 && cx.x + cx.width <= 390, '10: no telemóvel, por baixo de cada serviço vêm as obras realizadas desse serviço, dentro do ecrã', [subs.length, cx]);
+    await page.context().close();
+  }
   page = await nova('/en/obras.html', 390);
-  await page.click('.nav-item:nth-of-type(3) .nav-drop');
+  await page.click('.nav-item:nth-of-type(2) .nav-drop');
   const cartao = await page.locator('#nav-p3').boundingBox();
   ok(await page.locator('#nav-p3 a[href="/en/#avaliacoes"]').isVisible() && await page.locator('#nav-p3 a[href="/en/#certificacoes"]').isVisible() && cartao && cartao.x >= 0 && cartao.x + cartao.width <= 390, '10: no telemóvel, a faixa de baixo desliza e «About MDM» abre um cartão dentro do ecrã, em inglês', cartao);
   ok(await page.locator('.header .nav-phone').isVisible() && await page.evaluate(() => document.documentElement.scrollWidth) <= 390, '10: no telemóvel, o telefone fica à vista na faixa de baixo, sem a página fugir para o lado');
   await page.context().close();
-  // 11. tema claro / escuro automático: sem botão, segue sempre o sistema (também quando muda) e ignora a escolha antiga guardada
+  // 11. tema: o site abre sempre no tema claro, mesmo com o sistema em escuro; sem botão; ignora a escolha antiga guardada
   {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' });
     const pg = await ctx.newPage();
     await pg.goto(B + '/servicos/manutencao.html');
-    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'dark' && await pg.locator('.theme-toggle').count() === 0, '11: sem botão do tema; segue o tema escuro do sistema');
-    const fundoEscuro = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    await pg.emulateMedia({ colorScheme: 'light' });
-    await pg.waitForFunction(() => document.documentElement.dataset.theme === 'light');
     const fundoClaro = await pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    ok(fundoClaro !== fundoEscuro, '11: quando o sistema passa a claro, a página muda logo, sem recarregar', [fundoEscuro, fundoClaro]);
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'light' && await pg.locator('.theme-toggle').count() === 0 && fundoClaro === 'rgb(248, 249, 249)', '11: com o sistema em escuro, o site abre no tema claro e não há botão do tema', fundoClaro);
+    await pg.emulateMedia({ colorScheme: 'light' });
+    await pg.emulateMedia({ colorScheme: 'dark' });
+    await pg.waitForTimeout(150);
+    ok(await pg.evaluate(() => document.documentElement.dataset.theme) === 'light', '11: o tema fica claro quando o sistema muda');
     await pg.evaluate(() => localStorage.setItem('mdm-tema', 'dark'));
     await pg.goto(B + '/en/obras.html');
     ok(await pg.evaluate(() => [document.documentElement.dataset.theme, localStorage.getItem('mdm-tema')]).then((x) => x[0] === 'light' && x[1] === null) && await pg.locator('.theme-toggle').count() === 0, '11: a escolha antiga guardada no aparelho é ignorada e apagada (página em inglês)');
@@ -419,13 +447,13 @@ try {
       }
       if (/[\\/]obras[\\/]/.test(f) && !h.includes('"@type": "ImageObject"')) mas.push('ImageObject ' + f);
     }
-    ok(paginas.length >= 68 && mas.length === 0, '11c: todas as páginas têm imagem de partilha JPG 1200×630 com descrição, fotografias em AVIF com reserva WebP e, nas obras, ImageObject', mas.slice(0, 5));
+    ok(paginas.length >= 66 && mas.length === 0, '11c: todas as páginas têm imagem de partilha JPG 1200×630 com descrição, fotografias em AVIF com reserva WebP e, nas obras, ImageObject', mas.slice(0, 5));
     const dim = fs.readFileSync(path.join(PUB, 'assets/img/partilha-foto-28-1200x630.jpg'));
     let k = 2, w = 0, hh = 0;
     while (k < dim.length) { if (dim[k] === 0xff && dim[k + 1] >= 0xc0 && dim[k + 1] <= 0xc2) { hh = dim.readUInt16BE(k + 5); w = dim.readUInt16BE(k + 7); break; } k += 2 + dim.readUInt16BE(k + 2); }
     ok(w === 1200 && hh === 630, '11c: a imagem de partilha mede mesmo 1200×630', [w, hh]);
   }
-  // 12. as 67 páginas com a folha têm a confiança, os passos e a planta (PT e EN)
+  // 12. as 65 páginas com a folha têm a confiança, os passos e a planta (PT e EN)
   {
     const paginas = [];
     const anda = (d) => { for (const n of fs.readdirSync(d)) { const f = path.join(d, n); if (fs.statSync(f).isDirectory()) { if (!['equipa', 'registo', 'marcar'].includes(n)) anda(f); } else if (n.endsWith('.html')) paginas.push(f); } };
@@ -433,7 +461,7 @@ try {
     const folhas = paginas.map((f) => fs.readFileSync(f, 'utf8')).filter((x) => x.includes('id="short-dialog"')).map((x) => { const i = x.indexOf('<dialog id="short-dialog"'); return x.slice(i, x.indexOf('</dialog>', i)); });
     const ruins = folhas.filter((d) => (d.match(/<li>/g) || []).length !== 10 || !d.includes('class="short-next"') || !d.includes('id="short-plan-wa"') || !d.includes('id="short-plan-mail"')
       || !d.includes('href="https://wa.me/351910307579"') || !d.includes('href="mailto:mdmassist@mdmassist.com"'));
-    ok(folhas.length === 67 && ruins.length === 0, '12: as 67 páginas com a folha têm a confiança, os passos e a planta', { folhas: folhas.length, ruins: ruins.length });
+    ok(folhas.length === 65 && ruins.length === 0, '12: as 65 páginas com a folha têm a confiança, os passos e a planta', { folhas: folhas.length, ruins: ruins.length });
   }
 } finally {
   await browser.close();

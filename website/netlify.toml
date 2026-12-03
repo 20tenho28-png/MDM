@@ -69,3 +69,14 @@
     X-Robots-Tag = "noindex, nofollow"
     Cache-Control = "no-cache"
     Referrer-Policy = "no-referrer"
+
+# Obra retirada do site a 03/12/2026 (pedido do dono): quem chega pelo endereço antigo vai para a lista de obras.
+[[redirects]]
+  from = "/obras/tubagem-a-prumo-no-terraco.html"
+  to = "/obras.html"
+  status = 301
+
+[[redirects]]
+  from = "/en/obras/tubagem-a-prumo-no-terraco.html"
+  to = "/en/obras.html"
+  status = 301
