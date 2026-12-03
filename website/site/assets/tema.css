@@ -94,3 +94,8 @@
  :root .review{padding:0 16px 0 0}:root .review+.review{padding-left:16px}}
 :root .team-photo{background:none;overflow:visible;height:auto;aspect-ratio:auto}
 :root[data-theme=dark] :is(.cert-item,.review){background:none!important;border-color:var(--line)}
+/* Páginas de serviço: parágrafos seguidos, ligações e botão dentro de .service-details */
+.service-details>div>p+p{margin-top:12px}
+.service-details>div>p a{text-decoration:underline;text-underline-offset:3px}
+.service-details .btn{margin-top:24px}
+@media(max-width:760px){.service-details .btn{width:100%}}

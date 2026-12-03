@@ -424,6 +424,26 @@ try {
     let k = 2, w = 0, hh = 0;
     while (k < dim.length) { if (dim[k] === 0xff && dim[k + 1] >= 0xc0 && dim[k + 1] <= 0xc2) { hh = dim.readUInt16BE(k + 5); w = dim.readUInt16BE(k + 7); break; } k += 2 + dim.readUInt16BE(k + 2); }
     ok(w === 1200 && hh === 630, '11c: a imagem de partilha mede mesmo 1200×630', [w, hh]);
+    // 11d. dados da empresa ligados à ficha Google; mapa do site com uma data válida por página
+    const FICHA = 'https://maps.app.goo.gl/1NTJtEvzcYW6Cra18';
+    const semFicha = [];
+    let empresas = 0;
+    const procura = (o, f) => {
+      if (Array.isArray(o)) { o.forEach((v) => procura(v, f)); return; }
+      if (!o || typeof o !== 'object') return;
+      if (o['@type'] === 'HVACBusiness') { empresas += 1; if (o.hasMap !== FICHA || !Array.isArray(o.sameAs) || !o.sameAs.includes(FICHA)) semFicha.push(f); }
+      Object.values(o).forEach((v) => procura(v, f));
+    };
+    for (const f of paginas) {
+      for (const m of fs.readFileSync(f, 'utf8').matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+        try { procura(JSON.parse(m[1]), f); } catch (e) { semFicha.push('JSON inválido ' + f); }
+      }
+    }
+    ok(empresas >= 14 && semFicha.length === 0, '11d: os dados da empresa (HVACBusiness) apontam para a ficha Google em hasMap e sameAs', semFicha.slice(0, 5));
+    const urls = mapa.split('<url>').slice(1);
+    const hoje = new Date().toISOString().slice(0, 10);
+    const datasMas = urls.filter((u) => { const d = (u.match(/<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/) || [])[1]; return !d || Number.isNaN(Date.parse(d)) || d > hoje; });
+    ok(urls.length >= 68 && datasMas.length === 0, '11d: cada página do mapa do site tem uma data de alteração válida e não futura', datasMas.length);
   }
   // 12. as 67 páginas com a folha têm a confiança, os passos e a planta (PT e EN)
   {
