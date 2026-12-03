@@ -7,6 +7,8 @@
 -- - Horas úteis: 9h às 18h, hora de Lisboa, sem fins de semana, feriados nacionais nem Santo António (13 de junho).
 -- - Prazos: config, chave «prazos» (valores[estado][P1|P2|P3], limiteDono, provisorio); sem config, os valores de origem.
 -- - Pedidos «por confirmar» (importados) não têm relógio: não contam como atrasados.
+-- - Espera do cliente e faturado: com o motor de seguimentos (seguimentos.sql), o pedido está fora do prazo a partir do dia
+--   seguinte ao do próximo seguimento marcado (seg_devido_painel); sem motor ou sem seguimento marcado, vale o prazo da tabela.
 -- - Os 12 passos e o «à espera de quem» são calculados a partir do estado e dos campos do pedido (passo_de, aguarda_de);
 --   nada se guarda. O único campo novo é opcional: dados.aguarda = 'revisao', posto pelas automações quando deixarem um
 --   rascunho para uma pessoa rever (ainda nenhuma o faz).
@@ -174,6 +176,22 @@ returns text language sql stable set search_path = public as $$
   end;
 $$;
 
+-- ---------- A data do próximo seguimento (motor de seguimentos) ----------
+-- Em espera do cliente e em faturado, o pedido vence no dia que o motor de seguimentos marcou (seguimentos.sql): o mesmo
+-- dia de «Enviar hoje», de Números › «Seguimentos de hoje» e do relógio do pedido na página. Conta o rascunho por enviar
+-- ('enviar') ou o passo que se segue ('passo'); a perda automática e a escalada da cobrança não são seguimentos. Devolve nulo
+-- sem motor (seguimentos.sql ainda não corrido) ou sem seguimento marcado: vale então o prazo da tabela, como antes.
+create or replace function public.seg_devido_painel(p_id text, d jsonb)
+returns date language plpgsql stable set search_path = public as $$
+declare v_seq text; v_dev date;
+begin
+  v_seq := public.seg_sequencia_de(d);
+  if v_seq is null or v_seq not in ('B', 'C', 'D') then return null; end if;
+  select min(q.devido) into v_dev from public.seg_proximo(p_id) q where q.sequencia = v_seq and q.tipo in ('enviar', 'passo');
+  return v_dev;
+exception when undefined_function or undefined_table then return null;
+end $$;
+
 -- ---------- Base: um pedido aberto por linha, com o relógio ----------
 
 create view public.v_itens with (security_invoker = true) as
@@ -192,7 +210,9 @@ with base as (
          public.instante_de(d ->> 'entrouNoEstado') as desde,
          coalesce(public.instante_de(d ->> 'ultimoSeguimento'), public.instante_de(d ->> 'entrouNoEstado')) as base_seg,
          public.prazo_de(b.prazos, d ->> 'estado', coalesce(nullif(d ->> 'prioridade', ''), 'P3')) as prazo,
-         public.data_de(d ->> 'dataVisita') as data_visita
+         public.data_de(d ->> 'dataVisita') as data_visita,
+         case when d ->> 'estado' in ('espera_cliente', 'faturado') and not coalesce((d ->> 'porConfirmar')::boolean, false)
+              then public.seg_devido_painel(b.id, d) end as seg_dev
   from base b
 ), relogio as (
   select r.*,
@@ -202,6 +222,11 @@ with base as (
         case when data_visita is null then null
              else public.horas_uteis(((public.mais_dias_uteis(data_visita, 1) + time '18:00') at time zone 'Europe/Lisbon'), agora) end
       when prazo is null then null
+      when seg_dev is not null and estado in ('espera_cliente', 'faturado') then
+        -- Atrasa a partir do dia seguinte ao do seguimento (no próprio dia ainda é «hoje»); conta desde as 18:00 desse dia.
+        case when hoje > seg_dev
+             then greatest(0, extract(epoch from (agora - ((seg_dev + time '18:00') at time zone 'Europe/Lisbon'))) / 3600.0)
+             else 0 end
       when estado in ('espera_cliente', 'faturado') then
         greatest(0, extract(epoch from (agora - (base_seg + make_interval(days => prazo::int)))) / 3600.0)
       when estado = 'espera_fornecedor' then
@@ -471,7 +496,7 @@ begin
   -- as funções auxiliares não ficam abertas a visitantes sem sessão (a API do Supabase expõe as funções de public)
   foreach v in array array['data_de(text)','instante_de(text)','numero_de(text)','pascoa(int)','dia_util(date)',
                             'horas_uteis(timestamptz,timestamptz)','mais_dias_uteis(date,int)','prazos_padrao()',
-                            'prazo_de(jsonb,text,text)','passo_de(jsonb,date)','aguarda_de(jsonb,date)'] loop
+                            'prazo_de(jsonb,text,text)','passo_de(jsonb,date)','aguarda_de(jsonb,date)','seg_devido_painel(text,jsonb)'] loop
     execute format('revoke all on function public.%s from anon, public', v);
     execute format('grant execute on function public.%s to authenticated', v);
   end loop;
