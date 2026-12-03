@@ -81,7 +81,8 @@ try {
   // atrás (a chave estrangeira não apaga em cascata; a página nunca apaga técnicos, desativa-os).
   ok((await bd.sql(`select confdeltype from pg_constraint where conrelid = 'public.ausencias'::regclass and contype = 'f'`)).trim() !== 'c', '1: apagar um técnico não apaga as ausências em cascata');
   const eCasc = await codigo(equipa('tecnico'), `create temp table t_tec on commit drop as select * from public.tecnicos where id = '${TEC}'; delete from public.tecnicos where id = '${TEC}'; insert into public.tecnicos select * from t_tec`);
-  ok(eCasc === '23503', '1: o técnico apaga e repõe a sua linha de técnicos: recusado enquanto tem ausências (23503)', eCasc);
+  // A chave é «on delete restrict»: o Postgres 16 responde 23503 (chave estrangeira) e os mais novos 23001 (restrict); os dois recusam.
+  ok(eCasc === '23503' || eCasc === '23001', '1: o técnico apaga e repõe a sua linha de técnicos: recusado enquanto tem ausências (23503 ou 23001)', eCasc);
   ok((await bd.json(`select tipo from public.ausencias`)).length === 1 && (await bd.json(`select id from public.tecnicos where id = '${TEC}'`)).length === 1, '1: a ausência e o técnico continuam lá');
   // Quem tem sessão mas não é da equipa.
   ok(await um(equipa('intruso'), `select count(*) from public.ausencias`) === '0', '1: quem não está em colaboradores não vê ausências');
