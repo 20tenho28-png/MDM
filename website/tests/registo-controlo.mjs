@@ -16,7 +16,7 @@
    - Esta parte nunca escreve em pedidos; o técnico não vê o bloco; nenhum erro de JavaScript.
    Uso: node website/tests/registo-controlo.mjs (ou website/tests/registo/correr.sh). */
 import { xlsx, serie } from './registo/xlsx.mjs';
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS } from './registo/comum.mjs';
 
 /* ---------- Os três ficheiros inventados ---------- */
 const ORC = xlsx([{ nome: 'Orçamentos', linhas: [
@@ -76,6 +76,7 @@ async function entraComo(ctx, conta) {
   const page = await abre(ctx);
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
+  await esperaPronto(page);
   await page.waitForLoadState('networkidle');
   await paraDefinicoes(page);
   return page;
@@ -134,6 +135,7 @@ try {
   const fixos = await pedidosAgora();
   await page.reload();
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await esperaPronto(page);
   await page.waitForLoadState('networkidle');
   await paraDefinicoes(page);
   await carregaFicheiros(page);
@@ -236,6 +238,7 @@ try {
   const T = await abre(ctxT);
   await entra(T, CONTAS.tecnico);
   await T.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.tecnico.nome);
+  await esperaPronto(T);
   await T.waitForLoadState('networkidle');
   await T.evaluate(() => { location.hash = '#prazos'; });
   await espera(400);

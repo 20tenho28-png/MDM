@@ -10,7 +10,7 @@
    Ainda: chamar o guardar_pedido com uma versão antiga diretamente na base de dados (com as claims do escritório) dá o
    mesmo erro «conflito» (SQLSTATE P0001).
    Uso: node website/tests/registo-versao.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED } from './registo/comum.mjs';
 
 const ID = PED(1);
 const pedido = async () => (await bd.json(`select versao, atualizado_por, dados from pedidos where id = '${ID}'`))[0];
@@ -20,6 +20,7 @@ async function abrePedido(ctx, conta) {
   const page = await abre(ctx, '#p/' + ID);
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
+  await esperaPronto(page);
   await page.waitForSelector('#sheetWrap button:has-text("Precisa de visita")');
   await page.waitForLoadState('networkidle');
   return page;

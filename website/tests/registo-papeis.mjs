@@ -13,7 +13,7 @@
    - orcamento_calculo (orcamento-calculo.sql): o técnico não lê nem escreve;
    - a mesma recusa diretamente no Postgres, com as claims do técnico e o papel authenticated (sem BYPASSRLS).
    Uso: node website/tests/registo-papeis.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, stub, bd, CONTAS, ANO, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera, stub, bd, CONTAS, ANO, PED } from './registo/comum.mjs';
 import { SUPABASE_HOST } from './registo/stub-supabase.mjs';
 
 // Um pedido REST feito de dentro da página, com a sessão que o supabase-js guardou (passa pelo stub, como a app).
@@ -33,6 +33,7 @@ async function entrar(conta, simples = true) {
   const page = await abre(ctx);
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
+  await esperaPronto(page);
   await page.waitForLoadState('networkidle');
   return { ctx, page };
 }

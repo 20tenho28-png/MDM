@@ -20,7 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED, W } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED, W } from './registo/comum.mjs';
 
 const ALTO = [768, 1024], DEITADO = [1024, 768], PC = [1440, 900];
 const NOME_LONGO = 'Empresa Fictícia de Teste Unipessoal Lda';
@@ -31,6 +31,7 @@ async function entrar(conta, [largura, altura], tatil = true) {
   const page = await abre(ctx);
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
+  await esperaPronto(page);
   await page.waitForLoadState('networkidle');
   return { ctx, page };
 }

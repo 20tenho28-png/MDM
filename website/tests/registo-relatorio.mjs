@@ -418,7 +418,7 @@ try {
   fs.writeFileSync(ficheiro(velho), '%PDF-1.4 ANTIGO\n%%EOF\n');
   await bd.sql(`insert into storage.objects (bucket_id, name, metadata) values ('relatorios', '${velho}', '{"mimetype": "application/pdf"}') on conflict do nothing`);
   await bd.sql(`update pedidos set versao = versao + 1, dados = jsonb_set(dados, '{ris,0,pdf}', '${JSON.stringify({ caminho: velho, de: 'outro-aparelho', em: '2026-01-01T10:00:00.000Z', por: 'Antes' })}'::jsonb) where id = '${PED(5)}'`);
-  await R.page.reload(); await R.page.waitForLoadState('networkidle');
+  await R.page.reload(); await esperaPronto(R.page); await R.page.waitForLoadState('networkidle');
   await abrePedido(R.page, 5);
   await abrePdfMenu(R.page);
   const ab9 = (await esperaAbertos(R.page, 1))[0] || '';
@@ -446,6 +446,7 @@ try {
   ok((await temFilaPdf(S.page)).length === 0, '10: depois de sair, a fila de PDF antiga fica apagada', await temFilaPdf(S.page));
   await entra(S.page, CONTAS.tecnico);
   await S.page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.tecnico.nome);
+  await esperaPronto(S.page);
   await S.page.waitForLoadState('networkidle');
   await S.page.evaluate(() => window.__btEmail.click());
   await espera(800);
@@ -457,6 +458,7 @@ try {
   await poeLocal(V.page, 'registo-fila-pdfs:outra@exemplo.invalid', [{ pedido: 'PED9998', ri: 'riX', caminho: 'PED9998/x.pdf', de: 'x', em: new Date().toISOString(), por: 'Antes', pdf: 'QQ==' }]);
   await V.page.reload(); await V.page.waitForLoadState('networkidle');
   await V.page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome).catch(() => {});
+  await esperaPronto(V.page);
   await espera(500);
   ok((await temFilaPdf(V.page)).length === 0, '11: ao abrir, as filas de PDF antigas saem do aparelho', await temFilaPdf(V.page));
 
