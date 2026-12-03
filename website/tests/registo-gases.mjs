@@ -257,9 +257,10 @@ try {
   ok(await page.$eval(campo(0, 'fgTec'), (x) => x.readOnly || x.disabled), '3: assinado, os campos novos ficam só de leitura');
   await fechaRI(page);
 
-  // 5. A ficha do equipamento (riEqFicha). Um RI novo com a linha completa.
+  // 5. A ficha do equipamento (riEqFicha). Um RI novo com a linha completa. A série tem de ser uma série a sério (serieChave:
+  // 5 caracteres e 3 algarismos), para o segundo RI do mesmo equipamento atualizar esta ficha em vez de criar outra.
   await abreRI(page, 2, true);
-  await linha(page, 0, { marca: 'Midea', modelo: 'Xtreme', serie: 'SN-GAS-2', gas: 'R32', carga: '7,5' });
+  await linha(page, 0, { marca: 'Midea', modelo: 'Xtreme', serie: 'SN-GAS-2002', gas: 'R32', carga: '7,5' });
   await page.fill('input[aria-label="Técnico responsável"]', 'Técnico Teste');
   await page.click(CIRC(0, 'sim'));
   await page.fill(campo(0, 'fgAdic'), '0,3'); await page.fill(campo(0, 'fgRecup'), '0,1');
@@ -295,7 +296,7 @@ try {
   // Uma verificação de fugas marcada como não feita não leva resultado (nem na ficha, nem na ficha do cliente, nem no PDF).
   // O gás e os quilos escritos de outra maneira («r-32», «7.5») saem no PDF como na lista e com vírgula.
   await abreRI(page, 2, true);
-  await linha(page, 0, { marca: 'Midea', modelo: 'Xtreme', serie: 'SN-GAS-2', gas: 'r-32', carga: '7.5' });
+  await linha(page, 0, { marca: 'Midea', modelo: 'Xtreme', serie: 'SN-GAS-2002', gas: 'r-32', carga: '7.5' });
   await page.fill('input[aria-label="Técnico responsável"]', 'Técnico Teste');
   await page.click(CIRC(0, 'sim'));
   ok(await page.isHidden(campo(0, 'fgFugasRes')), '5: o resultado da verificação só aparece com a verificação de fugas feita');
@@ -305,7 +306,7 @@ try {
   await page.selectOption(campo(0, 'fgFugas'), 'nao');
   ok(await page.isHidden(campo(0, 'fgFugasRes')) && (await page.inputValue(campo(0, 'fgFugasRes'))) === '', '5: passando a «Não», o resultado esconde-se e fica em branco');
   await page.click(`${EQ(0)} .ri-eq-ficha`);
-  const ivN = await ateQue(async () => { const x = (await equips()).find((q) => q.serie === 'SN-GAS-2'); return (x && (x.intervencoes || []).find((i) => i.fugas === 'nao')) || null; });
+  const ivN = await ateQue(async () => { const x = (await equips()).find((q) => q.serie === 'SN-GAS-2002'); return (x && (x.intervencoes || []).find((i) => i.fugas === 'nao')) || null; });
   ok(ivN && ivN.fugas === 'nao' && ivN.fugasRes === undefined, '5: a intervenção com a verificação não feita não leva resultado', ivN);
   stub.limpa();
   await page.click('#riPdf');
