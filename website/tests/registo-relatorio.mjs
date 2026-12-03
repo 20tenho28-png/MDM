@@ -22,7 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED } from './registo/comum.mjs';
 import { SUPABASE_HOST } from './registo/stub-supabase.mjs';
 
 const pedido = async (id) => (await bd.json(`select versao, atualizado_por, dados from pedidos where id = '${id}'`))[0];
@@ -44,6 +44,7 @@ async function entrar(conta) {
   const page = await abre(ctx);
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
+  await esperaPronto(page); // os pedidos lidos: o networkidle sozinho pode já ter disparado na entrada (comum.mjs)
   await page.waitForLoadState('networkidle');
   return { ctx, page };
 }

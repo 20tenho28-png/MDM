@@ -7,9 +7,12 @@
      authenticated e o email dele nas claims), nenhuma como anon;
    - recarregar a página entra sozinho com a sessão guardada no aparelho;
    - «Sair» (em «Mais», no modo simples) pede confirmação, avisa o servidor, tira a sessão do aparelho e volta à entrada; recarregar já não entra;
+   - o endereço de um pedido (#p/...) que chega enquanto a primeira leitura dos pedidos ainda vem a caminho fica à espera
+     dela e abre o pedido quando ela chega; o de um pedido que não existe sai do endereço depois da leitura, sem abrir nada;
    - nenhum erro de JavaScript nem erro na consola.
    Uso, a partir da raiz do repositório: node website/tests/registo-entrada.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, stub, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, CONTAS, PED } from './registo/comum.mjs';
+import { SUPABASE_HOST } from './registo/stub-supabase.mjs';
 
 try {
   await prepara('registo-entrada');
@@ -81,6 +84,46 @@ try {
   await page.reload();
   await page.waitForSelector('#login', { state: 'visible' });
   ok(await page.isHidden('#app'), '6: depois de sair, recarregar mostra a entrada');
+
+  // 7. O endereço de um pedido que chega com a primeira leitura ainda a caminho (uma ligação aberta na mesma aba, ou um
+  // teste mais rápido do que a rede): a página não o deita fora por ainda não ter pedidos. Fica à espera da leitura e
+  // abre o pedido quando ela chega. A leitura dos pedidos fica aqui presa até o teste a soltar.
+  const L = await aparelho();
+  const lp = await abre(L);
+  let presa = null, solta = null, aCaminho = null;
+  const prende = () => { presa = new Promise((r) => { solta = r; }); return new Promise((r) => { aCaminho = r; }); };
+  await lp.route((u) => u.hostname === SUPABASE_HOST && u.pathname === '/rest/v1/pedidos', async (route) => { aCaminho(); await presa; await route.fallback(); });
+  const hash = () => lp.evaluate(() => location.hash);
+  const endereco = (h) => lp.goto(lp.url().replace(/#.*$/, '') + h);
+  let pedida = prende();
+  await entra(lp, CONTAS.escritorio);
+  await lp.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await pedida;
+  await endereco('#p/' + PED(2));
+  await espera(300);
+  ok(await hash() === '#p/' + PED(2), '7: com a leitura a caminho, o endereço do pedido fica à espera dela', await hash());
+  ok(await lp.isHidden('#sheetWrap'), '7: e ainda não há pedido aberto (os pedidos não chegaram)');
+  solta();
+  await lp.waitForSelector('#sheetWrap:not([hidden]) .acao', { timeout: 10000 }).catch(() => {});
+  ok(await lp.isVisible('#sheetWrap') && (await lp.textContent('#sheetTitle')) === 'Cliente Fictício Beta', '7: quando a leitura chega, abre o pedido do endereço', [await hash(), await lp.textContent('#sheetTitle')]);
+  ok(await hash() === '#p/' + PED(2), '7: e o endereço continua a ser o do pedido', await hash());
+  // Um pedido que não existe: enquanto a leitura vem a caminho não se sabe; depois dela, o endereço volta ao da vista.
+  await lp.click('#btnClose');
+  await lp.waitForSelector('#sheetWrap', { state: 'hidden' });
+  const daVista = await hash();
+  pedida = prende();
+  await lp.reload();
+  await pedida;
+  await endereco('#p/PED9999_2000');
+  await espera(300);
+  ok(await hash() === '#p/PED9999_2000', '7: o endereço de um pedido que não existe também espera pela leitura', await hash());
+  solta();
+  const h7 = await ateQue(async () => { const h = await hash(); return h !== '#p/PED9999_2000' ? h : null; }, 10000);
+  ok(h7 === daVista && /^#[a-z]+$/.test(daVista) && await lp.isHidden('#sheetWrap'), '7: depois da leitura, sai do endereço e não abre nada', [h7, daVista]);
+  await endereco('#p/PED9998_2000');
+  await espera(300);
+  ok(await hash() === daVista && await lp.isHidden('#sheetWrap'), '7: com os pedidos lidos, o endereço de um pedido que não existe sai logo', await hash());
+  ok(L.erros.length === 0 && L.consola.length === 0, '7: sem erros de JavaScript nem na consola', [L.erros, L.consola]);
 
   ok(ctx.erros.length === 0, 'sem erros de JavaScript', ctx.erros);
   ok(ctx.consola.length === 0, 'sem erros na consola', ctx.consola);

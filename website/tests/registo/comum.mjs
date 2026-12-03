@@ -126,13 +126,13 @@ export async function entra(page, conta) {
   await page.fill('#l-pass', conta.senha);
   await page.click('#l-ok');
 }
-// Espera que a leitura inicial acabe (a lista de pedidos desenhada).
+// Espera que a primeira leitura dos pedidos esteja no ecrã: a página só mostra «Novo pedido» (#btnNovoTop) com ela feita
+// (renderAll). O «networkidle» do Playwright não serve para isto: dispara uma só vez por documento, ao fim de 500 ms sem
+// pedidos de rede. Se esses 500 ms passarem ainda na entrada (entre o último ficheiro da página e o clique em «Entrar»,
+// o que acontece com o computador ocupado), waitForLoadState('networkidle') devolve logo depois de entrar, com a leitura
+// ainda a caminho.
 export async function esperaPronto(page, ms = 15000) {
-  await page.waitForFunction(() => {
-    const app = document.getElementById('app') || document.querySelector('.app');
-    return document.documentElement.dataset && window.__registoPronto !== false && !!document.querySelector('#userTxt') && document.querySelector('#userTxt').textContent.trim() !== '';
-  }, null, { timeout: ms });
-  await page.waitForLoadState('networkidle').catch(() => {});
+  await page.waitForFunction(() => { const b = document.getElementById('btnNovoTop'); return !!b && !b.hidden; }, null, { timeout: ms });
 }
 
 export const espera = (ms) => new Promise((r) => setTimeout(r, ms));

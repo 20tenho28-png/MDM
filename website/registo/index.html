@@ -5233,10 +5233,12 @@ if (!Element.prototype.replaceChildren) {
     if (location.hash === h) return;
     try { if (novo) history.pushState(null, '', h); else history.replaceState(null, '', h); } catch (e) {}
   }
+  // Um endereço #p/… que chega antes de os pedidos estarem lidos (a primeira leitura ainda vem a caminho) fica à espera:
+  // só com os pedidos no ecrã se sabe se o pedido existe. A leitura chama isto outra vez quando chega (carregarAgora).
   function abreDoEndereco() {
     const m = /^#p\/([A-Za-z0-9_]+)$/.exec(location.hash);
     if (m && rows.some(r => r.id === m[1])) { if (currentId !== m[1] && !openSheet(m[1])) enderecoPara('#p/' + currentId); }
-    else if (m) enderecoPara('#' + tab);
+    else if (m && status === 'ok') enderecoPara('#' + tab);
   }
   window.addEventListener('popstate', () => {
     const t = location.hash.replace('#', '');
