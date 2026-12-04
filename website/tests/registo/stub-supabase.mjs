@@ -21,7 +21,7 @@
      do bucket também se aplicam. Os ficheiros ficam numa pasta temporária (stub.pasta/<bucket>/<ficheiro>); stub.assinados
      guarda cada link criado ({bucket, nome, expiresIn, token}).
 
-   stub.registo guarda cada pedido tratado ({metodo, caminho, status, papel, email, erro, linhas}); stub.cortado = true faz cair todos os
+   stub.registo guarda cada pedido tratado ({metodo, caminho, status, papel, email, erro, linhas, args}, com os argumentos se for rpc); stub.cortado = true faz cair todos os
    pedidos ao Supabase como sem rede (além do context.setOffline do Playwright). */
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -351,7 +351,9 @@ export function criaStub({ sql = sqlBd } = {}) {
       r = { status, corpo: { code: e.code || 'XX000', message: e.message, details: e.details || null, hint: e.hint || null } };
     }
     stub.registo.push({ metodo, caminho: decodeURIComponent(url.pathname + url.search), status: r.status, papel: quem.papel, email: quem.claims.email || null,
-      erro: r.status >= 400 && r.corpo ? r.corpo.message : undefined, linhas: Array.isArray(r.corpo) ? r.corpo.length : undefined });
+      erro: r.status >= 400 && r.corpo ? r.corpo.message : undefined, linhas: Array.isArray(r.corpo) ? r.corpo.length : undefined,
+      // Os argumentos de uma chamada rpc, para os testes verem o que a página enviou (por exemplo p_confirmar).
+      args: url.pathname.startsWith('/rest/v1/rpc/') && req.postData() ? JSON.parse(req.postData()) : undefined });
     if (r.bruto) return route.fulfill({ status: r.status, headers: { ...cors, 'content-type': r.tipo }, body: r.bruto });
     const h = { ...cors, 'content-type': 'application/json; charset=utf-8' };
     if (Array.isArray(r.corpo)) h['content-range'] = r.corpo.length ? `0-${r.corpo.length - 1}/*` : '*/*';
@@ -379,7 +381,11 @@ export function criaStub({ sql = sqlBd } = {}) {
   }
 
   stub.liga = async (context) => {
-    await context.route((u) => u.hostname === SUPABASE_HOST, trata);
+    // Um pedido que o browser já largou enquanto o stub lia a base de dados (o aparelho ficou sem rede, a página fechou)
+    // não se pode responder: o Playwright diz «Route is already handled!». A página já o viu falhar; não é um erro do stub.
+    await context.route((u) => u.hostname === SUPABASE_HOST, (route) => trata(route).catch((e) => {
+      if (!/Route is already handled|Target page, context or browser has been closed/.test(String(e && e.message))) throw e;
+    }));
     await context.routeWebSocket((u) => u.hostname === SUPABASE_HOST, socket);
   };
   stub.limpa = () => { stub.registo.length = 0; };

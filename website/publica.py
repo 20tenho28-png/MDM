@@ -13,9 +13,14 @@ No fim confere o que publicou e sai com 1 se alguma coisa estiver mal:
 - nenhuma página com o formulário (#quote-form) fica sem assets/assistant.js, e nada envia para /api/requests (o
   servidor do alojamento antigo, que no Netlify não existe);
 - nenhum endereço do alojamento antigo (chatgpt.site);
-- as ligações internas (href e src começados por /) apontam para ficheiros que existem.
+- as ligações internas (href e src começados por /) apontam para ficheiros que existem;
+- o registo publicado está bem (registo/publica_registo.py, confere).
 
-Uso, a partir de website/:  python3 publica.py   (MDM_OUT=pasta para publicar noutro sítio)
+O registo (o ERP da equipa) e a página de marcação publicam-se por registo/publica_registo.py: este ficheiro só o chama,
+e mudar o site não mexe no registo.
+
+Uso, a partir de website/:  python3 publica.py   (MDM_OUT=pasta para publicar noutro sítio: só apaga uma pasta que ele ou o
+build.py geraram, com o ficheiro .gerado-por-build, uma pasta vazia ou nova, ou o public/ de sempre)
 O site antigo (build.py, src/) continua no repositório: a página da equipa e a skill «ORÇAMENTO MDM» usam os dados
 (data/), as contas (netlify/lib/) e as letras (assets/fonts/) dele. README.md, «Visual novo».
 """
@@ -34,17 +39,68 @@ CAMPOS = ["form-name", "subject", "pagina", "triagem", "potencia", "estimativa",
           "mensagem", "bot-field"]
 FORMULARIOS = ["orcamento", "orcamento-comercial"]
 FORA = ("/api/", "/gestao", "/en/gestao")   # do servidor antigo; o site trata o 404
+# ficheiro que cada pasta gerada leva, o mesmo do build.py: ao gerar de novo, só se apaga uma pasta com ele (limpa_saida),
+# e o build.py --check a seguir ao publica.py, na mesma pasta, também a reconhece
+MARCA_SAIDA = ".gerado-por-build"
+FONTES = (SITE, ROOT / "equipa", ROOT / "registo", ROOT / "marcar", ROOT / "assets", ROOT / "data")
+sys.dont_write_bytecode = True   # sem __pycache__ dentro de registo/
+sys.path.insert(0, str(ROOT / "registo"))
+import publica_registo  # noqa: E402  (registo/publica_registo.py: o registo à parte do site)
+
+
+def saida_antiga(p):
+    """public/ gerado antes de haver MARCA_SAIDA (num clone antigo), pelo publica.py ou pelo build.py: só com nomes que o
+    programa escreve, e com a página inicial. O mesmo que o saida_antiga do build.py."""
+    if p != ROOT / "public":
+        return False
+    tem = {x.name for x in p.iterdir()}
+    nomes = {x.name for x in SITE.iterdir()} | {"equipa", "registo", "marcar", "assets", "_headers", "robots.txt"}
+    if tem <= nomes and {"index.html", "assets"} <= tem:
+        return True
+    # o do build.py (site antigo, em src/pages)
+    paginas = ROOT / "src" / "pages"
+    if not paginas.is_dir():
+        return False
+    nomes = {x.name for x in paginas.iterdir()} | {"assets", "equipa", "registo", "obras", "formularios.html", "sitemap.xml",
+                                                   "robots.txt", "_headers"}
+    return tem <= nomes and {"index.html", "sitemap.xml", "assets"} <= tem
+
+
+def limpa_saida():
+    """Apaga a saída anterior, só se for uma pasta que o publica.py ou o build.py geraram (com MARCA_SAIDA), vazia ou o public/ antigo.
+    MDM_OUT aceita qualquer caminho, e um engano (MDM_OUT=., MDM_OUT=~) apagaria o site ou a pasta pessoal: pára antes.
+    As mesmas recusas do build.py (limpa_saida)."""
+    p, casa = OUT, Path.home().resolve()
+    porque = ""
+    if p == Path(p.anchor) or p == casa or p in casa.parents:
+        porque = "é a raiz do disco ou a pasta pessoal"
+    elif p == ROOT or p in ROOT.parents:
+        porque = "é a pasta do site ou uma pasta acima dela"
+    elif ".git" in p.parts:
+        porque = "fica dentro de uma pasta .git"
+    elif any(p == d or d in p.parents for d in FONTES):
+        porque = "fica dentro das fontes do site (site/, equipa/, registo/, marcar/, assets/ ou data/)"
+    elif p.exists() and not p.is_dir():
+        porque = "não é uma pasta"
+    elif p.exists() and any((p / x).exists() for x in ("build.py", "publica.py", "data", ".git")):
+        porque = "tem build.py, publica.py, data/ ou .git: parece código, não um site gerado"
+    elif p.exists() and any(p.iterdir()) and not (p / MARCA_SAIDA).is_file() and not saida_antiga(p):
+        porque = f"não está vazia e não tem o ficheiro {MARCA_SAIDA}, que o publica.py e o build.py deixam nas pastas que geram"
+    if porque:
+        raise SystemExit(f"publica.py: não apago {p}: {porque}. MDM_OUT tem de ser uma pasta nova, vazia ou já gerada pelo "
+                         "publica.py ou pelo build.py. Escolha outra pasta, ou apague esta à mão se tiver a certeza.")
 
 
 def publica():
+    limpa_saida()
     if OUT.exists():
         shutil.rmtree(OUT)
     shutil.copytree(SITE, OUT, ignore=lambda pasta, nomes: [n for n in nomes if n in NAO_PUBLICAR])
+    (OUT / MARCA_SAIDA).write_text("Pasta gerada pelo publica.py do site da MDM. Ao gerar de novo, o publica.py e o build.py só "
+                                   "apagam uma pasta com este ficheiro.\n", encoding="utf-8")
     shutil.copytree(ROOT / "equipa", OUT / "equipa")
-    # registo de pedidos da equipa (registo/, uso interno): só a app; o LEIA-ME e o SQL do Supabase ficam no repositório
-    shutil.copytree(ROOT / "registo", OUT / "registo", ignore=lambda pasta, nomes: [n for n in nomes if n in NAO_PUBLICAR or n == "supabase"])
-    # página pública para o cliente escolher o dia da visita (marcar/?t=<código>, registo/supabase/agenda.sql)
-    shutil.copytree(ROOT / "marcar", OUT / "marcar")
+    # o registo (ERP) e a página de marcação: registo/publica_registo.py
+    publica_registo.copia(ROOT, OUT, NAO_PUBLICAR)
     # a página da equipa usa ../assets/fonts e ../assets/img/logo-mdm.svg: junta as letras que o visual novo não tem
     for f in (ROOT / "assets/fonts").glob("*.woff2"):
         destino = OUT / "assets/fonts" / f.name
@@ -66,6 +122,7 @@ def confere():
     for f in OUT.rglob("*"):
         if f.suffix in {".sql", ".ts"} or f.name == "supabase":
             problemas.append(f"{f.relative_to(OUT).as_posix()}: ficheiro do servidor no site publicado")
+    problemas += publica_registo.confere(OUT)
     form = (OUT / "formularios.html").read_text(encoding="utf-8") if (OUT / "formularios.html").exists() else ""
     for nome in FORMULARIOS:
         m = re.search(rf'<form name="{nome}"[^>]*data-netlify="true"[^>]*>(.*?)</form>', form, re.S)

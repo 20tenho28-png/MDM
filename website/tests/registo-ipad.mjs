@@ -400,6 +400,11 @@ try {
     await espera(200);
     const eq = await T.page.$$eval('#riEquip .ri-eq-ac', (ls) => ls.map((l) => [...l.querySelectorAll('button')].filter((b) => b.offsetParent !== null && !b.classList.contains('mais-b')).length));
     ok(eq.length > 0 && eq.every((n) => n <= 1), '10: RI, cada equipamento tem uma ação à vista e o «⋯»', eq);
+    // Com «Sim» no circuito aparecem as listas dos gases fluorados: no iPad, campos e listas com 44 px de altura.
+    await T.page.click('#riEquip button[data-fg="circuito"][data-v="sim"]');
+    await espera(200);
+    const baixos = await T.page.$$eval('#riEquip input, #riEquip select', (els) => els.filter((e) => e.offsetParent !== null).map((e) => [e.tagName, e.getAttribute('data-eq') || e.getAttribute('data-fg'), Math.round(e.getBoundingClientRect().height)]).filter((x) => x[2] < 44));
+    ok(baixos.length === 0, '10: RI no iPad, os campos e as listas do equipamento têm 44 px de altura', baixos);
     await T.ctx.close();
   });
 

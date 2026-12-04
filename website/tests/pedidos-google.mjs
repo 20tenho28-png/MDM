@@ -105,7 +105,7 @@ try {
   ok(fs.readFileSync(path.join(PUB, 'index.html'), 'utf8').includes(` data-pedidos="${B}${SCRIPT}"`),
     'o formulário gerado leva data-pedidos com o endereço do script de teste');
 
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+  browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
   async function nova(url = '/') {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await ctx.route((u) => !u.href.startsWith(B), (r) => r.abort());   // nada sai deste computador (PostHog, letras…)

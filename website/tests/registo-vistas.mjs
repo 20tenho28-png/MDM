@@ -1,4 +1,4 @@
-/* Registo: as vistas que vêm das vistas e funções SQL (painel.sql, seguimentos.sql, agenda.sql) abrem sem erros, com
+/* Registo: as vistas que vêm das vistas e funções SQL (painel.sql, seguimentos.sql, agenda.sql, contratos.sql) abrem sem erros, com
    os dados inventados da semente (Postgres local, stub do Supabase; website/tests/registo/).
    - Ao entrar, cada leitura das vistas SQL (v_passos, v_fila_humana, v_seguimentos_hoje, v_agenda, v_por_marcar, ...) e
      o RPC seg_correr respondem 200: a página encontra as três partes instaladas e mostra as vistas na navegação.
@@ -6,6 +6,7 @@
    - Seguimentos (#seguimentos): o orçamento enviado ao Cliente Fictício Gama («Orçamento 1/3»), criado pelo motor.
    - Agenda (#agenda): a linha do Técnico Teste e «Por marcar» com os pedidos da semente; «Sugerir» chama
      agenda_sugerir (função que devolve uma tabela) e recebe horas propostas.
+   - Agenda › Contratos (#contratos): abre para o chefe (contratos e v_contrato_visitas lidos sem erro), ainda sem contratos.
    - O técnico abre Seguimentos e Agenda sem erros (Números não lhe aparece; ver registo-papeis.mjs).
    - Nenhum erro de JavaScript nem erro na consola.
    Uso: node website/tests/registo-vistas.mjs (ou website/tests/registo/correr.sh). */
@@ -13,7 +14,7 @@ import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub
 
 const VISTAS_SQL = ['v_passos', 'v_fila_humana', 'v_atrasos', 'v_funil', 'v_tempos', 'v_carga', 'v_followups', 'v_bloqueados', 'v_perdas', 'v_tendencia',
   'v_cobertura', 'v_config', 'v_seguimentos_hoje', 'v_seg_proximo', 'v_violacoes', 'v_taxa_resposta', 'v_perdidos_silencio_lista', 'v_dias_pagamento',
-  'v_agenda', 'v_agenda_conflitos', 'v_por_marcar'];
+  'v_agenda', 'v_agenda_conflitos', 'v_por_marcar', 'contratos', 'v_contrato_visitas'];
 
 async function entrar(conta) {
   const ctx = await aparelho({ antes: () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) {} } });
@@ -63,6 +64,10 @@ try {
   const sug = await ateQue(() => stub.registo.find((x) => x.caminho === '/rest/v1/rpc/agenda_sugerir'), 5000);
   ok(sug && sug.status === 200 && sug.linhas > 0, 'agenda: «Sugerir» chama agenda_sugerir e recebe horas propostas', sug);
   await espera(500);
+
+  // Agenda › Contratos.
+  txt = await vista(C.page, 'contratos');
+  ok(txt !== null && /Contratos de manutenção/.test(txt) && /nenhuma visita de contrato devida/.test(txt), 'contratos: a vista abre para o chefe, sem contratos', (txt || '').slice(0, 300));
 
   // O técnico.
   const T = await entrar(CONTAS.tecnico);

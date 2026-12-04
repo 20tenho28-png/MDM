@@ -18,6 +18,11 @@
       email», que é o único sítio desse botão); o pdf ao guardar vem do pedido gravado, sem comparar relógios; registar o
       PDF compara a versão (uma alteração de outro aparelho não se perde; lê outra vez e tenta uma vez mais); um PDF num
       caminho antigo abre-se; sair e abrir apagam uma fila de PDF antiga e o email preparado não passa para outra conta.
+   13. O PDF escreve …, œ, ™ e os outros caracteres comuns da WinAnsi (não «?»).
+   14. Antes de imprimir o RI, o texto que não cabe na linha do papel é dito (e «Fechar o trabalho» avisa ao fechar).
+   15. O PDF leva o nome e as observações do cliente inteiros (a caixa cresce em vez de cortar; o que não cabe numa página
+      continua por baixo dela).
+   16. Um endereço #p/... recebido enquanto os dados carregam abre o pedido quando eles chegam.
    Uso: node website/tests/registo-relatorio.mjs (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -464,8 +469,144 @@ try {
   const restos = ['pdfEnfileira', 'pdfFilaEnvia', 'pdfFilaLe', 'pdfObsoleto', 'pdfPedidoDoServidor', 'pdfNaFila', 'FILAS_TRABALHO', 'podeTirarPdf', 'PDF_APAGADOS', 'emailProntoDe'].filter((x) => src.includes(x));
   ok(restos.length === 0, '12: sem restos da fila de PDF nem do botão do email no cartão', restos);
 
+  // 13. Os caracteres comuns que a Helvetica base também tem (…, œ, ™, ‰, Š) saem no PDF, não «?» (WinAnsi).
+  const X = await entrar(CONTAS.escritorio);
+  await abrePedido(X.page, 4);
+  await cartaoRI(X.page).locator('button:has-text("Relatório")').click();
+  await X.page.waitForSelector('#riWrap:not([hidden]) #riPg');
+  const especial = 'Aguarda peça… œuvre ™ 5‰ Šumice teste';
+  await X.page.fill('input[aria-label="Observações 3"]', especial);
+  // Um acento decomposto (e + acento à parte, como vem de texto colado do macOS ou de um PDF) também sai como a letra.
+  await X.page.fill('input[aria-label="Observações 2"]', 'Pec\u0327a substitui\u0301da NFD');
+  await X.page.click('#riPdf');
+  await esperaToast(X.page, /PDF do relatório guardado/);
+  const r13 = async () => ((await pedido(PED(4))).dados.ris || []).find((x) => x.obs && x.obs[2] === especial);
+  const p13 = await ateQue(async () => { const x = await r13(); return x && x.pdf && x.pdf.de === x.guardadoEm ? x : null; }, 8000);
+  const f13 = p13 ? ficheiro(p13.pdf.caminho) : '';
+  const b13 = f13 && fs.existsSync(f13) ? fs.readFileSync(f13).toString('latin1') : '';
+  ok(b13.includes('(Aguarda pe\xe7a\x85 \x9cuvre \x99 5\x89 \x8aumice teste)'), '13: o PDF leva …, œ, ™, ‰ e Š nos códigos WinAnsi (133, 156, 153, 137, 138), sem «?»', b13.match(/\(Aguarda[^)]*\)/));
+  ok(b13.includes('(Pe\xe7a substitu\xedda NFD)'), '13: um acento decomposto sai como a letra acentuada (ç e í), sem «?»', b13.match(/\(Pe[^)]*NFD\)/));
+  // As larguras dos códigos 128 a 159 (para alinhar e partir as linhas) são as dos ficheiros AFM da Helvetica e da
+  // Helvetica-Bold (0 onde a WinAnsi não tem carácter), e o texto a negrito usa as da Helvetica-Bold.
+  const src13 = fs.readFileSync(new URL('../registo/index.html', import.meta.url), 'utf8');
+  const larg13 = (nome) => { const m = new RegExp(`const ${nome} = \\[([0-9,]+)\\]`).exec(src13); return m ? m[1].split(',').map(Number) : []; };
+  const AFM_REG = [556, 0, 222, 556, 333, 1000, 556, 556, 333, 1000, 667, 333, 1000, 0, 611, 0, 0, 222, 222, 333, 333, 350, 556, 1000, 333, 1000, 500, 333, 944, 0, 500, 667];
+  const AFM_NEG = [556, 0, 278, 556, 500, 1000, 556, 556, 333, 1000, 667, 333, 1000, 0, 611, 0, 0, 278, 278, 500, 500, 350, 556, 1000, 333, 1000, 556, 333, 944, 0, 500, 667];
+  ok(JSON.stringify(larg13('PDF_W128')) === JSON.stringify(AFM_REG), '13: as larguras 128 a 159 da Helvetica são as do AFM', larg13('PDF_W128'));
+  ok(JSON.stringify(larg13('PDF_W128B')) === JSON.stringify(AFM_NEG), '13: as larguras 128 a 159 da Helvetica-Bold são as do AFM', larg13('PDF_W128B'));
+  ok(/\(b \? PDF_W128B : PDF_W128\)/.test(src13), '13: o texto a negrito mede-se com as larguras da Helvetica-Bold');
+  try {
+    const out13 = execFileSync('pdftotext', ['-layout', f13, '-'], { encoding: 'utf8' });
+    ok(out13.includes('Aguarda peça… œuvre ™ 5‰ Šumice teste'), '13: o pdftotext lê o texto como foi escrito', out13);
+  } catch (e) {
+    if (e.code === 'ENOENT' && !process.env.CI) console.log('AVISO: poppler (pdftotext) não está instalado; 1 verificação do PDF não correu (instalar: poppler-utils)');
+    else ok(false, '13: o pdftotext abriu o ficheiro', String(e.message).slice(0, 300));
+  }
+
+  // 15. O PDF leva tudo o que o cliente escreveu: o nome e as três linhas de observações do cliente continuam na caixa
+  // (que cresce), não ficam cortados.
+  const nome15 = 'Maria dos Santos Fictícia de Almeida e Sousa Pereira Barbosa NOMEFIM';
+  const obsC = ['L1 o cliente diz que ouviu um barulho na unidade exterior e que o equipamento ficou a fazer ruído OBS1FIM', 'L2 depois da limpeza o aparelho continua a pingar água na parede da sala OBS2FIM', 'L3 pediu para ligar antes de voltar para confirmar a hora da visita OBS3FIM'];
+  await X.page.fill('input[aria-label="Nome do cliente"]', nome15);
+  for (const [i, t] of obsC.entries()) await X.page.fill(`input[aria-label="Observações do cliente${i ? ' ' + (i + 1) : ''}"]`, t);
+  await X.page.click('#riPdf');
+  await esperaToast(X.page, /PDF do relatório guardado/);
+  const r15 = async () => ((await pedido(PED(4))).dados.ris || []).find((x) => x.cliNome === nome15);
+  const p15 = await ateQue(async () => { const x = await r15(); return x && x.pdf && x.pdf.de === x.guardadoEm ? x : null; }, 8000);
+  try {
+    const out15 = execFileSync('pdftotext', [ficheiro(p15.pdf.caminho), '-'], { encoding: 'utf8' }).replace(/\s+/g, ' ');
+    ok(['NOMEFIM', 'OBS1FIM', 'OBS2FIM', 'OBS3FIM'].every((m) => out15.includes(m)), '15: o PDF leva o nome do cliente e as três linhas de observações do cliente até ao fim', out15.slice(-900));
+  } catch (e) {
+    if (e.code === 'ENOENT' && !process.env.CI) console.log('AVISO: poppler (pdftotext) não está instalado; 1 verificação do PDF não correu (instalar: poppler-utils)');
+    else ok(false, '15: o pdftotext abriu o ficheiro', String(e.message).slice(0, 300));
+  }
+  // 15b. Mesmo com texto que não cabe numa página (cerca de 4000 caracteres no nome e em cada observação do cliente),
+  // nada se perde: o que não cabe na caixa continua por baixo dela.
+  const muito = (p, fim) => Array.from({ length: 560 }, (_, i) => `${p}${i}`).join(' ') + ' ' + fim;
+  const nome15b = muito('nome', 'NOMEFIM');
+  await X.page.fill('input[aria-label="Nome do cliente"]', nome15b);
+  for (const [i, m] of ['O1FIM', 'O2FIM', 'O3FIM'].entries()) await X.page.fill(`input[aria-label="Observações do cliente${i ? ' ' + (i + 1) : ''}"]`, muito('obs' + (i + 1) + 'x', m));
+  await X.page.click('#riPdf');
+  await esperaToast(X.page, /PDF do relatório guardado/);
+  const p15b = await ateQue(async () => { const x = ((await pedido(PED(4))).dados.ris || []).find((y) => y.cliNome === nome15b); return x && x.pdf && x.pdf.de === x.guardadoEm ? x : null; }, 8000);
+  try {
+    const out15b = execFileSync('pdftotext', [ficheiro(p15b.pdf.caminho), '-'], { encoding: 'utf8' }).replace(/\s+/g, ' ');
+    ok(['NOMEFIM', 'O1FIM', 'O2FIM', 'O3FIM'].every((m) => out15b.includes(m)) && out15b.includes('nome559') && out15b.includes('obs3x559'), '15b: com 4000 caracteres no nome e em cada observação do cliente, o PDF leva tudo até ao fim', out15b.slice(-600));
+  } catch (e) {
+    if (e.code === 'ENOENT' && !process.env.CI) console.log('AVISO: poppler (pdftotext) não está instalado; 1 verificação do PDF não correu (instalar: poppler-utils)');
+    else ok(false, '15b: o pdftotext abriu o ficheiro', String(e.message).slice(0, 300));
+  }
+  await X.page.fill('input[aria-label="Nome do cliente"]', '');
+  for (let i = 0; i < 3; i++) await X.page.fill(`input[aria-label="Observações do cliente${i ? ' ' + (i + 1) : ''}"]`, '');
+
+  // 14. O papel não corta texto em silêncio: antes de imprimir, o que não cabe na linha é dito. O aviso não promete que o
+  // PDF leva tudo (as horas a facturar, por exemplo, são uma só linha no PDF).
+  const longo = (n) => Array.from({ length: 30 }, (_, i) => `palavra${n}x${i}`).join(' '); // cerca de 300 caracteres
+  const dialogos = [];
+  let aceita = false;
+  X.page.on('dialog', async (d) => { dialogos.push(d.message()); if (aceita) await d.accept(); else await d.dismiss(); });
+  await X.page.evaluate(() => { window.__imp = 0; window.print = () => { window.__imp++; }; });
+  await X.page.fill('input[aria-label="Folha de obra"]', '12');
+  for (let i = 1; i <= 6; i++) await X.page.fill(`input[aria-label="Observações ${i}"]`, longo(i));
+  await X.page.locator('.ri-wrap-mat tbody tr').first().locator('input[aria-label="Material"]').fill('Material com um nome muito comprido '.repeat(4));
+  await X.page.click('#riImprimir');
+  await ateQue(async () => (dialogos.length ? true : null), 8000);
+  ok(dialogos.length === 1 && /Observações 1\b/.test(dialogos[0]) && /Observações 6\b/.test(dialogos[0]) && /Material/.test(dialogos[0]), '14: antes de imprimir, o aviso diz que campos não cabem na linha do papel', dialogos);
+  ok(dialogos.length === 1 && !/leva-o todo/.test(dialogos[0]) && /maior parte dos campos/.test(dialogos[0]), '14: o aviso não promete que o PDF leva tudo', dialogos);
+  ok(await X.page.evaluate(() => window.__imp) === 0, '14: e se a pessoa cancela, não imprime');
+  aceita = true;
+  await X.page.click('#riImprimir');
+  await ateQue(async () => ((await X.page.evaluate(() => window.__imp)) > 0 ? true : null), 8000);
+  ok(await X.page.evaluate(() => window.__imp) === 1 && dialogos.length === 2, '14: se aceita, imprime', [await X.page.evaluate(() => window.__imp), dialogos.length]);
+  const guardado14 = ((await pedido(PED(4))).dados.ris || []).find((x) => x.obs && x.obs[5] === longo(6));
+  ok(!!guardado14 && guardado14.obs.every((o, i) => i > 5 || o.length > 250), '14: o texto todo ficou guardado no relatório', guardado14 && guardado14.obs.map((o) => o.length));
+  for (let i = 1; i <= 6; i++) await X.page.fill(`input[aria-label="Observações ${i}"]`, i === 1 ? 'Tudo cabe' : '');
+  await X.page.locator('.ri-wrap-mat tbody tr').first().locator('input[aria-label="Material"]').fill('Filtro');
+  await X.page.click('#riImprimir');
+  await ateQue(async () => ((await X.page.evaluate(() => window.__imp)) > 1 ? true : null), 8000);
+  ok(await X.page.evaluate(() => window.__imp) === 2 && dialogos.length === 2, '14: com o texto curto imprime sem aviso', [await X.page.evaluate(() => window.__imp), dialogos.length]);
+  await X.page.click('#riFechar');
+  await X.page.waitForSelector('#riWrap', { state: 'hidden' });
+
+  // 14b. «Fechar o trabalho» com um texto comprido: o que passa das linhas livres das observações também avisa, ao fechar
+  // e antes de imprimir (o técnico).
+  const W = await entrar(CONTAS.tecnico);
+  const dlgW = [];
+  W.page.on('dialog', async (d) => { dlgW.push(d.message()); await d.accept(); });
+  await abrePedido(W.page, 4);
+  await W.page.click('#btnFecharT');
+  await W.page.fill('#fc-feito', Array.from({ length: 80 }, (_, i) => `trabalho${i}`).join(' ') + ' FIM-DO-TEXTO');
+  await W.page.fill('#fc-ini', ''); await W.page.fill('#fc-fim', '');
+  await W.page.check('input[name="fc-estado"][value="concluido"]');
+  await W.page.click('#t-ok');
+  const t14 = await esperaToast(W.page, /Trabalho fechado/);
+  ok(/Trabalho fechado/.test(t14) && /mais comprido do que cabe no papel/.test(t14), '14: ao fechar, o aviso diz que o texto é mais comprido do que cabe no papel', t14);
+  await W.page.click('#btnPedirAss');
+  await W.page.waitForSelector('#riWrap:not([hidden]) #riPg');
+  await W.page.evaluate(() => { window.__imp = 0; window.print = () => { window.__imp++; }; });
+  await W.page.click('#riImprimir');
+  await ateQue(async () => (dlgW.length ? true : null), 8000);
+  ok(dlgW.length === 1 && /Observações/.test(dlgW[0]), '14: o técnico também é avisado antes de imprimir', dlgW);
+  ok(((await pedido(PED(4))).dados.ris || []).some((x) => x.obs && x.obs.some((o) => /FIM-DO-TEXTO/.test(o))), '14: e o texto fica todo no relatório');
+
+  // 16. Um endereço de pedido (#p/...) que chega enquanto os dados ainda estão a carregar fica à espera deles: o pedido
+  // abre quando chegam, em vez de o endereço passar à vista (era o que fazia o teste do relatório falhar de vez em quando).
+  const Y = { ctx: await aparelho({ antes: ANTES }) };
+  Y.page = await abre(Y.ctx);
+  let solta16; const travado16 = new Promise((r) => { solta16 = r; });
+  await Y.page.route('**/rest/v1/pedidos?*', async (route) => { await travado16; await route.fallback(); });
+  await entra(Y.page, CONTAS.escritorio);
+  await Y.page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await espera(500);
+  await Y.page.evaluate((h) => { location.hash = h; }, '#p/' + PED(3));
+  await espera(500);
+  solta16();
+  const abriu16 = await Y.page.waitForSelector('#sheetWrap .acao', { timeout: 8000 }).then(() => true).catch(() => false);
+  const end16 = await Y.page.evaluate(() => location.hash);
+  ok(abriu16 && end16 === '#p/' + PED(3), '16: o endereço do pedido recebido durante o carregamento abre o pedido quando os dados chegam', [abriu16, end16]);
+
   await espera(200);
-  for (const [nomeC, cx] of [['escritório', E.ctx], ['técnico', T.ctx], ['sem rede', O.ctx], ['assinado', Q.ctx], ['registo do PDF', R.ctx], ['sair', S.ctx], ['abrir', V.ctx]]) ok(cx.erros.length === 0, `sem erros de JavaScript (${nomeC})`, cx.erros);
+  for (const [nomeC, cx] of [['escritório', E.ctx], ['técnico', T.ctx], ['sem rede', O.ctx], ['assinado', Q.ctx], ['registo do PDF', R.ctx], ['sair', S.ctx], ['abrir', V.ctx], ['caracteres', X.ctx], ['fechar', W.ctx], ['endereço', Y.ctx]]) ok(cx.erros.length === 0, `sem erros de JavaScript (${nomeC})`, cx.erros);
   ok(E.ctx.consola.every((m) => /status of (400|403|404|413|415)/.test(m)), 'na consola só as recusas esperadas', E.ctx.consola);
   await fim();
 } catch (e) { await rebentou(e); }

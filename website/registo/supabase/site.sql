@@ -14,7 +14,8 @@
 --   com o número seguinte do ano (PEDnnnn_AAAA), e o evento correspondente. A mesma referência do site devolve o pedido
 --   que já existe. É a única função que anon corre para além das ligações de marcação (agenda.sql); os privilégios de anon
 --   nas tabelas foram retirados (migracao.sql).
--- * origem_canal() e v_funil_canal: de que canal veio cada pedido (site, WhatsApp, telefone, presencial) e o funil de cada
+-- * origem_canal() e v_funil_canal: de que canal veio cada pedido (site, WhatsApp, telefone, presencial, ou «contrato»,
+--   as visitas dos contratos de manutenção, contratos.sql) e o funil de cada
 --   um por mês. Só a equipa autorizada lê a vista (as regras das tabelas aplicam-se por baixo, via security_invoker).
 
 create table if not exists public.segredos (
@@ -34,6 +35,7 @@ set search_path = public
 as $$
   select case
     when nullif(btrim(coalesce(t,'')),'') is null then 'sem_origem'
+    when lower(btrim(t)) = 'contrato' then 'contrato'
     when lower(t) like '%whats%' then 'whatsapp'
     when lower(t) ~ '(site|web|form|imap|email|e-mail|mail)' then 'site'
     when lower(t) ~ '(telef|chamada|call|tlm|movel|móvel|fixo)' then 'telefone'

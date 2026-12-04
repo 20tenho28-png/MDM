@@ -42,6 +42,8 @@ export const PED = (n) => `PED${String(n).padStart(4, '0')}_${ANO}`;
 let falhas = 0, oks = 0;
 const t0 = Date.now();
 let nomeSuite = 'registo';
+// Para as suites que não chamam prepara() (sem base de dados): o nome que aparece no resumo.
+export function nomeia(nome) { nomeSuite = nome; }
 export function ok(cond, msg, extra) {
   if (cond) { oks++; return true; }
   falhas++;

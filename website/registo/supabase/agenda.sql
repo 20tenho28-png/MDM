@@ -4,14 +4,22 @@
 -- ligação para o cliente escolher o dia da visita sem entrar no registo; e o calendário de cada técnico para o Google
 -- Calendar ou o iPhone (só leitura).
 --
--- Corre depois de migracao.sql e de seguimentos.sql (usa seg_util, seg_patch e seg_hoje). Só acrescenta: tabelas novas,
--- funções, vistas, a chave «agenda» em config. Pode correr-se outra vez sem estragar nada. Nada aqui envia mensagens.
+-- Ausências dos técnicos (férias, falta, formação, outro; só chefe e escritório as escrevem) e feriados: a sugestão de
+-- horas e a ligação do cliente nunca propõem um dia de ausência nem um feriado, e marcar à mão por cima de uma ausência
+-- ou de um feriado avisa e pede confirmação (nunca recusa em silêncio).
+--
+-- Corre depois de migracao.sql, papeis.sql (do_escritorio) e seguimentos.sql (usa seg_pascoa, seg_patch e seg_hoje). Só
+-- acrescenta: tabelas novas, funções, vistas, a chave «agenda» em config. Pode correr-se outra vez sem estragar nada.
+-- Nada aqui envia mensagens.
 -- Todas as tabelas novas têm a coluna «empresa» (hoje sempre «mdm»), para o registo servir várias empresas mais tarde.
 
 do $$
 begin
   if to_regprocedure('public.seg_patch(text, jsonb, text, text)') is null then
     raise exception 'Corra primeiro supabase/seguimentos.sql: a agenda usa as funções dele.';
+  end if;
+  if to_regprocedure('public.do_escritorio()') is null then
+    raise exception 'Corra primeiro supabase/papeis.sql: as ausências só se escrevem a partir do escritório.';
   end if;
 end $$;
 
@@ -65,19 +73,55 @@ create index if not exists agenda_links_pedido_idx on public.agenda_links (pedid
 -- A chave estrangeira marcacao_id precisa de índice (apagar uma marcação procura as ligações que a usam).
 create index if not exists agenda_links_marcacao_idx on public.agenda_links (marcacao_id);
 
+-- Ausências de um técnico (férias, falta, formação, outro). Sem motivo nem campo de saúde: só uma nota curta opcional.
+-- Um dia inteiro guarda-se da meia-noite de Lisboa à meia-noite seguinte; parte de um dia só num único dia, com as horas.
+create table if not exists public.ausencias (
+  id bigserial primary key,
+  empresa text not null default 'mdm',
+  tecnico uuid not null references public.tecnicos(id) on delete restrict,
+  tipo text not null check (tipo in ('ferias', 'falta', 'formacao', 'outro')),
+  inicio timestamptz not null,
+  fim timestamptz not null check (fim > inicio),
+  nota text check (nota is null or char_length(nota) <= 80),
+  criado timestamptz not null default now(),
+  criado_por text default public.seg_quem()
+);
+create index if not exists ausencias_tecnico_idx on public.ausencias (tecnico, inicio);
+-- Apagar um técnico não leva as ausências (em cascata passava por cima da RLS: quem pode apagar e repor a linha de tecnicos
+-- apagava as ausências). A página nunca apaga técnicos, desativa-os. Uma base que já tinha a versão em cascata muda aqui.
+do $$
+begin
+  if exists (select 1 from pg_constraint where conrelid = 'public.ausencias'::regclass and conname = 'ausencias_tecnico_fkey' and confdeltype = 'c') then
+    alter table public.ausencias drop constraint ausencias_tecnico_fkey;
+    alter table public.ausencias add constraint ausencias_tecnico_fkey foreign key (tecnico) references public.tecnicos(id) on delete restrict;
+  end if;
+end $$;
+
 alter table public.tecnicos enable row level security;
 alter table public.marcacoes enable row level security;
 alter table public.agenda_links enable row level security;
+alter table public.ausencias enable row level security;
 drop policy if exists "tecnicos: colaboradores" on public.tecnicos;
 create policy "tecnicos: colaboradores" on public.tecnicos for all to authenticated using (public.autorizado()) with check (public.autorizado());
 drop policy if exists "marcacoes: colaboradores" on public.marcacoes;
 create policy "marcacoes: colaboradores" on public.marcacoes for all to authenticated using (public.autorizado()) with check (public.autorizado());
 drop policy if exists "agenda_links: colaboradores" on public.agenda_links;
 create policy "agenda_links: colaboradores" on public.agenda_links for select to authenticated using (public.autorizado());
-revoke all on public.tecnicos, public.marcacoes, public.agenda_links from anon;
-grant select, insert, update, delete on public.tecnicos, public.marcacoes to authenticated;
+-- Ausências: quem está em colaboradores vê-as (o técnico precisa delas na agenda; não são custos nem margens); só o chefe
+-- e o escritório as escrevem.
+drop policy if exists "ausencias: ler" on public.ausencias;
+create policy "ausencias: ler" on public.ausencias for select to authenticated using ((select public.autorizado()));
+drop policy if exists "ausencias: inserir" on public.ausencias;
+create policy "ausencias: inserir" on public.ausencias for insert to authenticated with check ((select public.do_escritorio()));
+drop policy if exists "ausencias: mudar" on public.ausencias;
+create policy "ausencias: mudar" on public.ausencias for update to authenticated using ((select public.do_escritorio())) with check ((select public.do_escritorio()));
+drop policy if exists "ausencias: apagar" on public.ausencias;
+create policy "ausencias: apagar" on public.ausencias for delete to authenticated using ((select public.do_escritorio()));
+revoke all on public.tecnicos, public.marcacoes, public.agenda_links, public.ausencias from anon, public;
+grant select, insert, update, delete on public.tecnicos, public.marcacoes, public.ausencias to authenticated;
 grant select on public.agenda_links to authenticated;
-grant usage, select on sequence public.marcacoes_id_seq to authenticated;
+revoke all on sequence public.ausencias_id_seq from anon, public;
+grant usage, select on sequence public.marcacoes_id_seq, public.ausencias_id_seq to authenticated;
 
 -- ---------- Configuração (chave «agenda»; muda-se na página, em «Prazos e exportar») ----------
 
@@ -93,6 +137,7 @@ insert into public.config (chave, valor) values ('agenda', $json$
   "passo": 30,
   "diasProcura": 10,
   "sabado": false,
+  "feriados": {"santoAntonio": true, "carnaval": false},
   "opcoesLink": 6,
   "validadeLinkDias": 7,
   "urlMarcar": "https://www.mdmassist.pt/marcar/?t="
@@ -158,6 +203,78 @@ returns timestamptz language sql stable set search_path = public as $$
   select (dia + hhmm::time) at time zone 'Europe/Lisbon';
 $$;
 
+-- ---------- Feriados e ausências ----------
+
+-- O nome do feriado, ou null. Os nacionais obrigatórios contam sempre; o de Lisboa (13 de junho, Santo António) conta por
+-- omissão e o Carnaval (terça-feira, 47 dias antes da Páscoa) não, e ambos mudam-se na configuração da agenda
+-- (chave «agenda», «feriados»). Só a agenda os usa: os prazos e os seguimentos continuam com seg_util.
+create or replace function public.ag_feriado(dia date, cfg jsonb default '{}')
+returns text language plpgsql immutable set search_path = public as $$
+declare p date := public.seg_pascoa(extract(year from dia)::int); md text := to_char(dia, 'MM-DD');
+begin
+  return case
+    when md = '01-01' then 'Ano Novo'
+    when dia = p - 2 then 'Sexta-feira Santa'
+    when dia = p then 'Páscoa'
+    when md = '04-25' then 'Dia da Liberdade'
+    when md = '05-01' then 'Dia do Trabalhador'
+    when dia = p + 60 then 'Corpo de Deus'
+    when md = '06-10' then 'Dia de Portugal'
+    when md = '06-13' and coalesce(cfg #>> '{feriados,santoAntonio}', 'true') = 'true' then 'Santo António'
+    when md = '08-15' then 'Assunção de Nossa Senhora'
+    when md = '10-05' then 'Implantação da República'
+    when md = '11-01' then 'Todos os Santos'
+    when md = '12-01' then 'Restauração da Independência'
+    when md = '12-08' then 'Imaculada Conceição'
+    when md = '12-25' then 'Natal'
+    when dia = p - 47 and coalesce(cfg #>> '{feriados,carnaval}', 'false') = 'true' then 'Carnaval'
+    else null end;
+end $$;
+
+-- Dia de trabalho da agenda: segunda a sexta (e sábado se a configuração o marcar) e sem feriado.
+create or replace function public.ag_util(dia date, cfg jsonb default '{}')
+returns boolean language sql immutable set search_path = public as $$
+  select (extract(isodow from dia) < 6 or (extract(isodow from dia) = 6 and coalesce((cfg ->> 'sabado')::boolean, false)))
+         and public.ag_feriado(dia, cfg) is null;
+$$;
+
+-- A primeira ausência do técnico que apanha este intervalo, em texto curto («férias de 03/12 a 05/12», «formação em
+-- 03/12, 14:00 a 17:00»), ou null. Security invoker: lê com os direitos de quem chama (a RLS deixa ler a quem é da equipa).
+create or replace function public.ag_ausencia(p_tec uuid, p_ini timestamptz, p_fim timestamptz)
+returns text language sql stable set search_path = public as $$
+  select case a.tipo when 'ferias' then 'férias' when 'falta' then 'falta' when 'formacao' then 'formação' else 'ausência' end
+    || case
+         when (a.inicio at time zone 'Europe/Lisbon')::time = '00:00' and (a.fim at time zone 'Europe/Lisbon')::time = '00:00' then
+           case when ((a.fim at time zone 'Europe/Lisbon') - interval '1 second')::date = (a.inicio at time zone 'Europe/Lisbon')::date
+                then ' em ' || to_char(a.inicio at time zone 'Europe/Lisbon', 'DD/MM')
+                else ' de ' || to_char(a.inicio at time zone 'Europe/Lisbon', 'DD/MM') || ' a '
+                     || to_char((a.fim at time zone 'Europe/Lisbon') - interval '1 second', 'DD/MM') end
+         else ' em ' || to_char(a.inicio at time zone 'Europe/Lisbon', 'DD/MM') || ', ' || to_char(a.inicio at time zone 'Europe/Lisbon', 'HH24:MI')
+              || ' a ' || to_char(a.fim at time zone 'Europe/Lisbon', 'HH24:MI') end
+  from public.ausencias a
+  where a.tecnico = p_tec and a.inicio < p_fim and a.fim > p_ini
+  order by a.inicio, a.id limit 1;
+$$;
+
+-- A ausência que conta para uma marcação. Numa instalação só contam os dias em que o técnico trabalha na obra (o primeiro e
+-- o último sempre): uma ausência num sábado ou domingo do meio não choca com a obra, como a sugestão também as salta.
+create or replace function public.ag_ausencia_marc(p_tec uuid, p_tipo text, p_ini timestamptz, p_fim timestamptz)
+returns text language plpgsql stable set search_path = public as $$
+declare
+  cfg jsonb := public.ag_cfg() || '{"sabado": false}'::jsonb; dias int[]; d date; r text;
+  d0 date := (p_ini at time zone 'Europe/Lisbon')::date; d1 date := (p_fim at time zone 'Europe/Lisbon')::date;
+begin
+  if p_tipo is distinct from 'instalacao' then return public.ag_ausencia(p_tec, p_ini, p_fim); end if;
+  select array(select jsonb_array_elements_text(coalesce(t.horario -> 'dias', '[1,2,3,4,5]'))::int) into dias from public.tecnicos t where t.id = p_tec;
+  dias := coalesce(dias, '{1,2,3,4,5}');
+  for d in select g::date from generate_series(d0::timestamp, d1::timestamp, interval '1 day') g loop
+    continue when d not in (d0, d1) and not (public.ag_util(d, cfg) and extract(isodow from d)::int = any(dias));
+    r := public.ag_ausencia(p_tec, greatest(p_ini, public.ag_hora(d, '00:00')), least(p_fim, public.ag_hora(d + 1, '00:00')));
+    if r is not null then return r; end if;
+  end loop;
+  return null;
+end $$;
+
 -- ---------- Sugestão: o melhor técnico e a melhor hora ----------
 -- Percorre os próximos dias úteis; em cada um, cada técnico ativo com a competência e a zona certas; em cada técnico,
 -- as horas de 30 em 30 minutos dentro do horário, sem o almoço, sem o que já está marcado e com tempo para a viagem
@@ -169,12 +286,14 @@ returns table (tecnico uuid, tecnico_nome text, inicio timestamptz, fim timestam
 language plpgsql stable set search_path = public as $$
 declare
   cfg jsonb := public.ag_cfg();
+  cfg_inst jsonb := public.ag_cfg() || '{"sabado": false}'::jsonb;   -- as instalações nunca contam o sábado
   d jsonb; v_tipo text; v_dur int; v_zona text; v_comp text; v_p text;
   v_agora timestamptz := public.seg_agora(); v_hoje date := public.seg_hoje();
   v_dia date; v_n_dias int := 0; v_max_dias int; v_passo int := coalesce((cfg ->> 'passo')::int, 30);
-  t record; h jsonb; v_ini timestamptz; v_fim timestamptz; v_cli timestamptz; v_alm1 timestamptz; v_alm2 timestamptz;
+  t record; h jsonb; v_dias_tec int[]; v_ini timestamptz; v_fim timestamptz; v_cli timestamptz; v_alm1 timestamptz; v_alm2 timestamptz;
   s timestamptz; e timestamptz; ok boolean; m record; v_carga int; v_mesma_zona boolean; v_pontos numeric; v_peso numeric;
-  v_dias_inst int; k int; livre boolean;
+  v_dias_inst int; k int; livre boolean; v_dk date; v_ik timestamptz; v_fk timestamptz;
+  aus_i timestamptz[]; aus_f timestamptz[]; v_aus_dia boolean; v_disp_dia boolean;
   cand_tec uuid[] := '{}'; cand_nome text[] := '{}'; cand_ini timestamptz[] := '{}'; cand_fim timestamptz[] := '{}';
   cand_pts numeric[] := '{}'; cand_raz text[] := '{}';
 begin
@@ -190,33 +309,49 @@ begin
   v_dia := coalesce(p_desde, case when v_p = 'P1' then v_hoje else v_hoje + 1 end);
 
   while v_n_dias < v_max_dias loop
-    if public.seg_util(v_dia) or (coalesce((cfg ->> 'sabado')::boolean, false) and extract(isodow from v_dia) = 6) then
+    if public.ag_util(v_dia, cfg) then
+      v_aus_dia := false; v_disp_dia := false;
       for t in select * from public.tecnicos x where x.ativo and (v_comp = any(x.competencias) or cardinality(x.competencias) = 0)
                  and (cardinality(x.zonas) = 0 or v_zona = any(x.zonas)) order by x.nome loop
         h := t.horario;
-        continue when not (extract(isodow from v_dia)::int = any(array(select jsonb_array_elements_text(coalesce(h -> 'dias', '[1,2,3,4,5]'))::int)));
+        v_dias_tec := array(select jsonb_array_elements_text(coalesce(h -> 'dias', '[1,2,3,4,5]'))::int);
+        continue when not (extract(isodow from v_dia)::int = any(v_dias_tec));
         v_ini := public.ag_hora(v_dia, coalesce(h ->> 'inicio', '08:00'));
         v_fim := public.ag_hora(v_dia, coalesce(h ->> 'fim', '17:00'));
         v_cli := greatest(v_ini, public.ag_hora(v_dia, coalesce(h ->> 'cliente', h ->> 'inicio', '09:00')));
         v_alm1 := public.ag_hora(v_dia, coalesce(h -> 'almoco' ->> 0, '12:00'));
         v_alm2 := public.ag_hora(v_dia, coalesce(h -> 'almoco' ->> 1, '13:00'));
+        -- as ausências que apanham o horário deste dia, lidas uma vez por técnico e dia
+        select coalesce(array_agg(z.inicio order by z.inicio, z.id), '{}'), coalesce(array_agg(z.fim order by z.inicio, z.id), '{}')
+          into aus_i, aus_f from public.ausencias z where z.tecnico = t.id and z.inicio < v_fim and z.fim > v_ini;
+        -- ausente o horário inteiro: este técnico não entra neste dia
+        if exists (select 1 from unnest(aus_i, aus_f) as u(i, f) where u.i <= v_ini and u.f >= v_fim) then
+          v_aus_dia := true; continue;
+        end if;
+        v_disp_dia := true;
         select count(*), bool_or(x.zona = v_zona) into v_carga, v_mesma_zona from public.marcacoes x
           where t.id = any(x.tecnicos) and x.estado not in ('cancelada', 'proposta') and x.id is distinct from p_ignorar
             and x.inicio < v_fim and x.fim > v_ini;
         v_mesma_zona := coalesce(v_mesma_zona, false);
 
         if v_tipo = 'instalacao' then
-          -- dias inteiros livres seguidos (o primeiro é este)
-          v_dias_inst := v_dur; livre := v_carga = 0; k := 1; e := v_fim;
+          -- dias inteiros livres seguidos (o primeiro é este); uma ausência em qualquer dia da obra tira o técnico (a obra
+          -- pára aí, não se estica); fins de semana, feriados e dias que o técnico não trabalha saltam-se sem contar
+          v_dias_inst := v_dur; livre := v_carga = 0 and cardinality(aus_i) = 0; k := 1; e := v_fim;
           while livre and k < v_dias_inst loop
-            s := v_ini + (k || ' days')::interval;
-            if not public.seg_util((s at time zone 'Europe/Lisbon')::date) then
-              v_dias_inst := v_dias_inst + 1;   -- salta o fim de semana sem contar
+            -- um técnico que nunca trabalha em dias de instalação (por exemplo só aos sábados) não acaba a obra: parar aqui
+            if k > 120 then livre := false; exit; end if;
+            v_dk := v_dia + k;
+            if not public.ag_util(v_dk, cfg_inst) or not (extract(isodow from v_dk)::int = any(v_dias_tec)) then
+              v_dias_inst := v_dias_inst + 1;
             else
+              v_ik := public.ag_hora(v_dk, coalesce(h ->> 'inicio', '08:00')); v_fk := public.ag_hora(v_dk, coalesce(h ->> 'fim', '17:00'));
               livre := not exists (select 1 from public.marcacoes x where t.id = any(x.tecnicos) and x.estado not in ('cancelada', 'proposta')
-                                   and x.id is distinct from p_ignorar and x.inicio < v_fim + (k || ' days')::interval and x.fim > s);
+                                   and x.id is distinct from p_ignorar and x.inicio < v_fk and x.fim > v_ik)
+                       and not exists (select 1 from public.ausencias z where z.tecnico = t.id and z.inicio < v_fk and z.fim > v_ik);
+              e := v_fk;
             end if;
-            e := v_fim + (k || ' days')::interval; k := k + 1;
+            k := k + 1;
           end loop;
           if livre and v_ini > v_agora then
             v_pontos := 100 - v_n_dias * v_peso;
@@ -229,7 +364,8 @@ begin
         s := v_cli;
         while s + (v_dur || ' minutes')::interval <= v_fim loop
           e := s + (v_dur || ' minutes')::interval;
-          ok := s > v_agora + interval '60 minutes' and not (s < v_alm2 and e > v_alm1);
+          ok := s > v_agora + interval '60 minutes' and not (s < v_alm2 and e > v_alm1)
+                and not exists (select 1 from unnest(aus_i, aus_f) as u(i, f) where s < u.f and e > u.i);
           -- a primeira saída do dia vem da base
           if ok and s < v_ini + (public.ag_viagem(cfg, cfg ->> 'partida', v_zona) || ' minutes')::interval then ok := false; end if;
           if ok then
@@ -253,7 +389,9 @@ begin
           s := s + (v_passo || ' minutes')::interval;
         end loop;
       end loop;
-      v_n_dias := v_n_dias + 1;
+      -- um dia em que todos os técnicos que o podiam fazer estão ausentes não gasta a procura (férias longas); o limite
+      -- dos 60 dias continua a parar a procura
+      if v_disp_dia or not v_aus_dia then v_n_dias := v_n_dias + 1; end if;
     end if;
     v_dia := v_dia + 1;
     exit when v_dia > v_hoje + 60;
@@ -313,11 +451,34 @@ begin
   return v_id;
 end $$;
 
+-- Antes de gravar, avisa se um técnico está ausente nessa hora ou se o dia é feriado: a exceção começa por «confirmar:» e
+-- não grava nada; a página mostra o aviso e, se o escritório confirmar, repete com p_confirmar = true. Nunca recusa em silêncio.
+-- A assinatura antiga (sem p_confirmar) deixa-se cair para o PostgREST não ver duas funções com o mesmo nome.
+drop function if exists public.agenda_marcar(text, text, uuid[], timestamptz, timestamptz, text, bigint);
 create or replace function public.agenda_marcar(p_pedido text, p_tipo text, p_tecnicos uuid[], p_inicio timestamptz, p_fim timestamptz,
-                                                p_notas text default null, p_id bigint default null)
+                                                p_notas text default null, p_id bigint default null, p_confirmar boolean default false)
 returns bigint language plpgsql security definer set search_path = public as $$
+declare
+  cfg jsonb; avisos text[] := '{}'; r record; v_dia date; v_d0 date := (p_inicio at time zone 'Europe/Lisbon')::date;
+  v_d1 date := (p_fim at time zone 'Europe/Lisbon')::date; v_fer text;
 begin
   perform public.seg_exigir();
+  if not coalesce(p_confirmar, false) then
+    cfg := public.ag_cfg();
+    for r in select t.nome, public.ag_ausencia_marc(t.id, p_tipo, p_inicio, p_fim) as txt from public.tecnicos t
+             where t.id = any(coalesce(p_tecnicos, '{}')) order by array_position(p_tecnicos, t.id) loop
+      if r.txt is not null then avisos := avisos || (r.nome || ': ' || r.txt); end if;
+    end loop;
+    -- uma instalação salta os feriados do meio: só conta o primeiro e o último dia
+    for v_dia in select g::date from generate_series(v_d0::timestamp, v_d1::timestamp, interval '1 day') g
+                 where p_tipo <> 'instalacao' or g::date in (v_d0, v_d1) loop
+      v_fer := public.ag_feriado(v_dia, cfg);
+      if v_fer is not null then avisos := avisos || (to_char(v_dia, 'DD/MM') || ' é feriado (' || v_fer || ')'); end if;
+    end loop;
+    if cardinality(avisos) > 0 then
+      raise exception 'confirmar: %', array_to_string(avisos, '. ') using errcode = 'P0001';
+    end if;
+  end if;
   return public.ag_marcar(p_pedido, p_tipo, p_tecnicos, p_inicio, p_fim, 'escritorio', p_notas, p_id, public.seg_quem());
 end $$;
 
@@ -409,7 +570,10 @@ end $$;
 create or replace function public.ag_livre(p_tec uuid, p_ini timestamptz, p_fim timestamptz, p_ignorar bigint)
 returns boolean language sql stable security definer set search_path = public as $$
   select not exists (select 1 from public.marcacoes x where p_tec = any(x.tecnicos) and x.estado not in ('cancelada', 'proposta')
-                     and x.id is distinct from p_ignorar and x.inicio < p_fim and x.fim > p_ini);
+                     and x.id is distinct from p_ignorar and x.inicio < p_fim and x.fim > p_ini)
+     -- uma opção que entretanto caiu numa ausência ou num feriado já não está livre
+     and public.ag_ausencia(p_tec, p_ini, p_fim) is null
+     and public.ag_feriado((p_ini at time zone 'Europe/Lisbon')::date, public.ag_cfg()) is null;
 $$;
 
 -- Público (sem entrar): o que a página /marcar/ mostra. Só o primeiro nome da pessoa de contacto e a localidade.
@@ -532,11 +696,12 @@ select m.id, m.pedido_id, m.tipo, m.estado, m.origem, m.inicio, m.fim, m.tecnico
 from public.marcacoes m join public.pedidos p on p.id = m.pedido_id
 where m.estado <> 'cancelada';
 
--- Conflitos: o mesmo técnico em dois sítios, fora do horário, por cima do almoço, ou sem tempo para a viagem.
+-- Conflitos: o mesmo técnico em dois sítios, fora do horário, por cima do almoço, sem tempo para a viagem, ausente, ou num
+-- feriado (a instalação, se começa ou acaba num).
 create view public.v_agenda_conflitos with (security_invoker = true) as
 with x as (
-  select m.id, m.tipo, m.inicio, m.fim, m.zona, u.tec, t.nome, t.horario, (m.inicio at time zone 'Europe/Lisbon')::date as dia
-  from public.marcacoes m cross join lateral unnest(m.tecnicos) as u(tec) join public.tecnicos t on t.id = u.tec
+  select m.id, m.tipo, m.inicio, m.fim, m.zona, u.tec, u.ord, t.nome, t.horario, (m.inicio at time zone 'Europe/Lisbon')::date as dia
+  from public.marcacoes m cross join lateral unnest(m.tecnicos) with ordinality as u(tec, ord) join public.tecnicos t on t.id = u.tec
   where m.estado not in ('cancelada', 'proposta')
 )
 select a.id as marcacao_id, a.tec as tecnico, a.nome, 'sobreposicao' as tipo, a.nome || ' tem outra marcação à mesma hora' as texto
@@ -555,7 +720,18 @@ union all
 select a.id, a.tec, a.nome, 'almoco', 'Por cima do almoço de ' || a.nome
 from x a
 where a.tipo <> 'instalacao' and a.inicio < public.ag_hora(a.dia, coalesce(a.horario -> 'almoco' ->> 1, '13:00'))
-  and a.fim > public.ag_hora(a.dia, coalesce(a.horario -> 'almoco' ->> 0, '12:00'));
+  and a.fim > public.ag_hora(a.dia, coalesce(a.horario -> 'almoco' ->> 0, '12:00'))
+union all
+select a.id, a.tec, a.nome, 'ausencia', a.nome || ': ' || z.texto
+from x a cross join lateral (select public.ag_ausencia_marc(a.tec, a.tipo, a.inicio, a.fim) as texto) z
+where z.texto is not null
+union all
+select a.id, a.tec, a.nome, 'feriado', to_char(f.dia, 'DD/MM') || ' é feriado (' || f.nome || ')'
+from x a cross join lateral (
+  select d.dia, public.ag_feriado(d.dia, public.ag_cfg()) as nome
+  from (select a.dia union select (a.fim at time zone 'Europe/Lisbon')::date where a.tipo = 'instalacao') d(dia)
+  order by (public.ag_feriado(d.dia, public.ag_cfg()) is null), d.dia limit 1) f
+where f.nome is not null and a.ord = 1;   -- o feriado é do dia: uma linha por marcação (no primeiro técnico), não uma por técnico
 
 -- Por marcar: visitas que ainda não têm dia, e obras em execução sem data de instalação.
 create view public.v_por_marcar with (security_invoker = true) as
@@ -605,9 +781,11 @@ begin
                            'ag_link(text)', 'ag_opcoes(text)', 'ag_livre(uuid, timestamptz, timestamptz, bigint)', 'ag_cfg()'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  -- A página do registo (cada uma confirma que a conta está em colaboradores, ou lê com RLS).
-  foreach f in array array['agenda_sugerir(text, int, text, bigint, date)', 'agenda_marcar(text, text, uuid[], timestamptz, timestamptz, text, bigint)',
-                           'agenda_cancelar(bigint)', 'agenda_estado(bigint, text)', 'agenda_links_para(text[])', 'agenda_novo_token(uuid)'] loop
+  -- A página do registo (cada uma confirma que a conta está em colaboradores, ou lê com RLS; as três últimas são ajudas que a
+  -- vista de conflitos e a sugestão chamam com os direitos de quem as usa).
+  foreach f in array array['agenda_sugerir(text, int, text, bigint, date)', 'agenda_marcar(text, text, uuid[], timestamptz, timestamptz, text, bigint, boolean)',
+                           'agenda_cancelar(bigint)', 'agenda_estado(bigint, text)', 'agenda_links_para(text[])', 'agenda_novo_token(uuid)',
+                           'ag_feriado(date, jsonb)', 'ag_util(date, jsonb)', 'ag_ausencia(uuid, timestamptz, timestamptz)', 'ag_ausencia_marc(uuid, text, timestamptz, timestamptz)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
@@ -628,6 +806,9 @@ begin
     end if;
     if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'tecnicos') then
       alter publication supabase_realtime add table public.tecnicos;
+    end if;
+    if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'ausencias') then
+      alter publication supabase_realtime add table public.ausencias;
     end if;
   end if;
 end $$;

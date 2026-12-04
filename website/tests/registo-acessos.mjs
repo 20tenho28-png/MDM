@@ -1,8 +1,8 @@
 /* Registo: o que um visitante sem sessão (papel anon, a chave publicável que está no código das páginas) alcança na base
    de dados, e o que a equipa com sessão continua a alcançar. Sem browser: só o Postgres local com os SQL de produção
-   (migracao, papeis, painel, seguimentos, agenda, orcamento-calculo, relatorios, faturacao, site).
-   - anon não tem privilégios nas tabelas do registo nem na vista v_funil_canal: ler e escrever são recusados (42501),
-     não apenas filtrados pela RLS (achado live-db-2);
+   (migracao, papeis, painel, seguimentos, agenda, contratos, orcamento-calculo, relatorios, faturacao, site).
+   - anon não tem privilégios nas tabelas do registo (com as dos contratos, contratos.sql) nem na vista v_funil_canal: ler
+     e escrever são recusados (42501), não apenas filtrados pela RLS (achado live-db-2);
    - anon não corre autorizado(), papel(), do_escritorio(), guardar_pedido() nem apagar_pedido(); a equipa continua a
      correr as funções e a RLS continua a deixá-la ler e escrever (live-db-4);
    - o que o público precisa continua a funcionar sem sessão: pedido_do_site() (o formulário do site entra no registo, com
@@ -11,6 +11,7 @@
      funcionar para a equipa e para o cliente que abre a ligação (live-db-5);
    - as 11 funções do painel têm search_path fixo (live-db-6);
    - agenda_links.marcacao_id tem índice e a regra dos colaboradores lê (select auth.jwt()) (live-db-8);
+   - a tabela ausencias (agenda.sql, tarefa 3.1) também está fechada a anon, e sobrevive a correr o SQL outra vez;
    - segredos, pedido_do_site(), origem_canal() e v_funil_canal estão no repositório (site.sql), a tabela segredos não é
      lida nem escrita por ninguém da API, e site.sql pode correr outra vez sem estragar nada (live-db-3).
    Uso: node website/tests/registo-acessos.mjs (ou website/tests/registo/correr.sh). */
@@ -32,7 +33,7 @@ async function recusado(quem, q) {
   try { await como(...quem, q); return null; } catch (e) { return e.code; }
 }
 
-const TABELAS = ['pedidos', 'clientes', 'colaboradores', 'config', 'eventos', 'faturacao'];
+const TABELAS = ['pedidos', 'clientes', 'colaboradores', 'config', 'eventos', 'faturacao', 'ausencias', 'contratos', 'contrato_visitas'];
 const CHAVE_TESTE = 'chave-de-teste-inventada-do-site';
 const HASH_TESTE = crypto.createHash('sha256').update(CHAVE_TESTE).digest('hex');
 const PEDIDO_SITE = (chave, ref) => `select public.pedido_do_site('${chave}', '${ref}', 'orcamento', 'Cliente Inventado', '910000000', 'inventado@exemplo.invalid', 'instalacao', 'Lisboa', 'Quero um ar condicionado na sala.')`;
@@ -50,6 +51,7 @@ try {
   ok(await recusado(ANON, `select * from public.clientes`) === '42501', 'anon: ler clientes é recusado');
   ok(await recusado(ANON, `select * from public.faturacao`) === '42501', 'anon: ler faturação é recusado');
   ok(await recusado(ANON, `select * from public.v_funil_canal`) === '42501', 'anon: ler v_funil_canal é recusado');
+  ok(await recusado(ANON, `select * from public.ausencias`) === '42501', 'anon: ler as ausências dos técnicos é recusado');
   ok(await recusado(ANON, `insert into public.eventos (pedido_id, texto) values ('PED0001_2026', 'x')`) === '42501', 'anon: escrever em eventos é recusado');
   ok(await recusado(ANON, `update public.config set valor = '{}'::jsonb`) === '42501', 'anon: mudar config é recusado');
   ok(await recusado(ANON, `delete from public.pedidos`) === '42501', 'anon: apagar pedidos é recusado');
@@ -155,9 +157,11 @@ try {
   ok(nome !== '', 'a regra dos colaboradores continua a deixar a equipa ler', nome);
 
   // ---------- live-db-3: site.sql e os SQL todos podem correr outra vez ----------
-  for (const f of ['migracao.sql', 'papeis.sql', 'painel.sql', 'agenda.sql', 'site.sql']) bd.sqlFicheiro(path.join(W, 'registo/supabase', f), 'registo');
+  await bd.sql(`insert into public.ausencias (tecnico, tipo, inicio, fim) select id, 'ferias', '2030-01-07 00:00+00', '2030-01-08 00:00+00' from public.tecnicos limit 1`);
+  for (const f of ['migracao.sql', 'papeis.sql', 'painel.sql', 'agenda.sql', 'contratos.sql', 'site.sql']) bd.sqlFicheiro(path.join(W, 'registo/supabase', f), 'registo');
   const depois = await bd.json(`select (select count(*) from public.segredos) as segredos, (select count(*) from public.pedidos where dados ->> 'origem' = 'site') as site`);
   ok(depois[0].segredos === 1 && depois[0].site === 2, 'correr os SQL outra vez não apaga linhas', depois);
+  ok((await bd.sql(`select count(*) from public.ausencias`)).trim() === '1', 'correr os SQL outra vez não apaga as ausências');
   ok(await recusado(ANON, `select * from public.pedidos`) === '42501' && await recusado(ANON, `select public.autorizado()`) === '42501'
     && await recusado(ANON, `select public.ag_cfg()`) === '42501', 'depois de correr outra vez, anon continua fechado');
   const idDepois = (await como(...ANON, PEDIDO_SITE(CHAVE_TESTE, 'REF-SITE-1'))).trim();

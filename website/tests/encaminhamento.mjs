@@ -62,7 +62,7 @@ const servidor = estatico(PUB, envios);
 await ouve(servidor);
 const B = `http://127.0.0.1:${servidor.address().port}`;
 
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome' });
+const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
 async function nova(url = '/', base = B) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await ctx.route(/posthog/, (r) => r.abort());
@@ -304,7 +304,7 @@ try { phDist = path.dirname(require.resolve('posthog-js/dist/array.js')); } catc
 if (!phDist) console.log('saltado P: sem o posthog-js em node_modules (npm install posthog-js, ao lado do Playwright)');
 else {
   /* o PostHog não envia nada se o browser disser que é automático (navigator.webdriver ou «HeadlessChrome») */
-  const browserP = await chromium.launch({ executablePath: process.env.CHROMIUM || '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
+  const browserP = await chromium.launch({ ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {}),
     args: ['--disable-blink-features=AutomationControlled'] });
   const ctxP = await browserP.newContext({ viewport: { width: 1440, height: 900 },
     userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36' });

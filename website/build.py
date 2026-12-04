@@ -635,13 +635,18 @@ def versiona(texto):
 
 
 def saida_antiga(p):
-    """public/ gerado antes de haver MARCA_SAIDA (num clone antigo): só com nomes que o build.py escreve, e com as páginas."""
+    """public/ gerado antes de haver MARCA_SAIDA (num clone antigo), pelo build.py ou pelo publica.py: só com nomes que o
+    programa escreve, e com a página inicial."""
     if p != ROOT / "public":
         return False
     nomes = {x.name for x in (SRC / "pages").iterdir()} | {"assets", "equipa", "registo", "obras", FORMULARIOS, "sitemap.xml",
                                                            "robots.txt", "_headers"}
     tem = {x.name for x in p.iterdir()}
-    return tem <= nomes and {"index.html", "sitemap.xml", "assets"} <= tem
+    if tem <= nomes and {"index.html", "sitemap.xml", "assets"} <= tem:
+        return True
+    # o do publica.py (visual novo, em site/)
+    nomes = {x.name for x in (ROOT / "site").iterdir()} | {"equipa", "registo", "marcar", "assets", "_headers", "robots.txt"}
+    return tem <= nomes and {"index.html", "assets"} <= tem
 
 
 def limpa_saida():
