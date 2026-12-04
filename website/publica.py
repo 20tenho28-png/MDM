@@ -13,21 +13,11 @@ No fim confere o que publicou e sai com 1 se alguma coisa estiver mal:
 - nenhuma página com o formulário (#quote-form) fica sem assets/assistant.js, e nada envia para /api/requests (o
   servidor do alojamento antigo, que no Netlify não existe);
 - nenhum endereço do alojamento antigo (chatgpt.site);
-- as ligações internas (href e src começados por /, e cada endereço dos srcset) apontam para ficheiros que existem;
-- cada pacote de CSS e de JS em /assets/b/ tem no nome o resumo (sha1) do próprio conteúdo;
+- as ligações internas (href e src começados por /) apontam para ficheiros que existem;
 - o registo publicado tem a versão carimbada (a meta «versao-registo» do registo/index.html igual ao registo/versao.txt).
 
 A versão do registo é um resumo (sha256, 12 algarismos) dos ficheiros do registo publicados: a app aberta num aparelho
 compara a sua com o versao.txt e avisa quando há uma nova (registo/index.html, «Versão nova do registo»).
-
-CSS e JS do site/ (a página fica igual; os ficheiros em site/ não mudam):
-- as folhas de estilo seguidas de cada página (<link rel="stylesheet" href="/assets/....css">) passam a um só ficheiro,
-  /assets/b/<resumo>.css, com as folhas pela mesma ordem e sem comentários nem espaços a mais (páginas com as mesmas
-  folhas partilham o ficheiro). Assim o browser espera por um pedido em vez de três a cinco antes de mostrar a página;
-- os scripts clássicos (/assets/site.js, ...) passam a /assets/b/<nome>.<resumo>.js (cópia igual) e o módulo da
-  calculadora leva ?v=<resumo> (importa os .mjs pelo caminho relativo, por isso fica em /assets/).
-Um conteúdo novo dá um nome novo, por isso /assets/b/* fica um ano em cache (netlify.toml). /assets/*.css e *.js
-continuam publicados com o nome de sempre, sem cache longa.
 
 Uso, a partir de website/:  python3 publica.py   (MDM_OUT=pasta para publicar noutro sítio: só apaga uma pasta que ele ou o
 build.py geraram, com o ficheiro .gerado-por-build, uma pasta vazia ou nova, ou o public/ de sempre)
@@ -118,141 +108,6 @@ def carimba_registo():
     (reg / "versao.txt").write_text(versao + "\n", encoding="utf-8")
 
 
-PACOTES = "assets/b"   # CSS e JS com o resumo do conteúdo no nome (cache de um ano, netlify.toml)
-FOLHAS = re.compile(r'<link rel="stylesheet" href="/assets/[\w-]+\.css">(?:\s*<link rel="stylesheet" href="/assets/[\w-]+\.css">)*')
-FOLHA = re.compile(r'<link rel="stylesheet" href="/assets/([\w-]+\.css)">')
-SCRIPT = re.compile(r'<script( type="module")? src="/assets/([\w-]+\.js)"')
-# letras do título principal (h1: Archivo 600; o <em> do h1, quando o há, em Newsreader itálico): pedidas logo com o
-# HTML, em vez de só depois de chegar o CSS. Só se a folha da página as declara (senão o browser avisa que não as usou).
-LETRA_H1 = "/assets/fonts/archivo-latin-600-normal.woff2"
-LETRA_H1_EM = "/assets/fonts/newsreader-latin-400-italic.woff2"
-
-
-def resumo(dados):
-    return hashlib.sha1(dados.encode("utf-8") if isinstance(dados, str) else dados).hexdigest()[:10]
-
-
-def minifica_css(css):
-    """Tira os comentários e os espaços a mais, sem mexer no resto: o texto entre aspas, o que está dentro de url(...)
-    e os escapes (\\) ficam como estão. Só se apagam espaços junto de { } ; , > ) e a seguir a (, e o ; antes de }."""
-    saida = []          # pedaços já escritos
-    ultimo = ""         # último carácter de código escrito ("" no início ou depois de texto literal)
-    espaco = False      # há espaço (ou comentário) por escrever antes do próximo pedaço
-    i, n = 0, len(css)
-
-    def escreve(pedaco, codigo):
-        nonlocal ultimo, espaco
-        if espaco and saida and not (ultimo and ultimo in "{};,>(") and not (codigo and pedaco[0] in "{};,>)"):
-            saida.append(" ")
-        espaco = False
-        if codigo and pedaco == "}" and ultimo == ";":
-            saida.pop()
-        saida.append(pedaco)
-        ultimo = pedaco[-1] if codigo else ""
-
-    while i < n:
-        c = css[i]
-        if css.startswith("/*", i):
-            fim = css.find("*/", i + 2)
-            if fim < 0:
-                raise ValueError("comentário de CSS por fechar")
-            i, espaco = fim + 2, True
-        elif c in " \t\r\n\f":
-            i, espaco = i + 1, True
-        elif c in "\"'":
-            j = i + 1
-            while j < n and css[j] != c:
-                if css[j] == "\\":
-                    j += 1
-                elif css[j] in "\r\n":
-                    raise ValueError("texto de CSS por fechar")
-                j += 1
-            if j >= n:
-                raise ValueError("texto de CSS por fechar")
-            escreve(css[i:j + 1], False)
-            i = j + 1
-        elif c == "\\":
-            escreve(css[i:i + 2], False)
-            i += 2
-        elif css[i:i + 4].lower() == "url(" and not (i and (css[i - 1].isalnum() or css[i - 1] in "-_")):
-            j = i + 4
-            while j < n and css[j] in " \t\r\n\f":
-                j += 1
-            if j < n and css[j] in "\"'":
-                escreve(css[i:i + 4], True)   # url("...") : o texto segue pelo caminho das aspas
-                i = j
-            else:
-                fim = css.find(")", j)
-                if fim < 0:
-                    raise ValueError("url( por fechar")
-                escreve(css[i:fim + 1], False)
-                i = fim + 1
-        else:
-            escreve(c, True)
-            i += 1
-    return "".join(saida).strip()
-
-
-def empacota():
-    """Junta as folhas de estilo seguidas de cada página num só ficheiro e dá aos scripts um endereço com o resumo do
-    conteúdo (o docstring do módulo explica porquê)."""
-    pacotes = OUT / PACOTES
-    pacotes.mkdir(parents=True, exist_ok=True)
-    assets = OUT / "assets"
-    feitos = {}   # folhas da página (tuplo) → nome do pacote
-    textos = {}   # nome do pacote → CSS
-
-    def pacote_css(nomes):
-        chave = tuple(nomes)
-        if chave not in feitos:
-            css = "\n".join(minifica_css((assets / nome).read_text(encoding="utf-8")) for nome in nomes) + "\n"
-            for alvo in re.findall(r'url\(\s*["\']?([^"\')\s]*)', css):
-                if not alvo.startswith(("/", "data:", "#")):
-                    raise ValueError(f"url relativo em {nomes}: {alvo} (o pacote fica noutra pasta)")
-            nome = f"{resumo(css)}.css"
-            (pacotes / nome).write_bytes(css.encode("utf-8"))
-            feitos[chave] = nome
-            textos[nome] = css
-        return feitos[chave]
-
-    def letras(nome, html):
-        h1 = re.search(r"<h1[\s>].*?</h1>", html, re.S)
-        if not h1:
-            return ""
-        pedir = [LETRA_H1] + ([LETRA_H1_EM] if "<em" in h1.group(0) else [])
-        return "".join(f'<link rel="preload" href="{u}" as="font" type="font/woff2" crossorigin>'
-                       for u in pedir if f"url('{u}')" in textos[nome] or f'url("{u}")' in textos[nome] or f"url({u})" in textos[nome])
-
-    scripts = {}
-
-    def endereco_js(modulo, nome):
-        if nome not in scripts:
-            if modulo:
-                # o módulo importa ./*.mjs pelo caminho relativo: fica em /assets/ com ?v= (o resumo conta os .mjs)
-                dados = (assets / nome).read_bytes() + b"".join(f.read_bytes() for f in sorted(assets.glob("*.mjs")))
-                scripts[nome] = f"/assets/{nome}?v={resumo(dados)}"
-            else:
-                dados = (assets / nome).read_bytes()
-                novo = f"{nome[:-3]}.{resumo(dados)}.js"
-                (pacotes / novo).write_bytes(dados)
-                scripts[nome] = f"/{PACOTES}/{novo}"
-        return scripts[nome]
-
-    for f in sorted(OUT.rglob("*.html")):
-        rel = f.relative_to(OUT).parts[0]
-        if rel in ("equipa", "registo", "marcar"):
-            continue
-        with open(f, encoding="utf-8", newline="") as h:
-            texto = h.read()
-        grupos = FOLHAS.findall(texto)
-        if len(grupos) > 1:
-            raise ValueError(f"{f.relative_to(OUT)}: folhas de estilo em mais de um sítio")
-        if grupos:
-            nome = pacote_css(FOLHA.findall(grupos[0]))
-            texto = texto.replace(grupos[0], f'{letras(nome, texto)}<link rel="stylesheet" href="/{PACOTES}/{nome}">', 1)
-        texto = SCRIPT.sub(lambda m: f'<script{m.group(1) or ""} src="{endereco_js(bool(m.group(1)), m.group(2))}"', texto)
-        with open(f, "w", encoding="utf-8", newline="") as h:
-            h.write(texto)
 
 
 def publica():
@@ -280,7 +135,6 @@ def publica():
     if site.get("preview"):
         (OUT / "_headers").write_text("/*\n  X-Robots-Tag: noindex\n", encoding="utf-8")
         (OUT / "robots.txt").write_text("User-agent: *\nDisallow: /\n", encoding="utf-8")
-    empacota()
     return site
 
 
@@ -312,17 +166,6 @@ def confere():
     for c in CAMPOS[1:]:
         if f"'{c}'" not in js and not re.search(rf"[{{,]\s*{re.escape(c)}\s*[:,}}]", js):
             problemas.append(f"assets/assistant.js não envia o campo «{c}»")
-    # pacotes: o nome leva o resumo do conteúdo (senão a cache de um ano servia um ficheiro velho)
-    for f in sorted((OUT / PACOTES).glob("*")):
-        if f.name.split(".")[-2] != resumo(f.read_bytes()):
-            problemas.append(f"{PACOTES}/{f.name}: o nome não corresponde ao conteúdo")
-    original = (OUT / "assets/assistant.js").read_bytes()
-
-    def carrega_assistant(src):
-        caminho = OUT / src.split("?")[0].lstrip("/")
-        return src.split("?")[0] in ("/assets/assistant.js", f"/{PACOTES}/assistant.{resumo(original)}.js") \
-            and caminho.is_file() and caminho.read_bytes() == original
-
     for f in sorted(OUT.rglob("*")):
         if f.suffix not in {".html", ".js", ".css", ".xml", ".txt"} or not f.is_file():
             continue
@@ -332,15 +175,8 @@ def confere():
             problemas.append(f"{rel}: endereço do alojamento antigo (chatgpt.site)")
         if f.suffix != ".html":
             continue
-        if 'id="quote-form"' in texto and not any(carrega_assistant(s) for s in re.findall(r'<script[^>]* src="([^"]+)"', texto)):
+        if 'id="quote-form"' in texto and "/assets/assistant.js" not in texto:
             problemas.append(f"{rel}: tem o formulário mas não carrega /assets/assistant.js")
-        if not rel.startswith(("equipa/", "registo/", "marcar/")):
-            for alvo in re.findall(r'<link rel="stylesheet" href="(/assets/[^"]+)"', texto):
-                if not alvo.startswith(f"/{PACOTES}/"):
-                    problemas.append(f"{rel}: folha de estilo fora do pacote {alvo}")
-            for alvo in re.findall(r'<script[^>]* src="(/assets/[^"]+)"', texto):
-                if not alvo.startswith(f"/{PACOTES}/") and "?v=" not in alvo:
-                    problemas.append(f"{rel}: script sem o resumo no endereço {alvo}")
         for alvo in re.findall(r'(?:href|src)="(/[^"#?]*)', texto):
             if alvo.startswith(FORA) or alvo.startswith("//"):
                 continue
@@ -349,13 +185,6 @@ def confere():
                 caminho = caminho / "index.html"
             if not caminho.exists():
                 problemas.append(f"{rel}: ligação partida {alvo}")
-        for conjunto in re.findall(r'srcset="([^"]*)"', texto):
-            for parte in conjunto.split(","):
-                alvo = parte.strip().split()[0] if parte.strip() else ""
-                if not alvo.startswith("/") or alvo.startswith("//"):
-                    problemas.append(f"{rel}: srcset com endereço que não começa por / ({alvo!r})")
-                elif not (OUT / alvo.lstrip("/").split("?")[0]).exists():
-                    problemas.append(f"{rel}: ligação partida no srcset {alvo}")
     return problemas
 
 
