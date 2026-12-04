@@ -14,17 +14,16 @@ No fim confere o que publicou e sai com 1 se alguma coisa estiver mal:
   servidor do alojamento antigo, que no Netlify não existe);
 - nenhum endereço do alojamento antigo (chatgpt.site);
 - as ligações internas (href e src começados por /) apontam para ficheiros que existem;
-- o registo publicado tem a versão carimbada (a meta «versao-registo» do registo/index.html igual ao registo/versao.txt).
+- o registo publicado está bem (registo/publica_registo.py, confere).
 
-A versão do registo é um resumo (sha256, 12 algarismos) dos ficheiros do registo publicados: a app aberta num aparelho
-compara a sua com o versao.txt e avisa quando há uma nova (registo/index.html, «Versão nova do registo»).
+O registo (o ERP da equipa) e a página de marcação publicam-se por registo/publica_registo.py: este ficheiro só o chama,
+e mudar o site não mexe no registo.
 
 Uso, a partir de website/:  python3 publica.py   (MDM_OUT=pasta para publicar noutro sítio: só apaga uma pasta que ele ou o
 build.py geraram, com o ficheiro .gerado-por-build, uma pasta vazia ou nova, ou o public/ de sempre)
 O site antigo (build.py, src/) continua no repositório: a página da equipa e a skill «ORÇAMENTO MDM» usam os dados
 (data/), as contas (netlify/lib/) e as letras (assets/fonts/) dele. README.md, «Visual novo».
 """
-import hashlib
 import json
 import os
 import re
@@ -44,9 +43,9 @@ FORA = ("/api/", "/gestao", "/en/gestao")   # do servidor antigo; o site trata o
 # e o build.py --check a seguir ao publica.py, na mesma pasta, também a reconhece
 MARCA_SAIDA = ".gerado-por-build"
 FONTES = (SITE, ROOT / "equipa", ROOT / "registo", ROOT / "marcar", ROOT / "assets", ROOT / "data")
-# o lugar da versão no registo/index.html do repositório (vazio), e o mesmo com a versão
-VERSAO_VAZIA = '<meta name="versao-registo" content="">'
-VERSAO_RE = re.compile(r'<meta name="versao-registo" content="([^"]*)">')
+sys.dont_write_bytecode = True   # sem __pycache__ dentro de registo/
+sys.path.insert(0, str(ROOT / "registo"))
+import publica_registo  # noqa: E402  (registo/publica_registo.py: o registo à parte do site)
 
 
 def saida_antiga(p):
@@ -92,24 +91,6 @@ def limpa_saida():
                          "publica.py ou pelo build.py. Escolha outra pasta, ou apague esta à mão se tiver a certeza.")
 
 
-def carimba_registo():
-    """Escreve a versão do registo publicado (o resumo dos seus ficheiros, antes do carimbo) na meta «versao-registo» do
-    registo/index.html e em registo/versao.txt. Sem o lugar da versão na página, não carimba (o confere() avisa)."""
-    reg = OUT / "registo"
-    resumo = hashlib.sha256()
-    for f in sorted(x for x in reg.rglob("*") if x.is_file()):
-        resumo.update(f.relative_to(reg).as_posix().encode("utf-8") + b"\0" + f.read_bytes() + b"\0")
-    versao = resumo.hexdigest()[:12]
-    pagina = reg / "index.html"
-    texto = pagina.read_text(encoding="utf-8")
-    if texto.count(VERSAO_VAZIA) != 1:
-        return
-    pagina.write_text(texto.replace(VERSAO_VAZIA, VERSAO_VAZIA.replace('""', f'"{versao}"')), encoding="utf-8")
-    (reg / "versao.txt").write_text(versao + "\n", encoding="utf-8")
-
-
-
-
 def publica():
     limpa_saida()
     if OUT.exists():
@@ -118,11 +99,8 @@ def publica():
     (OUT / MARCA_SAIDA).write_text("Pasta gerada pelo publica.py do site da MDM. Ao gerar de novo, o publica.py e o build.py só "
                                    "apagam uma pasta com este ficheiro.\n", encoding="utf-8")
     shutil.copytree(ROOT / "equipa", OUT / "equipa")
-    # registo de pedidos da equipa (registo/, uso interno): só a app; o LEIA-ME e o SQL do Supabase ficam no repositório
-    shutil.copytree(ROOT / "registo", OUT / "registo", ignore=lambda pasta, nomes: [n for n in nomes if n in NAO_PUBLICAR or n == "supabase"])
-    carimba_registo()
-    # página pública para o cliente escolher o dia da visita (marcar/?t=<código>, registo/supabase/agenda.sql)
-    shutil.copytree(ROOT / "marcar", OUT / "marcar")
+    # o registo (ERP) e a página de marcação: registo/publica_registo.py
+    publica_registo.copia(ROOT, OUT, NAO_PUBLICAR)
     # a página da equipa usa ../assets/fonts e ../assets/img/logo-mdm.svg: junta as letras que o visual novo não tem
     for f in (ROOT / "assets/fonts").glob("*.woff2"):
         destino = OUT / "assets/fonts" / f.name
@@ -144,12 +122,7 @@ def confere():
     for f in OUT.rglob("*"):
         if f.suffix in {".sql", ".ts"} or f.name == "supabase":
             problemas.append(f"{f.relative_to(OUT).as_posix()}: ficheiro do servidor no site publicado")
-    pagina, ficheiro = OUT / "registo/index.html", OUT / "registo/versao.txt"
-    m = VERSAO_RE.findall(pagina.read_text(encoding="utf-8")) if pagina.exists() else []
-    versao = ficheiro.read_text(encoding="utf-8").strip() if ficheiro.exists() else ""
-    if len(m) != 1 or not re.fullmatch(r"[0-9a-f]{12}", m[0]) or m[0] != versao:
-        problemas.append("registo/index.html: sem a versão carimbada (uma só meta «versao-registo», igual ao registo/versao.txt);"
-                         " o aviso de versão nova não funcionaria")
+    problemas += publica_registo.confere(OUT)
     form = (OUT / "formularios.html").read_text(encoding="utf-8") if (OUT / "formularios.html").exists() else ""
     for nome in FORMULARIOS:
         m = re.search(rf'<form name="{nome}"[^>]*data-netlify="true"[^>]*>(.*?)</form>', form, re.S)
