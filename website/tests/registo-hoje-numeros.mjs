@@ -255,6 +255,9 @@ try {
       'dataPedido', to_char(now() - interval '7 days', 'YYYY-MM-DD'), 'proximaAcao', 'Responder ao cliente', 'dataProximaAcao', to_char(now() - interval '7 days', 'YYYY-MM-DD'),
       'acumuladoH', 0, 'historico', '[]'::jsonb), 1, now(), 'site');
     select public.seg_diario(public.seg_hoje());`);
+  // Entrega 7 (preparação): o Gama fica com email, e o pedido do site fica marcado como possível duplicado do Alfa.
+  await bd.sql(`update pedidos set dados = dados || '{"email": "Gama.Teste@Exemplo.invalid"}'::jsonb where id = '${PED(3)}';
+    update pedidos set dados = dados || jsonb_build_object('possivelDuplicado', jsonb_build_object('de', '${PED(1)}', 'por', 'telefone')) where id = 'PED0090_${ANO}';`);
   const esc = await pedido(`PED0090_${ANO}`);
   ok(esc && /^Primeira resposta em atraso/.test(esc.dados.proximaAcao || '') && esc.dados.dono === 'Escritório Teste', 'preparação: a tarefa diária escalou o pedido do site e deu-lhe o dono escolhido', esc && [esc.dados.proximaAcao, esc.dados.dono]);
   const P = await entrar(CONTAS.escritorio);
@@ -263,6 +266,33 @@ try {
   ok(!!escTxt && /Primeira resposta em atraso|h úteis/.test(escTxt), '3: Números › «Escalados hoje» lista o pedido do site com a primeira resposta em atraso', await texto(P.page, '#pnEscalados'));
   ok((await P.page.$$('#pnEscalados button, #pnEscalados input, #pnEscalados select')).length <= (await P.page.$$('#pnEscalados .lp')).length,
     '3: o bloco é só de leitura (cada linha só abre o pedido)', null);
+
+  // Entrega 7: «Já tem PEDxxxx aberto» no computador (não só no tablet), pelo telefone, pelo email e pelo nome.
+  P.page.on('dialog', (d) => d.accept());
+  await P.page.click('#railNovo');
+  await formularioPronto(P.page, '#d-cliente');
+  const avisoNovo = () => texto(P.page, '.ja-aberto');
+  await P.page.fill('#d-cliente', 'Nome Inventado Diferente');
+  await P.page.fill('#d-contacto', '+351 900 000 003');
+  const porTel = await ateQue(async () => { const t = await avisoNovo(); return t && /Já tem/.test(t) ? t : null; });
+  ok(!!porTel && porTel.includes(`Já tem ${PED(3)} aberto`) && /mesmo telefone/.test(porTel), '7: no computador, um telefone de um pedido aberto (noutro formato) mostra «Já tem … aberto»', porTel);
+  await P.page.fill('#d-contacto', 'gama.teste@exemplo.invalid');
+  const porMail = await ateQue(async () => { const t = await avisoNovo(); return t && /mesmo email/.test(t) ? t : null; });
+  ok(!!porMail && porMail.includes(PED(3)), '7: e o email, sem contar maiúsculas', await avisoNovo());
+  await P.page.fill('#d-contacto', '');
+  await P.page.fill('#d-cliente', 'Cliente Fictício Alfa');
+  const porNome = await ateQue(async () => { const t = await avisoNovo(); return t && t.includes(PED(1)) ? t : null; });
+  ok(!!porNome, '7: e o nome, como antes', await avisoNovo());
+  await P.page.fill('#d-cliente', 'Nome Inventado Diferente');
+  await P.page.fill('#d-contacto', '900 000 777');
+  await espera(300);
+  ok(!/Já tem/.test((await avisoNovo()) || ''), '7: sem nada em comum, não há aviso', await avisoNovo());
+  await P.page.click('#btnClose');
+  await P.page.evaluate((id) => { location.hash = '#p/' + id; }, `PED0090_${ANO}`);
+  await P.page.waitForSelector('#avisoDuplicado', { state: 'visible', timeout: 5000 }).catch(() => {});
+  const avDup = await texto(P.page, '#avisoDuplicado');
+  ok(!!avDup && avDup.includes(`Possível duplicado de ${PED(1)}`), '7: o pedido marcado como possível duplicado avisa na folha, com «Abrir»', avDup);
+  await P.page.click('#btnClose');
 
   // O único erro de rede esperado é o 409 do número repetido no ponto 8 (o navegador regista-o na consola do segundo aparelho).
   const erros = [E, C, T, Tec, P, { ctx: Noite }].flatMap((x) => x.ctx.erros), consola = [E, C, T, Tec, P, { ctx: Noite }].flatMap((x) => x.ctx.consola);

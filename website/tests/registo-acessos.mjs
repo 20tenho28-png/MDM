@@ -257,6 +257,28 @@ try {
   ok((await como(...equipa('escritorio'), `select count(*) from public.v_escalados_hoje`)).trim() !== '', '3: a equipa lê v_escalados_hoje');
   await bd.sql(`update public.pedidos set dados = dados || '{"estado": "visita_por_marcar"}'::jsonb where id = '${idPA}'`);
   ok((await escalados(`id = '${idPA}'`)).length === 0, '3: quando o pedido avança, sai de «Escalados hoje»');
+
+  // ---------- Entrega 7: o pedido do site com o mesmo telefone ou email de outro aberto fica marcado ----------
+  ok((await bd.sql(`select public.tel_norm('+351 912 345 671'), public.tel_norm('00351912345671'), public.tel_norm('912-345-671'), coalesce(public.tel_norm('12 345'), 'nulo'), public.email_norm(' Duplo.Email@Exemplo.INVALID ')`)).trim()
+    === '912345671|912345671|912345671|nulo|duplo.email@exemplo.invalid', '7: tel_norm só com os dígitos e sem o 351; email_norm em minúsculas');
+  const SITE7 = (ref, tel, email) => `select public.pedido_do_site('${CHAVE_TESTE}', '${ref}', 'orcamento', 'Cliente Fictício Duplo ${ref.slice(-1)}', ${tel === null ? 'null' : `'${tel}'`}, ${email === null ? 'null' : `'${email}'`}, 'instalacao', 'Lisboa', 'Pedido inventado.')`;
+  const site7 = async (ref, tel, email) => (await como(...ANON, SITE7(ref, tel, email))).trim();
+  const idU1 = await site7('REF-DUP-1', '912 345 671', null);
+  const idU2 = await site7('REF-DUP-2', '+351 912345671', null);
+  const dU1 = await dadosDe(idU1), dU2 = await dadosDe(idU2);
+  ok(!dU1.possivelDuplicado, '7: o primeiro pedido não é duplicado de nada', dU1.possivelDuplicado);
+  ok(dU2.estado === 'novo' && idU2 !== idU1, '7: o segundo, com o mesmo telefone noutro formato e outra referência, entra na mesma', [idU1, idU2, dU2.estado]);
+  ok(dU2.possivelDuplicado && dU2.possivelDuplicado.de === idU1 && dU2.possivelDuplicado.por === 'telefone', '7: e fica marcado como possível duplicado do primeiro, pelo telefone', dU2.possivelDuplicado);
+  ok((dU2.historico || []).some((x) => new RegExp(`Possível duplicado: já há ${idU1} aberto com o mesmo telefone`).test(x.texto || '')), '7: com uma nota no histórico', dU2.historico);
+  ok((await bd.json(`select texto from public.eventos where pedido_id = '${idU2}'`)).some((x) => /possível duplicado de/.test(x.texto)), '7: e no evento da entrada');
+  ok((await dadosDe(idU1)).historico.length === dU1.historico.length && (await bd.sql(`select versao from public.pedidos where id = '${idU1}'`)).trim() === '1', '7: o primeiro pedido não é tocado (nada se junta)');
+  const idU3 = await site7('REF-DUP-3', null, 'Duplo.Email@Exemplo.invalid');
+  const idU4 = await site7('REF-DUP-4', '913 000 004', 'duplo.email@exemplo.invalid');
+  const dU4 = await dadosDe(idU4);
+  ok(!(await dadosDe(idU3)).possivelDuplicado && dU4.possivelDuplicado && dU4.possivelDuplicado.de === idU3 && dU4.possivelDuplicado.por === 'email', '7: o mesmo email com outras maiúsculas também marca, pelo email', dU4.possivelDuplicado);
+  await bd.sql(`update public.pedidos set dados = dados || '{"estado": "perdido"}'::jsonb where id in ('${idU1}', '${idU2}')`);
+  const idU5 = await site7('REF-DUP-5', '912345671', null);
+  ok(!(await dadosDe(idU5)).possivelDuplicado, '7: um pedido fechado (perdido ou resolvido) não conta como duplicado', (await dadosDe(idU5)).possivelDuplicado);
 } catch (e) {
   falhas++;
   console.log('FALHA inesperada: ' + (e.stack || e.message));

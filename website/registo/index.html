@@ -5542,6 +5542,10 @@ if (!Element.prototype.replaceChildren) {
       const bf = blocoFechado(r); if (bf) blocos.push(bf);
       if (!segLigado() && r.esperaMotivo === 'decisao' && (r.seguimentos || 0) >= 3) blocos.push(h('p',{class:'hint alert'}, '3 seguimentos sem resposta: fecha como perdido, salvo data dada pelo cliente.'));
       if (semContacto30(r)) blocos.push(h('p',{class:'hint alert'}, 'Sem contacto há 30 dias: fecha como perdido ou dá-lhe uma ação para hoje.'));
+      // Possível duplicado (pedido_do_site, site.sql): só um aviso enquanto o outro estiver aberto; nada se junta sozinho.
+      const dup = r.possivelDuplicado && rows.find(x => x.id === r.possivelDuplicado.de && ABERTOS.includes(x.estado));
+      if (dup) blocos.push(h('p',{class:'hint alert', id:'avisoDuplicado'}, `Possível duplicado de ${dup.id} (mesmo ${r.possivelDuplicado.por === 'email' ? 'email' : 'telefone'}): vê os dois antes de responder.`,
+        h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => openSheet(dup.id)}, 'Abrir')));
     } else {
       blocos.push(h('p',{class:'hint'}, `${e.l}${r.motivo && !fechoPago(r) ? ': ' + r.motivo : ''}${r.dataFecho && !fechoPago(r) ? ` (${ddmm(r.dataFecho)})` : ''}.`));
       if (r.dataFecho && r.dataFecho < addDays(today(), -30) && !fechoPago(r)) blocos.push(h('p',{class:'note'}, 'Fechado há mais de 30 dias: se o cliente voltar, regista um pedido novo.'));
@@ -11296,26 +11300,46 @@ if (!Element.prototype.replaceChildren) {
     const canalPelaOrigem = () => { if (!canalMexido) F('d-canal').value = canalDe({origem: val('d-origem'), contacto: val('d-contacto')}); };
     F('d-origem').addEventListener('change', canalPelaOrigem); F('d-contacto').addEventListener('input', canalPelaOrigem);
     atualizarP();
-    if (tatil()) novoCurto();
+    // «Já tem PEDxxxx aberto»: em todos os aparelhos, pelo nome, pelo telefone ou pelo email (entrega 7).
+    const aviso = h('div',{class:'ja-aberto'});
+    F('d-contacto').closest('.f').appendChild(aviso);
+    const avisa = () => avisoJaAberto(aviso);
+    F('d-cliente').addEventListener('input', avisa); F('d-contacto').addEventListener('input', avisa);
+    if (tatil()) novoCurto(avisa);
     foca(F('d-cliente'));
   }
+  // O telefone só com os dígitos, sem 00351 nem 351 à frente; o email em minúsculas. Como tel_norm e email_norm (site.sql).
+  function telNorm(t) {
+    let d = String(t || '').replace(/[^0-9]/g, '');
+    if (d.startsWith('00351') && d.length > 11) d = d.slice(5); else if (d.startsWith('351') && d.length > 9) d = d.slice(3);
+    return d.length >= 9 ? d : '';
+  }
+  function emailNorm(t) { const m = /[^\s<>,;()]+@[^\s<>,;()]+/.exec(String(t || '')); return m ? m[0].toLowerCase() : ''; }
+  // Os pedidos abertos do mesmo cliente: o mesmo nome, o mesmo telefone ou o mesmo email. Só avisa; nada se junta.
+  function jaAbertos(nome, contacto) {
+    const k = chaveCli(nome || ''), tel = telNorm(contacto), mail = emailNorm(contacto);
+    if (!k && !tel && !mail) return [];
+    return rows.filter(r => ABERTOS.includes(r.estado)).map(r => {
+      const por = tel && telNorm(r.contacto) === tel ? 'telefone' : mail && (emailNorm(r.contacto) === mail || emailNorm(r.email) === mail) ? 'email' : k && chaveCli(r.cliente || '') === k ? 'nome' : null;
+      return por ? {r, por} : null;
+    }).filter(Boolean);
+  }
+  function avisoJaAberto(aviso) {
+    const ab = jaAbertos(val('d-cliente'), val('d-contacto'));
+    fill(aviso, ab.length ? h('p',{class:'hint alert'}, `Já tem ${ab[0].r.id} aberto (${(ESTADOS[ab[0].r.estado] || ESTADOS.novo).l})${ab[0].por === 'nome' ? '' : `, com o mesmo ${ab[0].por}`}.`,
+      h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { sheetSujo = false; openSheet(ab[0].r.id); }}, 'Abrir')) : null);
+  }
   // No tablet: o cliente primeiro, com sugestões dos clientes e pedidos que já existem; escolher um preenche o
-  // contacto, a localidade, o canal e o nome nas mensagens, e avisa se já tem um pedido aberto. O que se usa pouco fica
-  // em «Mais dados».
-  function novoCurto() {
+  // contacto, a localidade, o canal e o nome nas mensagens, e avisa se já tem um pedido aberto (avisa, de renderNovo).
+  // O que se usa pouco fica em «Mais dados».
+  function novoCurto(avisa) {
     const campoDe = id => F(id) && F(id).closest('.f');
     const raros = ['d-canal','d-cnome','d-dimp','d-dped','d-pasta','d-notas'].map(campoDe).filter(Boolean);
     const det = h('details',{class:'mais-dados'}, h('summary',null, `Mais dados (${raros.length})`), h('div',{class:'fields'}, raros));
     const fs = F('d-cliente').closest('.fields'); fs.parentNode.insertBefore(det, fs.nextSibling);
-    const sug = h('div',{class:'sug-cli', hidden:true}), aviso = h('div',{class:'ja-aberto'});
-    const fc = campoDe('d-cliente'); fc.appendChild(sug); fc.appendChild(aviso);
+    const sug = h('div',{class:'sug-cli', hidden:true});
+    const fc = campoDe('d-cliente'); fc.appendChild(sug);
     const ultimoDe = k => rows.filter(r => chaveCli(r.cliente || '') === k).sort((a, b) => String(b.id).localeCompare(String(a.id)))[0] || null;
-    const avisa = () => {
-      const k = chaveCli(val('d-cliente'));
-      const ab = k ? rows.filter(r => chaveCli(r.cliente || '') === k && ABERTOS.includes(r.estado)) : [];
-      fill(aviso, ab.length ? h('p',{class:'hint alert'}, `Já tem ${ab[0].id} aberto (${(ESTADOS[ab[0].estado] || ESTADOS.novo).l}).`,
-        h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { sheetSujo = false; openSheet(ab[0].id); }}, 'Abrir')) : null);
-    };
     const escolhe = (k, nome) => {
       const r = ultimoDe(k), f = fichas[k] || {};
       F('d-cliente').value = nome;

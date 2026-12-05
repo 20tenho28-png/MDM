@@ -17,8 +17,13 @@
 --   Definições › Seguimentos (config «seguimentos», «donoSite»); sem ele, o «chefe»; sem os dois, entra sem dono. A mesma referência do site devolve o pedido
 --   que já existe. Se chegar sem telefone nem email, entra na mesma (o prazo continua a contar) com a próxima ação
 --   «Completar contacto (ver email do Netlify, ref. X)» e a nota «sem telefone nem email» no histórico e no evento.
+--   Possível duplicado (entrega 7): se já houver outro pedido aberto com o mesmo telefone (só os dígitos, sem o
+--   indicativo 351) ou o mesmo email (em minúsculas), o pedido novo entra na mesma, com dados.possivelDuplicado (o
+--   número do outro e se foi pelo telefone ou pelo email) e uma nota no histórico. Nada se junta sozinho.
 --   É a única função que anon corre para além das ligações de marcação (agenda.sql); os privilégios de anon nas
 --   tabelas foram retirados (migracao.sql).
+-- * tel_norm() e email_norm(): o telefone só com os dígitos, sem 00351 nem 351 à frente (nulo com menos de 9 dígitos),
+--   e o primeiro email do texto em minúsculas. A página compara da mesma maneira no aviso «Já tem PEDxxxx aberto».
 -- * origem_canal() e v_funil_canal: de que canal veio cada pedido (site, WhatsApp, telefone, presencial, ou «contrato»,
 --   as visitas dos contratos de manutenção, contratos.sql) e o funil de cada
 --   um por mês. Só a equipa autorizada lê a vista (as regras das tabelas aplicam-se por baixo, via security_invoker).
@@ -53,6 +58,32 @@ $$;
 revoke all on function public.origem_canal(text) from public, anon;
 grant execute on function public.origem_canal(text) to authenticated;
 
+create or replace function public.tel_norm(t text)
+returns text
+language sql
+immutable
+set search_path = public
+as $$
+  select case when length(d) >= 9 then d end
+  from (select case when x like '00351%' and length(x) > 11 then substr(x, 6)
+                    when x like '351%' and length(x) > 9 then substr(x, 4)
+                    else x end as d
+        from (select regexp_replace(coalesce(t, ''), '[^0-9]', '', 'g') as x) a) b
+$$;
+revoke all on function public.tel_norm(text) from public, anon;
+grant execute on function public.tel_norm(text) to authenticated;
+
+create or replace function public.email_norm(t text)
+returns text
+language sql
+immutable
+set search_path = public
+as $$
+  select lower((regexp_match(coalesce(t, ''), '[^[:space:]<>,;()]+@[^[:space:]<>,;()]+'))[1])
+$$;
+revoke all on function public.email_norm(text) from public, anon;
+grant execute on function public.email_norm(text) to authenticated;
+
 create or replace function public.pedido_do_site(p_chave text, p_referencia text, p_formulario text, p_cliente text, p_telefone text,
   p_email text, p_tipo text, p_localidade text, p_descricao text)
 returns text
@@ -74,6 +105,10 @@ declare
   v_ref text := left(nullif(btrim(coalesce(p_referencia, '')), ''), 60);
   v_texto text;
   v_dono text := public.seg_dono_site(coalesce((select c.valor from public.config c where c.chave = 'seguimentos'), '{}'::jsonb));
+  v_tel text := public.tel_norm(p_telefone);
+  v_mail text := public.email_norm(p_email);
+  v_dup text;
+  v_dup_por text;
 begin
   select hash into v_hash from public.segredos where nome = 'site_entrada';
   if v_hash is null or p_chave is null or encode(extensions.digest(p_chave, 'sha256'), 'hex') <> v_hash then
@@ -91,6 +126,17 @@ begin
   v_contacto := coalesce(nullif(btrim(coalesce(p_telefone, '')), ''), nullif(btrim(coalesce(p_email, '')), ''));
   v_texto := 'Pedido do site' || case when v_ref is not null then ' (' || v_ref || ')' else '' end
     || case when v_contacto is null then ', sem telefone nem email' else '' end;
+  -- Possível duplicado: outro pedido aberto com o mesmo telefone ou email (o mais antigo). Entra na mesma.
+  if v_tel is not null or v_mail is not null then
+    select o.id, case when v_tel is not null and public.tel_norm(o.dados ->> 'contacto') = v_tel then 'telefone' else 'email' end
+      into v_dup, v_dup_por
+      from public.pedidos o
+     where coalesce(o.dados ->> 'estado', '') not in ('resolvido', 'perdido')
+       and ((v_tel is not null and public.tel_norm(o.dados ->> 'contacto') = v_tel)
+         or (v_mail is not null and (public.email_norm(o.dados ->> 'contacto') = v_mail or public.email_norm(o.dados ->> 'email') = v_mail)))
+     order by public.instante_de(o.dados ->> 'criado') nulls last, o.id
+     limit 1;
+  end if;
   insert into public.pedidos (id, dados, versao, atualizado, atualizado_por) values (v_id, jsonb_build_object(
     'cliente', coalesce(v_cliente, 'Pedido do site'),
     'contacto', left(v_contacto, 120),
@@ -117,8 +163,12 @@ begin
     'num', null, 'valor', null, 'dataImposta', false,
     'atualizado', v_agora, 'atualizadoPor', 'site',
     'historico', jsonb_build_array(jsonb_build_object('em', v_agora, 'texto', v_texto || ': entrou em Novo, ' || coalesce('dono ' || v_dono, 'sem dono')))
-  ), 1, now(), 'site');
-  insert into public.eventos (pedido_id, por, texto, estado, prioridade) values (v_id, 'site', v_texto, 'novo', v_prio);
+      || case when v_dup is null then '[]'::jsonb else jsonb_build_array(jsonb_build_object('em', v_agora, 'texto',
+           'Possível duplicado: já há ' || v_dup || ' aberto com o mesmo ' || v_dup_por || '. Nada foi juntado; ver os dois antes de responder.')) end
+  ) || case when v_dup is null then '{}'::jsonb else jsonb_build_object('possivelDuplicado', jsonb_build_object('de', v_dup, 'por', v_dup_por)) end,
+  1, now(), 'site');
+  insert into public.eventos (pedido_id, por, texto, estado, prioridade) values (v_id, 'site',
+    v_texto || case when v_dup is null then '' else ' (possível duplicado de ' || v_dup || ', mesmo ' || v_dup_por || ')' end, 'novo', v_prio);
   return v_id;
 end;
 $$;
