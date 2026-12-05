@@ -12,8 +12,10 @@
 -- * pedido_do_site(): a entrada do formulário do site. Quem a chama (sem sessão, com a chave publicável) tem de enviar a
 --   chave certa; com a chave errada, ou sem a linha em segredos, recusa com «sem permissão». Cria o pedido «novo», sem dono,
 --   com o número seguinte do ano (PEDnnnn_AAAA), e o evento correspondente. A mesma referência do site devolve o pedido
---   que já existe. É a única função que anon corre para além das ligações de marcação (agenda.sql); os privilégios de anon
---   nas tabelas foram retirados (migracao.sql).
+--   que já existe. Se chegar sem telefone nem email, entra na mesma (o prazo continua a contar) com a próxima ação
+--   «Completar contacto (ver email do Netlify, ref. X)» e a nota «sem telefone nem email» no histórico e no evento.
+--   É a única função que anon corre para além das ligações de marcação (agenda.sql); os privilégios de anon nas
+--   tabelas foram retirados (migracao.sql).
 -- * origem_canal() e v_funil_canal: de que canal veio cada pedido (site, WhatsApp, telefone, presencial, ou «contrato»,
 --   as visitas dos contratos de manutenção, contratos.sql) e o funil de cada
 --   um por mês. Só a equipa autorizada lê a vista (as regras das tabelas aplicam-se por baixo, via security_invoker).
@@ -80,7 +82,8 @@ begin
   v_id := 'PED' || lpad((v_max + 1)::text, 4, '0') || '_' || v_ano;
   v_prio := case v_tipo when 'reparacao' then 'P1' when 'obra' then 'P2' else 'P3' end;
   v_contacto := coalesce(nullif(btrim(coalesce(p_telefone, '')), ''), nullif(btrim(coalesce(p_email, '')), ''));
-  v_texto := 'Pedido do site' || case when v_ref is not null then ' (' || v_ref || ')' else '' end;
+  v_texto := 'Pedido do site' || case when v_ref is not null then ' (' || v_ref || ')' else '' end
+    || case when v_contacto is null then ', sem telefone nem email' else '' end;
   insert into public.pedidos (id, dados, versao, atualizado, atualizado_por) values (v_id, jsonb_build_object(
     'cliente', coalesce(v_cliente, 'Pedido do site'),
     'contacto', left(v_contacto, 120),
@@ -99,7 +102,9 @@ begin
     'prioridade', v_prio,
     'prioridadeEntrada', v_prio,
     'dono', null,
-    'proximaAcao', 'Responder ao cliente',
+    'proximaAcao', case when v_contacto is null
+      then 'Completar contacto (ver email do Netlify' || case when v_ref is not null then ', ref. ' || v_ref else '' end || ')'
+      else 'Responder ao cliente' end,
     'dataProximaAcao', to_char(v_hoje, 'YYYY-MM-DD'),
     'acumuladoH', 0, 'seguimentos', 0, 'escalado', false, 'porConfirmar', false,
     'num', null, 'valor', null, 'dataImposta', false,

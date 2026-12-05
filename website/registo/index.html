@@ -811,6 +811,7 @@ table.tb{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13.5
 .tb .tb-r td.tb-cli{box-shadow:inset 5px 0 0 var(--g)}
 .tb .tb-cli button{font:inherit;font-weight:600;background:none;border:0;padding:0 0 0 6px;color:var(--ink);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 .tb .tb-cli .tag-conf{margin-left:8px}
+.tb .tb-cli.tb-selo button{max-width:calc(100% - 122px);vertical-align:middle}
 .tb .tb-pega + button{max-width:calc(100% - 24px)}
 .tb .tb-ed{cursor:pointer}
 @media (hover:hover){.tb .tb-ed:hover{outline:1px solid var(--accent);outline-offset:-1px}}
@@ -921,6 +922,7 @@ body.a-arrastar *{cursor:grabbing!important}
 .col.sobre{outline-style:solid;background:var(--sunk);background:color-mix(in srgb,var(--accent) 10%,var(--sunk))}
 .col.fora{opacity:.45}
 .tag-conf{font-size:11.5px;color:var(--ink-2);border:1px solid var(--line);border-radius:999px;padding:0 7px;align-self:flex-start}
+.tag-site{color:var(--info);border-color:currentColor;white-space:nowrap}
 /* Hoje */
 .tab-t{font-family:var(--font-display);font-size:32px;font-weight:600;margin:0 0 6px;letter-spacing:-.01em}
 .hj-ola{font-size:15px;color:var(--ink-2);margin:2px 0 14px}
@@ -1588,7 +1590,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
         <div class="panel lista-p" id="sgViol"></div>
       </section>
       <section aria-labelledby="h-sg-perd">
-        <div class="sec-h"><h2 id="h-sg-perd">Perdidos por silêncio esta semana</h2><span class="count" id="sgPerdCount"></span></div>
+        <div class="sec-h"><h2 id="h-sg-perd">Perdidos por silêncio por rever</h2><span class="count" id="sgPerdCount"></span></div>
         <div class="panel lista-p" id="sgPerd"></div>
       </section>
       <section aria-labelledby="h-sg-prox">
@@ -2769,6 +2771,7 @@ if (!Element.prototype.replaceChildren) {
     const col1 = h('div',{style:'min-width:0'}, nome,
       h('div',{class:'t-sub'},
         h('span',{class:'tl'}, h('span',{class:`prio p-${pe.p}`}, pe.p), h('span',null, e.l)),
+        doSite(r) ? h('span',{class:'tag-conf tag-site'}, 'Novo do site') : null,
         meta ? h('span',{class:'muted'}, meta) : null));
     const col2 = h('div',{class:'t-acao'}, aberto
       ? (r.proximaAcao ? [acaoTxt(r.proximaAcao), r.dataProximaAcao ? h('span',{class:'quando' + (acaoAtrasada ? ' late' : '')}, `${r.dono || 'Sem dono'} · ${acaoAtrasada ? 'atrasada desde ' + dataCurta(r.dataProximaAcao) : r.dataProximaAcao === today() ? 'hoje' : 'até ' + dataCurta(r.dataProximaAcao)}`) : null]
@@ -3161,9 +3164,10 @@ if (!Element.prototype.replaceChildren) {
     celula: (x, c) => {
       const r = x.r, aberto = ABERTOS.includes(r.estado), Q = TB_PED;
       switch (c.id) {
-        case 'cliente': return h('td',{class:'tb-c tb-cli'}, canWrite && Q.arrastavel() ? h('span',{class:'tb-pega', title:'Arrastar para outro grupo', 'aria-hidden':'true'}, '⠿') : null,
+        case 'cliente': return h('td',{class:'tb-c tb-cli' + (doSite(r) ? ' tb-selo' : '')}, canWrite && Q.arrastavel() ? h('span',{class:'tb-pega', title:'Arrastar para outro grupo', 'aria-hidden':'true'}, '⠿') : null,
           h('button',{type:'button', onclick:() => openSheet(r.id)}, r.cliente || 'Sem nome'),
-          r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : null);
+          r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : null,
+          doSite(r) ? h('span',{class:'tag-conf tag-site'}, 'Novo do site') : null);
         case 'estado': return tbTd(tbPill((ESTADOS[r.estado] || {}).l || r.estado, tomEstado(r.estado), 'cheia'), td => tbPasso(td, x), 'tb-estado');
         case 'prioridade': return tbTd(tbPill(x.pe.p, TOM_P[x.pe.p], 'cheia'), aberto ? td => tbPrioridade(td, r) : null, 'tb-estado tb-p');
         case 'dono': return tbTd(r.dono ? h('span',{class:'tb-dono'}, h('i',null, iniciais(r.dono)), r.dono) : h('span',{class:'tb-vazio'}, 'Sem dono'),
@@ -5928,12 +5932,38 @@ if (!Element.prototype.replaceChildren) {
     return gravar(r.id, novo, `Passou a ${ESTADOS[t.para].l}`);
   }
 
+  // Um contacto com o cliente registado à mão («Registar contacto com o cliente», «Falei agora com o cliente») trava os
+  // seguimentos ativos como «O cliente respondeu»: o pedido não pode ficar perdido por silêncio depois de um contacto
+  // registado. A página só marca dados.contactoCliente; quem fecha os seguimentos é a base de dados, quando essa marca
+  // muda (seg_gatilho, supabase/seguimentos.sql), por isso vale igual para o que foi gravado sem rede. A cobrança
+  // (sequência D) não é do técnico: como não tem «O cliente respondeu», o contacto dele não a trava.
+  // Devolve true se o pedido tinha seguimentos ativos (a próxima ação que o motor escreveu deixa de valer).
+  function marcaContacto(r, novo) {
+    const agora = new Date().toISOString();
+    novo.ultimoContacto = agora;
+    (novo.historico = (novo.historico || []).slice(-60)).push(nota('Contacto com o cliente'));
+    if (souTecnico() && seqDe(r) === 'D') return false;
+    novo.contactoCliente = agora;
+    return segLigado() && !!sg && (sg.todos[r.id] || []).some(x => !x.fechado_em);
+  }
   async function registarContacto() {
     const r = cur(); if (!r) return;
     const novo = JSON.parse(JSON.stringify(r)); delete novo.id;
-    novo.ultimoContacto = new Date().toISOString();
-    novo.historico = (novo.historico || []).slice(-60); novo.historico.push(nota('Contacto com o cliente'));
-    await gravar(r.id, novo, 'Contacto registado');
+    const travou = marcaContacto(r, novo);
+    // Como em «O cliente respondeu»: os seguimentos param e fica a pedir a próxima ação, para hoje.
+    if (travou) { novo.proximaAcao = 'Definir a próxima ação: o cliente respondeu'; novo.dataProximaAcao = today(); }
+    if (await gravar(r.id, novo, travou ? 'Contacto registado: os seguimentos param, falta a próxima ação' : 'Contacto registado') && travou) { sgRespondeu = r.id; renderSheet(); }
+  }
+
+  // O texto do evento de uma gravação (tabela eventos): todas as notas que esta gravação acrescentou ao histórico, pela
+  // ordem em que foram escritas (uma mudança de estado com escalada escreve duas), e não só a última. Sem nota nova, vai
+  // a última do histórico, como sempre foi.
+  function notasDaGravacao(antes, doc) {
+    const chave = x => `${x.em}|${x.texto}`, hist = (doc.historico || []).filter(x => x && x.texto);
+    const havia = new Set(((antes && antes.historico) || []).filter(Boolean).map(chave));
+    const novas = hist.filter(x => !havia.has(chave(x))).map(x => x.texto);
+    const ultimo = hist[hist.length - 1];
+    return novas.length ? novas.join(' · ') : ultimo ? ultimo.texto : null;
   }
 
   // opts.manter: grava sem fechar o formulário aberto na folha do pedido (o orçamento grava por cima, num ecrã à parte);
@@ -5952,19 +5982,19 @@ if (!Element.prototype.replaceChildren) {
     doc.atualizadoPor = eu ? eu.email : null;
     const atual = rows.find(x => x.id === id);
     const versao = atual ? (atual._versao || 0) : 0;
-    const ultimo = (doc.historico || []).slice(-1)[0];
+    const evento = notasDaGravacao(atual, doc);
     // Sem rede (ou com ela mal), ou já há alterações deste pedido à espera: esta junta-se a elas (a ordem não pode trocar).
     if (semRede() || filaLe().some(x => x.id === id)) {
       const fora = semRede();
       saving = false; if (ok) ok.disabled = false;
-      if (!enfileira(id, doc, versao, ultimo ? ultimo.texto : null)) { erroGrav(ESPACO_FILA); return false; }
+      if (!enfileira(id, doc, versao, evento)) { erroGrav(ESPACO_FILA); return false; }
       if (!(opts && opts.manter)) { trans = null; modo = null; sheetSujo = false; }
       if (!(opts && opts.calado)) { toast(fora ? 'Sem rede: fica guardado neste aparelho e grava quando houver rede' : (msg || 'Guardado')); renderAll(); }
       if (!fora) filaEnvia();
       return true;
     }
     try {
-      const {data, error} = await sb.rpc('guardar_pedido', {p_id: id, p_dados: doc, p_versao: versao, p_evento: ultimo ? ultimo.texto : null});
+      const {data, error} = await sb.rpc('guardar_pedido', {p_id: id, p_dados: doc, p_versao: versao, p_evento: evento});
       if (error) throw error;
       // Mostra já a mudança; a leitura seguinte confirma-a.
       const i = rows.findIndex(x => x.id === id);
@@ -5977,7 +6007,7 @@ if (!Element.prototype.replaceChildren) {
       const txt = String((e && e.message) || '');
       // Sem rede, ou sem resposta (rede fraca): fica na fila deste aparelho, como sem rede nenhuma.
       if (eRede(e)) {
-        if (!enfileira(id, doc, versao, ultimo ? ultimo.texto : null)) { erroGrav(ESPACO_FILA); return false; }
+        if (!enfileira(id, doc, versao, evento)) { erroGrav(ESPACO_FILA); return false; }
         if (!(opts && opts.manter)) { trans = null; modo = null; sheetSujo = false; }
         if (!(opts && opts.calado)) { toast('Sem rede: fica guardado neste aparelho e grava quando houver rede'); renderAll(); }
         return true;
@@ -9506,7 +9536,14 @@ if (!Element.prototype.replaceChildren) {
     } catch (e) { /* sem rede: fica a última leitura */ }
   }
 
-  function segunda() { const d = new Date(); return addDays(today(), -((d.getDay() + 6) % 7)); }
+  // «Visto»: alguém confirmou a perda por silêncio; o pedido continua perdido e sai da lista por rever.
+  async function perdaVista(id, dia) {
+    const r = rows.find(y => y.id === id); if (!r) return;
+    const novo = JSON.parse(JSON.stringify(r)); delete novo.id;
+    novo.perdaVista = {em: String(dia), por: meuNome(), quando: new Date().toISOString()};
+    novo.historico = (novo.historico || []).slice(-60); novo.historico.push(nota(`Perda por silêncio vista por ${meuNome()}: fica perdido`));
+    await gravar(id, novo, 'Visto: sai da lista por rever');
+  }
   function renderSeg() {
     const av = F('sgAviso');
     if (segTabela === false) {
@@ -9515,9 +9552,15 @@ if (!Element.prototype.replaceChildren) {
       F('sgBadge').textContent = ''; F('sgHojeCount').textContent = ''; return;
     }
     if (!sg) { av.hidden = true; fill(F('sgHoje'), h('p',{class:'empty'}, status === 'error' ? 'Não foi possível ler os seguimentos.' : 'A carregar os seguimentos…')); return; }
+    // Avisos de saúde do motor: a tarefa diária parada, ou que nunca correu (sem nenhuma corrida registada), e o chefe
+    // por indicar (sem ele, a cobrança em atraso não tem a quem passar). O do chefe é para quem pode mudar as definições.
     const parado = segMotor && String(segMotor.dia || '') < addDays(today(), -1);
-    av.hidden = !parado;
-    if (parado) av.textContent = `A tarefa diária correu pela última vez a ${ddmm(segMotor.dia)}: confirma no Supabase que o pg_cron está ligado. Abrir a página corre-a.`;
+    const avisos = [];
+    if (parado) avisos.push(`A tarefa diária correu pela última vez a ${ddmm(segMotor.dia)}: confirma no Supabase que o pg_cron está ligado. Abrir a página corre-a.`);
+    if (!segMotor) avisos.push('A tarefa diária dos seguimentos nunca correu: confirma no Supabase que o pg_cron está ligado. Depois das 07:00, abrir a página com rede corre-a.');
+    if (!souTecnico() && cfgSeg && !String(cfgSeg.chefe || '').trim()) avisos.push('Falta indicar o chefe em Definições, na secção Seguimentos: sem ele, a cobrança em atraso fica com o dono que o pedido já tinha.');
+    av.hidden = !avisos.length;
+    fill(av, avisos.map(t => h('span',{style:'display:block'}, t)));
     const hoje = sg.hoje.slice().sort((a, b) => (b.dias_atraso - a.dias_atraso) || String(a.prioridade).localeCompare(String(b.prioridade)));
     F('sgBadge').textContent = hoje.length ? String(hoje.length) : '';
     const porDono = {}; hoje.forEach(x => { porDono[x.dono] = (porDono[x.dono] || 0) + 1; });
@@ -9537,18 +9580,26 @@ if (!Element.prototype.replaceChildren) {
       h('span',{class:'ld'}, '!'), h('span',{class:'ln'}, viol[id].v.cliente || id),
       h('span',{class:'la'}, `${(ESTADOS[viol[id].v.estado] || {}).l || viol[id].v.estado} · ${viol[id].t.join('; ')}`))) : h('p',{class:'empty'}, 'Todos os pedidos abertos têm próxima ação, data e dono.'));
 
-    const seg0 = segunda();
-    const perd = sg.perd.filter(x => String(x.semana) >= seg0 || String(x.perdido_em) >= seg0);
+    // Perdidos por silêncio por rever: os dos últimos 14 dias que continuam perdidos, até alguém os reabrir ou marcar
+    // «Visto» (dados.perdaVista guarda o dia da perda vista: uma perda nova do mesmo pedido volta a aparecer).
+    const lim14 = addDays(today(), -14);
+    const perd = sg.perd.filter(x => {
+      const r = rows.find(y => y.id === x.pedido_id) || {};
+      return String(x.perdido_em) >= lim14 && !x.reaberto && (r.estado || x.estado_atual) === 'perdido' && !(r.perdaVista && String(r.perdaVista.em) === String(x.perdido_em));
+    });
     F('sgPerdCount').textContent = perd.length ? String(perd.length) : '';
     fill(F('sgPerd'), perd.length ? perd.map(x => {
       const r = rows.find(y => y.id === x.pedido_id) || {};
       const pode = canWrite && !x.reaberto && r.estado === 'perdido' && r.perdidoSilencio && !r.perdidoSilencio.reabertoEm;
+      const visto = canWrite && r.estado === 'perdido' ? () => perdaVista(r.id, x.perdido_em) : null;
       return h('div',{class:'lp', style:'--stripe:var(--muted);cursor:default'},
         h('span',{class:'ld'}, x.sequencia, h('small',null, ddmm(x.perdido_em))),
         h('span',{class:'ln'}, h('button',{class:'sg-cli', type:'button', style:'font:inherit;font-weight:600;background:none;border:0;padding:0;color:inherit;cursor:pointer', onclick:() => openSheet(x.pedido_id)}, x.cliente || x.pedido_id)),
         h('span',{class:'la'}, `${SEQ_NOME[x.sequencia]}${x.orcamento ? ' · ' + x.orcamento : ''}${x.reaberto ? ' · reaberto' : ''}`),
-        pode ? h('span',{class:'lb'}, h('button',{type:'button', class:'pri', onclick:() => segRpc('seg_reabrir', {p_pedido: x.pedido_id}, 'Reaberto: os seguimentos recomeçam hoje')}, 'Reabrir')) : null);
-    }) : h('p',{class:'empty'}, 'Nenhum pedido perdido por silêncio esta semana.'));
+        pode || visto ? h('span',{class:'lb'},
+          pode ? h('button',{type:'button', class:'pri', onclick:() => segRpc('seg_reabrir', {p_pedido: x.pedido_id}, 'Reaberto: os seguimentos recomeçam hoje')}, 'Reabrir') : null,
+          !visto ? null : pode ? menu([['Visto: fica perdido', visto, 'ok']], 'Mais ações') : h('button',{type:'button', onclick:visto}, 'Visto')) : null);
+    }) : h('p',{class:'empty'}, 'Nada por rever: nenhum pedido perdido por silêncio nos últimos 14 dias.'));
 
     const lim = addDays(today(), 7), prox = [];
     Object.keys(sg.prox).forEach(id => sg.prox[id].forEach(x => { if (x.tipo !== 'enviar' && x.devido && x.devido <= lim) prox.push(x); }));
@@ -10922,8 +10973,8 @@ if (!Element.prototype.replaceChildren) {
           const d = val('mr-dono'), a = acaoGravar(val('mr-acao'), r), dt = val('mr-data');
           if (!d || !a || !dt) { err.textContent = 'Precisa de dono, próxima ação e data.'; err.hidden = false; return; }
           const atual = rows.find(x => x.id === r.id) || r, novo = JSON.parse(JSON.stringify(atual)); delete novo.id;
+          if (F('mr-falei').checked) marcaContacto(atual, novo);
           const hist = novo.historico = (novo.historico || []).slice(-60);
-          if (F('mr-falei').checked) { novo.ultimoContacto = new Date().toISOString(); hist.push(nota('Contacto com o cliente')); }
           novo.dono = d; novo.proximaAcao = a; novo.dataProximaAcao = dt;
           hist.push(nota(`Próxima ação: ${a} (${d}, ${ddmm(dt)})`));
           if (await gravar(r.id, novo, 'Ação atualizada', {manter: true, erro: m => { err.textContent = m; err.hidden = false; }})) fechaPop();
@@ -11846,6 +11897,20 @@ if (!Element.prototype.replaceChildren) {
   // Leituras: uma que começou antes de outra e chega depois é deitada fora (e espera pela mais nova); uma linha que esta
   // página gravou depois de a leitura começar fica (a leitura ainda não a tinha).
   let carregarSeq = 0, carregarUltima = null, escritas = 0;
+  // Pedido novo do site: um aviso dentro da aplicação, com «Abrir», e o selo «Novo do site» na linha. O pedido em que
+  // ainda ninguém pegou tem atualizadoPor «site» (pedido_do_site, supabase/site.sql); a primeira gravação de alguém tira
+  // o selo. Cada aparelho guarda os que já avisou. Nada disto sai para o cliente, e o técnico não vê nem recebe nada.
+  function doSite(r) { return !!r && r.atualizadoPor === 'site' && r.estado === 'novo' && !souTecnico(); }
+  const siteAvisados = new Set(); // os desta sessão, para o aviso não se repetir se o aparelho não deixar guardar
+  function avisaSite() {
+    if (!eu || souTecnico()) return;
+    const ja = localLe('site-avisados', []), novos = rows.filter(r => doSite(r) && ja.indexOf(r.id) < 0 && !siteAvisados.has(r.id));
+    if (!novos.length) return;
+    novos.forEach(r => siteAvisados.add(r.id));
+    localGuarda('site-avisados', ja.concat(novos.map(r => r.id)).slice(-300));
+    toast(novos.length === 1 ? `Pedido novo do site: ${novos[0].cliente || novos[0].id}` : `Pedido novo do site: ${novos.length} pedidos por ver`,
+      {label: 'Abrir', fn: () => { if (novos.length === 1) openSheet(novos[0].id); else irPara('novo'); }});
+  }
   function carregar() { const seq = ++carregarSeq; carregarUltima = carregarAgora(seq); return carregarUltima; }
   // Quem entrou está sempre em colaboradores: uma leitura sem essa linha não é desta conta (a chave pública, sem sessão,
   // lê listas vazias) e nunca vai por cima da cópia nem do que está no ecrã. null: não se sabe (essa parte não chegou).
@@ -11884,6 +11949,7 @@ if (!Element.prototype.replaceChildren) {
       cliComFila();
       if (!q.error) { equipa = q.data; const m = equipa.find(x => x.email === (eu && eu.email)); if (m && m.nome) eu.nome = m.nome; }
       status = 'ok'; renderAll(); abreDoEndereco(); renderOff(); renderRiCfg(); renderMotCfg();
+      avisaSite();
       if (!semRedeDe) { enviaFilas(); folhasFinaliza(); }
       carregarPainel();
       carregarSeg();
@@ -11965,7 +12031,7 @@ if (!Element.prototype.replaceChildren) {
     if (!F('folhaWrap').hidden) fecharFolha(true);
     if (!F('riWrap').hidden) fecharRI(true);
     document.documentElement.classList.remove('tecnico');
-    sessao = null; eu = null; rows = []; faturacao = {}; cfgClientes = {}; fichas = {}; pn = null; sg = null; segTabela = null; cfgSeg = null; segMotor = null; sgCorreu = false; sgEdit = null; agTabela = null; cfgAgenda = null; agTec = []; agMarc = []; agAus = []; agAusTabela = null; agAusForm = null; agAusSel = null; agConf = {}; agPor = []; agLinks = {}; agSel = null; agAcao = null; ctTabela = null; ctLista = []; ctVis = []; ctAberto = {}; ctEd = null; agCfgSujo = false; cfgControlo = null; cfgControloV = 0; imp.por = {}; imp.desm = new Set(); ctl.semana = null; ctl.msg = ''; cfgOrc = null; cfgOrcVersao = 0; cfgOrcNum = null; cfgOrcNumV = 0; ocEd = null; ocSujo = false; canWrite = false; status = 'loading'; ligado = false;
+    sessao = null; eu = null; rows = []; siteAvisados.clear(); faturacao = {}; cfgClientes = {}; fichas = {}; pn = null; sg = null; segTabela = null; cfgSeg = null; segMotor = null; sgCorreu = false; sgEdit = null; agTabela = null; cfgAgenda = null; agTec = []; agMarc = []; agAus = []; agAusTabela = null; agAusForm = null; agAusSel = null; agConf = {}; agPor = []; agLinks = {}; agSel = null; agAcao = null; ctTabela = null; ctLista = []; ctVis = []; ctAberto = {}; ctEd = null; agCfgSujo = false; cfgControlo = null; cfgControloV = 0; imp.por = {}; imp.desm = new Set(); ctl.semana = null; ctl.msg = ''; cfgOrc = null; cfgOrcVersao = 0; cfgOrcNum = null; cfgOrcNumV = 0; ocEd = null; ocSujo = false; canWrite = false; status = 'loading'; ligado = false;
     semRedeDe = null; copiaParcial = null; copiaLenta = false; sessaoN++;
     emailPronto = null; F('toast').hidden = true; // o email preparado não passa para a conta seguinte
     Object.keys(frescas).forEach(k => { frescas[k] = null; }); Object.keys(aLer).forEach(k => { aLer[k] = 0; });

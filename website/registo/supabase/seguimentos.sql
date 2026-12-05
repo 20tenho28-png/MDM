@@ -375,9 +375,39 @@ begin
   end if;
 end $$;
 
+-- Fecha os ciclos ativos de um pedido porque o cliente respondeu: o último passo enviado fica «respondido», os
+-- rascunhos por enviar ficam cancelados e o ciclo fecha com «respondeu». Devolve quantos ciclos fechou.
+-- Usam-na «Respondeu» (seg_respondeu) e o contacto registado na página (seg_gatilho).
+create or replace function public.seg_fecha_resposta(p_pedido text, p_resposta text, p_cancelado text)
+returns int language plpgsql security definer set search_path = public as $$
+declare c record; n int := 0;
+begin
+  for c in select distinct sequencia, ciclo from public.seguimentos where pedido_id = p_pedido and fechado_em is null loop
+    update public.seguimentos set estado = 'respondido', resultado = p_resposta
+      where id = (select id from public.seguimentos where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo
+                  and estado = 'enviado' order by numero desc limit 1);
+    update public.seguimentos set estado = 'cancelado', resultado = p_cancelado
+      where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo and estado = 'pendente';
+    update public.seguimentos set fechado_em = public.seg_agora(), fecho = 'respondeu'
+      where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo and fechado_em is null;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- Em cada gravação do pedido. Um contacto com o cliente registado na página («Registar contacto com o cliente», «Falei
+-- agora com o cliente») muda dados.contactoCliente: trava os seguimentos ativos como «Respondeu», para o pedido não
+-- ficar perdido por silêncio depois de um contacto registado. Vale também para o que foi gravado sem rede (a fila do
+-- aparelho grava o pedido inteiro). A próxima ação escreve-a a página, na mesma gravação.
 create or replace function public.seg_gatilho()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  if tg_op = 'UPDATE' then
+    if nullif(new.dados ->> 'contactoCliente', '') is not null
+       and (new.dados ->> 'contactoCliente') is distinct from (old.dados ->> 'contactoCliente') then
+      perform public.seg_fecha_resposta(new.id, 'contacto registado', 'contacto registado');
+    end if;
+  end if;
   perform public.seg_sincronizar(new.id, new.dados);
   return null;
 end $$;
@@ -640,19 +670,10 @@ end $$;
 -- «Respondeu»: o cliente respondeu. Cancela os seguimentos pendentes desta fase e pede a próxima ação.
 create or replace function public.seg_respondeu(p_pedido text, p_nota text default null)
 returns void language plpgsql security definer set search_path = public as $$
-declare c record; v_quem text := public.seg_quem(); n int := 0;
+declare v_quem text := public.seg_quem(); n int;
 begin
   perform public.seg_exigir();
-  for c in select distinct sequencia, ciclo from public.seguimentos where pedido_id = p_pedido and fechado_em is null loop
-    update public.seguimentos set estado = 'respondido', resultado = coalesce(p_nota, 'cliente respondeu')
-      where id = (select id from public.seguimentos where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo
-                  and estado = 'enviado' order by numero desc limit 1);
-    update public.seguimentos set estado = 'cancelado', resultado = 'cliente respondeu'
-      where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo and estado = 'pendente';
-    update public.seguimentos set fechado_em = public.seg_agora(), fecho = 'respondeu'
-      where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo and fechado_em is null;
-    n := n + 1;
-  end loop;
+  n := public.seg_fecha_resposta(p_pedido, coalesce(p_nota, 'cliente respondeu'), 'cliente respondeu');
   if n = 0 then raise exception 'este pedido não tem seguimentos ativos' using errcode = 'P0001'; end if;
   perform public.seg_patch(p_pedido, jsonb_build_object('ultimoContacto', public.seg_iso(public.seg_agora()),
       'proximaAcao', 'Definir a próxima ação: o cliente respondeu', 'dataProximaAcao', public.seg_hoje()::text),
@@ -768,7 +789,8 @@ from public.seguimentos
 where enviado_em is not null and coalesce(resultado, '') not in ('reaberto', 'recomeçado')
 group by grouping sets ((sequencia, numero, canal), (sequencia, numero), (sequencia));
 
--- Perdidos por silêncio: um por ciclo, com a semana e se foi reaberto.
+-- Perdidos por silêncio: um por ciclo, com a semana e se foi reaberto. A página mostra os dos últimos 14 dias que
+-- continuam perdidos, até serem reabertos ou alguém marcar «Visto» (dados.perdaVista).
 create view public.v_perdidos_silencio_lista with (security_invoker = true) as
 select distinct on (s.pedido_id, s.sequencia, s.ciclo)
        date_trunc('week', s.fechado_em at time zone 'Europe/Lisbon')::date as semana, s.pedido_id, p.dados ->> 'cliente' as cliente,
@@ -802,7 +824,7 @@ declare f text;
 begin
   -- Internas: só o gatilho, a tarefa diária e as outras funções as chamam.
   foreach f in array array['seg_sincronizar(text, jsonb, date)', 'seg_gatilho()', 'seg_patch(text, jsonb, text, text)', 'seg_diario(date)',
-                           'seg_cron()', 'seg_novo_ciclo(text, text, text, text)'] loop
+                           'seg_cron()', 'seg_novo_ciclo(text, text, text, text)', 'seg_fecha_resposta(text, text, text)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   -- O que a página chama (cada uma confirma que a conta está em colaboradores).
