@@ -11,9 +11,16 @@
    - agenda_marcar: avisa («confirmar: …», sem gravar) quando o técnico está ausente ou o dia é feriado, grava com
      p_confirmar, a chamada antiga de sete argumentos continua a funcionar, só há uma função agenda_marcar, e a marcação
      gravada por cima fica nos conflitos (ausencia e feriado).
+   - agenda e pedido a dizer o mesmo (entrega 6): a vista de conflitos avisa a marcação futura sem técnico, a de um técnico
+     desativado e a visita futura de um pedido que mudou de estado (sem cancelar nada; os pedidos de contrato contam);
+     agenda_marcar avisa a sobreposição com outra marcação do mesmo técnico; e duas escolhas ao mesmo tempo pela ligação
+     para a mesma vaga dão «ocupada» à segunda.
    Parte B, o browser (Chromium, stub do Supabase): o escritório e o técnico veem as ausências e os feriados na grelha, só o
    escritório as junta e apaga (com «Desfazer»), marcar à mão por cima de uma ausência abre o aviso e a confirmação, e
    Definições › Agenda guarda os dias de cada técnico e os feriados. Sem a tabela (SQL por aplicar) a agenda abre na mesma.
+   «Feita» abre «Fechar o trabalho» e o fecho marca a visita como feita (também sem rede), «Hoje» alerta a visita sem técnico
+   e a de um pedido que mudou de estado, marcar à mão por cima de outra visita pede confirmação, e desativar um técnico diz
+   quantas marcações futuras ele tem.
    Uso: node website/tests/registo-agenda.mjs (ou website/tests/registo/correr.sh). */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -257,6 +264,107 @@ try {
   ok((await bd.json(`select tipo from public.v_agenda_conflitos where marcacao_id = ${idI} and tipo = 'ausencia'`)).length === 1, '4: e a obra já marcada mostra o conflito dessa ausência');
   await limpaAus();
   await bd.sql(`delete from public.marcacoes`);
+
+  // ---------- 4b. Agenda e pedido a dizer o mesmo: a vista de conflitos (entrega 6) ----------
+  const poeEstado = (pedido, estado, extra = {}) => bd.sql(`update public.pedidos set dados = dados || '${JSON.stringify({ estado, ...extra })}'::jsonb where id = '${pedido}'`);
+  const marca = async (pedido, tipo, tecs, ini, fimM, estado = 'marcada') => Number((await bd.sql(`insert into public.marcacoes (pedido_id, tipo, tecnicos, inicio, fim, estado, origem)
+    values ('${pedido}', '${tipo}', array[${tecs.map((t) => `'${t}'`).join(',')}]::uuid[], ${ini}, ${fimM}, '${estado}', 'escritorio') returning id`)).trim().split('\n')[0]);
+  const conflitos = (id) => bd.json(`select tipo, texto, nome from public.v_agenda_conflitos where marcacao_id = ${id} order by tipo`);
+  const FUT = (h) => `public.ag_hora('2028-03-22', '${h}')`;   // quarta-feira, no futuro de qualquer relógio destes testes
+  await poeEstado(P2, 'visita_marcada');
+  // Sem técnico: só as que ainda não acabaram; as canceladas e as feitas não contam.
+  const mSem = await marca(P2, 'visita', [], FUT('10:00'), FUT('11:00'));
+  let cf = await conflitos(mSem);
+  ok(cf.length === 1 && cf[0].tipo === 'sem_tecnico' && /^Sem técnico/.test(cf[0].texto), '4b: uma marcação futura sem técnico dá uma linha «sem_tecnico» na vista de conflitos', cf);
+  ok(!/[\u2014\u2013]/.test(cf.map((c) => c.texto).join(' ')), '4b: o texto não leva travessões');
+  const mSemPass = await marca(P2, 'visita', [], `now() - interval '3 days'`, `now() - interval '3 days' + interval '1 hour'`);
+  ok((await conflitos(mSemPass)).length === 0, '4b: uma marcação sem técnico que já passou não é alerta', await conflitos(mSemPass));
+  await bd.sql(`update public.marcacoes set estado = 'cancelada' where id = ${mSem}`);
+  ok((await conflitos(mSem)).length === 0, '4b: cancelada, a marcação sem técnico deixa de ser alerta');
+  await bd.sql(`delete from public.marcacoes`);
+  // Técnico desativado: as visitas futuras dele ficam em alerta; as passadas não.
+  const SAIDO = (await bd.sql(`insert into public.tecnicos (nome, ativo) values ('Técnico Saído', false) returning id`)).trim().split('\n')[0];
+  const mIna = await marca(P2, 'visita', [SAIDO], FUT('10:00'), FUT('11:00'));
+  cf = await conflitos(mIna);
+  ok(cf.some((c) => c.tipo === 'inativo' && /Técnico Saído/.test(c.texto) && /desativado/.test(c.texto)), '4b: uma marcação futura de um técnico desativado dá uma linha «inativo», com o nome', cf);
+  const mInaPass = await marca(P2, 'visita', [SAIDO], `now() - interval '3 days'`, `now() - interval '3 days' + interval '1 hour'`);
+  ok(!(await conflitos(mInaPass)).some((c) => c.tipo === 'inativo'), '4b: uma marcação passada de um técnico desativado não é alerta');
+  await bd.sql(`update public.tecnicos set ativo = true where id = '${SAIDO}'`);
+  ok(!(await conflitos(mIna)).some((c) => c.tipo === 'inativo'), '4b: com o técnico outra vez ativo, o alerta desaparece');
+  await bd.sql(`delete from public.marcacoes; delete from public.tecnicos where id = '${SAIDO}'`);
+  // O pedido muda de estado e a visita futura fica: a vista avisa, e nada se cancela sozinho.
+  const mEst = await marca(P2, 'reparacao', [TEC], FUT('10:00'), FUT('11:00'));
+  ok(!(await conflitos(mEst)).some((c) => c.tipo === 'estado'), '4b: pedido em «Visita marcada» com a visita futura: sem alerta de estado', await conflitos(mEst));
+  await poeEstado(P2, 'visita_por_marcar');
+  cf = await conflitos(mEst);
+  ok(cf.filter((c) => c.tipo === 'estado').length === 1 && /já não está em Visita marcada: cancelar ou repor/.test(cf.find((c) => c.tipo === 'estado').texto),
+    '4b: o pedido volta a «Visita por marcar» com a visita futura marcada: uma linha «estado» («já não está em Visita marcada: cancelar ou repor»)', cf);
+  ok((await bd.sql(`select estado from public.marcacoes where id = ${mEst}`)).trim() === 'marcada', '4b: a marcação não é cancelada sozinha, só há o aviso');
+  await poeEstado(P2, 'espera_cliente', { esperaDe: 'visita_marcada', esperaMotivo: 'pausa' });
+  ok((await conflitos(mEst)).some((c) => c.tipo === 'estado'), '4b: em pausa («À espera do cliente») com a visita futura marcada: o alerta continua');
+  // Um pedido de contrato segue os mesmos estados (visita por marcar, visita marcada): fica dentro do alerta.
+  await poeEstado(P2, 'visita_por_marcar', { contrato: { id: 'contrato-inventado', visita: 1, ano: 2028, n: 1 } });
+  ok((await conflitos(mEst)).some((c) => c.tipo === 'estado'), '4b: um pedido de contrato também avisa (segue os mesmos estados)');
+  await bd.sql(`update public.pedidos set dados = dados - 'contrato' - 'esperaDe' - 'esperaMotivo' where id = '${P2}'`);
+  await poeEstado(P2, 'visita_marcada');
+  ok(!(await conflitos(mEst)).some((c) => c.tipo === 'estado'), '4b: reposto o estado «Visita marcada», o alerta desaparece');
+  // Só as visitas que ainda não começaram: a de hoje, já começada, e as feitas não avisam.
+  await poeEstado(P2, 'por_faturar');
+  const mEstCom = await marca(P2, 'reparacao', [TEC], `now() - interval '10 minutes'`, `now() + interval '50 minutes'`);
+  ok(!(await conflitos(mEstCom)).some((c) => c.tipo === 'estado'), '4b: uma visita que já começou não dá alerta de estado (o trabalho pode estar a ser fechado nessa hora)');
+  await bd.sql(`update public.marcacoes set estado = 'feita' where id = ${mEst}`);
+  ok(!(await conflitos(mEst)).some((c) => c.tipo === 'estado'), '4b: uma marcação feita não dá alerta de estado');
+  await bd.sql(`delete from public.marcacoes`);
+  // Instalações: o pedido tem de estar em execução (ou à espera de peça).
+  const mObra = await marca(P4, 'instalacao', [TEC], `public.ag_hora('2028-03-23', '08:00')`, `public.ag_hora('2028-03-23', '17:00')`);
+  ok(!(await conflitos(mObra)).some((c) => c.tipo === 'estado'), '4b: instalação futura com o pedido «Em execução»: sem alerta de estado', await conflitos(mObra));
+  await poeEstado(P4, 'espera_fornecedor', { esperaDe: 'em_execucao' });
+  ok(!(await conflitos(mObra)).some((c) => c.tipo === 'estado'), '4b: nem com o pedido à espera de peça');
+  await poeEstado(P4, 'por_faturar');
+  cf = await conflitos(mObra);
+  ok(cf.some((c) => c.tipo === 'estado' && /já não está em execução: cancelar ou repor/.test(c.texto)), '4b: instalação futura com o pedido já «Por faturar»: alerta de estado', cf);
+  await bd.sql(`update public.pedidos set dados = dados - 'esperaDe' where id = '${P4}'`);
+  await poeEstado(P4, 'em_execucao');
+  await bd.sql(`delete from public.marcacoes`);
+  ok((await bd.sql(`select has_table_privilege('anon', 'public.v_agenda_conflitos', 'select'), has_table_privilege('authenticated', 'public.v_agenda_conflitos', 'select')`)).trim() === 'f|t', '4b: a vista continua fechada a anon e aberta à equipa');
+
+  // ---------- 4c. Marcar por cima de outra visita pede confirmação; pela ligação, a mesma vaga não serve dois clientes ----------
+  await poeEstado(P1, 'novo'); await poeEstado(P2, 'visita_por_marcar');
+  const idB = Number(await um(equipa('escritorio'), chama(P2, '2028-03-22', '10:00', '11:00')));
+  ok(idB > 0, '4c: a primeira marcação do técnico, numa hora livre, grava-se sem perguntar nada', idB);
+  const nB = (await bd.sql(`select count(*) from public.marcacoes`)).trim();
+  const eS = await falha(equipa('escritorio'), chama(P1, '2028-03-22', '10:30', '11:30'));
+  ok(eS && eS.code === 'P0001' && /^confirmar: /.test(eS.message) && /Técnico Teste/.test(eS.message) && /outra marcação/.test(eS.message), '4c: marcar por cima de outra visita do mesmo técnico avisa («confirmar:», com o técnico e «outra marcação»)', eS && eS.message);
+  ok(!/[\u2014\u2013]/.test(eS ? eS.message : ''), '4c: o aviso não leva travessões');
+  ok((await bd.sql(`select count(*) from public.marcacoes`)).trim() === nB, '4c: o aviso não grava nada');
+  ok((await bd.json(`select dados ->> 'estado' as e from public.pedidos where id = '${P1}'`))[0].e === 'novo', '4c: nem muda o pedido');
+  const idMesmo = Number(await um(equipa('escritorio'), `${AGORA_MAR}; select public.agenda_marcar('${P2}', 'visita', array['${TEC}']::uuid[], public.ag_hora('2028-03-22', '10:30'), public.ag_hora('2028-03-22', '11:30'), null, ${idB})`));
+  ok(idMesmo === idB, '4c: mudar a própria marcação meia hora não pede confirmação (não choca consigo mesma)', idMesmo);
+  const idLado = Number(await um(equipa('escritorio'), chama(P3, '2028-03-22', '14:00', '15:00')));
+  ok(idLado > 0, '4c: uma hora livre do mesmo dia continua a marcar-se sem perguntar', idLado);
+  const idS = Number(await um(equipa('escritorio'), chama(P1, '2028-03-22', '10:30', '11:30', ', null, null, true')));
+  ok(idS > 0 && (await conflitos(idS)).some((c) => c.tipo === 'sobreposicao'), '4c: com p_confirmar grava-se, e fica nos conflitos (sobreposicao)', idS);
+  await bd.sql(`delete from public.marcacoes; delete from public.agenda_links`);
+  // Dois clientes, duas ligações com a mesma vaga (o mesmo técnico e a mesma hora), a escolher ao mesmo tempo: o primeiro
+  // fica com ela e o segundo recebe «ocupada». O primeiro pedido fica aberto 3 s depois de marcar (pg_sleep), e o segundo
+  // só começa quando a base de dados diz que o primeiro está nessa espera: não depende da velocidade da máquina.
+  await poeEstado(P1, 'novo'); await poeEstado(P2, 'visita_por_marcar');
+  const VAGA = `jsonb_build_array(jsonb_build_object('t', '${TEC}', 'i', public.ag_hora('2028-03-22', '10:00'), 'f', public.ag_hora('2028-03-22', '11:00')))`;
+  await bd.sql(`insert into public.agenda_links (token, pedido_id, opcoes, expira_em) values ('ligacao-teste-um', '${P1}', ${VAGA}, '2029-01-01'), ('ligacao-teste-dois', '${P2}', ${VAGA}, '2029-01-01')`);
+  const escolhe = (token, espera) => bd.sql(`begin; set local role anon; set local request.jwt.claims to '{"role":"anon"}'; ${AGORA_MAR}; select public.agenda_link_marcar('${token}', 0); ${espera ? 'select pg_sleep(3);' : ''} commit;`);
+  const primeiro = escolhe('ligacao-teste-um', true);
+  const aEspera = await ateQue(async () => (await bd.json(`select 1 from pg_stat_activity where datname = 'registo' and wait_event = 'PgSleep'`)).length === 1, 10000);
+  ok(aEspera, '4c: o primeiro cliente já marcou e a sua transação ainda está aberta');
+  const r2 = JSON.parse((await escolhe('ligacao-teste-dois', false)).trim().split('\n')[0]);
+  const r1 = JSON.parse((await primeiro).trim().split('\n')[0]);
+  ok(r1.ok === true, '4c: o primeiro cliente fica com a vaga', r1);
+  ok(r2.ok === false && r2.erro === 'ocupada', '4c: o segundo cliente, na mesma vaga ao mesmo tempo, recebe «ocupada»', r2);
+  const nVaga = (await bd.json(`select count(*)::int as n from public.marcacoes where '${TEC}' = any(tecnicos) and estado <> 'cancelada'`))[0].n;
+  ok(nVaga === 1, '4c: fica uma só marcação nessa vaga', nVaga);
+  ok((await bd.json(`select dados ->> 'estado' as e from public.pedidos where id = '${P2}'`))[0].e === 'visita_por_marcar' && (await bd.json(`select usado_em from public.agenda_links where token = 'ligacao-teste-dois'`))[0].usado_em === null,
+    '4c: o pedido do segundo cliente fica por marcar e a ligação dele continua a servir para outra hora');
+  await bd.sql(`delete from public.marcacoes; delete from public.agenda_links`);
+  await poeEstado(P1, 'visita_marcada'); await poeEstado(P2, 'visita_marcada');
 
   // ---------- 5. Correr o SQL outra vez ----------
   await ausenciaHoras('outro', '2030-05-06', '09:00', '12:00');
@@ -582,7 +690,7 @@ try {
   await E.page.evaluate(() => { location.hash = '#prazos'; });
   await E.page.waitForSelector(`#${idT}-semalm`, { state: 'attached' });
   await espera(600);
-  // (a página relê os técnicos depois de guardar: espera-se por essa leitura em vez de um tempo fixo)
+  // (a página reler os técnicos depois de guardar: espera-se por essa leitura em vez de um tempo fixo)
   ok(await ateQue(() => E.page.$eval(`#${idT}-semalm`, (x) => x.checked), 5000), '10: ao reabrir, «sem pausa de almoço» continua marcado');
   await caixa(E.page, `${idT}-semalm`, false);
   await E.page.click('#agCfg button:has-text("Guardar agenda")');
@@ -672,6 +780,171 @@ try {
     ok(ctx.erros.length === 0, `14: ${largura}x${altura}: sem erros de JavaScript`, ctx.erros);
     await ctx.close();
   }
+
+  // ---------- 15. Agenda e pedido a dizer o mesmo, na página (entrega 6) ----------
+  await bd.sql(`delete from public.ausencias; delete from public.marcacoes; delete from public.agenda_links`);
+  const estadoDe = async (pedido) => (await bd.json(`select dados ->> 'estado' as e from public.pedidos where id = '${pedido}'`))[0].e;
+  const marcEstado = async (id) => (await bd.sql(`select estado from public.marcacoes where id = ${id}`)).trim();
+  const reler = async (page) => { await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await espera(900); };
+  const alertasHoje = (page) => page.$eval('#hjAl', (x) => x.textContent.replace(/\s+/g, ' '));
+  const abriuFecho = (page) => page.waitForSelector('#fcForm', { timeout: 5000 }).then(() => true, () => false);
+  // O último dia de semana antes de hoje: as marcações desse dia já começaram, seja qual for a hora a que o teste corre.
+  let ONTEM = soma(hojeLx(), -1);
+  while (diaSemana(ONTEM) === 0 || diaSemana(ONTEM) === 6) ONTEM = soma(ONTEM, -1);
+  const HA = (dia, hh) => `public.ag_hora('${dia}', '${hh}')`;
+  const P5 = PED(5);
+  await poeEstado(P2, 'visita_marcada', { dataVisita: ONTEM, horaVisita: '10:00' });
+  await poeEstado(P3, 'espera_cliente');
+  const m15b = await marca(P2, 'reparacao', [TEC], HA(ONTEM, '10:00'), HA(ONTEM, '11:00'));
+  const m15g = await marca(P3, 'visita', [TEC], HA(ONTEM, '14:00'), HA(ONTEM, '15:00'));
+  await agenda(E.page);
+  await reler(E.page);
+  await ateQue(async () => { await semanaDe(E.page, ONTEM); return /Cliente Fictício Beta/.test(await textoGrelha(E.page)); }, 8000);
+  const tocaFeita = async (page, cliente) => {
+    await page.click(`#agSemana .ag-c:has-text("${cliente}")`);
+    await page.click('#agDet .mais-b');
+    await page.click('.pop button:has-text("Feita")');
+  };
+  // Um pedido que já não se pode fechar (à espera do cliente): «Feita» continua só a marcar a visita.
+  await tocaFeita(E.page, 'Cliente Fictício Gama');
+  ok(await ateQue(async () => (await marcEstado(m15g)) === 'feita', 5000), '15: num pedido que não está em «Visita marcada» nem em execução, «Feita» marca só a visita, como antes');
+  ok(await E.page.$('#fcForm') === null, '15: e não abre o formulário de fecho');
+  // Um pedido em «Visita marcada»: «Feita» abre «Fechar o trabalho» e não grava nada até se guardar.
+  await espera(500);
+  stub.limpa();
+  await tocaFeita(E.page, 'Cliente Fictício Beta');
+  const abriu = await abriuFecho(E.page);
+  ok(abriu, '15: tocar em «Feita» numa visita de um pedido em «Visita marcada» abre «Fechar o trabalho»');
+  ok(/Fechar o trabalho/.test(await E.page.$eval('#sheetWrap', (x) => x.innerText)), '15: o formulário diz «Fechar o trabalho»');
+  ok((await marcEstado(m15b)) === 'marcada' && !stub.registo.some((x) => /rpc\/agenda_estado/.test(x.caminho)), '15: enquanto não se guarda, a marcação fica como estava (nenhuma chamada a agenda_estado)');
+  ok((await estadoDe(P2)) === 'visita_marcada', '15: e o pedido também');
+  if (abriu) {
+    await formularioPronto(E.page, '#fc-feito');
+    await E.page.fill('#fc-feito', 'Reparação de teste feita');
+    await E.page.fill('#fc-ini', ''); await E.page.fill('#fc-fim', '');
+    await E.page.check('input[name="fc-estado"][value="concluido"]');
+    await E.page.click('#t-ok');
+  }
+  ok(await ateQue(async () => (await estadoDe(P2)) === 'por_faturar', 6000), '15: guardar o fecho passa o pedido a «Por faturar» (o passo seguinte fica escolhido no mesmo gesto)', await estadoDe(P2));
+  ok(await ateQue(async () => (await marcEstado(m15b)) === 'feita', 6000), '15: e a marcação fica «feita»', await marcEstado(m15b));
+  // O técnico fecha o trabalho a partir do pedido, sem tocar em «Feita»: a visita que já começou fica feita na mesma.
+  await poeEstado(P1, 'visita_marcada', { dataVisita: ONTEM, horaVisita: '16:00' });
+  const m15a = await marca(P1, 'visita', [TEC], HA(ONTEM, '16:00'), HA(ONTEM, '17:00'));
+  const m15fut = await marca(P1, 'visita', [TEC], `now() + interval '20 days'`, `now() + interval '20 days' + interval '1 hour'`);
+  await reler(T.page);
+  await T.page.evaluate((id) => { location.hash = '#p/' + id; }, P1);
+  const temBotao = await T.page.waitForSelector('#btnFecharT', { timeout: 6000 }).then(() => true, () => false);
+  ok(temBotao, '15: o técnico tem «Fechar o trabalho» no pedido com a visita marcada');
+  if (temBotao) {
+    await T.page.click('#btnFecharT');
+    await formularioPronto(T.page, '#fc-feito');
+    await T.page.fill('#fc-feito', 'Visita de teste feita');
+    await T.page.fill('#fc-ini', ''); await T.page.fill('#fc-fim', '');
+    await T.page.check('input[name="fc-estado"][value="voltar"]');
+    await T.page.fill('#fc-porque', 'Falta medir a sala');
+    await T.page.click('#t-ok');
+  }
+  ok(await ateQue(async () => (await estadoDe(P1)) === 'visita_por_marcar', 6000), '15: «É preciso voltar» passa o pedido a «Visita por marcar»', await estadoDe(P1));
+  ok(await ateQue(async () => (await marcEstado(m15a)) === 'feita', 6000), '15: fechar o trabalho no pedido marca como feita a visita que já tinha começado', await marcEstado(m15a));
+  ok((await marcEstado(m15fut)) === 'marcada', '15: uma visita futura do mesmo pedido não é tocada', await marcEstado(m15fut));
+  await bd.sql(`delete from public.marcacoes where id = ${m15fut}`);
+  await T.page.evaluate(() => { location.hash = '#agenda'; });
+  // Sem rede: o fecho fica na fila do aparelho e a visita acerta-se quando a rede volta.
+  await poeEstado(P4, 'em_execucao');
+  const m15o = await marca(P4, 'instalacao', [TEC], HA(ONTEM, '08:00'), HA(ONTEM, '17:00'));
+  await E.page.evaluate(() => { location.hash = '#agenda'; });
+  await reler(E.page);
+  await E.page.evaluate((id) => { location.hash = '#p/' + id; }, P4);
+  const temBotao4 = await E.page.waitForSelector('#btnFecharT', { timeout: 6000 }).then(() => true, () => false);
+  ok(temBotao4, '15: o pedido em execução tem «Fechar o trabalho»');
+  await E.ctx.setOffline(true);
+  if (temBotao4) {
+    await E.page.click('#btnFecharT');
+    await formularioPronto(E.page, '#fc-feito');
+    await E.page.fill('#fc-feito', 'Obra de teste, primeiro dia');
+    await E.page.fill('#fc-ini', ''); await E.page.fill('#fc-fim', '');
+    await E.page.check('input[name="fc-estado"][value="falta"]');
+    await E.page.fill('#fc-falta', 'Suporte inventado');
+    await E.page.click('#t-ok');
+  }
+  await espera(800);
+  ok((await marcEstado(m15o)) === 'marcada' && (await estadoDe(P4)) === 'em_execucao', '15: sem rede, nada chega ainda à base de dados');
+  await E.ctx.setOffline(false);
+  await reler(E.page);
+  ok(await ateQue(async () => (await estadoDe(P4)) === 'espera_fornecedor', 15000), '15: com a rede de volta, o fecho feito sem rede grava-se', await estadoDe(P4));
+  ok(await ateQue(async () => { if ((await marcEstado(m15o)) === 'feita') return true; await reler(E.page); return false; }, 15000), '15: e a marcação dessa obra fica «feita»', await marcEstado(m15o));
+  await E.page.evaluate(() => { location.hash = '#agenda'; });
+  await espera(300);
+
+  // Alertas em «Hoje»: visita sem técnico, e visita futura de um pedido que já não está em «Visita marcada».
+  await bd.sql(`delete from public.marcacoes`);
+  const DF = (await bd.json(`select to_char(inicio at time zone 'Europe/Lisbon', 'YYYY-MM-DD') as dia from public.agenda_sugerir('${P3}', 60, 'visita') order by inicio limit 1`))[0].dia;
+  await poeEstado(P1, 'visita_marcada', { dataVisita: DF, horaVisita: '10:00' });
+  const m15s = await marca(P1, 'visita', [], HA(DF, '10:00'), HA(DF, '11:00'));
+  const m15e = await marca(P3, 'visita', [TEC], HA(DF, '15:00'), HA(DF, '16:00'));
+  await reler(E.page);
+  const al1 = await ateQue(async () => { const t = await alertasHoje(E.page); return /Sem técnico/.test(t) && /já não está em Visita marcada/.test(t) ? t : null; }, 8000);
+  ok(al1 && /Cliente Fictício Alfa/.test(al1), '15: «Hoje» alerta a visita sem técnico (com o cliente)', al1 || await alertasHoje(E.page));
+  ok(al1 && /Cliente Fictício Gama/.test(al1) && /já não está em Visita marcada: cancelar ou repor/.test(al1), '15: «Hoje» alerta a visita futura de um pedido que já não está em «Visita marcada»', al1 || await alertasHoje(E.page));
+  ok((await marcEstado(m15e)) === 'marcada' && (await marcEstado(m15s)) === 'marcada', '15: os alertas só avisam: as marcações continuam marcadas');
+  ok(!/[\u2014\u2013]/.test(al1 || ''), '15: os alertas não levam travessões');
+
+  // Marcar à mão por cima de outra visita do mesmo técnico pede confirmação.
+  await poeEstado(P2, 'visita_por_marcar');
+  await reler(E.page);
+  await agenda(E.page);
+  await E.page.waitForSelector('#agPor .sg:has-text("Cliente Fictício Beta") .mais-b', { timeout: 6000 });
+  await E.page.click('#agPor .sg:has-text("Cliente Fictício Beta") .mais-b');
+  await E.page.click('.pop button:has-text("Escolher à mão")');
+  await formularioPronto(E.page, '#ag-f-tec');
+  await E.page.selectOption('#ag-f-tec', TEC);
+  await E.page.fill('#ag-f-dia', DF);
+  await E.page.fill('#ag-f-hora', '15:30');
+  dialogos.length = 0; aceita = false;
+  const nMarc15 = (await bd.json(`select count(*)::int as n from public.marcacoes`))[0].n;
+  await E.page.click('.ag-acao button:has-text("Marcar")');
+  await ateQue(() => dialogos.length > 0, 5000);
+  ok(dialogos.length === 1 && /Técnico Teste tem outra marcação à mesma hora/.test(dialogos[0]) && /Marcar mesmo assim/.test(dialogos[0]), '15: marcar à mão por cima de outra visita abre o aviso, com o técnico', dialogos);
+  await espera(400);
+  ok((await bd.json(`select count(*)::int as n from public.marcacoes`))[0].n === nMarc15 && (await estadoDe(P2)) === 'visita_por_marcar', '15: recusar o aviso não grava nada');
+  aceita = true;
+  await E.page.click('.ag-acao button:has-text("Marcar")');
+  ok(await ateQue(async () => (await bd.json(`select count(*)::int as n from public.marcacoes`))[0].n === nMarc15 + 1, 5000), '15: aceitar o aviso grava a marcação');
+
+  // Desativar um técnico com visitas por fazer: a página diz quantas são antes de gravar, e depois ficam em alerta.
+  const SAI = (await bd.sql(`insert into public.tecnicos (nome) values ('Técnico Saído') returning id`)).trim().split('\n')[0];
+  const m15i = await marca(P5, 'manutencao', [SAI], HA(DF, '10:00'), HA(DF, '11:00'));
+  await marca(P5, 'manutencao', [SAI], `now() + interval '200 days'`, `now() + interval '200 days' + interval '1 hour'`);   // para lá do que a grelha leu
+  await marca(P5, 'manutencao', [SAI], HA(ONTEM, '10:00'), HA(ONTEM, '11:00'));   // já passou: não conta
+  await reler(E.page);
+  await E.page.evaluate(() => { location.hash = '#prazos'; });
+  await E.page.waitForSelector(`#agt-${SAI}-ativo`, { state: 'attached', timeout: 6000 });
+  await espera(600);
+  await E.page.uncheck(`#agt-${SAI}-ativo`);
+  dialogos.length = 0; aceita = false;
+  await E.page.click('#agCfg button:has-text("Guardar agenda")');
+  await ateQue(() => dialogos.length > 0, 5000);
+  ok(dialogos.length === 1 && /Técnico Saído tem 2 marcações futuras/.test(dialogos[0]) && /Desativar mesmo assim/.test(dialogos[0]), '15: ao desativar um técnico, a página diz quantas marcações futuras ele tem', dialogos);
+  ok(!/[\u2014\u2013]/.test(dialogos[0] || ''), '15: o aviso não leva travessões');
+  await espera(500);
+  ok((await bd.json(`select ativo from public.tecnicos where id = '${SAI}'`))[0].ativo === true, '15: recusar o aviso não desativa o técnico');
+  aceita = true;
+  await E.page.click('#agCfg button:has-text("Guardar agenda")');
+  ok(await ateQue(async () => (await bd.json(`select ativo from public.tecnicos where id = '${SAI}'`))[0].ativo === false, 6000), '15: aceitar desativa o técnico');
+  ok((await conflitos(m15i)).some((c) => c.tipo === 'inativo'), '15: e a visita futura dele fica nos conflitos (inativo)', await conflitos(m15i));
+  const al2 = await ateQue(async () => { const t = await alertasHoje(E.page); return /Técnico Saído está desativado/.test(t) ? t : null; }, 8000);
+  ok(!!al2, '15: e aparece em «Hoje» («Técnico Saído está desativado»)', al2 || await alertasHoje(E.page));
+  // Um técnico sem marcações futuras desativa-se sem pergunta nenhuma.
+  await bd.sql(`delete from public.marcacoes where '${SAI}' = any(tecnicos); update public.tecnicos set ativo = true where id = '${SAI}'`);
+  await reler(E.page);
+  await E.page.evaluate(() => { location.hash = '#agenda'; });
+  await espera(300);
+  await E.page.evaluate(() => { location.hash = '#prazos'; });
+  await ateQue(() => E.page.$eval(`#agt-${SAI}-ativo`, (x) => x.checked).catch(() => false), 6000);
+  await E.page.uncheck(`#agt-${SAI}-ativo`);
+  dialogos.length = 0;
+  await E.page.click('#agCfg button:has-text("Guardar agenda")');
+  ok(await ateQue(async () => (await bd.json(`select ativo from public.tecnicos where id = '${SAI}'`))[0].ativo === false, 6000) && dialogos.length === 0, '15: sem marcações futuras, desativar não pergunta nada', dialogos);
 
   const erros = E.ctx.erros.concat(T.ctx.erros), consola = E.ctx.consola.concat(T.ctx.consola);
   ok(erros.length === 0, 'sem erros de JavaScript', erros);

@@ -5815,7 +5815,7 @@ if (!Element.prototype.replaceChildren) {
       hist.push(nota(`${ESTADOS[r.estado].l} → ${ESTADOS[para].l} · ${novo.dono}: ${novo.proximaAcao}`));
     } else hist.push(nota(`Próxima ação: ${novo.proximaAcao} (${novo.dono}, ${ddmm(novo.dataProximaAcao)})`));
     fechoFeito = {id: r.id, ri: d.id};
-    if (await gravar(r.id, novo, 'Trabalho fechado: relatório guardado' + (obsLongas ? '. O texto das observações é mais comprido do que cabe no papel: o PDF leva-o todo, e antes de imprimir diz-se o que ficaria cortado.' : ''))) return true;
+    if (await gravar(r.id, novo, 'Trabalho fechado: relatório guardado' + (obsLongas ? '. O texto das observações é mais comprido do que cabe no papel: o PDF leva-o todo, e antes de imprimir diz-se o que ficaria cortado.' : ''))) { agFeitasDoFecho(r.id); return true; }
     fechoFeito = null; return false;
   }
   // Depois de fechar: o relatório fica por assinar, e o cliente assina no RI completo.
@@ -9828,6 +9828,7 @@ if (!Element.prototype.replaceChildren) {
     if (!sb) return;
     try {
       const desde = addDays(agSeg(today()), -35), ate = addDays(agSeg(today()), 120);
+      await agFeitasEnvia(); // as visitas dos trabalhos fechados (também sem rede) ficam feitas antes de se ler a agenda
       const res = await lerComCache('agenda', () => [
         sb.from('tecnicos').select('id,nome,cor,telefone,email,competencias,zonas,horario,ativo,ical_token').order('nome'),
         sb.from('v_agenda').select('*').gte('fim', desde).lt('inicio', ate).order('inicio'),
@@ -9914,7 +9915,8 @@ if (!Element.prototype.replaceChildren) {
       if (confirmar) args.p_confirmar = true;
       const {data, error} = await sb.rpc('agenda_marcar', args);
       if (error && !confirmar && /^confirmar:/.test(String(error.message || ''))) {
-        // Técnico ausente ou feriado: a base de dados não gravou nada; o escritório decide. Cancelar deixa o formulário como está.
+        // Técnico ausente, por cima de outra marcação dele, ou feriado: a base de dados não gravou nada; o escritório decide.
+        // Cancelar deixa o formulário como está.
         agBusy = false;
         const aviso = String(error.message).replace(/^confirmar:\s*/, '').split('. ').join('\n');
         if (window.confirm(aviso + '\n\nMarcar mesmo assim?')) return await agMarcar(pedido, tipo, tecs, inicio, fim, notas, id, true);
@@ -9955,6 +9957,43 @@ if (!Element.prototype.replaceChildren) {
       if (error) throw error;
       toast(msg); agBusy = false; await carregar();
     } catch (e) { agErro(e); } finally { agBusy = false; }
+  }
+
+  /* A agenda e o pedido a dizerem o mesmo. «Feita» numa visita pede o passo seguinte: se o pedido ainda está em «Visita
+     marcada» ou em execução, abre «Fechar o trabalho» (o que foi feito e como ficou) em vez de deixar o pedido parado; num
+     pedido que já seguiu caminho, marca só a visita, como antes. Ao contrário, guardar «Fechar o trabalho» marca como
+     feitas as marcações desse pedido que já começaram (e a que se tocou em «Feita»). Sem rede, os números ficam neste
+     aparelho e acertam-se na leitura seguinte da agenda (agFeitasEnvia), como a fila dos pedidos. */
+  let agFeitaAlvo = null; // {pedido, id}: a marcação em que se tocou «Feita» e que abriu o fecho
+  function agFeita(m) {
+    const r = rows.find(x => x.id === m.pedido_id);
+    if (canWrite && fecharPode(r)) { agFeitaAlvo = {pedido: m.pedido_id, id: m.id}; abrirFechar(m.pedido_id); return; }
+    agEstado(m.id, 'feita', 'Marcada como feita');
+  }
+  function agFeitasDoFecho(pedido) {
+    if (!agLigado()) return;
+    const agora = new Date();
+    const ids = agMarc.filter(m => m.pedido_id === pedido && m.estado !== 'feita' && m.estado !== 'cancelada'
+      && (new Date(m.inicio) <= agora || (agFeitaAlvo && agFeitaAlvo.pedido === pedido && agFeitaAlvo.id === m.id))).map(m => m.id);
+    if (agFeitaAlvo && agFeitaAlvo.pedido === pedido) agFeitaAlvo = null;
+    if (!ids.length) return;
+    const fila = localLe('feitas', []);
+    ids.forEach(id => { if (fila.indexOf(id) < 0) fila.push(id); });
+    localGuarda('feitas', fila);
+    carregarAgenda(); // envia primeiro as feitas e depois lê a agenda
+  }
+  async function agFeitasEnvia() {
+    const fila = localLe('feitas', []);
+    if (!Array.isArray(fila) || !fila.length || !sb || semRede()) return;
+    for (const id of fila.slice()) {
+      try {
+        const {error} = await sb.rpc('agenda_estado', {p_id: id, p_estado: 'feita'});
+        if (error && eRede(error)) return; // a rede caiu: fica para a próxima leitura
+      } catch (e) { return; }
+      // gravada, ou recusada pela base de dados (não se repete sem fim): sai da fila
+      const resto = localLe('feitas', []).filter(x => x !== id);
+      localGuarda('feitas', resto);
+    }
   }
 
   // A ligação para o cliente escolher o dia, pelo canal preferido do pedido (WhatsApp ou email). Fica no histórico.
@@ -10189,7 +10228,7 @@ if (!Element.prototype.replaceChildren) {
     if (pode) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agAbrir('agenda', m.pedido_id, m.tipo, m.id, 'sug')}, 'Mudar'));
     bts.push(menu([
       pode && (m.estado === 'marcada' || m.estado === 'proposta') ? ['Confirmada com o cliente', () => agEstado(m.id, 'confirmada', 'Confirmada com o cliente'), 'ok'] : null,
-      pode && new Date(m.inicio) <= new Date() ? ['Feita', () => agEstado(m.id, 'feita', 'Marcada como feita'), 'ok'] : null,
+      pode && new Date(m.inicio) <= new Date() ? ['Feita', () => agFeita(m), 'ok'] : null,
       ['Pôr no Google Calendar', () => abrirLink(agGoogle(m)), 'cal'],
       m.localidade ? ['Ver no mapa', () => abrirLink(agMapa(m)), 'mapa'] : null,
       pode ? ['Cancelar a marcação', () => agCancelar(m.id), 'x', true] : null,
@@ -10311,7 +10350,7 @@ if (!Element.prototype.replaceChildren) {
             m.localidade ? h('a',{class:'btn btn-sm', href: agMapa(m), target:'_blank', rel:'noopener'}, 'Mapa') : null,
             c.tel ? h('a',{class:'btn btn-ghost btn-sm', href:`tel:+${c.tel}`}, 'Ligar') : null,
             h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirFolha(m.pedido_id)}, 'Folha de obra'),
-            canWrite && m.estado !== 'feita' ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agEstado(m.id, 'feita', 'Marcada como feita')}, 'Feita') : m.estado === 'feita' ? h('span',{class:'pill', style:'--tone:var(--good)'}, 'feita') : null));
+            canWrite && m.estado !== 'feita' ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agFeita(m)}, 'Feita') : m.estado === 'feita' ? h('span',{class:'pill', style:'--tone:var(--good)'}, 'feita') : null));
       }) : h('p',{class:'empty'}, 'Nada marcado neste dia.')));
   }
 
@@ -10762,6 +10801,20 @@ if (!Element.prototype.replaceChildren) {
     c.duracoes = Object.assign({}, AG_PADRAO.duracoes, c.duracoes || {}, dur);
     c.sabado = val('agc-sab') === 'sim';
     c.feriados = {santoAntonio: F('agc-fer-sa').checked, carnaval: F('agc-fer-car').checked};
+    // Desativar um técnico com visitas por fazer: a página diz quantas são e pede confirmação antes de gravar (ficam em
+    // alerta em «Hoje» até terem outro técnico). Contam-se na base de dados: a grelha só leu os próximos meses.
+    const saem = mudas.filter(([op, id, n]) => op === 'u' && !n.ativo && (agTecDe(id) || {}).ativo);
+    if (saem.length) {
+      const agora = new Date();
+      let lista = agMarc;
+      try {
+        const r = await sb.from('v_agenda').select('id,tecnicos,estado,fim').gt('fim', agora.toISOString());
+        if (!r.error) lista = r.data || [];
+      } catch (x) { /* fica a contagem da grelha */ }
+      const avisos = saem.map(([, id, n]) => [n.nome, lista.filter(x => (x.tecnicos || []).indexOf(id) >= 0 && x.estado !== 'feita' && x.estado !== 'proposta' && new Date(x.fim) > agora).length])
+        .filter(x => x[1]).map(([nome, k]) => `${nome} tem ${k} ${k === 1 ? 'marcação futura' : 'marcações futuras'}.`);
+      if (avisos.length && !window.confirm(avisos.join('\n') + '\n\nFicam em alerta em «Hoje» até escolheres outro técnico. Desativar mesmo assim?')) return;
+    }
     try {
       for (const [op, id, dados] of mudas) {
         const {error} = op === 'i' ? await sb.from('tecnicos').insert(dados) : await sb.from('tecnicos').update(dados).eq('id', id);

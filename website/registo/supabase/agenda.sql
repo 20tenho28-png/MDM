@@ -8,6 +8,10 @@
 -- horas e a ligação do cliente nunca propõem um dia de ausência nem um feriado, e marcar à mão por cima de uma ausência
 -- ou de um feriado avisa e pede confirmação (nunca recusa em silêncio).
 --
+-- Agenda e pedido a dizer o mesmo (entrega 6): a vista de conflitos também avisa a marcação sem técnico, a de um técnico
+-- desativado e a visita futura de um pedido que já mudou de estado (só avisa, nada se cancela sozinho); marcar à mão por
+-- cima de outra marcação do mesmo técnico pede confirmação; e pela ligação, dois clientes não ficam com a mesma vaga.
+--
 -- Corre depois de migracao.sql, papeis.sql (do_escritorio) e seguimentos.sql (usa seg_pascoa, seg_patch e seg_hoje). Só
 -- acrescenta: tabelas novas, funções, vistas, a chave «agenda» em config. Pode correr-se outra vez sem estragar nada.
 -- Nada aqui envia mensagens.
@@ -451,10 +455,25 @@ begin
   return v_id;
 end $$;
 
--- Antes de gravar, avisa se um técnico está ausente nessa hora ou se o dia é feriado: a exceção começa por «confirmar:» e
--- não grava nada; a página mostra o aviso e, se o escritório confirmar, repete com p_confirmar = true. Nunca recusa em silêncio.
+-- Antes de gravar, avisa se um técnico está ausente nessa hora, se já tem outra marcação por cima dessa hora, ou se o dia é
+-- feriado: a exceção começa por «confirmar:» e não grava nada; a página mostra o aviso e, se o escritório confirmar, repete
+-- com p_confirmar = true. Nunca recusa em silêncio. Cada técnico fica reservado até ao fim da transação (ag_reserva), para
+-- uma escolha do cliente pela ligação, no mesmo instante, ver esta marcação.
 -- A assinatura antiga (sem p_confirmar) deixa-se cair para o PostgREST não ver duas funções com o mesmo nome.
 drop function if exists public.agenda_marcar(text, text, uuid[], timestamptz, timestamptz, text, bigint);
+
+-- Reserva os técnicos até ao fim da transação (cadeado consultivo, um por técnico, sempre pela mesma ordem): duas marcações
+-- do mesmo técnico feitas no mesmo instante passam uma de cada vez, e a segunda já vê a primeira quando confirma a vaga.
+-- Não guarda nada e não trava leituras.
+create or replace function public.ag_reserva(p_tecnicos uuid[])
+returns void language plpgsql set search_path = public as $$
+declare t uuid;
+begin
+  for t in select distinct u from unnest(coalesce(p_tecnicos, '{}')) u where u is not null order by u loop
+    perform pg_advisory_xact_lock(hashtext('agenda_tecnico:' || t::text));
+  end loop;
+end $$;
+
 create or replace function public.agenda_marcar(p_pedido text, p_tipo text, p_tecnicos uuid[], p_inicio timestamptz, p_fim timestamptz,
                                                 p_notas text default null, p_id bigint default null, p_confirmar boolean default false)
 returns bigint language plpgsql security definer set search_path = public as $$
@@ -463,11 +482,20 @@ declare
   v_d1 date := (p_fim at time zone 'Europe/Lisbon')::date; v_fer text;
 begin
   perform public.seg_exigir();
+  perform public.ag_reserva(p_tecnicos);
   if not coalesce(p_confirmar, false) then
     cfg := public.ag_cfg();
-    for r in select t.nome, public.ag_ausencia_marc(t.id, p_tipo, p_inicio, p_fim) as txt from public.tecnicos t
+    for r in select t.nome, public.ag_ausencia_marc(t.id, p_tipo, p_inicio, p_fim) as txt,
+                    (select to_char(x.inicio at time zone 'Europe/Lisbon', 'DD/MM, HH24:MI') || ' a ' || to_char(x.fim at time zone 'Europe/Lisbon', 'HH24:MI')
+                       from public.marcacoes x
+                      where t.id = any(x.tecnicos) and x.estado not in ('cancelada', 'proposta') and x.id is distinct from p_id
+                        and x.inicio < p_fim and x.fim > p_inicio
+                      order by x.inicio, x.id limit 1) as outra
+             from public.tecnicos t
              where t.id = any(coalesce(p_tecnicos, '{}')) order by array_position(p_tecnicos, t.id) loop
       if r.txt is not null then avisos := avisos || (r.nome || ': ' || r.txt); end if;
+      -- por cima de outra marcação do mesmo técnico (a própria, quando se muda, não conta)
+      if r.outra is not null then avisos := avisos || (r.nome || ' tem outra marcação à mesma hora (' || r.outra || ')'); end if;
     end loop;
     -- uma instalação salta os feriados do meio: só conta o primeiro e o último dia
     for v_dia in select g::date from generate_series(v_d0::timestamp, v_d1::timestamp, interval '1 day') g
@@ -613,7 +641,9 @@ begin
     'opcoes', v_livres);
 end $$;
 
--- Público: o cliente escolhe a opção n. Uma vez só; volta a confirmar que está livre.
+-- Público: o cliente escolhe a opção n. Uma vez só; volta a confirmar que está livre. Antes de confirmar, reserva o técnico
+-- (ag_reserva): dois clientes com ligações diferentes a escolher a mesma vaga no mesmo instante passam um de cada vez, e
+-- o segundo recebe «ocupada».
 create or replace function public.agenda_link_marcar(p_token text, p_n int)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare l record; d jsonb; o jsonb; v_id bigint; v_tipo text;
@@ -626,6 +656,7 @@ begin
     return jsonb_build_object('ok', false, 'erro', 'expirada');
   end if;
   o := l.opcoes -> p_n;
+  if o is not null then perform public.ag_reserva(array[(o ->> 't')::uuid]); end if;
   if o is null or (o ->> 'i')::timestamptz <= public.seg_agora() + interval '2 hours'
      or not public.ag_livre((o ->> 't')::uuid, (o ->> 'i')::timestamptz, (o ->> 'f')::timestamptz, null) then
     return jsonb_build_object('ok', false, 'erro', 'ocupada');
@@ -697,7 +728,12 @@ from public.marcacoes m join public.pedidos p on p.id = m.pedido_id
 where m.estado <> 'cancelada';
 
 -- Conflitos: o mesmo técnico em dois sítios, fora do horário, por cima do almoço, sem tempo para a viagem, ausente, ou num
--- feriado (a instalação, se começa ou acaba num).
+-- feriado (a instalação, se começa ou acaba num). E a agenda e o pedido a dizerem coisas diferentes, só para o que ainda
+-- vem (o que já passou não se corrige): «sem_tecnico» (marcação por acabar sem ninguém atribuído), «inativo» (de um
+-- técnico desativado) e «estado» (visita que ainda não começou num pedido que já não está em «Visita marcada», ou
+-- instalação num pedido que já não está em execução nem à espera de peça). A vista só avisa: nada se cancela sozinho.
+-- Os pedidos de contrato seguem os mesmos estados (contratos.sql: nascem em «Visita por marcar» e marcam-se pela agenda
+-- de sempre), por isso ficam dentro do alerta de estado. Nestas três linhas novas, «tecnico» e «nome» podem vir vazios.
 create view public.v_agenda_conflitos with (security_invoker = true) as
 with x as (
   select m.id, m.tipo, m.inicio, m.fim, m.zona, u.tec, u.ord, t.nome, t.horario, (m.inicio at time zone 'Europe/Lisbon')::date as dia
@@ -731,7 +767,24 @@ from x a cross join lateral (
   select d.dia, public.ag_feriado(d.dia, public.ag_cfg()) as nome
   from (select a.dia union select (a.fim at time zone 'Europe/Lisbon')::date where a.tipo = 'instalacao') d(dia)
   order by (public.ag_feriado(d.dia, public.ag_cfg()) is null), d.dia limit 1) f
-where f.nome is not null and a.ord = 1;   -- o feriado é do dia: uma linha por marcação (no primeiro técnico), não uma por técnico
+where f.nome is not null and a.ord = 1   -- o feriado é do dia: uma linha por marcação (no primeiro técnico), não uma por técnico
+union all
+select m.id, null::uuid, null::text, 'sem_tecnico', 'Sem técnico: falta escolher quem vai'
+from public.marcacoes m
+where m.estado not in ('cancelada', 'proposta', 'feita') and m.fim > now()
+  and not exists (select 1 from public.tecnicos t where t.id = any(m.tecnicos))
+union all
+select m.id, t.id, t.nome, 'inativo', t.nome || ' está desativado: escolher outro técnico'
+from public.marcacoes m join public.tecnicos t on t.id = any(m.tecnicos)
+where not t.ativo and m.estado not in ('cancelada', 'proposta', 'feita') and m.fim > now()
+union all
+select m.id, null::uuid, null::text, 'estado',
+       case when m.tipo = 'instalacao' then 'O pedido já não está em execução: cancelar ou repor'
+            else 'O pedido já não está em Visita marcada: cancelar ou repor' end
+from public.marcacoes m join public.pedidos p on p.id = m.pedido_id
+where m.estado in ('marcada', 'confirmada') and m.inicio > now()
+  and case when m.tipo = 'instalacao' then coalesce(p.dados ->> 'estado', '') not in ('em_execucao', 'espera_fornecedor')
+           else coalesce(p.dados ->> 'estado', '') <> 'visita_marcada' end;
 
 -- Por marcar: visitas que ainda não têm dia, e obras em execução sem data de instalação.
 create view public.v_por_marcar with (security_invoker = true) as
@@ -778,7 +831,7 @@ declare f text;
 begin
   -- Internas (gatilho e funções chamadas por outras).
   foreach f in array array['ag_marcar(text, text, uuid[], timestamptz, timestamptz, text, text, bigint, text)', 'ag_gatilho()',
-                           'ag_link(text)', 'ag_opcoes(text)', 'ag_livre(uuid, timestamptz, timestamptz, bigint)', 'ag_cfg()'] loop
+                           'ag_link(text)', 'ag_opcoes(text)', 'ag_livre(uuid, timestamptz, timestamptz, bigint)', 'ag_cfg()', 'ag_reserva(uuid[])'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   -- A página do registo (cada uma confirma que a conta está em colaboradores, ou lê com RLS; as três últimas são ajudas que a
