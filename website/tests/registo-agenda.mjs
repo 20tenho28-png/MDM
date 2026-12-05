@@ -15,12 +15,17 @@
      desativado e a visita futura de um pedido que mudou de estado (sem cancelar nada; os pedidos de contrato contam);
      agenda_marcar avisa a sobreposição com outra marcação do mesmo técnico; e duas escolhas ao mesmo tempo pela ligação
      para a mesma vaga dão «ocupada» à segunda.
+   - visita sem becos (entrega 4): cancelar a marcação de uma instalação tira a data e a equipa da obra, deixa a ação
+     «Remarcar a obra» para hoje e põe o pedido em «Por marcar»; a ligação do cliente oferece vagas com a duração do
+     trabalho (manutenção de 4 unidades, 180 minutos) e não se cria nem serve para um pedido já aceite; uma ligação que
+     falha (expirada ou sem horas) deixa uma nota e a ação interna para hoje, uma só vez, sem mudar o que o cliente vê.
    Parte B, o browser (Chromium, stub do Supabase): o escritório e o técnico veem as ausências e os feriados na grelha, só o
    escritório as junta e apaga (com «Desfazer»), marcar à mão por cima de uma ausência abre o aviso e a confirmação, e
    Definições › Agenda guarda os dias de cada técnico e os feriados. Sem a tabela (SQL por aplicar) a agenda abre na mesma.
    «Feita» abre «Fechar o trabalho» e o fecho marca a visita como feita (também sem rede), «Hoje» alerta a visita sem técnico
    e a de um pedido que mudou de estado, marcar à mão por cima de outra visita pede confirmação, e desativar um técnico diz
-   quantas marcações futuras ele tem.
+   quantas marcações futuras ele tem. Cancelar a instalação na folha do pedido devolve o botão «Marcar a instalação» e
+   põe a obra em «Por marcar», e num pedido já aceite «Enviar ligação» explica porque não há ligação (entrega 4).
    Uso: node website/tests/registo-agenda.mjs (ou website/tests/registo/correr.sh). */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -366,10 +371,117 @@ try {
   await bd.sql(`delete from public.marcacoes; delete from public.agenda_links`);
   await poeEstado(P1, 'visita_marcada'); await poeEstado(P2, 'visita_marcada');
 
+  // ---------- 4d. Visita sem becos (entrega 4) ----------
+  const dadosDe = async (pedido) => (await bd.json(`select dados from public.pedidos where id = '${pedido}'`))[0].dados;
+  const notas = (d, re) => (d.historico || []).filter((x) => re.test(x.texto || ''));
+  const HOJE_MAR = '2028-03-06';
+  const P5A = PED(5);
+  // Cancelar a marcação de uma instalação: a obra volta a «Por marcar», sem a data antiga, com a ação para hoje.
+  await poeEstado(P4, 'em_execucao');
+  const instMarca = (dia) => `${AGORA_MAR}; select public.agenda_marcar('${P4}', 'instalacao', array['${TEC}']::uuid[], public.ag_hora('${dia}', '08:00'), public.ag_hora('${dia}', '17:00'))`;
+  const idObra = Number(await um(equipa('escritorio'), instMarca('2028-03-23')));
+  let dObra = await dadosDe(P4);
+  ok(idObra > 0 && dObra.obra && dObra.obra.dataInstalacao === '2028-03-23' && /Técnico Teste/.test(dObra.obra.equipa || ''), '4d: marcar a instalação escreve a data e a equipa na obra', dObra.obra);
+  ok(!(await bd.json(`select pedido_id from public.v_por_marcar where pedido_id = '${P4}'`)).length, '4d: marcada, a obra não está em «Por marcar»');
+  await como(...equipa('escritorio'), `${AGORA_MAR}; select public.agenda_cancelar(${idObra})`);
+  dObra = await dadosDe(P4);
+  ok(!(dObra.obra || {}).dataInstalacao && !(dObra.obra || {}).equipa, '4d: cancelar a instalação tira a data e a equipa antigas da obra', dObra.obra);
+  ok(dObra.proximaAcao === 'Remarcar a obra' && dObra.dataProximaAcao === HOJE_MAR, '4d: e deixa a ação interna «Remarcar a obra» para hoje', [dObra.proximaAcao, dObra.dataProximaAcao]);
+  ok(dObra.estado === 'em_execucao', '4d: o pedido continua em execução', dObra.estado);
+  ok(notas(dObra, /^Instalação de 23\/03 cancelada/).length === 1, '4d: o histórico diz que a instalação de 23/03 foi cancelada', (dObra.historico || []).slice(-2));
+  const porM = await como(...equipa('escritorio'), `select tipo from public.v_por_marcar where pedido_id = '${P4}'`);
+  ok(porM.trim() === 'instalacao', '4d: o pedido aparece em «Por marcar» como instalação', porM);
+  ok(!/[\u2014\u2013]/.test(JSON.stringify(dObra.historico || []) + dObra.proximaAcao), '4d: os textos não levam travessões');
+  // Cancelar outra marcação de instalação que não é a data da obra não mexe na data nem na ação.
+  const idObra2 = Number(await um(equipa('escritorio'), instMarca('2028-03-24')));
+  const idSobra = await marca(P4, 'instalacao', [TEC], `public.ag_hora('2028-03-28', '08:00')`, `public.ag_hora('2028-03-28', '17:00')`);
+  await como(...equipa('escritorio'), `${AGORA_MAR}; select public.agenda_cancelar(${idSobra})`);
+  dObra = await dadosDe(P4);
+  ok(dObra.obra.dataInstalacao === '2028-03-24' && dObra.proximaAcao === 'Instalar e trazer o RI assinado', '4d: cancelar uma marcação que não é a data da obra deixa a data e a ação como estavam', [dObra.obra, dObra.proximaAcao]);
+  // Num pedido que já seguiu (por faturar), cancelar uma instalação que sobrou não pede para remarcar.
+  await poeEstado(P4, 'por_faturar');
+  await como(...equipa('escritorio'), `${AGORA_MAR}; select public.agenda_cancelar(${idObra2})`);
+  dObra = await dadosDe(P4);
+  ok(dObra.proximaAcao !== 'Remarcar a obra' && dObra.obra.dataInstalacao === '2028-03-24', '4d: num pedido já por faturar, cancelar a instalação não pede para remarcar', [dObra.obra, dObra.proximaAcao]);
+  await bd.sql(`delete from public.marcacoes; update public.pedidos set dados = dados - 'obra' where id = '${P4}'`);
+  await poeEstado(P4, 'em_execucao');
+
+  // A ligação do cliente oferece vagas com a duração do trabalho: manutenção de 4 unidades, 180 minutos.
+  const MIN = (o) => (Date.parse(o.f) - Date.parse(o.i)) / 60000;
+  const ultima = async (q) => (await bd.sql(`${AGORA_MAR.replace('set local', 'set')}; ${q}`)).trim().split('\n').pop();
+  await poeEstado(P5A, 'visita_por_marcar', { unidades: 4 });
+  const opsMan = JSON.parse(await ultima(`select public.ag_opcoes('${P5A}')::text`));
+  ok(opsMan.length >= 2 && opsMan.every((o) => MIN(o) === 180), '4d: manutenção de 4 unidades: a ligação oferece vagas de 180 minutos', opsMan.map(MIN));
+  const opsRep = JSON.parse(await ultima(`select public.ag_opcoes('${P2}')::text`));
+  ok(opsRep.length >= 2 && opsRep.every((o) => MIN(o) === 90), '4d: reparação: vagas de 90 minutos', opsRep.map(MIN));
+  const opsVis = JSON.parse(await ultima(`select public.ag_opcoes('${P1}')::text`));
+  ok(opsVis.length >= 2 && opsVis.every((o) => MIN(o) === 60), '4d: visita (instalação por orçamentar): vagas de 60 minutos, como antes', opsVis.map(MIN));
+  // De ponta a ponta: a ligação nova e a escolha do cliente gravam a manutenção com 180 minutos.
+  const tokMan = await ultima(`select public.ag_link('${P5A}')`);
+  const mMan = JSON.parse(await um(ANON, `${AGORA_MAR}; select public.agenda_link_marcar('${tokMan}', 0)`));
+  const gravMan = (await bd.json(`select tipo, extract(epoch from fim - inicio)::int / 60 as min from public.marcacoes where pedido_id = '${P5A}'`))[0];
+  ok(mMan.ok === true && gravMan && gravMan.tipo === 'manutencao' && gravMan.min === 180, '4d: o cliente escolhe pela ligação e a manutenção fica com 180 minutos', { mMan, gravMan });
+  await bd.sql(`delete from public.marcacoes; delete from public.agenda_links; update public.pedidos set dados = dados || '{"unidades": 1}' where id = '${P5A}'`);
+  await poeEstado(P5A, 'faturado');
+
+  // Um pedido já aceite não recebe ligação nova, e uma ligação antiga desse pedido deixa de marcar.
+  await poeEstado(P1, 'novo'); await poeEstado(P2, 'visita_por_marcar', { dataAceite: '2028-03-01' });
+  const links = await como(...equipa('escritorio'), `${AGORA_MAR}; select pedido_id from public.agenda_links_para(array['${P1}', '${P2}'])`);
+  ok(links.trim() === P1, '4d: agenda_links_para dá ligação ao pedido novo e não ao pedido já aceite', links);
+  ok((await bd.json(`select token from public.agenda_links where pedido_id = '${P2}'`)).length === 0, '4d: nenhuma ligação foi criada para o pedido aceite');
+  const VAGA2 = `jsonb_build_array(jsonb_build_object('t', '${TEC}', 'i', public.ag_hora('2028-03-22', '10:00'), 'f', public.ag_hora('2028-03-22', '11:00')))`;
+  await bd.sql(`insert into public.agenda_links (token, pedido_id, opcoes, expira_em) values ('ligacao-aceite', '${P2}', ${VAGA2}, '2029-01-01')`);
+  const vAce = JSON.parse(await um(ANON, `${AGORA_MAR}; select public.agenda_link_ver('ligacao-aceite')`));
+  const mAce = JSON.parse(await um(ANON, `${AGORA_MAR}; select public.agenda_link_marcar('ligacao-aceite', 0)`));
+  ok(vAce.estado === 'expirada' && mAce.ok === false && mAce.erro === 'expirada', '4d: a ligação antiga de um pedido aceite já não serve (a página do cliente diz que não é válida)', { vAce, mAce });
+  ok((await bd.json(`select id from public.marcacoes where pedido_id = '${P2}'`)).length === 0, '4d: e não grava nenhuma marcação');
+  await bd.sql(`delete from public.agenda_links; update public.pedidos set dados = dados - 'dataAceite' where id = '${P2}'`);
+
+  // A ligação falha (expirada, ou sem horas): nota no histórico e ação interna para hoje, uma só vez por ligação.
+  await bd.sql(`update public.pedidos set dados = dados || '{"proximaAcao": "Ação de teste", "dataProximaAcao": "2028-03-20"}' where id in ('${P1}', '${P2}')`);
+  await bd.sql(`insert into public.agenda_links (token, pedido_id, opcoes, expira_em) values ('ligacao-expirada', '${P1}', ${VAGA2}, '2028-03-01')`);
+  const ev0 = (await bd.json(`select count(*)::int as n from public.eventos where pedido_id = '${P1}'`))[0].n;
+  const vExp1 = await um(ANON, `${AGORA_MAR}; select public.agenda_link_ver('ligacao-expirada')`);
+  const vExp2 = await um(ANON, `${AGORA_MAR}; select public.agenda_link_ver('ligacao-expirada')`);
+  const mExp = JSON.parse(await um(ANON, `${AGORA_MAR}; select public.agenda_link_marcar('ligacao-expirada', 0)`));
+  ok(JSON.stringify(JSON.parse(vExp1)) === '{"estado":"expirada"}' && vExp1 === vExp2 && mExp.erro === 'expirada', '4d: ao cliente, a ligação expirada responde como antes (nada novo lhe é mostrado)', [vExp1, vExp2, mExp]);
+  let dL = await dadosDe(P1);
+  ok(notas(dL, /ligação para marcar/).length === 1 && /já não era válida/.test(notas(dL, /ligação para marcar/)[0].texto), '4d: ligação expirada aberta: uma só nota no histórico', notas(dL, /ligação/));
+  ok(dL.proximaAcao === 'Ligação de marcação expirada: ligar ao cliente' && dL.dataProximaAcao === HOJE_MAR, '4d: e a ação interna «Ligação de marcação expirada: ligar ao cliente» para hoje', [dL.proximaAcao, dL.dataProximaAcao]);
+  ok((await bd.json(`select count(*)::int as n from public.eventos where pedido_id = '${P1}'`))[0].n === ev0 + 1, '4d: e um só evento');
+  ok(dL.estado === 'novo', '4d: o estado do pedido não muda', dL.estado);
+  // Sem horas: nenhum técnico disponível nos dias de procura.
+  await bd.sql(`update public.tecnicos set ativo = false`);
+  await bd.sql(`insert into public.agenda_links (token, pedido_id, opcoes, expira_em) values ('ligacao-sem-horas', '${P2}', '[]', '2029-01-01')`);
+  const vSem1 = JSON.parse(await um(ANON, `${AGORA_MAR}; select public.agenda_link_ver('ligacao-sem-horas')`));
+  await um(ANON, `${AGORA_MAR}; select public.agenda_link_ver('ligacao-sem-horas')`);
+  await bd.sql(`update public.tecnicos set ativo = true`);
+  ok(vSem1.estado === 'ativa' && Array.isArray(vSem1.opcoes) && vSem1.opcoes.length === 0 && Object.keys(vSem1).sort().join() === 'estado,localidade,nome,opcoes', '4d: ao cliente, a ligação sem horas responde como antes', vSem1);
+  dL = await dadosDe(P2);
+  ok(notas(dL, /ligação para marcar a visita e não havia horas livres/).length === 1, '4d: ligação sem horas: uma só nota no histórico', notas(dL, /ligação/));
+  ok(dL.proximaAcao === 'Ligação de marcação sem vagas: ligar ao cliente' && dL.dataProximaAcao === HOJE_MAR, '4d: e a ação interna «Ligação de marcação sem vagas: ligar ao cliente» para hoje', [dL.proximaAcao, dL.dataProximaAcao]);
+  ok(!/[\u2014\u2013]/.test(JSON.stringify(dL.historico || []) + dL.proximaAcao), '4d: as notas não levam travessões');
+  // Uma ligação que funciona não deixa nota; um pedido que já tem a visita marcada também não.
+  await bd.sql(`delete from public.agenda_links; update public.pedidos set dados = dados || '{"proximaAcao": "Ação de teste"}' where id in ('${P1}', '${P2}')`);
+  await bd.sql(`insert into public.agenda_links (token, pedido_id, opcoes, expira_em) values ('ligacao-boa', '${P1}', ${VAGA2}, '2029-01-01')`);
+  const vBoa = JSON.parse(await um(ANON, `${AGORA_MAR}; select public.agenda_link_ver('ligacao-boa')`));
+  ok(vBoa.estado === 'ativa' && vBoa.opcoes.length > 0 && (await dadosDe(P1)).proximaAcao === 'Ação de teste', '4d: uma ligação com horas não deixa nota nem muda a ação', vBoa);
+  await poeEstado(P2, 'visita_marcada');
+  await bd.sql(`insert into public.agenda_links (token, pedido_id, opcoes, expira_em) values ('ligacao-marcada', '${P2}', ${VAGA2}, '2028-03-01')`);
+  const nNotas = notas(await dadosDe(P2), /ligação para marcar/).length;
+  await um(ANON, `${AGORA_MAR}; select public.agenda_link_ver('ligacao-marcada')`);
+  ok(notas(await dadosDe(P2), /ligação para marcar/).length === nNotas && (await dadosDe(P2)).proximaAcao === 'Ação de teste', '4d: num pedido que já tem a visita marcada, a ligação expirada não deixa nota');
+  ok((await bd.sql(`select has_function_privilege('anon', 'public.ag_link_falhou(text, text)', 'execute'), has_function_privilege('authenticated', 'public.ag_link_falhou(text, text)', 'execute')`)).trim() === 'f|f', '4d: a função interna que deixa a nota não está aberta a ninguém');
+  await bd.sql(`delete from public.marcacoes; delete from public.agenda_links`);
+  await poeEstado(P1, 'visita_marcada'); await poeEstado(P2, 'visita_marcada');
+
   // ---------- 5. Correr o SQL outra vez ----------
   await ausenciaHoras('outro', '2030-05-06', '09:00', '12:00');
   const antesAus = await bd.json(`select id, tipo, criado_por from public.ausencias`);
+  await bd.sql(`insert into public.agenda_links (token, pedido_id, opcoes, expira_em, falha_em) values ('ligacao-falhada', '${P1}', '[]', '2028-03-01', '2028-03-06 10:00+00')`);
   bd.sqlFicheiro(path.join(W, 'registo/supabase/agenda.sql'), 'registo');
+  ok((await bd.json(`select falha_em from public.agenda_links where token = 'ligacao-falhada'`)).filter((x) => x.falha_em).length === 1, '5: correr agenda.sql outra vez mantém a marca da ligação que já falhou (não volta a deixar nota)');
+  await bd.sql(`delete from public.agenda_links`);
   const depoisAus = await bd.json(`select id, tipo, criado_por from public.ausencias`);
   ok(antesAus.length === 1 && JSON.stringify(antesAus) === JSON.stringify(depoisAus), '5: correr agenda.sql outra vez mantém as ausências', depoisAus);
   const pr2 = (await bd.json(`select has_table_privilege('anon', 'public.ausencias', 'select') as a, has_table_privilege('authenticated', 'public.ausencias', 'insert') as b`))[0];
@@ -945,6 +1057,44 @@ try {
   dialogos.length = 0;
   await E.page.click('#agCfg button:has-text("Guardar agenda")');
   ok(await ateQue(async () => (await bd.json(`select ativo from public.tecnicos where id = '${SAI}'`))[0].ativo === false, 6000) && dialogos.length === 0, '15: sem marcações futuras, desativar não pergunta nada', dialogos);
+
+  // ---------- 16. Visita sem becos, na página (entrega 4) ----------
+  // Cancelar a instalação na folha do pedido: o pedido volta a ter «Marcar a instalação» e aparece em «Por marcar».
+  await bd.sql(`delete from public.marcacoes; delete from public.agenda_links; update public.pedidos set dados = dados - 'obra' - 'esperaDe' where id = '${P4}'`);
+  await poeEstado(P4, 'em_execucao');
+  let DI = soma(hojeLx(), 9);
+  while (diaSemana(DI) === 0 || diaSemana(DI) === 6) DI = soma(DI, 1);
+  const idI16 = Number(await um(equipa('escritorio'), `select public.agenda_marcar('${P4}', 'instalacao', array['${TEC}']::uuid[], public.ag_hora('${DI}', '08:00'), public.ag_hora('${DI}', '17:00'), null, null, true)`));
+  ok(idI16 > 0 && (await dadosDe(P4)).obra.dataInstalacao === DI, '16: a instalação está marcada e a obra tem a data', idI16);
+  await E.page.evaluate(() => { location.hash = '#agenda'; });
+  await reler(E.page);
+  await E.page.evaluate((id) => { location.hash = '#p/' + id; }, P4);
+  const blocoAg = '#sheetWrap .block:has(h3:text-is("Agenda"))';
+  const temMarc = await E.page.waitForSelector(`${blocoAg} .mais-b`, { timeout: 6000 }).then(() => true, () => false);
+  ok(temMarc, '16: a folha da obra mostra a instalação marcada, com o menu ⋯');
+  ok(await E.page.$(`${blocoAg} button:has-text("Marcar a instalação")`) === null, '16: enquanto está marcada, não há «Marcar a instalação»');
+  if (temMarc) {
+    await E.page.click(`${blocoAg} .mais-b`);
+    await E.page.click('.pop button:has-text("Cancelar a marcação")');
+  }
+  ok(await ateQue(async () => (await marcEstado(idI16)) === 'cancelada', 6000), '16: «Cancelar a marcação» cancela a instalação');
+  const d16 = await dadosDe(P4);
+  ok(!(d16.obra || {}).dataInstalacao && d16.proximaAcao === 'Remarcar a obra' && d16.dataProximaAcao === hojeLx(), '16: a obra fica sem data e com «Remarcar a obra» para hoje', [d16.obra, d16.proximaAcao, d16.dataProximaAcao]);
+  ok(await E.page.waitForSelector(`${blocoAg} button:has-text("Marcar a instalação")`, { timeout: 6000 }).then(() => true, () => false), '16: a folha do pedido volta a ter o botão «Marcar a instalação»');
+  await E.page.evaluate(() => { location.hash = '#agenda'; });
+  ok(await ateQue(() => E.page.$eval('#agPor', (x) => /Condomínio Fictício Delta/.test(x.innerText)), 6000), '16: e a obra aparece em «Por marcar»', await E.page.$eval('#agPor', (x) => x.innerText));
+
+  // Um pedido já aceite: o botão «Enviar ligação» explica porque não há ligação, e nenhuma se cria.
+  await bd.sql(`delete from public.marcacoes where pedido_id = '${P2}'`);
+  await poeEstado(P2, 'visita_por_marcar', { dataAceite: hojeLx() });
+  await reler(E.page);
+  await E.page.evaluate((id) => { location.hash = '#p/' + id; }, P2);
+  const botLig = await E.page.waitForSelector(`${blocoAg} button:has-text("Enviar ligação")`, { timeout: 6000 }).then(() => true, () => false);
+  ok(botLig, '16: num pedido já aceite, a folha mostra «Enviar ligação»');
+  if (botLig) await E.page.click(`${blocoAg} button:has-text("Enviar ligação")`);
+  ok(await ateQue(() => E.page.$eval('#toast', (x) => !x.hidden && /já foi aceite/.test(x.innerText)), 4000), '16: e tocar nele explica que o pedido já foi aceite', await E.page.$eval('#toast', (x) => x.innerText));
+  ok((await bd.json(`select token from public.agenda_links where pedido_id = '${P2}'`)).length === 0, '16: nenhuma ligação foi criada para o pedido aceite');
+  ok((await dadosDe(P2)).historico.every((x) => !/Ligação para o cliente escolher o dia enviada/.test(x.texto || '')), '16: e nada fica no histórico como enviado');
 
   const erros = E.ctx.erros.concat(T.ctx.erros), consola = E.ctx.consola.concat(T.ctx.consola);
   ok(erros.length === 0, 'sem erros de JavaScript', erros);

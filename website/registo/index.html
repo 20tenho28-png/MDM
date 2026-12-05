@@ -9861,7 +9861,8 @@ if (!Element.prototype.replaceChildren) {
       else if (!rA || /relation|does not exist|schema cache|Could not find/i.test((rA.error && rA.error.message) || '')) { agAusTabela = false; agAus = []; }
       else if (agAusTabela === null) agAusTabela = false;
       // As ligações para o cliente escolher o dia já ficam prontas: «Enviar» abre o WhatsApp no mesmo toque (iOS).
-      const ids = rows.filter(r => (r.estado === 'novo' || r.estado === 'visita_por_marcar') && !r.porConfirmar).map(r => r.id);
+      // Um pedido já aceite não pede ligação (agenda_links_para também não a cria): o dia combina-se com o cliente.
+      const ids = rows.filter(r => (r.estado === 'novo' || r.estado === 'visita_por_marcar') && !r.porConfirmar && !segAceite(r)).map(r => r.id);
       // Também ficam neste aparelho (valem uma semana): sem rede, o primeiro contacto preparado continua a levar a ligação.
       if (ids.length && canWrite) {
         const l = semRede() ? null : await sb.rpc('agenda_links_para', {p_pedidos: ids});
@@ -10004,9 +10005,14 @@ if (!Element.prototype.replaceChildren) {
     }
   }
 
+  // Um pedido já aceite (obra aceite, ou visita a repetir) não leva ligação: «Enviar ligação» diz porquê.
+  const AG_LINK_ACEITE = 'Este pedido já foi aceite: a ligação para o cliente escolher o dia só serve para a primeira visita. Combina o dia com o cliente e marca-o aqui.';
+  const agLinkAceite = r => !!r && (r.estado === 'novo' || r.estado === 'visita_por_marcar') && segAceite(r);
   // A ligação para o cliente escolher o dia, pelo canal preferido do pedido (WhatsApp ou email). Fica no histórico.
   function agEnviarLink(pid) {
-    const r = rows.find(x => x.id === pid); const url = agLinks[pid];
+    const r = rows.find(x => x.id === pid);
+    if (agLinkAceite(r)) { toast(AG_LINK_ACEITE); return; }
+    const url = agLinks[pid];
     if (!r || !url) { toast('A ligação ainda não está pronta: recarrega a página.'); return; }
     const c = contactosDe(r), nome = agPrimeiroNome(r);
     const canalL = canalDe(r) === 'email' && c.email ? 'email' : c.tel ? 'whatsapp' : c.email ? 'email' : null;
@@ -10254,8 +10260,9 @@ if (!Element.prototype.replaceChildren) {
 
   // Uma linha de «Por marcar», com Sugerir, Escolher e a ligação para o cliente.
   function agPorMarcar(p) {
-    const temLink = !!agLinks[p.pedido_id] && (p.estado === 'novo' || p.estado === 'visita_por_marcar');
     const r = rows.find(x => x.id === p.pedido_id) || {};
+    const aceite = agLinkAceite(r);
+    const temLink = (!!agLinks[p.pedido_id] && (p.estado === 'novo' || p.estado === 'visita_por_marcar')) || aceite;
     return h('div',{class:`sg u-${p.prioridade}`, style:'--stripe:var(--u)'},
       h('div',{class:'sg-h'},
         h('button',{class:'sg-cli', type:'button', onclick:() => openSheet(p.pedido_id)}, p.cliente || p.pedido_id),
@@ -10714,7 +10721,7 @@ if (!Element.prototype.replaceChildren) {
       else {
         els.push(h('div',{class:'trans'},
           h('button',{class:'btn', type:'button', onclick:() => agAbrir('sheet', r.id, tipo, null, 'sug')}, tipo === 'instalacao' ? 'Marcar a instalação' : 'Marcar a visita'),
-          agLinks[r.id] ? h('button',{class:'btn btn-ghost', type:'button', onclick:() => agEnviarLink(r.id)}, ico('ligacao', 'Enviar ligação')) : null,
+          agLinks[r.id] || agLinkAceite(r) ? h('button',{class:'btn btn-ghost', type:'button', title: agLinkAceite(r) ? AG_LINK_ACEITE : null, onclick:() => agEnviarLink(r.id)}, ico('ligacao', 'Enviar ligação')) : null,
           menu([['Escolher dia e técnico', () => agAbrir('sheet', r.id, tipo, null, 'form'), 'cal']])));
         const pa = agPainel('sheet', 'p' + r.id); if (pa) els.push(pa);
       }

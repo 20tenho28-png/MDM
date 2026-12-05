@@ -12,6 +12,12 @@
 -- desativado e a visita futura de um pedido que já mudou de estado (só avisa, nada se cancela sozinho); marcar à mão por
 -- cima de outra marcação do mesmo técnico pede confirmação; e pela ligação, dois clientes não ficam com a mesma vaga.
 --
+-- Visita sem becos (entrega 4): cancelar a marcação de uma instalação devolve a obra a «Por marcar» (sem a data e a equipa
+-- antigas, com a ação interna «Remarcar a obra» para hoje); a ligação do cliente oferece vagas com a duração do trabalho
+-- (ag_duracao: uma manutenção de 4 unidades ocupa 180 minutos) e não se cria nem serve para um pedido já aceite
+-- (seg_aceite); e quando a ligação falha (expirada, ou sem horas livres) fica uma nota no histórico e uma ação interna para
+-- hoje, uma só vez por ligação. Ao cliente não se mostra nada de novo.
+--
 -- Corre depois de migracao.sql, papeis.sql (do_escritorio) e seguimentos.sql (usa seg_pascoa, seg_patch e seg_hoje). Só
 -- acrescenta: tabelas novas, funções, vistas, a chave «agenda» em config. Pode correr-se outra vez sem estragar nada.
 -- Nada aqui envia mensagens.
@@ -73,6 +79,8 @@ create table if not exists public.agenda_links (
   usado_em timestamptz,
   marcacao_id bigint references public.marcacoes(id) on delete set null
 );
+-- Quando a ligação falhou ao cliente (expirada ou sem horas) e a MDM ficou a saber (ag_link_falhou): uma vez por ligação.
+alter table public.agenda_links add column if not exists falha_em timestamptz;
 create index if not exists agenda_links_pedido_idx on public.agenda_links (pedido_id);
 -- A chave estrangeira marcacao_id precisa de índice (apagar uma marcação procura as ligações que a usam).
 create index if not exists agenda_links_marcacao_idx on public.agenda_links (marcacao_id);
@@ -510,19 +518,28 @@ begin
   return public.ag_marcar(p_pedido, p_tipo, p_tecnicos, p_inicio, p_fim, 'escritorio', p_notas, p_id, public.seg_quem());
 end $$;
 
--- Cancelar: a visita volta a «visita por marcar» se era esta a visita do pedido.
+-- Cancelar: a visita volta a «visita por marcar» se era esta a visita do pedido. Uma instalação (ou obra) que era a data de
+-- instalação de um pedido em execução (ou à espera de peça) tira a data e a equipa da obra e deixa a ação interna
+-- «Remarcar a obra» para hoje: o pedido em execução volta a «Por marcar» (v_por_marcar) e a folha volta a ter o botão para
+-- marcar. Outra marcação do mesmo pedido, ou um pedido que já seguiu caminho, só leva a nota.
 create or replace function public.agenda_cancelar(p_id bigint)
 returns void language plpgsql security definer set search_path = public as $$
-declare m record; d jsonb;
+declare m record; d jsonb; v_dia text;
 begin
   perform public.seg_exigir();
   update public.marcacoes set estado = 'cancelada' where id = p_id and estado <> 'cancelada' returning * into m;
   if not found then return; end if;
   select p.dados into d from public.pedidos p where p.id = m.pedido_id;
-  if m.tipo <> 'instalacao' and d ->> 'estado' = 'visita_marcada' and d ->> 'dataVisita' = ((m.inicio at time zone 'Europe/Lisbon')::date)::text then
+  v_dia := ((m.inicio at time zone 'Europe/Lisbon')::date)::text;
+  if m.tipo <> 'instalacao' and d ->> 'estado' = 'visita_marcada' and d ->> 'dataVisita' = v_dia then
     perform public.seg_patch(m.pedido_id, jsonb_build_object('estado', 'visita_por_marcar', 'entrouNoEstado', public.seg_iso(public.seg_agora()),
         'dataVisita', null, 'horaVisita', null, 'proximaAcao', 'Marcar outra vez a visita', 'dataProximaAcao', public.seg_hoje()::text),
       'Visita de ' || to_char(m.inicio at time zone 'Europe/Lisbon', 'DD/MM HH24:MI') || ' cancelada', public.seg_quem());
+  elsif m.tipo = 'instalacao' and d ->> 'estado' in ('em_execucao', 'espera_fornecedor') and d #>> '{obra,dataInstalacao}' = v_dia then
+    perform public.seg_patch(m.pedido_id, jsonb_build_object(
+        'obra', (case when jsonb_typeof(d -> 'obra') = 'object' then d -> 'obra' else '{}'::jsonb end) - 'dataInstalacao' - 'equipa',
+        'proximaAcao', 'Remarcar a obra', 'dataProximaAcao', public.seg_hoje()::text),
+      'Instalação de ' || to_char(m.inicio at time zone 'Europe/Lisbon', 'DD/MM') || ' cancelada: a obra fica por marcar', public.seg_quem());
   else
     perform public.seg_patch(m.pedido_id, '{}'::jsonb, 'Marcação de ' || to_char(m.inicio at time zone 'Europe/Lisbon', 'DD/MM HH24:MI') || ' cancelada', public.seg_quem());
   end if;
@@ -551,7 +568,9 @@ create trigger pedidos_agenda after update of dados on public.pedidos for each r
 -- ---------- A ligação para o cliente ----------
 
 -- Opções novas para um pedido: ao cliente não interessa o técnico, interessa o dia. Uma hora por manhã e por tarde
--- (a melhor), as primeiras N por ordem de data: escolhas em dias diferentes, nunca a mesma hora repetida.
+-- (a melhor), as primeiras N por ordem de data: escolhas em dias diferentes, nunca a mesma hora repetida. Cada opção tem
+-- a duração do trabalho (ag_duracao, pelo tipo com que agenda_link_marcar grava): manutenção pelas unidades, reparação,
+-- ou visita.
 create or replace function public.ag_opcoes(p_pedido text)
 returns jsonb language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('t', y.tecnico, 'i', y.inicio, 'f', y.fim) order by y.inicio), '[]'::jsonb)
@@ -560,7 +579,9 @@ returns jsonb language sql stable security definer set search_path = public as $
       select distinct on (x.dia, x.tarde) x.tecnico, x.inicio, x.fim
       from (select s.*, (s.inicio at time zone 'Europe/Lisbon')::date as dia,
                    extract(hour from s.inicio at time zone 'Europe/Lisbon') >= 13 as tarde
-            from public.agenda_sugerir(p_pedido, 200, 'visita') s) x
+            from public.agenda_sugerir(p_pedido, 200,
+                   (select case when p.dados ->> 'tipo' in ('manutencao', 'reparacao') then p.dados ->> 'tipo' else 'visita' end
+                      from public.pedidos p where p.id = p_pedido)) s) x
       order by x.dia, x.tarde, x.pontos desc, x.inicio
     ) z order by z.inicio limit coalesce((public.ag_cfg() ->> 'opcoesLink')::int, 6)
   ) y;
@@ -581,7 +602,8 @@ begin
   return v_token;
 end $$;
 
--- Para a página: as ligações dos pedidos que estão à espera de marcar a visita (os que pedem), de uma vez.
+-- Para a página: as ligações dos pedidos que estão à espera de marcar a visita (os que pedem), de uma vez. Um pedido já
+-- aceite (seg_aceite: obra aceite, ou visita a repetir) não recebe ligação: o dia combina-se com o cliente.
 create or replace function public.agenda_links_para(p_pedidos text[])
 returns table (pedido_id text, token text, url text)
 language plpgsql security definer set search_path = public as $$
@@ -589,7 +611,8 @@ declare p text; v_url text := coalesce(public.ag_cfg() ->> 'urlMarcar', 'https:/
 begin
   perform public.seg_exigir();
   foreach p in array coalesce(p_pedidos, '{}') loop
-    if exists (select 1 from public.pedidos x where x.id = p and x.dados ->> 'estado' in ('novo', 'visita_por_marcar')) then
+    if exists (select 1 from public.pedidos x where x.id = p and x.dados ->> 'estado' in ('novo', 'visita_por_marcar')
+               and not public.seg_aceite(x.dados)) then
       pedido_id := p; token := public.ag_link(p); url := v_url || token; return next;
     end if;
   end loop;
@@ -604,7 +627,32 @@ returns boolean language sql stable security definer set search_path = public as
      and public.ag_feriado((p_ini at time zone 'Europe/Lisbon')::date, public.ag_cfg()) is null;
 $$;
 
+-- A ligação falhou ao cliente (p_motivo «expirada» ou «sem_horas»): se o pedido ainda está à espera de marcar a visita,
+-- fica uma nota no histórico e a ação interna para hoje, uma só vez por ligação (agenda_links.falha_em). Não muda o estado
+-- nem o último contacto, e nada é enviado ao cliente.
+create or replace function public.ag_link_falhou(p_token text, p_motivo text)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_pedido text; d jsonb;
+begin
+  select l.pedido_id into v_pedido from public.agenda_links l where l.token = p_token and l.falha_em is null and l.usado_em is null;
+  if v_pedido is null then return; end if;
+  select p.dados into d from public.pedidos p where p.id = v_pedido;
+  if coalesce(d ->> 'estado', '') not in ('novo', 'visita_por_marcar') or coalesce(d ->> 'porConfirmar', 'false') = 'true' then return; end if;
+  -- só a primeira chamada passa (duas aberturas ao mesmo tempo: a segunda já não encontra a ligação por marcar)
+  update public.agenda_links set falha_em = public.seg_agora() where token = p_token and falha_em is null returning pedido_id into v_pedido;
+  if not found then return; end if;
+  perform public.seg_patch(v_pedido,
+    jsonb_build_object('proximaAcao', case when p_motivo = 'sem_horas' then 'Ligação de marcação sem vagas: ligar ao cliente'
+                                           else 'Ligação de marcação expirada: ligar ao cliente' end,
+                       'dataProximaAcao', public.seg_hoje()::text),
+    case when p_motivo = 'sem_horas' then 'O cliente abriu a ligação para marcar a visita e não havia horas livres. Ligar ao cliente para marcar.'
+         else 'O cliente abriu a ligação para marcar a visita, mas já não era válida. Ligar ao cliente para marcar.' end,
+    'cliente');
+end $$;
+
 -- Público (sem entrar): o que a página /marcar/ mostra. Só o primeiro nome da pessoa de contacto e a localidade.
+-- Um pedido já aceite tem a ligação como expirada. Quando falha (expirada, ou sem horas livres), a MDM fica a saber
+-- (ag_link_falhou); o cliente vê o mesmo de sempre.
 create or replace function public.agenda_link_ver(p_token text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare l record; d jsonb; v_ops jsonb; o jsonb; v_livres jsonb := '[]'; i int := 0; v_marc record;
@@ -616,7 +664,8 @@ begin
     select * into v_marc from public.marcacoes where id = l.marcacao_id;
     return jsonb_build_object('estado', 'usada', 'inicio', v_marc.inicio, 'fim', v_marc.fim);
   end if;
-  if l.expira_em < public.seg_agora() or d ->> 'estado' not in ('novo', 'visita_por_marcar') then
+  if l.expira_em < public.seg_agora() or d ->> 'estado' not in ('novo', 'visita_por_marcar') or public.seg_aceite(d) then
+    perform public.ag_link_falhou(p_token, 'expirada');
     return jsonb_build_object('estado', 'expirada');
   end if;
   v_ops := l.opcoes;
@@ -633,6 +682,7 @@ begin
     end if;
     i := i + 1;
   end loop;
+  if jsonb_array_length(v_livres) = 0 then perform public.ag_link_falhou(p_token, 'sem_horas'); end if;
   return jsonb_build_object('estado', 'ativa',
     'nome', case when split_part(btrim(coalesce(d ->> 'contactoNome', '')), ' ', 1) ~* '^(sr|sra|srª|d|dr|dra|drª|eng|enga|engª)\.?$'
                  then split_part(btrim(d ->> 'contactoNome'), ' ', 1) || ' ' || split_part(btrim(d ->> 'contactoNome'), ' ', 2)
@@ -652,7 +702,8 @@ begin
   if not found then return jsonb_build_object('ok', false, 'erro', 'invalida'); end if;
   if l.usado_em is not null then return jsonb_build_object('ok', false, 'erro', 'usada'); end if;
   select p.dados into d from public.pedidos p where p.id = l.pedido_id;
-  if l.expira_em < public.seg_agora() or d ->> 'estado' not in ('novo', 'visita_por_marcar') then
+  if l.expira_em < public.seg_agora() or d ->> 'estado' not in ('novo', 'visita_por_marcar') or public.seg_aceite(d) then
+    perform public.ag_link_falhou(p_token, 'expirada');
     return jsonb_build_object('ok', false, 'erro', 'expirada');
   end if;
   o := l.opcoes -> p_n;
@@ -831,7 +882,8 @@ declare f text;
 begin
   -- Internas (gatilho e funções chamadas por outras).
   foreach f in array array['ag_marcar(text, text, uuid[], timestamptz, timestamptz, text, text, bigint, text)', 'ag_gatilho()',
-                           'ag_link(text)', 'ag_opcoes(text)', 'ag_livre(uuid, timestamptz, timestamptz, bigint)', 'ag_cfg()', 'ag_reserva(uuid[])'] loop
+                           'ag_link(text)', 'ag_opcoes(text)', 'ag_livre(uuid, timestamptz, timestamptz, bigint)', 'ag_cfg()', 'ag_reserva(uuid[])',
+                           'ag_link_falhou(text, text)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   -- A página do registo (cada uma confirma que a conta está em colaboradores, ou lê com RLS; as três últimas são ajudas que a
