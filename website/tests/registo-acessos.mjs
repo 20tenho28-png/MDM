@@ -166,6 +166,23 @@ try {
     && await recusado(ANON, `select public.ag_cfg()`) === '42501', 'depois de correr outra vez, anon continua fechado');
   const idDepois = (await como(...ANON, PEDIDO_SITE(CHAVE_TESTE, 'REF-SITE-1'))).trim();
   ok(idDepois === id1, 'depois de correr outra vez, o formulário do site continua a funcionar', idDepois);
+
+  // ---------- Pedido do site sem telefone nem email: entra na mesma, com a ação de completar o contacto ----------
+  const SEM_CONTACTO = (ref, tel, email) => `select public.pedido_do_site('${CHAVE_TESTE}', ${ref === null ? 'null' : `'${ref}'`}, 'orcamento', 'Cliente Sem Contacto', '${tel}', '${email}', 'reparacao', 'Lisboa', 'Avaria inventada.')`;
+  const idSem = (await como(...ANON, SEM_CONTACTO('REF-SITE-SEM', '  ', ''))).trim();
+  const sem = ((await bd.json(`select dados from public.pedidos where id = '${idSem}'`))[0] || {}).dados || {};
+  ok(sem.proximaAcao === 'Completar contacto (ver email do Netlify, ref. REF-SITE-SEM)', 'pedido do site sem telefone nem email: a próxima ação é completar o contacto, com a referência', sem.proximaAcao);
+  ok(sem.estado === 'novo' && sem.porConfirmar === false && /^\d{4}-\d{2}-\d{2}$/.test(sem.dataProximaAcao || '') && !!sem.entrouNoEstado,
+    'e o prazo continua a contar (em «novo», sem «por confirmar», com data na ação)', [sem.estado, sem.porConfirmar, sem.dataProximaAcao]);
+  ok((sem.historico || []).some((x) => /sem telefone nem email/.test(x.texto || '')), 'e o histórico diz que veio sem contacto', sem.historico);
+  const evSem = await bd.json(`select texto from public.eventos where pedido_id = '${idSem}'`);
+  ok(evSem.length === 1 && /sem telefone nem email/.test(evSem[0].texto), 'e o evento também', evSem);
+  const idSemRef = (await como(...ANON, SEM_CONTACTO(null, '', ''))).trim();
+  const semRef = ((await bd.json(`select dados from public.pedidos where id = '${idSemRef}'`))[0] || {}).dados || {};
+  ok(semRef.proximaAcao === 'Completar contacto (ver email do Netlify)', 'sem referência do site, a ação não inventa uma', semRef.proximaAcao);
+  const idCom = (await como(...ANON, SEM_CONTACTO('REF-SITE-COM', '', 'inventado@exemplo.invalid'))).trim();
+  const com = ((await bd.json(`select dados from public.pedidos where id = '${idCom}'`))[0] || {}).dados || {};
+  ok(com.proximaAcao === 'Responder ao cliente' && com.contacto === 'inventado@exemplo.invalid', 'só com email, o pedido continua com «Responder ao cliente»', [com.proximaAcao, com.contacto]);
 } catch (e) {
   falhas++;
   console.log('FALHA inesperada: ' + (e.stack || e.message));

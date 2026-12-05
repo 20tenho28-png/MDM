@@ -59,6 +59,19 @@ jobs:
       - name: Run the billing connection tests (mocked TOConline)
         run: node --experimental-strip-types --test 'website/tests/faturacao/*.test.mjs'
 
+  ponte-site-tests:
+    name: Ponte do site para o registo (função do Netlify, respostas simuladas)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # A função é JavaScript simples, sem dependências: corre no Node sem instalar nada. O caso com a base de dados
+      # de teste (registo-ponte-site) corre no trabalho «Registo», abaixo.
+      - name: Run the site bridge tests (mocked Supabase)
+        run: node --test 'website/tests/ponte-site/*.test.mjs'
+
   registo-browser:
     name: Registo (testes de browser, Postgres local)
     runs-on: ubuntu-latest
