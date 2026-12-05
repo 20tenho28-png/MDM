@@ -943,6 +943,51 @@ details.sec-d > summary::-webkit-details-marker{display:none}
 details.sec-d > summary h2{display:inline}
 details.sec-d > summary::after{content:"Mostrar";font-size:13px;font-weight:600;color:var(--accent);margin-left:auto}
 details.sec-d[open] > summary::after{content:"Esconder"}
+/* Leads (Hoje › Leads, tarefa 4.3): uma linha por lead; no computador em colunas, no iPad ao alto e no telemóvel em cartões */
+.hj-leads{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;width:100%;min-height:48px;margin:0 0 14px;padding:10px 14px;font:inherit;font-size:15px;text-align:left;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.hj-leads[hidden]{display:none}
+.hj-leads-u{color:var(--bad);font-weight:600}
+.hj-leads-ir{margin-left:auto;color:var(--accent);font-weight:600}
+@media (hover:hover){.hj-leads:hover{background:var(--sunk)}}
+.ld .ld-sinais{margin-bottom:10px}
+.ld-filtros{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:14px}
+.ld-filtros .chips{flex:1 1 320px;min-width:0}
+.ld .chip .n{font-weight:700;color:var(--ink-2)}
+.ld .chip[aria-pressed="true"] .n{color:var(--bg);opacity:.85}
+.ld-pt{width:8px;height:8px;border-radius:50%;background:var(--tone);flex:none}
+.ld-dono{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink-2)}
+.ld-dono select{min-height:38px;font:inherit;font-size:14px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:4px 8px;max-width:220px}
+.ld-cab{display:none}
+.ld-l{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;align-items:start;padding:12px 12px 12px 16px;border-top:1px solid var(--line);position:relative}
+.ld-l:first-child{border-top:0}
+.ld-l::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--stripe,transparent)}
+.ld-cli{grid-column:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-bottom:2px}
+.ld-n{font:inherit;font-weight:600;font-size:15.5px;background:none;border:0;padding:0;color:var(--ink);cursor:pointer;text-align:left;min-width:0;overflow-wrap:anywhere}
+.ld-est{font-size:13px;color:var(--ink-2)}
+.ld-sinais{display:flex;flex-wrap:wrap;gap:4px;flex-basis:100%}
+.ld-sinal{font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;color:var(--tone);background:var(--sunk);background:color-mix(in srgb,var(--tone) 13%,transparent)}
+.ld-c{grid-column:1;font-size:13.5px;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+.ld-c::before{content:attr(data-l) ": ";color:var(--ink-2)}
+.ld-c .ic{margin-right:4px;vertical-align:-2px;color:var(--ink-2)}
+.ld-ac .quando{color:var(--ink-2)}
+.ld-ac .quando.late{color:var(--bad);font-weight:600}
+.ld-b{grid-column:2;grid-row:1/span 7;display:flex;align-items:center;gap:6px}
+.ld-b .btn{white-space:nowrap}
+@media (min-width:1100px){
+  .ld-cab,.ld-l{grid-template-columns:minmax(0,2.2fr) minmax(0,1.1fr) minmax(0,.8fr) minmax(0,1.1fr) minmax(0,1fr) minmax(0,1.8fr) 214px;gap:4px 14px}
+  .ld-cab{display:grid;padding:0 13px 6px 17px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2)}
+  .ld-l{align-items:center}
+  .ld-cli,.ld-c,.ld-b{grid-column:auto;grid-row:auto}
+  .ld-b{justify-content:flex-end}
+  .ld-c::before{content:none}
+}
+html[data-disp=largo].com-pedido .ld-cab{display:none}
+html[data-disp=largo].com-pedido .ld-l{grid-template-columns:minmax(0,1fr) auto}
+html[data-disp=largo].com-pedido .ld-cli,html[data-disp=largo].com-pedido .ld-c{grid-column:1}
+html[data-disp=largo].com-pedido .ld-b{grid-column:2;grid-row:1/span 7}
+html[data-disp=largo].com-pedido .ld-c::before{content:attr(data-l) ": "}
+@media (pointer:coarse){.ld-dono select{min-height:44px;font-size:16px}.ld .chip{min-height:40px}.ld-n{min-height:44px;display:inline-flex;align-items:center}}
+@media (max-width:560px){.ld-l{grid-template-columns:minmax(0,1fr)}.ld-b{grid-column:1;grid-row:auto;margin-top:8px}.ld-b .btn{flex:1}}
 /* Explicações atrás de um (i) e menu «⋯» */
 #app p.note:not(.vis),#app figcaption.note,.sheet p.note:not(.vis){display:none}
 button.i{display:inline-grid;place-items:center;width:20px;height:20px;margin-left:8px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);font:italic 600 12px/1 Georgia,serif;cursor:pointer;vertical-align:middle;padding:0;position:relative}
@@ -1504,6 +1549,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
   <div class="subnav" id="subnav" role="tablist" aria-label="Vistas" hidden></div>
   <div class="tabs tabs2" role="tablist" aria-label="Vistas" id="tabs" hidden>
     <button class="tab" role="tab" type="button" id="tab-hoje" aria-controls="v-hoje" aria-selected="false" tabindex="-1">Hoje</button>
+    <button class="tab" role="tab" type="button" id="tab-leads" aria-controls="v-leads" aria-selected="false" tabindex="-1">Leads</button>
     <button class="tab" role="tab" type="button" id="tab-painel" aria-controls="v-painel" aria-selected="false" tabindex="-1">Painel</button>
     <button class="tab" role="tab" type="button" id="tab-seguimentos" aria-controls="v-seguimentos" aria-selected="false" tabindex="-1">Seguimentos</button>
     <button class="tab" role="tab" type="button" id="tab-agenda" aria-controls="v-agenda" aria-selected="false" tabindex="-1">Agenda</button>
@@ -1518,6 +1564,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
 
   <div id="v-hoje" role="tabpanel" aria-labelledby="tab-hoje" hidden>
     <p class="hj-ola" id="hjOla"></p>
+    <button class="hj-leads" type="button" id="hjLeads" hidden></button>
     <div class="hj-grid hj-simples" id="hjSimples" hidden>
       <section aria-labelledby="h-hs-orc">
         <div class="sec-h"><h2 id="h-hs-orc">Orçamentos</h2><span class="count" id="hsOrcCount"></span></div>
@@ -1553,6 +1600,20 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
         <div class="panel" id="hjAl"></div>
       </section>
     </div>
+  </div>
+
+  <div id="v-leads" role="tabpanel" aria-labelledby="tab-leads" hidden>
+    <section class="ld" aria-labelledby="h-ld">
+      <div class="sec-h"><h2 id="h-ld">Leads sem decisão</h2><span class="count" id="ldCount"></span></div>
+      <p class="note">Todas as leads que ainda esperam uma decisão: Novo, Visita por marcar, orçamento enviado à espera de resposta e pausas à espera do cliente. As mais urgentes vêm primeiro: sem dono ou sem próxima ação, primeira resposta em atraso, ação atrasada e cliente sem resposta há mais do que o prazo da prioridade; depois, a mais antiga primeiro. Tocar num sinal ou numa origem filtra a lista. O registo não envia nada: «Responder» abre o rascunho ou a conversa no canal de origem da lead, e és tu que envias.</p>
+      <div class="chips ld-sinais" id="ldSinais" role="group" aria-label="Sinais"></div>
+      <div class="ld-filtros">
+        <div class="chips" id="ldCanais" role="group" aria-label="Origem"></div>
+        <label class="ld-dono"><span class="sub">Dono</span><select id="ldDono" aria-label="Dono"></select></label>
+      </div>
+      <div class="ld-cab" aria-hidden="true"><span>Cliente</span><span>Origem</span><span>Entrou</span><span>Último contacto</span><span>Dono</span><span>Próxima ação</span><span></span></div>
+      <div class="panel ld-lista" id="ldLista" role="list"></div>
+    </section>
   </div>
 
   <div id="v-painel" role="tabpanel" aria-labelledby="tab-painel" hidden>
@@ -2484,11 +2545,11 @@ if (!Element.prototype.replaceChildren) {
   const lerFicheiro = f => new Promise((ok, falha) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => falha(r.error); r.readAsArrayBuffer(f); });
 
   /* ---------- Separadores ---------- */
-  const TABS = ['hoje','painel','seguimentos','agenda','contratos','gerir','pipeline','contactos','clientes','faturacao','prazos'];
+  const TABS = ['hoje','leads','painel','seguimentos','agenda','contratos','gerir','pipeline','contactos','clientes','faturacao','prazos'];
   // A barra tem cinco grupos; cada grupo mostra por baixo do título as suas vistas (só as que estão instaladas).
-  const SECOES = [['hoje', 'Hoje', ['hoje','seguimentos','painel']], ['gerir', 'Pedidos', ['gerir','pipeline']], ['agenda', 'Agenda', ['agenda','contratos']],
+  const SECOES = [['hoje', 'Hoje', ['hoje','leads','seguimentos','painel']], ['gerir', 'Pedidos', ['gerir','pipeline']], ['agenda', 'Agenda', ['agenda','contratos']],
                   ['clientes', 'Clientes', ['contactos','clientes','faturacao']], ['prazos', 'Definições', ['prazos']]];
-  const SUB_NOME = {hoje:'Hoje', seguimentos:'Seguimentos', painel:'Números', gerir:'Tabela', pipeline:'Quadro', agenda:'Agenda', contratos:'Contratos', contactos:'Contactos', clientes:'A contactar', faturacao:'Faturação', prazos:'Definições'};
+  const SUB_NOME = {hoje:'Hoje', leads:'Leads', seguimentos:'Seguimentos', painel:'Números', gerir:'Tabela', pipeline:'Quadro', agenda:'Agenda', contratos:'Contratos', contactos:'Contactos', clientes:'A contactar', faturacao:'Faturação', prazos:'Definições'};
   const grupoDe = t => SECOES.find(g => g[2].indexOf(t) >= 0) || SECOES[0];
   // Vistas cuja parte da base de dados ainda não foi instalada não aparecem (as variáveis vêm mais abaixo).
   // O técnico trabalha os pedidos, a agenda e os clientes; os números do negócio e as definições não são para ele
@@ -2519,9 +2580,9 @@ if (!Element.prototype.replaceChildren) {
     try { return localStorage.getItem('registo-simples') !== '0'; } catch (e) { return true; }
   }
   // O botão da barra que fica aceso em cada vista, no modo simples.
-  const naBarraSimples = t => t === 'hoje' || t === 'gerir' ? t : t === 'clientes' ? 'contactar' : 'mais';
+  const naBarraSimples = t => t === 'hoje' || t === 'gerir' ? t : t === 'leads' ? 'hoje' : t === 'clientes' ? 'contactar' : 'mais';
   function disponivel(t) {
-    if (souTecnico() && ['painel', 'faturacao', 'clientes', 'prazos', 'contratos'].indexOf(t) >= 0) return false;
+    if (souTecnico() && ['leads', 'painel', 'faturacao', 'clientes', 'prazos', 'contratos'].indexOf(t) >= 0) return false;
     try {
       if (t === 'seguimentos') return segTabela !== false;
       if (t === 'agenda') return agTabela !== false;
@@ -5431,7 +5492,7 @@ if (!Element.prototype.replaceChildren) {
       ['painel', () => renderVisitas(all)], ['painel', () => renderFila(all)], ['painel', () => renderDonos(all)], ['painel', renderMeses], ['painel', renderValor],
       ['painel', renderOrigem], ['painel', renderAtividade], ['prazos', renderPrazos], ['prazos', renderEquipa], ['faturacao', renderFaturacao],
       ['clientes contactos', renderClientes], ['prazos', renderExport], ['pipeline', () => renderPipeline(all)], ['seguimentos', renderSeg], ['prazos', renderSegCfg],
-      ['agenda', renderAgenda], ['contratos', renderContratos], ['agenda prazos', renderAgCfg], ['hoje', () => renderInicio(all)], ['prazos', renderProb], ['painel', renderDash],
+      ['agenda', renderAgenda], ['contratos', renderContratos], ['agenda prazos', renderAgCfg], ['hoje', () => renderInicio(all)], ['leads', () => renderLeads(all)], ['prazos', renderProb], ['painel', renderDash],
       ['prazos', renderObjCfg], ['prazos', renderOrcCfg], ['prazos', renderImportar]];
     const agora = fila.filter(x => x[0].split(' ').indexOf(tab) >= 0), depois = fila.filter(x => agora.indexOf(x) < 0);
     agora.forEach(x => x[1]());
@@ -9694,7 +9755,7 @@ if (!Element.prototype.replaceChildren) {
       const sem = lista => souTecnico() ? (lista || []).filter(x => x.sequencia !== 'D' && x.tipo !== 'fatura_sem_data' && x.tipo !== 'fechado_sem_pagamento') : (lista || []);
       const grupo = lista => { const o = {}; sem(lista).forEach(x => { (o[x.pedido_id] = o[x.pedido_id] || []).push(x); }); return o; };
       sg = {todos: grupo(s.data), hoje: sem(res[1].data), prox: grupo(res[2].data), viol: sem(res[3].data), taxa: sem(res[4].data), perd: sem(res[5].data), pag: souTecnico() ? [] : res[6].data || []};
-      renderSeg(); renderSegCfg(); renderInicio(enriquecidos()); if (pn) renderPnFollow(); setTab(tab);
+      renderSeg(); renderSegCfg(); renderInicio(enriquecidos()); renderLeads(); if (pn) renderPnFollow(); setTab(tab);
       envEnviaFila();
       if (currentId && !F('sheetWrap').hidden && !modo && !trans && !sheetSujo) renderSheet();
       // Se a tarefa das 07:00 ainda não correu hoje (pg_cron desligado ou atrasado), a primeira página aberta corre-a.
@@ -11482,6 +11543,7 @@ if (!Element.prototype.replaceChildren) {
     renderHojeSimples(all);
     const d = new Date(), hora = d.getHours();
     F('hjOla').textContent = `${hora < 13 ? 'Bom dia' : hora < 20 ? 'Boa tarde' : 'Boa noite'}${eu && eu.nome ? ', ' + eu.nome : ''}. ${DIA_LONGO[d.getDay()].charAt(0).toUpperCase() + DIA_LONGO[d.getDay()].slice(1)}, ${dataCurta(today())}.`;
+    renderHjLeads(all);
     if (status !== 'ok') { ['hjEnv','hjVis','hjAl'].forEach(k => fill(F(k), stateMsg())); fill(F('hjKpis')); return; }
     const eu1 = meuNome();
     // Enviar: os rascunhos de hoje (motor de seguimentos), os meus primeiro
@@ -11561,6 +11623,201 @@ if (!Element.prototype.replaceChildren) {
           if (await gravar(r.id, novo, 'Ação atualizada', {manter: true, erro: m => { err.textContent = m; err.hidden = false; }})) fechaPop();
         }}, 'Guardar'))];
     abrePop(botao, conteudo, 'mudar');
+  }
+  /* ---------- Leads: a caixa única (tarefa 4.3) ----------
+     Todas as leads ainda sem decisão numa só lista, para o chefe e o escritório: Novo, Visita por marcar, orçamento enviado
+     à espera de resposta e pausas à espera do cliente (sem aceite e fora dos contratos). Lê só o que a página já tem (os
+     pedidos e os seguimentos, também da cópia do aparelho sem rede) e não grava nada sozinha: cada linha tem uma ação
+     principal (o rascunho do canal certo, a ligação, a agenda da 4.1 ou o «Mudar» de sempre) e as outras no «⋯». */
+  const LD_SINAIS = [['semdono','Sem dono','bad'], ['semacao','Sem próxima ação','bad'], ['atraso','Primeira resposta em atraso','bad'],
+    ['vencida','Ação atrasada','bad'], ['semresp','Cliente sem resposta','warn'], ['site','Novo do site','info'], ['dup','Possível duplicado','warn']];
+  // Uma pausa vinda destes estados já não é uma lead: o trabalho foi aceite.
+  const LD_DEPOIS = ['em_execucao', 'por_faturar', 'faturado', 'espera_fornecedor'];
+  const LD_CANAL_L = {whatsapp:'Responder por WhatsApp', email:'Responder por email', telefone:'Ligar'};
+  let ldFiltro = {sinal:'', canal:'', dono:''};
+  function ehLead(r) {
+    if (!r || (r.contrato && r.contrato.id) || r.origem === 'contrato' || segAceite(r)) return false;
+    if (r.estado === 'novo' || r.estado === 'visita_por_marcar') return true;
+    return r.estado === 'espera_cliente' && LD_DEPOIS.indexOf(r.esperaDe) < 0;
+  }
+  const ldMs = s => { const t = s ? new Date(s).getTime() : NaN; return Number.isFinite(t) ? t : null; };
+  const ldDiaMs = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12).getTime() : null; };
+  const ldDias = t => Math.max(0, Math.floor((Date.now() - t) / 86400000));
+  const ldDiasTxt = d => d < 1 ? 'há menos de 1 dia' : d === 1 ? 'há 1 dia' : `há ${d} dias`;
+  function ldHa(t) {
+    if (t == null) return '';
+    const hh = (Date.now() - t) / 3600000;
+    return hh < 1 ? 'há menos de 1 h' : hh < 24 ? `há ${Math.floor(hh)} h` : ldDiasTxt(Math.floor(hh / 24));
+  }
+  // Quando entrou: o registo do pedido (ou o dia do pedido, nos antigos).
+  const ldEntrou = r => ldMs(r.criado) || ldDiaMs(r.dataPedido) || ldMs(r.entrouNoEstado);
+  // Um contacto a sério com o cliente: o primeiro contacto gravado, um contacto registado, ou um último contacto depois de
+  // registar o pedido (há pedidos que nascem com o último contacto igual à hora do registo).
+  const ldContactou = r => !!(r.primeiroContacto || r.contactoCliente || (r.ultimoContacto && (!ldMs(r.criado) || ldMs(r.ultimoContacto) > ldMs(r.criado) + 60000)));
+  // O último contacto e por que canal: os seguimentos enviados (com o canal; «Não atendeu» não conta), o envio do
+  // orçamento e os contactos registados no pedido (sem canal: leva o do seguimento ou do envio desse mesmo dia, se o houver).
+  function ldUltimo(r) {
+    const c = [];
+    if (segLigado() && sg) (sg.todos[r.id] || []).forEach(x => { if (x.enviado_em && x.resultado !== 'nao_atendeu') c.push({t: ldMs(x.enviado_em), canal: CANAIS[x.canal] ? x.canal : null}); });
+    if (r.dataEnvio) c.push({t: ldDiaMs(r.dataEnvio), canal: r.enviadoPorOnde === 'email' || r.enviadoPorOnde === 'whatsapp' ? r.enviadoPorOnde : null});
+    if (ldContactou(r)) [r.ultimoContacto, r.contactoCliente, r.primeiroContacto].forEach(s => { if (ldMs(s)) c.push({t: ldMs(s), canal: null}); });
+    const v = c.filter(x => x.t != null).sort((a, b) => b.t - a.t);
+    if (!v.length) return null;
+    const comCanal = v.find(x => x.canal);
+    return {t: v[0].t, canal: v[0].canal || (comCanal && v[0].t - comCanal.t < 86400000 ? comCanal.canal : null)};
+  }
+  // «Cliente sem resposta»: à espera do cliente, os dias desde o último contacto passam o prazo da prioridade
+  // (tabela de prazos, «À espera do cliente»); com a bola na MDM (Novo ou Visita por marcar), o prazo do estado passou.
+  function ldSemResposta(r, rel, ult, atraso) {
+    if (r.estado === 'espera_cliente') {
+      const prazo = prazoDe('espera_cliente', r.prioridade || 'P3'), desde = ult ? ult.t : ldMs(r.entrouNoEstado);
+      if (prazo == null || desde == null) return null;
+      const d = ldDias(desde);
+      return d > prazo ? {lado:'cliente', dias:d} : null;
+    }
+    if (atraso || !(rel && rel.vence && rel.atrasoH > 0)) return null;
+    return {lado:'mdm', dias: ldDias(Math.max(ldMs(r.entrouNoEstado) || 0, ldMs(r.contactoCliente) || 0))};
+  }
+  function leadsDe(all) {
+    const hoje = today(), out = [];
+    (all || enriquecidos()).forEach(x => {
+      const r = x.r; if (!ehLead(r)) return;
+      const ult = ldUltimo(r);
+      const atraso = r.estado === 'novo' && !ldContactou(r) && !!(r.primeiraRespostaAtraso || (x.rel && x.rel.vence && x.rel.atrasoH > 0));
+      const dup = r.possivelDuplicado && rows.find(y => y.id === r.possivelDuplicado.de && ABERTOS.includes(y.estado));
+      const resp = ldSemResposta(r, x.rel, ult, atraso);
+      const s = {semdono: !r.dono, semacao: !r.proximaAcao || !r.dataProximaAcao, atraso, vencida: !!(r.proximaAcao && r.dataProximaAcao && r.dataProximaAcao < hoje),
+        semresp: !!resp, site: doSite(r), dup: !!dup};
+      const tier = s.semdono || s.semacao ? 0 : s.atraso ? 1 : s.vencida ? 2 : s.semresp ? 3 : 4;
+      out.push({x, r, s, ult, resp, dup: dup ? dup.id : null, tier, ent: ldEntrou(r)});
+    });
+    return out.sort((a, b) => (a.tier - b.tier) || ((a.ent == null ? Infinity : a.ent) - (b.ent == null ? Infinity : b.ent)) || String(a.r.id).localeCompare(String(b.r.id)));
+  }
+  const ldSinalTxt = (l, k, nome) => k === 'dup' ? `Possível duplicado de ${l.dup}` : k === 'semresp'
+    ? `Cliente sem resposta: ${l.resp.lado === 'cliente' ? 'o cliente' : 'a MDM'} não respondeu ${ldDiasTxt(l.resp.dias)}` : nome;
+  function ldEstado(r) {
+    if (r.estado !== 'espera_cliente') return ESTADOS[r.estado].l;
+    return r.esperaMotivo === 'pausa' ? 'Pausa: à espera do cliente' : `Orçamento enviado${r.num ? ' ' + r.num : ''}`;
+  }
+  function ldOrigem(r) {
+    const o = ORIGENS[r.origem] || 'Sem origem', c = CANAIS[r.canal];
+    return c && c !== o ? `${o} · ${c}` : o;
+  }
+  // O canal certo para responder: o da origem da lead, quando há contacto para ele; senão o canal escolhido no pedido;
+  // senão o que houver.
+  function ldCanal(r, c) {
+    const tem = k => k === 'email' ? !!c.email : !!c.tel;
+    return [CANAIS[r.origem] ? r.origem : null, CANAIS[r.canal] ? r.canal : null, 'whatsapp', 'email', 'telefone'].find(k => k && tem(k)) || null;
+  }
+  // As ligações que já existem no registo, sem texto novo: o WhatsApp (wa.me), o email e o telefone.
+  const ldUrl = (k, c) => k === 'whatsapp' ? 'https://wa.me/' + c.tel : k === 'email' ? 'mailto:' + c.email : 'tel:+' + c.tel;
+  // O rascunho já pronto do motor de seguimentos: o que está devido hoje, ou a primeira mensagem (o primeiro contacto e o
+  // pedido do que falta ficam prontos logo que o ciclo começa; os passos seguintes, só no dia deles).
+  function ldRascunho(r) {
+    if (!segLigado() || !sg) return null;
+    const seqs = r.estado === 'espera_cliente' ? ['B', 'C'] : ['A'];
+    const x = sg.hoje.find(y => y.pedido_id === r.id && seqs.indexOf(y.sequencia) >= 0)
+      || (sg.todos[r.id] || []).find(y => y.estado === 'pendente' && !y.fechado_em && y.numero === 0 && (y.sequencia === 'A' || y.sequencia === 'B') && seqs.indexOf(y.sequencia) >= 0);
+    return x ? Object.assign({}, x, {passo: x.passo || segRotulo(x.sequencia, x.numero, x.total != null ? x.total : segTotal(x.sequencia, r.prioridade))}) : null;
+  }
+  // Abrir a conversa sem rascunho: só a ligação; o contacto regista-se depois, num toque.
+  function ldAbre(k, c, r) {
+    abrirLink(ldUrl(k, c));
+    toast('Depois de falar com o cliente, regista o contacto.', {label:'Registar contacto', fn:() => ldContacto(r)});
+  }
+  // «Registar contacto com o cliente», o mesmo da folha do pedido (trava os seguimentos como «Respondeu»).
+  async function ldContacto(r0) {
+    const r = rows.find(x => x.id === r0.id) || r0, novo = JSON.parse(JSON.stringify(r)); delete novo.id;
+    const travou = marcaContacto(r, novo);
+    if (travou) { novo.proximaAcao = 'Definir a próxima ação: o cliente respondeu'; novo.dataProximaAcao = today(); }
+    await gravar(r.id, novo, travou ? 'Contacto registado: os seguimentos param, falta a próxima ação' : 'Contacto registado');
+  }
+  // «Marcar visita»: a agenda da 4.1 com o pedido já escolhido (arrastar ou tocar numa vaga, com as sugestões); sem
+  // técnicos na agenda, o passo «Visita marcada» do pedido, como antes.
+  function ldMarcar(r) {
+    if (agPronto() && agPor.some(x => x.pedido_id === r.id)) { setTab('agenda'); if (agEscolher('p:' + r.id)) return; }
+    if (agPronto()) { openSheet(r.id); agAbrir('sheet', r.id, r.tipo === 'manutencao' || r.tipo === 'reparacao' ? r.tipo : 'visita', null, 'sug'); return; }
+    passoRapido(r.id, 'marcar');
+  }
+  // A ação principal e as do «⋯» de cada lead. Cada ação: [rótulo, função(botão), ícone].
+  function ldAcoes(l) {
+    const r = l.r, abrir = ['Abrir o pedido', () => openSheet(r.id), 'seta'];
+    if (!canWrite) return {p: ['Abrir', () => openSheet(r.id)], resto: []};
+    const c = contactosDe(r), k = ldCanal(r, c), rasc = ldRascunho(r), tel = rasc && rasc.canal === 'telefone';
+    const definir = ['Definir próxima ação', b => mudarRapido(b, r), 'lapis'];
+    const marcar = ['Marcar visita', () => ldMarcar(r), 'cal'];
+    const enviar = rasc ? [tel ? 'Ligar' : r.estado === 'espera_cliente' ? 'Enviar seguimento' : 'Responder',
+      () => tel ? (linkEnvio(rasc, r) ? abrirLink(linkEnvio(rasc, r)) : openSheet(r.id)) : segEnviar(rasc, r), rasc.canal] : null;
+    const conversa = k ? [r.estado === 'espera_cliente' ? 'Contactar' : 'Responder', () => ldAbre(k, c, r), k] : null;
+    let p;
+    if (l.s.semdono || l.s.semacao) p = definir;
+    else if (r.estado === 'visita_por_marcar') p = marcar;
+    else if (r.estado === 'novo') p = enviar || conversa || abrir;
+    else p = enviar || (l.s.semresp && conversa) || (l.s.vencida ? definir : null) || abrir;
+    const resto = [abrir, definir, r.estado === 'novo' || r.estado === 'visita_por_marcar' ? marcar : null,
+      rasc && p !== enviar ? [`Enviar o rascunho (${CANAIS[rasc.canal] || rasc.canal})`, enviar[1], rasc.canal] : null,
+      tel ? ['Atendeu', () => segAtendeu(rasc), 'ok'] : null,
+      tel ? ['Não atendeu', () => segRpc('seg_enviar', {p_id: rasc.id, p_resultado:'nao_atendeu'}, 'Registado: não atendeu', rasc.id), 'x'] : null]
+      .concat(['whatsapp', 'email', 'telefone'].filter(q => (q === 'email' ? c.email : c.tel) && !(p === conversa && q === k)).map(q => [LD_CANAL_L[q], () => ldAbre(q, c, r), q]))
+      .concat([['Registar contacto com o cliente', () => ldContacto(r), 'ok'], l.dup ? ['Ver o possível duplicado', () => openSheet(l.dup), 'seta'] : null])
+      .filter(a => a && a !== p && a[0] !== p[0]);
+    return {p, resto};
+  }
+  function ldLinha(l) {
+    const r = l.r, a = ldAcoes(l), tom = l.tier <= 2 ? 'bad' : l.tier === 3 ? 'warn' : null;
+    const sinais = LD_SINAIS.filter(([k]) => l.s[k]).map(([k, nome, t]) => h('span',{class:'ld-sinal', style:`--tone:var(--${t})`}, ldSinalTxt(l, k, nome)));
+    const venc = l.s.vencida, dpa = r.dataProximaAcao;
+    let el = null;
+    const pb = h('button',{class:'btn btn-sm', type:'button', onclick:() => a.p[1](pb)}, a.p[0]);
+    const mais = menu(a.resto.map(([rot, fn, ic]) => [rot, () => fn(el.querySelector('.ld-b .mais-b') || pb), ic]), `Mais ações: ${r.cliente || r.id}`);
+    el = h('div',{class:'ld-l', role:'listitem', 'data-id': r.id, style: tom ? `--stripe:var(--${tom})` : null},
+      h('div',{class:'ld-cli'}, h('button',{class:'ld-n', type:'button', onclick:() => openSheet(r.id)}, r.cliente || r.id),
+        h('span',{class:'ld-est'}, ldEstado(r)), sinais.length ? h('span',{class:'ld-sinais'}, sinais) : null),
+      h('div',{class:'ld-c', 'data-l':'Origem'}, CANAIS[r.origem] ? ico(r.origem) : null, ldOrigem(r)),
+      h('div',{class:'ld-c', 'data-l':'Entrou'}, ldHa(l.ent) || 'Sem data'),
+      h('div',{class:'ld-c', 'data-l':'Último contacto'}, l.ult ? `${ldHa(l.ult.t)}${l.ult.canal ? ' · ' + CANAIS[l.ult.canal] : ''}` : 'Sem contacto'),
+      h('div',{class:'ld-c', 'data-l':'Dono'}, r.dono || 'Sem dono'),
+      h('div',{class:'ld-c ld-ac', 'data-l':'Próxima ação'}, r.proximaAcao ? acaoTxt(r.proximaAcao) : 'Sem próxima ação',
+        dpa ? h('span',{class:'quando' + (venc ? ' late' : '')}, venc ? ` · atrasada desde ${ddmm(dpa)}` : dpa === today() ? ' · hoje' : ` · ${ddmm(dpa)}`) : null),
+      h('div',{class:'ld-b'}, pb, mais));
+    return el;
+  }
+  function renderLeads(all) {
+    const box = F('ldLista'); if (!box) return;
+    if (!disponivel('leads')) { fill(box); return; }
+    if (status !== 'ok') { fill(box, stateMsg()); return; }
+    const todas = leadsDe(all);
+    const doDono = l => !ldFiltro.dono || (ldFiltro.dono === '-' ? !l.r.dono : l.r.dono === ldFiltro.dono);
+    const doCanal = l => !ldFiltro.canal || l.r.origem === ldFiltro.canal || (ldFiltro.canal === 'outro' && !ORIGENS[l.r.origem]);
+    const base = todas.filter(l => doDono(l) && doCanal(l));
+    const vis = ldFiltro.sinal ? base.filter(l => l.s[ldFiltro.sinal]) : base;
+    F('ldCount').textContent = vis.length === todas.length ? String(todas.length) : `${vis.length} de ${todas.length}`;
+    const chip = (attrs, ativo, rot, n, tom, fn) => h('button', Object.assign({class:'chip', type:'button', 'aria-pressed': String(ativo), onclick:fn}, attrs),
+      tom ? h('span',{class:'ld-pt', style:`--tone:var(--${tom})`, 'aria-hidden':'true'}) : null, rot, h('span',{class:'n'}, String(n)));
+    const muda = (k, v) => { ldFiltro[k] = ldFiltro[k] === v && k !== 'dono' ? '' : v; renderLeads(); };
+    fill(F('ldSinais'), chip({}, !ldFiltro.sinal, 'Todas', base.length, null, () => muda('sinal', '')),
+      LD_SINAIS.map(([k, nome, t]) => { const n = base.filter(l => l.s[k]).length; return chip({'data-sinal': k}, ldFiltro.sinal === k, nome, n, n ? t : null, () => muda('sinal', k)); }));
+    const daOrigem = todas.filter(doDono), origens = Object.keys(ORIGENS).filter(k => daOrigem.some(l => l.r.origem === k) || ldFiltro.canal === k);
+    if (daOrigem.some(l => !ORIGENS[l.r.origem])) origens.push('outro');
+    fill(F('ldCanais'), chip({'data-canal': ''}, !ldFiltro.canal, 'Todas as origens', daOrigem.length, null, () => muda('canal', '')),
+      [...new Set(origens)].map(k => chip({'data-canal': k}, ldFiltro.canal === k, ORIGENS[k], daOrigem.filter(l => k === 'outro' ? l.r.origem === 'outro' || !ORIGENS[l.r.origem] : l.r.origem === k).length, null, () => muda('canal', k))));
+    const donos = [...new Set(todas.map(l => l.r.dono).filter(Boolean).concat(ldFiltro.dono && ldFiltro.dono !== '-' ? [ldFiltro.dono] : []))].sort();
+    const sd = F('ldDono');
+    fill(sd, h('option',{value:''}, 'Todos os donos'), h('option',{value:'-'}, 'Sem dono'), donos.map(d => h('option',{value:d}, d)));
+    sd.value = ldFiltro.dono;
+    sd.onchange = () => muda('dono', sd.value);
+    fill(box, vis.length ? vis.map(ldLinha) : h('p',{class:'empty'}, todas.length ? 'Nenhuma lead com estes filtros.' : 'Nenhuma lead à espera de decisão.'));
+  }
+  F('hjLeads').addEventListener('click', () => setTab('leads'));
+  // A entrada de Hoje para a caixa (também no modo simples, onde a barra não tem a vista).
+  function renderHjLeads(all) {
+    const b = F('hjLeads'); if (!b) return;
+    const ls = disponivel('leads') && status === 'ok' ? leadsDe(all) : [];
+    b.hidden = !ls.length;
+    if (!ls.length) return;
+    const urg = ls.filter(l => l.tier <= 3).length;
+    fill(b, h('b',null, `${ls.length} ${ls.length === 1 ? 'lead sem decisão' : 'leads sem decisão'}`),
+      urg ? h('span',{class:'hj-leads-u'}, `${urg} ${urg === 1 ? 'precisa' : 'precisam'} de ti agora`) : null, h('span',{class:'hj-leads-ir'}, 'Ver as leads'));
   }
   // O técnico com este email (tabela tecnicos), para «O meu dia».
   const meuTecnico = () => agTec.find(t => eu && t.email && t.email.toLowerCase() === String(eu.email || '').toLowerCase()) || null;
@@ -11876,7 +12133,7 @@ if (!Element.prototype.replaceChildren) {
   F('rail-mais').addEventListener('click', ev => {
     ev.stopPropagation();
     const simp = modoSimples();
-    const vistas = (simp ? [['agenda','Agenda'], ['contratos','Contratos']] : []).concat([['seguimentos','Seguimentos'],['painel','Números'],['gerir','Tabela'],['pipeline','Quadro'],['contactos','Contactos'],['clientes','A contactar'],['faturacao','Faturação'],['prazos','Definições']])
+    const vistas = [['leads','Leads']].concat(simp ? [['agenda','Agenda'], ['contratos','Contratos']] : []).concat([['seguimentos','Seguimentos'],['painel','Números'],['gerir','Tabela'],['pipeline','Quadro'],['contactos','Contactos'],['clientes','A contactar'],['faturacao','Faturação'],['prazos','Definições']])
       .filter(([t]) => disponivel(t) && !(simp && t === 'clientes'));
     abrePop(F('rail-mais'), vistas.map(([t, l]) => h('button',{type:'button', role:'menuitem', onclick:() => { fechaPop(); if (t === 'gerir') tabelaNoTablet = true; setTab(t); }}, l))
       .concat([h('button',{type:'button', role:'menuitem', class:'perigo', onclick:() => { fechaPop(); F('btnSair').click(); }}, 'Sair')]), 'menu');
