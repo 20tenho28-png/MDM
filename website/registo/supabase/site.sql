@@ -12,8 +12,9 @@
 --       on conflict (nome) do update set hash = excluded.hash, atualizado = now();
 -- * pedido_do_site(): a entrada do formulário do site. Quem a chama (a ponte do Netlify, sem sessão, com a chave
 --   publicável; é ela que traduz o serviço do site para um dos quatro tipos, e o que não for um deles entra sem tipo)
---   tem de enviar a chave certa; com a chave errada, ou sem a linha em segredos, recusa com «sem permissão». Cria o pedido «novo», sem dono,
---   com o número seguinte do ano (PEDnnnn_AAAA), e o evento correspondente. A mesma referência do site devolve o pedido
+--   tem de enviar a chave certa; com a chave errada, ou sem a linha em segredos, recusa com «sem permissão». Cria o pedido «novo»,
+--   com o número seguinte do ano (PEDnnnn_AAAA), e o evento correspondente. O dono é o dos pedidos do site escolhido em
+--   Definições › Seguimentos (config «seguimentos», «donoSite»); sem ele, o «chefe»; sem os dois, entra sem dono. A mesma referência do site devolve o pedido
 --   que já existe. Se chegar sem telefone nem email, entra na mesma (o prazo continua a contar) com a próxima ação
 --   «Completar contacto (ver email do Netlify, ref. X)» e a nota «sem telefone nem email» no histórico e no evento.
 --   É a única função que anon corre para além das ligações de marcação (agenda.sql); os privilégios de anon nas
@@ -21,6 +22,9 @@
 -- * origem_canal() e v_funil_canal: de que canal veio cada pedido (site, WhatsApp, telefone, presencial, ou «contrato»,
 --   as visitas dos contratos de manutenção, contratos.sql) e o funil de cada
 --   um por mês. Só a equipa autorizada lê a vista (as regras das tabelas aplicam-se por baixo, via security_invoker).
+-- * v_escalados_hoje: o bloco «Escalados hoje» do Painel (só leitura). Os pedidos do site em Novo, sem contacto com o
+--   cliente, com o prazo da primeira resposta passado (seg_primeira_resposta, seguimentos.sql), com o dia em que a
+--   tarefa diária os escalou (nulo se ainda não correu desde que passaram o prazo).
 
 create table if not exists public.segredos (
   nome text primary key,
@@ -69,6 +73,7 @@ declare
   v_cliente text := left(nullif(btrim(coalesce(p_cliente, '')), ''), 120);
   v_ref text := left(nullif(btrim(coalesce(p_referencia, '')), ''), 60);
   v_texto text;
+  v_dono text := public.seg_dono_site(coalesce((select c.valor from public.config c where c.chave = 'seguimentos'), '{}'::jsonb));
 begin
   select hash into v_hash from public.segredos where nome = 'site_entrada';
   if v_hash is null or p_chave is null or encode(extensions.digest(p_chave, 'sha256'), 'hex') <> v_hash then
@@ -103,7 +108,7 @@ begin
     'criado', v_agora,
     'prioridade', v_prio,
     'prioridadeEntrada', v_prio,
-    'dono', null,
+    'dono', v_dono,
     'proximaAcao', case when v_contacto is null
       then 'Completar contacto (ver email do Netlify' || case when v_ref is not null then ', ref. ' || v_ref else '' end || ')'
       else 'Responder ao cliente' end,
@@ -111,7 +116,7 @@ begin
     'acumuladoH', 0, 'seguimentos', 0, 'escalado', false, 'porConfirmar', false,
     'num', null, 'valor', null, 'dataImposta', false,
     'atualizado', v_agora, 'atualizadoPor', 'site',
-    'historico', jsonb_build_array(jsonb_build_object('em', v_agora, 'texto', v_texto || ': entrou em Novo, sem dono'))
+    'historico', jsonb_build_array(jsonb_build_object('em', v_agora, 'texto', v_texto || ': entrou em Novo, ' || coalesce('dono ' || v_dono, 'sem dono')))
   ), 1, now(), 'site');
   insert into public.eventos (pedido_id, por, texto, estado, prioridade) values (v_id, 'site', v_texto, 'novo', v_prio);
   return v_id;
@@ -155,3 +160,16 @@ create or replace view public.v_funil_canal with (security_invoker = true) as
   group by (to_char(date_trunc('month', dia::timestamptz), 'YYYY-MM')), canal;
 revoke all on public.v_funil_canal from public, anon, authenticated;
 grant select on public.v_funil_canal to authenticated;
+
+create or replace view public.v_escalados_hoje with (security_invoker = true) as
+  select p.id, p.dados ->> 'cliente' as cliente, nullif(btrim(coalesce(p.dados ->> 'dono', '')), '') as dono,
+    coalesce(nullif(p.dados ->> 'prioridade', ''), 'P3') as prioridade,
+    public.instante_de(p.dados ->> 'criado') as entrada,
+    round(pr.horas, 1) as horas_uteis, pr.prazo as prazo_horas,
+    public.data_de(p.dados -> 'primeiraRespostaAtraso' ->> 'em') as escalado_em,
+    p.dados ->> 'proximaAcao' as acao
+  from public.pedidos p
+  cross join lateral public.seg_primeira_resposta(p.dados, public.seg_agora()) pr
+  where p.dados ->> 'estado' = 'novo' and pr.atrasado;
+revoke all on public.v_escalados_hoje from public, anon, authenticated;
+grant select on public.v_escalados_hoje to authenticated;

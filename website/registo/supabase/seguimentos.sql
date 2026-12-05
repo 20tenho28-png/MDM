@@ -18,6 +18,13 @@
 --   2. Um pedido já aceite (data de aceite, relatórios ou folha de obra) não ganha o ciclo A.
 --   3. Um pedido aceite, em execução ou por faturar nunca se perde sozinho: no dia em que se perderia fica com uma ação
 --      interna para decidir, datada para esse dia, e um evento, uma só vez (sem rascunhos novos para o cliente).
+-- Dono desde a entrada e primeira resposta em atraso (decisão do dono, 05/12/2026; entrega 3):
+--   O pedido do site nasce com o dono escolhido em Definições › Seguimentos («donoSite», o escritório; sem ele, o
+--   «chefe»; sem os dois, sem dono, como antes). Os nomes não se escrevem aqui: escolhem-se no ecrã.
+--   Um pedido do site em Novo, sem contacto com o cliente, que passou o prazo de «novo» da tabela de prazos (config
+--   «prazos», horas úteis por prioridade) fica, na tarefa diária, com a ação interna «Primeira resposta em atraso» para
+--   hoje, o dono dos pedidos do site se não tinha dono (o que tinha não muda) e um evento, uma só vez
+--   (dados.primeiraRespostaAtraso). A vista v_escalados_hoje (site.sql) mostra-os no Painel. Não há resumo por email.
 -- Os textos do primeiro contacto (A) levam {link_marcacao}: com a agenda (agenda.sql), a página troca-o pela ligação
 -- para o cliente escolher o dia da visita; sem a agenda, desaparece.
 
@@ -138,6 +145,7 @@ insert into public.config (chave, valor) values ('seguimentos', $json$
 {
   "instalado": null,
   "chefe": "",
+  "donoSite": "",
   "assinatura": "Com os melhores cumprimentos,\nMDM Assistência Técnica\n218 935 050",
   "saltarFeriados": true,
   "esperaPerdaDias": 7,
@@ -254,6 +262,32 @@ returns boolean language sql immutable set search_path = public as $$
       or coalesce(d ->> 'estado', '') in ('em_execucao', 'por_faturar', 'faturado')
       or (coalesce(d ->> 'estado', '') in ('espera_cliente', 'espera_fornecedor')
           and coalesce(d ->> 'esperaDe', '') in ('em_execucao', 'por_faturar', 'faturado'));
+$$;
+
+-- O dono por omissão dos pedidos do site: «donoSite» da configuração; sem ele, o «chefe»; sem os dois, nulo.
+create or replace function public.seg_dono_site(cfg jsonb)
+returns text language sql immutable set search_path = public as $$
+  select coalesce(nullif(btrim(coalesce(cfg ->> 'donoSite', '')), ''), nullif(btrim(coalesce(cfg ->> 'chefe', '')), ''));
+$$;
+
+-- Primeira resposta de um pedido do site: as horas úteis gastas em Novo (como o relógio da página: o acumulado mais as
+-- horas desde a entrada no estado) e o prazo de «novo» para a prioridade (config «prazos»; sem ela, os valores de
+-- origem). «atrasado» só num pedido do site em Novo, sem contacto com o cliente e sem «por confirmar».
+create or replace function public.seg_primeira_resposta(d jsonb, agora timestamptz,
+  out horas numeric, out prazo numeric, out atrasado boolean)
+language sql stable set search_path = public as $$
+  select x.h, x.pz,
+    coalesce(d ->> 'estado', '') = 'novo'
+      and (coalesce(d ->> 'origem', '') = 'site' or coalesce(btrim(d ->> 'referenciaSite'), '') <> '')
+      and coalesce(btrim(d ->> 'primeiroContacto'), '') = '' and coalesce(btrim(d ->> 'ultimoContacto'), '') = ''
+      and coalesce(btrim(d ->> 'contactoCliente'), '') = ''
+      and coalesce(d ->> 'porConfirmar', 'false') <> 'true'
+      and x.pz is not null and x.h > x.pz
+  from (select
+      coalesce(public.numero_de(d ->> 'acumuladoH'), 0)
+        + public.horas_uteis(coalesce(public.instante_de(d ->> 'entrouNoEstado'), public.instante_de(d ->> 'criado')), agora) as h,
+      public.prazo_de(public.prazos_padrao() || coalesce((select c.valor -> 'valores' from public.config c where c.chave = 'prazos'), '{}'::jsonb),
+        'novo', coalesce(nullif(d ->> 'prioridade', ''), 'P3')) as pz) x;
 $$;
 
 -- ---------- Regras: que sequência corre em cada estado, os dias e os textos ----------
@@ -570,7 +604,9 @@ $$;
 --    faturar não se perde: fica com a ação interna «Cliente sem resposta depois do aceite: decidir» para hoje e um
 --    evento, uma vez só (o ciclo fecha como «escalado»; não nasce nenhum rascunho para o cliente);
 -- 4. pagamento com mais de 60 dias: tarefa P1 do chefe «cobrança em atraso», uma vez só;
--- 5. a ação «Aguardar resposta; sem resposta ...» que o motor escreveu acompanha o dia da perda de seg_proximo.
+-- 5. a ação «Aguardar resposta; sem resposta ...» que o motor escreveu acompanha o dia da perda de seg_proximo;
+-- 6. pedido do site em Novo sem contacto, com o prazo da primeira resposta passado (seg_primeira_resposta): ação interna
+--    «Primeira resposta em atraso» para hoje, o dono dos pedidos do site se faltar e um evento, uma só vez.
 -- Correr duas vezes no mesmo dia não muda nada.
 create or replace function public.seg_diario(p_hoje date default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
@@ -579,7 +615,7 @@ declare
   cfg jsonb := public.seg_cfg();
   fer boolean := coalesce((cfg ->> 'saltarFeriados')::boolean, true);
   r record; x record; v_txt record; v_acao record; d jsonb; s jsonb; v_ancora date; v_dias int;
-  n_rasc int := 0; n_perd int := 0; n_esc int := 0; n_dec int := 0; v_chefe text;
+  n_rasc int := 0; n_perd int := 0; n_esc int := 0; n_dec int := 0; n_pr int := 0; v_chefe text; v_pr record;
   dia_util boolean := public.seg_util(coalesce(p_hoje, public.seg_hoje()), true);
 begin
   for r in select p.id, p.dados from public.pedidos p
@@ -659,13 +695,32 @@ begin
     n_esc := n_esc + 1;
   end loop;
 
+  -- Primeira resposta em atraso (pedidos do site): uma ação interna e um evento, uma só vez; o dono que o pedido já tem
+  -- não muda. A ação que lá estava fica entre parênteses, se não era a de origem («Responder ao cliente»).
+  for r in select p.id, p.dados from public.pedidos p
+           where p.dados ->> 'estado' = 'novo' and p.dados -> 'primeiraRespostaAtraso' is null
+             and (p.dados ->> 'origem' = 'site' or coalesce(btrim(p.dados ->> 'referenciaSite'), '') <> '') loop
+    select * into v_pr from public.seg_primeira_resposta(r.dados, public.seg_agora());
+    continue when not coalesce(v_pr.atrasado, false);
+    perform public.seg_patch(r.id, jsonb_build_object(
+        'proximaAcao', 'Primeira resposta em atraso'
+          || case when coalesce(btrim(r.dados ->> 'proximaAcao'), '') in ('', 'Responder ao cliente') then ''
+                  else ' (' || btrim(r.dados ->> 'proximaAcao') || ')' end,
+        'dataProximaAcao', hoje::text,
+        'dono', coalesce(nullif(btrim(coalesce(r.dados ->> 'dono', '')), ''), public.seg_dono_site(cfg)),
+        'primeiraRespostaAtraso', jsonb_build_object('em', hoje::text, 'horas', round(v_pr.horas, 1), 'prazo', v_pr.prazo)),
+      'Primeira resposta em atraso: ' || replace(round(v_pr.horas, 1)::text, '.', ',') || ' h úteis sem contacto (prazo '
+        || coalesce(nullif(r.dados ->> 'prioridade', ''), 'P3') || ': ' || replace(v_pr.prazo::text, '.', ',') || ' h úteis)', 'motor');
+    n_pr := n_pr + 1;
+  end loop;
+
   -- A última corrida fica em config; a segunda corrida no mesmo dia não a muda.
   insert into public.config (chave, valor) values ('seguimentos_motor', jsonb_build_object('dia', hoje::text, 'em', public.seg_iso(public.seg_agora()),
-      'rascunhos', n_rasc, 'perdidos', n_perd, 'escaladas', n_esc, 'decisoes', n_dec))
+      'rascunhos', n_rasc, 'perdidos', n_perd, 'escaladas', n_esc, 'decisoes', n_dec, 'primeiraResposta', n_pr))
     on conflict (chave) do update set valor = excluded.valor, versao = public.config.versao + 1, atualizado = now()
     where coalesce(public.config.valor ->> 'dia', '') < excluded.valor ->> 'dia'
-       or n_rasc + n_perd + n_esc + n_dec > 0;
-  return jsonb_build_object('dia', hoje, 'rascunhos', n_rasc, 'perdidos', n_perd, 'escaladas', n_esc, 'decisoes', n_dec);
+       or n_rasc + n_perd + n_esc + n_dec + n_pr > 0;
+  return jsonb_build_object('dia', hoje, 'rascunhos', n_rasc, 'perdidos', n_perd, 'escaladas', n_esc, 'decisoes', n_dec, 'primeiraResposta', n_pr);
 end $$;
 
 -- O pg_cron corre em UTC: duas marcações (06:00 e 07:00 UTC) e só a que cai às 07:00 de Lisboa faz o trabalho,

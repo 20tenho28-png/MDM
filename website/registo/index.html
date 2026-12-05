@@ -1499,6 +1499,11 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
       <p class="note">Número grande: itens abertos no passo. «por fazer» espera uma pessoa da MDM, «fora» espera o cliente ou o fornecedor. Vermelho: há itens fora do prazo. Toca num passo para ver os itens dele na fila.</p>
     </section>
     <div class="grid-p">
+      <section aria-labelledby="h-pn-esc">
+        <div class="sec-h"><h2 id="h-pn-esc">Escalados hoje</h2><span class="count" id="pnEscCount"></span></div>
+        <div class="panel lista-p" id="pnEscalados"></div>
+        <p class="note">Pedidos do site em Novo, sem contacto com o cliente, com o prazo da primeira resposta passado. Só para ler: responde-se no pedido.</p>
+      </section>
       <section aria-labelledby="h-pn-atrasos">
         <div class="sec-h"><h2 id="h-pn-atrasos">Fora do prazo</h2><span class="count" id="pnAtrasosTag"></span></div>
         <div class="panel" id="pnAtrasos"></div>
@@ -4933,12 +4938,15 @@ if (!Element.prototype.replaceChildren) {
   /* ---------- Painel: os números vêm todos das vistas (supabase/painel.sql); a página só formata e desenha ----------
      Escrito para correr em Safari antigo (iPad): sem «?.», sem «??», sem métodos recentes. */
   var VISTAS_PAINEL = ['v_passos','v_fila_humana','v_atrasos','v_funil','v_tempos','v_carga','v_followups','v_bloqueados','v_perdas','v_tendencia','v_cobertura','v_config'];
+  // Vistas de site.sql (entregas 3 e 8): se ainda não existirem no Supabase, só o bloco delas fica vazio, com o aviso.
+  var VISTAS_PAINEL_OPC = ['v_escalados_hoje'];
+  var pnOpcFalta = {};
   var pnFalta = false;
   var pn = null, pnErro = '', pnSoMeus = true, pnPasso = null, pnMais = false;
   var PRIO_CURTA = {P1:'Urgente', P2:'Alta', P3:'Normal'};
   function carregarPainel() {
     if (!sb) return Promise.resolve();
-    return lerComCache('painel', () => VISTAS_PAINEL.map(function (v) {
+    return lerComCache('painel', () => VISTAS_PAINEL.concat(VISTAS_PAINEL_OPC).map(function (v) {
       var q = sb.from(v).select('*');
       if (v === 'v_fila_humana') q = q.order('ordem_prioridade', {ascending:true}).order('desde', {ascending:true, nullsFirst:false});
       else if (v === 'v_passos' || v === 'v_tempos' || v === 'v_atrasos') q = q.order('passo');
@@ -4948,7 +4956,7 @@ if (!Element.prototype.replaceChildren) {
     })).then(function (res) {
       if (!res || !sessao) return;
       var falha = null;
-      res.forEach(function (r) { if (r.error && !falha) falha = r.error; });
+      res.forEach(function (r, i) { if (r.error && !falha && i < VISTAS_PAINEL.length) falha = r.error; });
       if (falha) {
         pnFalta = /relation|does not exist|schema cache/i.test(String(falha.message || ''));
         pnErro = pnFalta ? 'As vistas do Painel ainda não existem no Supabase: falta correr supabase/painel.sql no SQL Editor.' : 'Não foi possível ler o Painel. Recarrega a página.';
@@ -4956,6 +4964,8 @@ if (!Element.prototype.replaceChildren) {
       } else {
         pnErro = ''; pnFalta = false; pn = {};
         VISTAS_PAINEL.forEach(function (v, i) { pn[v] = res[i].data || []; });
+        pnOpcFalta = {};
+        VISTAS_PAINEL_OPC.forEach(function (v, i) { var r = res[VISTAS_PAINEL.length + i] || {}; pn[v] = r.data || []; if (r.error) pnOpcFalta[v] = true; });
       }
       renderPainel(); setTab(tab);
     }).catch(function () { pnErro = 'Sem ligação: não foi possível ler o Painel.'; renderPainel(); });
@@ -4970,14 +4980,14 @@ if (!Element.prototype.replaceChildren) {
     // Sem painel.sql, os widgets de cima chegam; as partes que vêm das vistas não aparecem.
     F('pnVistas').hidden = pnFalta; F('pnCobSec').hidden = pnFalta;
     aviso.hidden = !pnErro || pnFalta; aviso.textContent = pnErro;
-    var ids = ['pnFila','pnPassos','pnAtrasos','pnFollow','pnCarga','pnBloq','pnTempos','pnFunil','pnPerdas','pnTend'];
+    var ids = ['pnFila','pnPassos','pnEscalados','pnAtrasos','pnFollow','pnCarga','pnBloq','pnTempos','pnFunil','pnPerdas','pnTend'];
     if (!pn) {
       ids.forEach(function (id) { F(id).replaceChildren(h('p',{class:'empty'}, pnErro ? 'Sem dados.' : 'A carregar o Painel…')); });
       F('painelBadge').textContent = ''; return;
     }
     var cfg = pn.v_config[0] || {limite_dono:7, sla_provisorio:true};
     var prov = function () { return cfg.sla_provisorio ? h('span',{class:'tag-prov', title:'Prazos escolhidos à mão, por validar com dados reais'}, 'SLA provisório') : null; };
-    renderPnFila(); renderPnPassos(); renderPnAtrasos(cfg, prov); renderPnFollow(); renderPnCarga(cfg); renderPnBloq(); renderPnTempos(prov); renderPnFunil(); renderPnPerdas(); renderPnTend(); renderPnCobertura();
+    renderPnFila(); renderPnPassos(); renderPnEscalados(); renderPnAtrasos(cfg, prov); renderPnFollow(); renderPnCarga(cfg); renderPnBloq(); renderPnTempos(prov); renderPnFunil(); renderPnPerdas(); renderPnTend(); renderPnCobertura();
   }
 
   function renderPnFila() {
@@ -5027,6 +5037,21 @@ if (!Element.prototype.replaceChildren) {
         h('span',{class:'pt'}, p.nome),
         h('span',{class:'pv'}, cinza ? 'ainda não registado' : String(p.n_total)),
         cinza ? null : h('span',{class:'ps'}, porFazer + ' por fazer', p.n_externo ? ' · ' + p.n_externo + ' fora' : '', p.n_atrasados ? [' · ', h('b',null, p.n_atrasados + ' fora do prazo')] : '', p.n_incerto ? ' · ' + p.n_incerto + ' sem dados de obra' : ''));
+    }));
+  }
+
+  // «Escalados hoje» (v_escalados_hoje, site.sql): só leitura; cada linha abre o pedido.
+  function renderPnEscalados() {
+    var e = pn.v_escalados_hoje || [];
+    F('pnEscCount').textContent = e.length ? pnPlural(e.length, 'pedido', 'pedidos') : '';
+    if (pnOpcFalta.v_escalados_hoje) { fill(F('pnEscalados'), h('p',{class:'empty'}, 'Falta correr supabase/site.sql no Supabase para ver este bloco.')); return; }
+    if (!e.length) { fill(F('pnEscalados'), h('p',{class:'empty'}, 'Nenhum pedido do site com a primeira resposta em atraso.')); return; }
+    fill(F('pnEscalados'), e.map(function (x) {
+      return h('button',{class:'lp u-' + x.prioridade, type:'button', style:'--stripe:var(--u);--tone:var(--bad)', onclick: function () { if (rows.some(function (r) { return r.id === x.id; })) openSheet(x.id); else toast('Este pedido ainda não chegou à página. Recarrega.'); }},
+        h('span',{class:'ld'}, x.prioridade, h('small',null, 'site')),
+        h('span',{class:'ln'}, x.cliente || 'Sem nome'),
+        h('span',{class:'la'}, 'Primeira resposta em atraso · ' + (x.dono || 'Sem dono')),
+        h('span',{class:'lt'}, pnNum(x.horas_uteis) + ' h úteis', h('small',{style:'display:block;font-weight:400;color:var(--ink-2)'}, 'prazo ' + pnNum(x.prazo_horas) + ' h' + (x.escalado_em ? ' · escalado a ' + pnDia(x.escalado_em) : ''))));
     }));
   }
 
@@ -9704,6 +9729,7 @@ if (!Element.prototype.replaceChildren) {
     const blocos = [h('p',{class:'note', style:'margin:0'}, 'Os textos podem levar {nome}, {orc}, {valor}, {falta}, {fatura}, {data_fatura}, {valor_fatura}, {dias} e {assinatura}. Curtos, educados, sem travessões. Os dias contam do envio da mensagem inicial, do orçamento ou da fatura; ao fim de semana e nos feriados passam para o dia útil seguinte. Os P1 usam metade dos intervalos. Depois do último seguimento enviado espera-se os dias indicados em baixo antes de dar o pedido por perdido, e a perda nunca cai ao sábado, ao domingo nem num feriado. Um pedido já aceite, em execução ou por faturar nunca se perde sozinho: fica com uma ação interna para decidir.'),
       h('div',{class:'sgc-g'},
         h('div',null, h('label',{for:'sgc-chefe'}, 'Chefe (recebe a cobrança em atraso)'), inp('sgc-chefe', c.chefe || '', {list:'sgc-chefe-l', readonly: ro}), h('datalist',{id:'sgc-chefe-l'}, donosConhecidos().map(d => h('option',{value:d})))),
+        h('div',null, h('label',{for:'sgc-dono-site'}, 'Dono dos pedidos do site'), donoSiteSel(c.donoSite, ro)),
         h('div',null, h('label',{for:'sgc-fer'}, 'Feriados'), sel('sgc-fer', [['sim','Também saltam os feriados'], ['nao','Só os fins de semana']], c.saltarFeriados === false ? 'nao' : 'sim')),
         h('div',null, h('label',{for:'sgc-espera'}, 'Dias de espera depois do último seguimento, antes da perda'), inp('sgc-espera', segEspera(c), {readonly: ro, inputmode:'numeric'})),
         area('sgc-assin', c.assinatura, 'Assinatura dos emails'))];
@@ -9727,6 +9753,15 @@ if (!Element.prototype.replaceChildren) {
     if (canWrite) blocos.push(h('div',{class:'row-end'}, h('p',{class:'err', id:'sgc-err', hidden:true, style:'margin:0 auto 0 0'}), h('button',{class:'btn', type:'button', onclick:guardarSegCfg}, 'Guardar seguimentos')));
     fill(F('sgCfg'), blocos);
     F('sgCfgEstado').textContent = c.atualizado ? `mudado a ${ddmm(String(c.atualizado).slice(0, 10))}` : 'valores de origem';
+  }
+  // O dono com que nasce cada pedido do site (decisão do dono, 05/12/2026: o escritório). Escolhe-se entre quem tem o
+  // papel de escritório ou de chefe; vazio, fica o chefe acima (e, sem chefe, o pedido entra sem dono).
+  function donoSiteSel(atual, ro) {
+    const nomes = equipa.filter(x => x.nome && (x.papel === 'escritorio' || x.papel === 'chefe')).map(x => x.nome);
+    if (atual && !nomes.includes(atual)) nomes.push(atual);
+    const s = sel('sgc-dono-site', nomes.sort().map(n => [n, n]), atual || '', 'Ninguém fixo (fica o chefe)');
+    if (ro) s.disabled = true;
+    return s;
   }
   async function guardarSegCfg() {
     const erro = m => { const e = F('sgc-err'); e.textContent = m; e.hidden = false; };
@@ -9754,7 +9789,7 @@ if (!Element.prototype.replaceChildren) {
     }
     const assin = F('sgc-assin').value;
     if (/[\u2014\u2013]/.test(assin)) return erro('Sem travessões na assinatura.');
-    Object.assign(c, {chefe: val('sgc-chefe'), saltarFeriados: val('sgc-fer') !== 'nao', esperaPerdaDias: esperaPerda, assinatura: assin, sequencias: S, textos: T, atualizado: new Date().toISOString()});
+    Object.assign(c, {chefe: val('sgc-chefe'), donoSite: val('sgc-dono-site'), saltarFeriados: val('sgc-fer') !== 'nao', esperaPerdaDias: esperaPerda, assinatura: assin, sequencias: S, textos: T, atualizado: new Date().toISOString()});
     try {
       const {error} = await sb.from('config').upsert({chave:'seguimentos', valor: c, atualizado_por: eu.email}, {onConflict:'chave'});
       if (error) throw error;
@@ -12015,7 +12050,7 @@ if (!Element.prototype.replaceChildren) {
       const res = await lerComCache('base', () => [
         sb.from('pedidos').select('id,dados,versao').order('id'),
         sb.from('config').select('chave,valor,versao'),
-        sb.from('colaboradores').select('email,nome').order('nome'),
+        sb.from('colaboradores').select('email,nome,papel').order('nome'),
         sb.from('faturacao').select('mes,dados'),
         sb.from('clientes').select('id,dados,versao'),
       ], leituraMinha);

@@ -232,8 +232,40 @@ try {
   const tilesNoite = await np.$$eval('#hjKpis .kpi', (xs) => xs.map((x) => [x.querySelector('.k-l').innerText.trim(), x.querySelector('.k-v').innerText.trim()]));
   ok((tilesNoite.find((t) => t[0].toLowerCase() === 'atrasados') || [])[1] === '0', '4: e «Atrasados» não conta esse pedido', tilesNoite);
 
+  // Entrega 3 (Definições): o dono dos pedidos do site escolhe-se entre o escritório e o chefe (o técnico não aparece) e
+  // fica na configuração dos seguimentos.
+  await vista(cp, 'prazos');
+  await cp.waitForSelector('#sgc-dono-site', { state: 'attached', timeout: 8000 }).catch(() => {});
+  const opDono = await cp.$$eval('#sgc-dono-site option', (xs) => xs.map((x) => x.value)).catch(() => []);
+  ok(opDono.includes('Escritório Teste') && opDono.includes('Chefe Teste') && !opDono.includes('Técnico Teste') && opDono.includes(''),
+    '3: Definições › Seguimentos tem «Dono dos pedidos do site», com o escritório e o chefe (sem o técnico) e a opção vazia', opDono);
+  if (opDono.length) {
+    await cp.selectOption('#sgc-dono-site', 'Escritório Teste');
+    await cp.click('button:has-text("Guardar seguimentos")');
+  }
+  const cfgDono = await ateQue(async () => { const c = await config('seguimentos'); return c && c.valor && c.valor.donoSite === 'Escritório Teste' ? c : null; });
+  ok(!!cfgDono, '3: «Guardar seguimentos» grava o dono dos pedidos do site', (await config('seguimentos') || {}).valor && (await config('seguimentos')).valor.donoSite);
+
+  // Entrega 3 (Painel): «Escalados hoje» mostra o pedido do site sem resposta depois do prazo, só para ler.
+  await bd.sql(`insert into pedidos (id, dados, versao, atualizado, atualizado_por) values ('PED0090_${ANO}', jsonb_build_object(
+      'cliente', 'Cliente Fictício Escalado', 'contacto', '900 000 090', 'tipo', 'reparacao', 'origem', 'site', 'referenciaSite', 'REF-ESC-1', 'canal', 'telefone',
+      'prioridade', 'P1', 'prioridadeEntrada', 'P1', 'dono', null, 'estado', 'novo', 'porConfirmar', false,
+      'entrouNoEstado', to_char((now() - interval '7 days') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'criado', to_char((now() - interval '7 days') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'dataPedido', to_char(now() - interval '7 days', 'YYYY-MM-DD'), 'proximaAcao', 'Responder ao cliente', 'dataProximaAcao', to_char(now() - interval '7 days', 'YYYY-MM-DD'),
+      'acumuladoH', 0, 'historico', '[]'::jsonb), 1, now(), 'site');
+    select public.seg_diario(public.seg_hoje());`);
+  const esc = await pedido(`PED0090_${ANO}`);
+  ok(esc && /^Primeira resposta em atraso/.test(esc.dados.proximaAcao || '') && esc.dados.dono === 'Escritório Teste', 'preparação: a tarefa diária escalou o pedido do site e deu-lhe o dono escolhido', esc && [esc.dados.proximaAcao, esc.dados.dono]);
+  const P = await entrar(CONTAS.escritorio);
+  await vista(P.page, 'painel');
+  const escTxt = await ateQue(async () => { const t = await texto(P.page, '#pnEscalados'); return t && /Escalado/.test(t) ? t : null; });
+  ok(!!escTxt && /Primeira resposta em atraso|h úteis/.test(escTxt), '3: Números › «Escalados hoje» lista o pedido do site com a primeira resposta em atraso', await texto(P.page, '#pnEscalados'));
+  ok((await P.page.$$('#pnEscalados button, #pnEscalados input, #pnEscalados select')).length <= (await P.page.$$('#pnEscalados .lp')).length,
+    '3: o bloco é só de leitura (cada linha só abre o pedido)', null);
+
   // O único erro de rede esperado é o 409 do número repetido no ponto 8 (o navegador regista-o na consola do segundo aparelho).
-  const erros = [E, C, T, Tec, { ctx: Noite }].flatMap((x) => x.ctx.erros), consola = [E, C, T, Tec, { ctx: Noite }].flatMap((x) => x.ctx.consola);
+  const erros = [E, C, T, Tec, P, { ctx: Noite }].flatMap((x) => x.ctx.erros), consola = [E, C, T, Tec, P, { ctx: Noite }].flatMap((x) => x.ctx.consola);
   const conflitos = consola.filter((m) => /status of 409/.test(m));
   ok(erros.length === 0, 'sem erros de JavaScript', erros);
   ok(conflitos.length === 1, '8: houve um só número repetido (409), e só esse', consola);
