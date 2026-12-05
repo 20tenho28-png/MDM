@@ -37,6 +37,7 @@ const vista = async (page, v) => {
   await page.waitForSelector('#v-' + v, { state: 'visible', timeout: 5000 }).catch(() => {});
   await espera(300);
 };
+const recarrega = (page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
 const texto = (page, sel) => page.$eval(sel, (x) => x.innerText.replace(/\s+/g, ' ').trim()).catch(() => null);
 
 try {
@@ -293,6 +294,15 @@ try {
   const avDup = await texto(P.page, '#avisoDuplicado');
   ok(!!avDup && avDup.includes(`Possível duplicado de ${PED(1)}`), '7: o pedido marcado como possível duplicado avisa na folha, com «Abrir»', avDup);
   await P.page.click('#btnClose');
+
+  // Entrega 8: Números › «Primeiro contacto» mostra a mediana em horas úteis por canal.
+  await bd.sql(`update pedidos set dados = dados || jsonb_build_object('ultimoContacto', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) where id = 'PED0090_${ANO}'`);
+  ok(!!(await pedido(`PED0090_${ANO}`)).dados.primeiroContacto, 'preparação: o contacto grava o primeiro contacto do pedido do site', (await pedido(`PED0090_${ANO}`)).dados.primeiroContacto);
+  await recarrega(P.page);
+  await vista(P.page, 'painel');
+  const linhaSite = await ateQue(async () => { const t = await texto(P.page, '#pnPrimeiro tr[data-canal="site"]'); return t && /h úteis/.test(t) ? t : null; });
+  ok(!!linhaSite && /Site/.test(linhaSite) && /1 de 1/.test(linhaSite), '8: Números › «Primeiro contacto» mostra a mediana do site em horas úteis', await texto(P.page, '#pnPrimeiro'));
+  ok(/Telefone/.test((await texto(P.page, '#pnPrimeiro')) || '') && /ainda sem dados/.test((await texto(P.page, '#pnPrimeiro')) || ''), '8: e os outros canais, com «ainda sem dados» onde não há primeiro contacto', await texto(P.page, '#pnPrimeiro'));
 
   // O único erro de rede esperado é o 409 do número repetido no ponto 8 (o navegador regista-o na consola do segundo aparelho).
   const erros = [E, C, T, Tec, P, { ctx: Noite }].flatMap((x) => x.ctx.erros), consola = [E, C, T, Tec, P, { ctx: Noite }].flatMap((x) => x.ctx.consola);

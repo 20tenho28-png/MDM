@@ -488,6 +488,34 @@ begin
   perform public.seg_sincronizar(new.id, new.dados);
   return null;
 end $$;
+-- O primeiro contacto real com o cliente (entrega 8): dados.primeiroContacto grava-se uma só vez, na primeira gravação
+-- que muda dados.ultimoContacto (contacto registado, seguimento enviado, «Respondeu», marcação feita, orçamento ou
+-- ligação enviados) ou dados.contactoCliente, com essa hora; depois nunca se reescreve, nem se a página gravar uma
+-- cópia antiga do pedido sem ele. Registar o pedido (a primeira gravação) não conta como contacto. Corre antes dos
+-- outros gatilhos e serve também o que foi gravado sem rede.
+create or replace function public.seg_primeiro_contacto()
+returns trigger language plpgsql set search_path = public as $$
+declare v_antes text := nullif(btrim(coalesce(old.dados ->> 'primeiroContacto', '')), '');
+begin
+  if v_antes is not null then
+    if (new.dados -> 'primeiroContacto') is distinct from (old.dados -> 'primeiroContacto') then
+      new.dados := jsonb_set(new.dados, '{primeiroContacto}', old.dados -> 'primeiroContacto');
+    end if;
+  elsif nullif(btrim(coalesce(new.dados ->> 'primeiroContacto', '')), '') is null then
+    if nullif(btrim(coalesce(new.dados ->> 'ultimoContacto', '')), '') is not null
+       and (new.dados ->> 'ultimoContacto') is distinct from (old.dados ->> 'ultimoContacto') then
+      new.dados := jsonb_set(new.dados, '{primeiroContacto}', new.dados -> 'ultimoContacto');
+    elsif nullif(btrim(coalesce(new.dados ->> 'contactoCliente', '')), '') is not null
+       and (new.dados ->> 'contactoCliente') is distinct from (old.dados ->> 'contactoCliente') then
+      new.dados := jsonb_set(new.dados, '{primeiroContacto}', new.dados -> 'contactoCliente');
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists pedidos_primeiro_contacto on public.pedidos;
+create trigger pedidos_primeiro_contacto before update of dados on public.pedidos
+  for each row execute function public.seg_primeiro_contacto();
+
 drop trigger if exists pedidos_seguimentos on public.pedidos;
 create trigger pedidos_seguimentos after insert or update of dados on public.pedidos
   for each row execute function public.seg_gatilho();

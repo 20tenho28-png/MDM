@@ -27,6 +27,12 @@
 -- * origem_canal() e v_funil_canal: de que canal veio cada pedido (site, WhatsApp, telefone, presencial, ou «contrato»,
 --   as visitas dos contratos de manutenção, contratos.sql) e o funil de cada
 --   um por mês. Só a equipa autorizada lê a vista (as regras das tabelas aplicam-se por baixo, via security_invoker).
+-- * Tempo até ao primeiro contacto (entrega 8): v_funil_canal conta do registo do pedido ao primeiro contacto real
+--   (dados.primeiroContacto, gravado uma só vez pelo gatilho seg_primeiro_contacto, seguimentos.sql), e não ao último,
+--   que crescia a cada seguimento e dava zero nos pedidos registados à mão; a coluna nova
+--   mediana_horas_uteis_ate_contacto é a mediana em horas úteis. v_primeiro_contacto dá o mesmo por canal, nos últimos
+--   90 dias, para o Painel. Os pedidos sem primeiro contacto (os de antes deste SQL, e os ainda sem contacto) não entram
+--   na mediana: contam em sem_contacto_registado.
 -- * v_escalados_hoje: o bloco «Escalados hoje» do Painel (só leitura). Os pedidos do site em Novo, sem contacto com o
 --   cliente, com o prazo da primeira resposta passado (seg_primeira_resposta, seguimentos.sql), com o dia em que a
 --   tarefa diária os escalou (nulo se ainda não correu desde que passaram o prazo).
@@ -181,7 +187,7 @@ create or replace view public.v_funil_canal with (security_invoker = true) as
     select public.origem_canal(pedidos.dados ->> 'origem') as canal,
       coalesce(public.data_de(pedidos.dados ->> 'dataPedido'), (public.instante_de(pedidos.dados ->> 'criado') at time zone 'Europe/Lisbon')::date) as dia,
       public.instante_de(pedidos.dados ->> 'criado') as entrada,
-      public.instante_de(pedidos.dados ->> 'ultimoContacto') as primeiro_contacto,
+      public.instante_de(pedidos.dados ->> 'primeiroContacto') as primeiro_contacto,
       public.data_de(pedidos.dados ->> 'dataVisita') is not null as com_visita,
       public.data_de(pedidos.dados ->> 'dataAceite') is not null as aceite,
       (pedidos.dados ->> 'estado') = 'perdido' as perdido,
@@ -204,12 +210,32 @@ create or replace view public.v_funil_canal with (security_invoker = true) as
     count(*) filter (where perdido) as perdidos,
     round(100.0 * count(*) filter (where aceite)::numeric / nullif(count(*), 0)::numeric, 1) as pct_pedido_aceite,
     round(avg(extract(epoch from primeiro_contacto - entrada) / 3600.0) filter (where primeiro_contacto >= entrada), 1) as horas_ate_contacto,
-    count(*) filter (where primeiro_contacto is null) as sem_contacto_registado
+    count(*) filter (where primeiro_contacto is null) as sem_contacto_registado,
+    round((percentile_cont(0.5) within group (order by public.horas_uteis(entrada, primeiro_contacto))
+      filter (where primeiro_contacto >= entrada))::numeric, 1) as mediana_horas_uteis_ate_contacto
   from q
   where dia is not null
   group by (to_char(date_trunc('month', dia::timestamptz), 'YYYY-MM')), canal;
 revoke all on public.v_funil_canal from public, anon, authenticated;
 grant select on public.v_funil_canal to authenticated;
+
+create or replace view public.v_primeiro_contacto with (security_invoker = true) as
+  with p as (
+    select public.origem_canal(pedidos.dados ->> 'origem') as canal,
+      public.instante_de(pedidos.dados ->> 'criado') as entrada,
+      public.instante_de(pedidos.dados ->> 'primeiroContacto') as primeiro,
+      coalesce(public.data_de(pedidos.dados ->> 'dataPedido'), (public.instante_de(pedidos.dados ->> 'criado') at time zone 'Europe/Lisbon')::date) as dia
+    from public.pedidos
+  )
+  select canal,
+    count(*) as pedidos,
+    count(*) filter (where primeiro >= entrada) as com_contacto,
+    round((percentile_cont(0.5) within group (order by public.horas_uteis(entrada, primeiro)) filter (where primeiro >= entrada))::numeric, 1) as mediana_horas_uteis
+  from p
+  where dia >= public.seg_hoje() - 90
+  group by canal;
+revoke all on public.v_primeiro_contacto from public, anon, authenticated;
+grant select on public.v_primeiro_contacto to authenticated;
 
 create or replace view public.v_escalados_hoje with (security_invoker = true) as
   select p.id, p.dados ->> 'cliente' as cliente, nullif(btrim(coalesce(p.dados ->> 'dono', '')), '') as dono,

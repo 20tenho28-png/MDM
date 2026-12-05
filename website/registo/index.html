@@ -1504,6 +1504,10 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
         <div class="panel lista-p" id="pnEscalados"></div>
         <p class="note">Pedidos do site em Novo, sem contacto com o cliente, com o prazo da primeira resposta passado. Só para ler: responde-se no pedido.</p>
       </section>
+      <section aria-labelledby="h-pn-primeiro">
+        <div class="sec-h"><h2 id="h-pn-primeiro">Primeiro contacto</h2><span class="count">últimos 90 dias</span></div>
+        <div class="panel tw" id="pnPrimeiro"></div>
+      </section>
       <section aria-labelledby="h-pn-atrasos">
         <div class="sec-h"><h2 id="h-pn-atrasos">Fora do prazo</h2><span class="count" id="pnAtrasosTag"></span></div>
         <div class="panel" id="pnAtrasos"></div>
@@ -4939,7 +4943,7 @@ if (!Element.prototype.replaceChildren) {
      Escrito para correr em Safari antigo (iPad): sem «?.», sem «??», sem métodos recentes. */
   var VISTAS_PAINEL = ['v_passos','v_fila_humana','v_atrasos','v_funil','v_tempos','v_carga','v_followups','v_bloqueados','v_perdas','v_tendencia','v_cobertura','v_config'];
   // Vistas de site.sql (entregas 3 e 8): se ainda não existirem no Supabase, só o bloco delas fica vazio, com o aviso.
-  var VISTAS_PAINEL_OPC = ['v_escalados_hoje'];
+  var VISTAS_PAINEL_OPC = ['v_escalados_hoje', 'v_primeiro_contacto'];
   var pnOpcFalta = {};
   var pnFalta = false;
   var pn = null, pnErro = '', pnSoMeus = true, pnPasso = null, pnMais = false;
@@ -4980,14 +4984,14 @@ if (!Element.prototype.replaceChildren) {
     // Sem painel.sql, os widgets de cima chegam; as partes que vêm das vistas não aparecem.
     F('pnVistas').hidden = pnFalta; F('pnCobSec').hidden = pnFalta;
     aviso.hidden = !pnErro || pnFalta; aviso.textContent = pnErro;
-    var ids = ['pnFila','pnPassos','pnEscalados','pnAtrasos','pnFollow','pnCarga','pnBloq','pnTempos','pnFunil','pnPerdas','pnTend'];
+    var ids = ['pnFila','pnPassos','pnEscalados','pnPrimeiro','pnAtrasos','pnFollow','pnCarga','pnBloq','pnTempos','pnFunil','pnPerdas','pnTend'];
     if (!pn) {
       ids.forEach(function (id) { F(id).replaceChildren(h('p',{class:'empty'}, pnErro ? 'Sem dados.' : 'A carregar o Painel…')); });
       F('painelBadge').textContent = ''; return;
     }
     var cfg = pn.v_config[0] || {limite_dono:7, sla_provisorio:true};
     var prov = function () { return cfg.sla_provisorio ? h('span',{class:'tag-prov', title:'Prazos escolhidos à mão, por validar com dados reais'}, 'SLA provisório') : null; };
-    renderPnFila(); renderPnPassos(); renderPnEscalados(); renderPnAtrasos(cfg, prov); renderPnFollow(); renderPnCarga(cfg); renderPnBloq(); renderPnTempos(prov); renderPnFunil(); renderPnPerdas(); renderPnTend(); renderPnCobertura();
+    renderPnFila(); renderPnPassos(); renderPnEscalados(); renderPnPrimeiro(); renderPnAtrasos(cfg, prov); renderPnFollow(); renderPnCarga(cfg); renderPnBloq(); renderPnTempos(prov); renderPnFunil(); renderPnPerdas(); renderPnTend(); renderPnCobertura();
   }
 
   function renderPnFila() {
@@ -5053,6 +5057,23 @@ if (!Element.prototype.replaceChildren) {
         h('span',{class:'la'}, 'Primeira resposta em atraso · ' + (x.dono || 'Sem dono')),
         h('span',{class:'lt'}, pnNum(x.horas_uteis) + ' h úteis', h('small',{style:'display:block;font-weight:400;color:var(--ink-2)'}, 'prazo ' + pnNum(x.prazo_horas) + ' h' + (x.escalado_em ? ' · escalado a ' + pnDia(x.escalado_em) : ''))));
     }));
+  }
+
+  // Tempo até ao primeiro contacto (v_primeiro_contacto, site.sql): a mediana em horas úteis, por canal de origem.
+  var CANAL_NOME = {site:'Site', whatsapp:'WhatsApp', telefone:'Telefone', presencial:'Presencial', contrato:'Contrato', outro:'Outro', sem_origem:'Sem origem'};
+  function renderPnPrimeiro() {
+    var c = (pn.v_primeiro_contacto || []).slice().sort(function (a, b) { return (Number(b.pedidos) || 0) - (Number(a.pedidos) || 0); });
+    if (pnOpcFalta.v_primeiro_contacto) { fill(F('pnPrimeiro'), h('p',{class:'empty'}, 'Falta correr supabase/site.sql no Supabase para ver este bloco.')); return; }
+    if (!c.length) { fill(F('pnPrimeiro'), h('p',{class:'empty'}, 'Nenhum pedido nos últimos 90 dias.')); return; }
+    fill(F('pnPrimeiro'), h('table',{class:'pn-tab'},
+      h('thead',null, h('tr',null, h('th',null,'Canal'), h('th',{class:'n'},'Mediana'), h('th',{class:'n'},'Com contacto'))),
+      h('tbody',null, c.map(function (x) {
+        var tem = Number(x.com_contacto) > 0;
+        return h('tr',{'data-canal': x.canal}, h('td',{class:'lbl'}, CANAL_NOME[x.canal] || x.canal),
+          h('td',{class:'n' + (tem ? '' : ' zero')}, tem ? pnNum(x.mediana_horas_uteis) + ' h úteis' : 'ainda sem dados'),
+          h('td',{class:'n zero'}, x.com_contacto + ' de ' + x.pedidos));
+      }))),
+      h('p',{class:'note', style:'padding:0 12px 10px'}, 'Do registo do pedido ao primeiro contacto com o cliente (contacto registado, seguimento enviado, resposta ou marcação), em horas úteis. Conta uma só vez, mesmo com mais contactos depois.'));
   }
 
   function renderPnAtrasos(cfg, prov) {
