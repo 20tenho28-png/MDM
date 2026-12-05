@@ -388,9 +388,13 @@ try {
     const T = await entrar(CONTAS.tecnico, ALTO);
     await vista(T.page, 'hoje');
     await T.page.evaluate(() => { try { localStorage.setItem('registo-fila', 'dia'); } catch (e) {} });
-    await T.page.reload(); await T.page.waitForSelector('#hjFila .hj-l'); await espera(300);
+    await T.page.reload(); await T.page.waitForSelector('#hjFila .hj-l, #hjFila .td-c'); await espera(300);
+    // As linhas (atrasados ou para hoje): uma ação à vista. Os cartões das marcações (tarefa 4.2, a pedido do dono: «Começar»,
+    // «Cheguei» e «Fechar o trabalho») têm uma só ação principal (cheia); as outras são secundárias (contorno).
     const dia = await T.page.$$eval('#hjFila .hj-l', (ls) => ls.map((l) => [...l.querySelectorAll('button.btn, a.btn')].filter((b) => b.offsetParent !== null).length));
-    ok(dia.length > 0 && dia.every((n) => n <= 1), '10: O meu dia, uma ação à vista e o «⋯»', dia);
+    const cartoesDia = await T.page.$$eval('#hjFila .td-c', (cs) => cs.map((c) => [...c.querySelectorAll('button.btn, a.btn')].filter((b) => b.offsetParent !== null && !b.classList.contains('btn-ghost')).length));
+    ok(dia.length + cartoesDia.length > 0 && dia.every((n) => n <= 1), '10: O meu dia, uma ação à vista e o «⋯»', dia);
+    ok(cartoesDia.every((n) => n <= 1), '10: O meu dia, cada cartão de marcação tem uma só ação principal', cartoesDia);
     // RI: equipamento.
     await abrePedido(T.page, 2);
     await T.page.locator('#sheetWrap .acao', { hasText: 'Relatório de intervenção' }).locator('button:has-text("Relatório")').click();

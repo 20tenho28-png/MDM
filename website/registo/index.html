@@ -1220,6 +1220,31 @@ html[data-disp=largo] .fluxo-in,html[data-disp=estreito] .fluxo-in{min-width:176
 .hj-fila{display:none;margin:22px 0}
 html[data-disp=largo] .hj-fila,html[data-disp=estreito] .hj-fila{display:block}
 .hj-fila .chips{margin:6px 0 10px}
+/* O meu dia do técnico (tarefa 4.2): também no telefone; cartões grandes, texto escuro sobre claro (legível ao sol),
+   alvos de 44 px ou mais (os botões de ação 52 px). */
+.hj-fila.hj-fila-tec{display:block}
+.td{display:flex;flex-direction:column;gap:12px}
+.td-c{background:var(--surface);color:var(--ink);border:2px solid var(--ink);border-left:10px solid var(--tom,var(--info));border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.td-c.feita{background:var(--sunk)}
+.td-h{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.td-hora{font-family:var(--font-display);font-size:30px;font-weight:700;line-height:1.05;color:var(--ink)}
+.td-tipo{font-size:17px;font-weight:600;color:var(--ink)}
+.td-est{margin-left:auto;display:inline-flex;align-items:center;gap:6px;font-size:16px;font-weight:700;color:var(--ink);border:2px solid var(--tom,var(--info));border-radius:999px;padding:3px 12px 3px 8px;background:var(--surface)}
+.td-est .ic svg{stroke:var(--tom,var(--info))}
+.td-cli{font:inherit;font-size:22px;font-weight:700;line-height:1.2;color:var(--ink);background:none;border:0;padding:6px 0;min-height:44px;text-align:left;cursor:pointer;width:100%}
+.td-ln{display:flex;align-items:center;gap:8px;min-height:44px;font-size:17px;font-weight:600;color:var(--ink);text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.td-ln .ic{flex:none}
+.td-b{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}
+.td-b .btn,.td-b .td-cheg{min-height:52px;font-size:17px;font-weight:700;padding:8px 10px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.15}
+.td-b .btn-ghost{border:2px solid var(--ink);color:var(--ink)}
+.td-cheg{border:2px dashed var(--line);border-radius:8px;color:var(--ink)}
+@media (max-width:480px){.td-b{grid-template-columns:1fr}}
+.td-c .hint.alert{font-size:15px;color:var(--ink);border-left:4px solid var(--warn);padding:2px 0 2px 8px}
+.td-amanha{margin-top:16px}
+.td-amanha > summary{min-height:48px;display:flex;align-items:center;font-size:18px;font-weight:700;color:var(--ink);cursor:pointer;padding:4px 2px}
+.td-amanha .td{margin-top:8px}
+.td-mais{margin-top:16px}
+.ag-c .ag-comecar{flex:1 0 100%;border-radius:0;min-height:44px;margin:0;border-width:1px 0 0}
 html[data-disp=telefone] .hj-dono,html[data-disp=escritorio] .hj-dono{display:none}
 .hj-dono{margin-bottom:18px}
 /* «Mudar» rápido: um popover com dono, ação e data, uma só gravação. */
@@ -6410,9 +6435,22 @@ if (!Element.prototype.replaceChildren) {
     return t;
   }
 
-  function abrirFolha(id) {
+  // marc: a marcação da agenda de onde se começou (tarefa 4.2): a folha fica ligada a ela, com o executante, a data de
+  // execução e a marcação nas observações (numa folha que já existia, só a ligação e a data de execução em falta).
+  function abrirFolha(id, marc) {
     const r = rows.find(x => x.id === id); if (!r) return;
-    folId = id; fol = r.folha ? JSON.parse(JSON.stringify(r.folha)) : folhaNova(r); folSujo = !r.folha; folModo = posVisita(r) ? (souTecnico() ? 'debito' : 'custos') : 'visita';
+    folId = id; fol = r.folha ? JSON.parse(JSON.stringify(r.folha)) : folhaNova(r); folSujo = !r.folha;
+    if (marc) {
+      const a = agDiaDe(marc.inicio), b = agDiaDe(marc.fim), hoje = today(), nomes = riNomesDe(marc);
+      if (!r.folha) {
+        if (nomes.length) fol.executante = nomes.join(' e ');
+        fol.observacoes = [fol.observacoes, `${AG_TIPO[marc.tipo] || 'Marcação'} a ${pontos(a)} às ${agHora(marc.inicio)}`].filter(Boolean).join(' · ');
+      }
+      fol.marcacao = marc.id;
+      if (!fol.dataExecucao) fol.dataExecucao = a <= hoje && hoje <= b ? hoje : a;
+      folSujo = true;
+    }
+    folModo = posVisita(r) ? (souTecnico() ? 'debito' : 'custos') : 'visita';
     folSugerido = fol.numProv ? fol.num : null; // o provisório: se ficar igual, guardar com rede reserva o definitivo
     if (!FOL_ESTADOS.some(e => e[0] === fol.estado)) fol.estado = 'aberta'; // as folhas de antes não têm estado
     F('folhaWrap').hidden = false; document.body.style.overflow = 'hidden';
@@ -6764,7 +6802,8 @@ if (!Element.prototype.replaceChildren) {
     };
   }
   // base: a página anterior do mesmo dia (continuação): leva o cabeçalho, o cliente, os técnicos e a deslocação.
-  function riNovo(r, lista, base) {
+  // marc: a marcação da agenda de onde se começou (tarefa 4.2): dá o dia, os técnicos e as horas, e fica ligada ao RI.
+  function riNovo(r, lista, base, marc) {
     const d = riVazio(), id = riNovoId();
     if (base) {
       ['num', 'numProv', 'dataInicio', 'tecResp', 'outrosTec', 'outrosTec2', 'cliente', 'morada', 'contacto', 'tipoOutro', 'descricao', 'taxaSim', 'taxaNao', 'mat1', 'mat2', 'mat3', 'orcSim', 'orcNao', 'orcNum']
@@ -6785,7 +6824,23 @@ if (!Element.prototype.replaceChildren) {
       orcSim: !!(r.num && r.dataAceite), orcNum: r.dataAceite && r.num ? r.num : '',
       taxaSim: c.taxa !== false, taxaNao: c.taxa === false, mat1: mat[0] || '', mat2: mat[1] || '', mat3: mat[2] || '',
       descricao: String(r.descricao || '').split('\n')[0],
-    });
+    }, marc ? riDaMarcacao(marc) : {});
+  }
+  // O que vem da marcação: o dia (o de hoje numa obra de vários dias que já começou), os técnicos e as horas.
+  function riDaMarcacao(m) {
+    const a = agDiaDe(m.inicio), b = agDiaDe(m.fim), hoje = today(), nomes = riNomesDe(m).slice(0, 3), mesmoDia = a === b;
+    return Object.assign({marcacao: m.id, dataInicio: a <= hoje && hoje <= b ? hoje : a},
+      nomes.length ? {tecResp: nomes[0], outrosTec: nomes.slice(1).join(', ')} : {},
+      mesmoDia && m.tipo !== 'instalacao' ? {marcIni: agHora(m.inicio), marcFim: agHora(m.fim)} : {});
+  }
+  // «Das» e «às» de «Preencher horas»: a hora de chegada registada, senão a da marcação, nunca antes da hora de estar no
+  // cliente; sem marcação, o horário do técnico, como sempre.
+  function riHorasPadrao(d, hor) {
+    const r = riId ? rows.find(x => x.id === riId) : null, ch = d.marcacao != null && r && r.chegadas ? r.chegadas[d.marcacao] : null;
+    const chM = ch && agDiaDe(ch) === d.dataInicio ? Math.floor(minDe(agHora(ch)) / 5) * 5 : null;
+    const base = chM != null ? chM : minDe(d.marcIni);
+    const ini = base == null ? hor.cliente : Math.max(base, hor.cliente), fimM = minDe(d.marcFim);
+    return {ini: hhmm2(ini), fim: hhmm2(fimM != null && fimM > ini ? fimM : hor.fim)};
   }
   function riDur(l) { const a = minDe(l.ini), b = minDe(l.fim); if (a == null || b == null) return null; let d = b - a; if (d < 0) d += 1440; return d; }
   function riTotalMin(d) { return (d.linhas || []).reduce((t, l) => t + (riDur(l) || 0), 0); }
@@ -6814,12 +6869,12 @@ if (!Element.prototype.replaceChildren) {
   // A validação pelo cliente (nome, assinatura, observações): até o RI ficar guardado assinado (depois só com «Desbloquear»).
   const riPodeCli = () => { if (!canWrite || !riD || riVista) return false; const g = riGuardado(); return !(g && g.assCli) || !!riD._desbloq; };
 
-  function abrirRI(id, qual, base) {
+  function abrirRI(id, qual, base, marc) {
     const r = rows.find(x => x.id === id); if (!r) return;
     const lista = riLista(r);
     if (qual == null) qual = lista.length ? lista.length - 1 : 'novo';
     riId = id; riVista = null;
-    if (qual === 'novo' || !lista[qual]) { riD = riNovo(r, lista, base || null); riSujo = true; }
+    if (qual === 'novo' || !lista[qual]) { riD = riNovo(r, lista, base || null, marc || null); riSujo = true; }
     else { riD = JSON.parse(JSON.stringify(lista[qual])); riSujo = false; }
     F('riWrap').hidden = false; document.body.style.overflow = 'hidden';
     renderRI();
@@ -6995,11 +7050,11 @@ if (!Element.prototype.replaceChildren) {
       bar.push(h('span',{class:'ri-bloq'}, `Versão assinada${v.nome ? ' por ' + v.nome : ''}${v.assinadoEm ? ' a ' + dmaDe(v.assinadoEm) : ''}, desbloqueada a ${dmaDe(v.desbloqueadoEm)}${v.por ? ' por ' + v.por : ''}. Só leitura.`),
         h('button',{class:'btn btn-sm', type:'button', onclick:() => riVerAssinada(null)}, 'Voltar ao relatório'));
     } else {
-      const hor = riHorario(d);
+      const hor = riHorario(d), hp = riHorasPadrao(d, hor);
       if (riPode()) bar.push(
         h('label',null, 'Descrição', h('input',{value: d.descricao || '', style:'width:min(340px,40vw)', 'aria-label':'Descrição para as linhas', oninput: ev => { d.descricao = ev.target.value; riMuda(); }})),
-        h('label',null, 'Das', h('input',{type:'time', id:'riIni', value: hhmm2(hor.cliente), 'aria-label':'Início'})),
-        h('label',null, 'às', h('input',{type:'time', id:'riFim', value: hhmm2(hor.fim), 'aria-label':'Fim'})),
+        h('label',null, 'Das', h('input',{type:'time', id:'riIni', value: hp.ini, 'aria-label':'Início'})),
+        h('label',null, 'às', h('input',{type:'time', id:'riFim', value: hp.fim, 'aria-label':'Fim'})),
         h('button',{class:'btn btn-sm', type:'button', onclick: riPreencher}, 'Preencher horas'),
         h('label',null, 'Manutenção AC:', h('input',{type:'number', id:'riMaq', min:'1', inputmode:'numeric', 'aria-label':'Máquinas'}), 'máquinas'),
         h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: riManutencao}, 'Juntar materiais'));
@@ -10222,7 +10277,7 @@ if (!Element.prototype.replaceChildren) {
   function agCartao(m) {
     const conf = agConf[m.id];
     const t = agTecDe((m.tecnicos || [])[0]);
-    const est = agEstDe(m.estado), arr = agPodeArrastar() && m.estado !== 'feita', aSel = agSel === m.id;
+    const est = agEstM(m), arr = agPodeArrastar() && m.estado !== 'feita', aSel = agSel === m.id;
     const emMov = agEsc && agEsc.modo === 'm' && agEsc.id === m.id;
     return h('div',{class:'ag-c ag-m' + (aSel || emMov ? ' on' : '') + (conf ? ' conf' : '') + (m.estado === 'feita' ? ' feita' : '') + (arr ? ' ag-arr' : ''),
         'data-id': String(m.id), 'data-arr': arr ? 'm:' + m.id : null,
@@ -10235,6 +10290,8 @@ if (!Element.prototype.replaceChildren) {
         h('span',{class:'ag-ce'}, ico(est.ic), est.l)),
       // A pega só aparece no cartão escolhido (ou a mudar): no iPad toca-se no cartão e arrasta-se a pega (ou toca-se nela
       // e depois na vaga); com o rato arrasta-se o cartão inteiro.
+      // O cartão escolhido também começa (ou continua) o relatório ou a folha da visita (tarefa 4.2).
+      aSel && !emMov ? agComecarBt(m, 'btn btn-sm ag-comecar') : null,
       arr && (aSel || emMov) ? agPega('m:' + m.id, `Mudar ${m.cliente || m.pedido_id} na grelha`, 'Mover') : null);
   }
 
@@ -10365,7 +10422,9 @@ if (!Element.prototype.replaceChildren) {
     const conf = agConf[m.id] || [];
     const r = rows.find(x => x.id === m.pedido_id) || {};
     const c = contactosDe(r);
-    const bts = [h('button',{class:'btn btn-sm', type:'button', onclick:() => openSheet(m.pedido_id)}, 'Abrir pedido')];
+    // A ação principal é começar (ou continuar) o documento da visita; abrir o pedido fica ao lado (tarefa 4.2).
+    const com = agComecarBt(m);
+    const bts = [com, h('button',{class:'btn btn-sm' + (com ? ' btn-ghost' : ''), type:'button', onclick:() => openSheet(m.pedido_id)}, 'Abrir pedido')];
     const pode = canWrite && m.estado !== 'feita';
     if (pode) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agAbrir('agenda', m.pedido_id, m.tipo, m.id, 'sug')}, 'Mudar'));
     bts.push(menu([
@@ -10375,7 +10434,7 @@ if (!Element.prototype.replaceChildren) {
       m.localidade ? ['Ver no mapa', () => abrirLink(agMapa(m)), 'mapa'] : null,
       pode ? ['Cancelar a marcação', () => agCancelar(m.id), 'x', true] : null,
     ]));
-    const est = agEstDe(m.estado), ep = ESTADOS[m.estado_pedido || r.estado];
+    const est = agEstM(m), ep = ESTADOS[m.estado_pedido || r.estado];
     return h('div',{class:'ag-det', style:`--tom:var(--${est.tom})`},
       h('div',{class:'sg-h'}, h('b',{class:'ag-dn'}, m.cliente || m.pedido_id), h('span',{class:'pill', style:'--tone:var(--ink-2)'}, AG_TIPO[m.tipo]),
         h('span',{class:'pill', style:`--tone:var(--${est.te})`}, ico(est.ic, est.l.toLowerCase())),
@@ -10422,8 +10481,63 @@ if (!Element.prototype.replaceChildren) {
      diz-se isso e a escolha fica no ecrã. O técnico não arrasta (vê as cores e a legenda). As cores dizem o estado da
      marcação e do pedido, sempre com ícone e texto. */
   const AG_EST = {marcada:{l:'Marcada', ic:'cal', tom:'info', te:'info'}, confirmada:{l:'Confirmada', ic:'ok', tom:'good', te:'good'},
-    feita:{l:'Feita', ic:'feito', tom:'muted', te:'ink-2'}, proposta:{l:'Proposta', ic:'relogio', tom:'warn', te:'warn'}, cancelada:{l:'Cancelada', ic:'x', tom:'bad', te:'bad'}};
+    feita:{l:'Feita', ic:'feito', tom:'muted', te:'ink-2'}, proposta:{l:'Proposta', ic:'relogio', tom:'warn', te:'warn'}, cancelada:{l:'Cancelada', ic:'x', tom:'bad', te:'bad'},
+    // «Em curso» não é um estado da base de dados: vê-se na página quando a marcação já tem documento ou chegada (tarefa 4.2).
+    em_curso:{l:'Em curso', ic:'obra', tom:'copper', te:'copper'}};
   const agEstDe = e => AG_EST[e] || AG_EST.marcada;
+
+  /* ---------- Começar a partir da visita (tarefa 4.2) ----------
+     Cada marcação tem «Começar»: numa instalação abre a folha de obra, nas outras (visita, reparação, manutenção) o
+     relatório de intervenção, já com o pedido, o cliente, a morada, os técnicos e o dia e a hora da marcação. O documento
+     grava-se logo no pedido com o número da marcação (marcacao), pelo mesmo caminho de sempre (sem rede fica na fila do
+     aparelho): a partir daí o botão diz «Continuar» e abre esse documento. «Cheguei» escreve a hora de chegada no
+     histórico do pedido (e em chegadas, pela marcação). Uma marcação com documento ou chegada, e que ainda não está feita,
+     mostra «Em curso»: é só da página, a base de dados e os estados dos pedidos não mudam. */
+  const agDocTipo = m => m.tipo === 'instalacao' ? 'folha' : 'ri';
+  const agPedDe = m => rows.find(x => x.id === m.pedido_id) || null;
+  function agDocDe(m, r) {
+    r = r || agPedDe(m);
+    const tipo = agDocTipo(m);
+    if (!r) return {tipo, existe: false};
+    if (tipo === 'folha') return {tipo, existe: !!(r.folha && Number(r.folha.marcacao) === Number(m.id))};
+    const i = riLista(r).findIndex(x => Number(x.marcacao) === Number(m.id));
+    return {tipo, existe: i >= 0, i};
+  }
+  const agChegada = (m, r) => { r = r || agPedDe(m); return (r && r.chegadas && r.chegadas[m.id]) || null; };
+  const agEmCurso = m => m.estado !== 'feita' && m.estado !== 'cancelada' && (agDocDe(m).existe || !!agChegada(m));
+  const agEstM = m => agEmCurso(m) ? AG_EST.em_curso : agEstDe(m.estado);
+  // «Continuar» abre o que já existe (também a quem só lê); «Começar» só a quem escreve e numa marcação por fazer.
+  const agPodeComecar = m => { const r = agPedDe(m); if (!r) return false; return agDocDe(m, r).existe || (canWrite && m.estado !== 'feita' && m.estado !== 'cancelada'); };
+  const agComecarTxt = m => agDocDe(m).existe ? 'Continuar' : 'Começar';
+  function agComecarBt(m, cls) {
+    return agPodeComecar(m) ? h('button',{class: cls || 'btn btn-sm', type:'button', onclick:() => agComecar(m)}, agComecarTxt(m)) : null;
+  }
+  async function agComecar(m) {
+    const r = agPedDe(m);
+    if (!r) { toast('O pedido desta marcação ainda não chegou a este aparelho. Recarrega com rede.'); return; }
+    const d = agDocDe(m, r);
+    if (d.tipo === 'ri') {
+      if (d.existe) { abrirRI(r.id, d.i); return; }
+      if (!canWrite) return;
+      abrirRI(r.id, 'novo', null, m);
+      await guardarRI(false, true);
+    } else {
+      if (d.existe || !canWrite) { abrirFolha(r.id); return; }
+      abrirFolha(r.id, m);
+      await guardarFolha(false);
+    }
+    renderInicio(enriquecidos()); renderAgenda();
+  }
+  function agCheguei(m) {
+    const r = agPedDe(m); if (!r || !canWrite) return;
+    const agora = new Date(), novo = JSON.parse(JSON.stringify(r)); delete novo.id;
+    // Só as chegadas das últimas marcações: o pedido não cresce sem fim.
+    const ch = Object.assign({}, novo.chegadas || {}, {[m.id]: agora.toISOString()});
+    novo.chegadas = Object.keys(ch).slice(-20).reduce((o, k) => { o[k] = ch[k]; return o; }, {});
+    novo.historico = (novo.historico || []).slice(-60);
+    novo.historico.push(nota(`Cheguei ao cliente às ${hhmm(agora)} (${(AG_TIPO[m.tipo] || 'Marcação').toLowerCase()} de ${ddmm(agDiaDe(m.inicio))} às ${agHora(m.inicio)}${eu && eu.nome ? ', ' + eu.nome : ''})`));
+    gravar(r.id, novo, `Chegada registada às ${hhmm(agora)}`, {manter: true});
+  }
   const AG_PED_EST = {novo:{l:'Novo', ic:'novo', te:'warn'}, visita_por_marcar:{l:'Visita por marcar', ic:'relogio', te:'info'}, em_execucao:{l:'Obra por marcar', ic:'obra', te:'copper'}};
   const agPedEstDe = e => AG_PED_EST[e] || {l: (ESTADOS[e] || {}).l || 'Por marcar', ic:'relogio', te:'ink-2'};
   const agPodeArrastar = () => canWrite && !souTecnico() && agPronto();
@@ -10637,7 +10751,7 @@ if (!Element.prototype.replaceChildren) {
     const l = F('agLegenda'); if (!l) return;
     const item = (o, texto) => h('span',{class:'ag-leg-i', style:`--tom:var(--${o.tom || o.te});--te:var(--${o.te})`}, ico(o.ic), texto || o.l);
     const grupos = [
-      h('span',{class:'ag-leg-g'}, h('b',null, 'Marcação:'), item(AG_EST.marcada), item(AG_EST.confirmada), item(AG_EST.feita), item(AG_EST.cancelada, 'Cancelada (sai da grelha)')),
+      h('span',{class:'ag-leg-g'}, h('b',null, 'Marcação:'), item(AG_EST.marcada), item(AG_EST.confirmada), item(AG_EST.em_curso), item(AG_EST.feita), item(AG_EST.cancelada, 'Cancelada (sai da grelha)')),
       h('span',{class:'ag-leg-g'}, h('b',null, 'Pedido:'), item(AG_PED_EST.novo), item(AG_PED_EST.visita_por_marcar), item(AG_PED_EST.em_execucao), item({l:'Visita marcada', ic:'cal', te:'info'}))];
     if (agEsc) grupos.push(h('span',{class:'ag-leg-g'}, h('b',null, 'Vagas:'), item({l:'Sugerida', ic:'estrela', te:'good'}), item({l:'Livre (traço)', ic:'', te:'accent'}),
       item({l:'Ocupada (pergunta)', ic:'pessoa', te:'ink-2', tom:'line'}), item({l:'Indisponível', ic:'bloqueio', te:'ink-2', tom:'muted'})));
@@ -10725,7 +10839,7 @@ if (!Element.prototype.replaceChildren) {
       auss.map(a => h('p',{class:'hint'}, `${(agTecDe(a.tecnico) || {}).nome || 'Técnico'}: ${agAusTxt(a)}${a.nota ? ' (' + a.nota + ')' : ''}`)),
       h('div',{class:'panel'}, lista.length ? lista.map(m => {
         const r = rows.find(x => x.id === m.pedido_id) || {}, c = contactosDe(r), conf = agConf[m.id];
-        const est = agEstDe(m.estado);
+        const est = agEstM(m), tipoDoc = agDocTipo(m);
         return h('div',{class:'ag-l', style:`--tom:var(--${est.tom});--te:var(--${est.te})`},
           h('div',{class:'ag-lh'}, h('b',null, m.tipo === 'instalacao' ? 'Obra' : `${agHora(m.inicio)} a ${agHora(m.fim)}`), h('span',null, [AG_TIPO[m.tipo], agTecVer ? null : agNomes(m)].filter(Boolean).join(' · ')),
             h('span',{class:'ag-ce'}, ico(est.ic), est.l)),
@@ -10733,9 +10847,11 @@ if (!Element.prototype.replaceChildren) {
           h('div',{class:'sg-meta'}, [String(m.localidade || '').split('\n')[0], m.notas].filter(Boolean).join(' · ')),
           conf ? h('p',{class:'hint alert'}, conf.join('. ')) : null,
           h('div',{class:'sg-b'},
-            m.localidade ? h('a',{class:'btn btn-sm', href: agMapa(m), target:'_blank', rel:'noopener'}, 'Mapa') : null,
+            agComecarBt(m),
+            m.localidade ? h('a',{class:'btn btn-ghost btn-sm', href: agMapa(m), target:'_blank', rel:'noopener'}, 'Mapa') : null,
             c.tel ? h('a',{class:'btn btn-ghost btn-sm', href:`tel:+${c.tel}`}, 'Ligar') : null,
-            h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirFolha(m.pedido_id)}, 'Folha de obra'),
+            // A folha para a visita continua à mão numa visita (numa instalação, «Começar» já é a folha).
+            tipoDoc === 'ri' ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirFolha(m.pedido_id)}, 'Folha de obra') : null,
             canWrite && m.estado !== 'feita' ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agFeita(m)}, 'Feita') : m.estado === 'feita' ? h('span',{class:'pill', style:'--tone:var(--good)'}, 'feita') : null));
       }) : h('p',{class:'empty'}, 'Nada marcado neste dia.')));
   }
@@ -11412,7 +11528,10 @@ if (!Element.prototype.replaceChildren) {
       tile('Atrasados', all.filter(atrasado).length, 'bad', () => irPara('vermelhos')),
       tile('Por marcar', agLigado() ? agPor.length : rows.filter(r => r.estado === 'visita_por_marcar').length, 'warn', () => agLigado() ? setTab('agenda') : irPara('visita_por_marcar')));
     F('hjBadge').textContent = env.length + verm.length ? String(env.length + verm.length) : '';
-    if (tatil()) renderFila(all);
+    // O técnico (papel, ou com o email na tabela de técnicos) tem «O meu dia» também no telefone e no computador.
+    const tecDia = souTecnico() || !!meuTecnico();
+    document.querySelector('#v-hoje .hj-fila').classList.toggle('hj-fila-tec', tecDia);
+    if (tatil() || tecDia) renderFila(all);
   }
   // «Mudar» rápido (tablet): dono, ação e data num popover, mais «Falei agora com o cliente». Uma só gravação, com as
   // mesmas notas no histórico que o passo «Mudar a próxima ação».
@@ -11474,6 +11593,29 @@ if (!Element.prototype.replaceChildren) {
       semFat ? null : tile('Por pagar +60 dias', p60.length, p60.length ? 'warn' : '', () => irPara('faturado')),
       tile('Para decidir', decidir.length, decidir.length ? 'warn' : '', () => { try { localStorage.setItem('registo-fila', 'decidir'); } catch (e) {} renderFila(all); }));
   }
+  /* O cartão de uma marcação em «O meu dia» (tarefa 4.2): a hora, o tipo e o estado; o cliente (abre o pedido); a morada
+     (mapa) e o telefone (ligar); e três ações grandes: «Começar» ou «Continuar», «Cheguei» (depois, a hora de chegada) e
+     «Fechar o trabalho» (o fluxo de sempre, pela agenda: guardar marca a visita como feita). Amanhã só a informação. */
+  function tdCartao(m, deHoje) {
+    const r = agPedDe(m) || {}, c = contactosDe(r), est = agEstM(m), feita = m.estado === 'feita';
+    const morada = String(m.localidade || r.localidade || '').split('\n')[0], ch = agChegada(m, r);
+    const obraDias = m.tipo === 'instalacao' && agDiaDe(m.inicio) !== agDiaDe(m.fim);
+    const hora = obraDias ? 'Obra' : agHora(m.inicio), ate = obraDias ? `${ddmm(agDiaDe(m.inicio))} a ${ddmm(agDiaDe(m.fim))}` : `até ${agHora(m.fim)}`;
+    const fecha = deHoje && canWrite && !feita && fecharPode(agPedDe(m));
+    const acoes = deHoje ? [
+      agComecarBt(m, 'btn'),
+      feita ? null : ch ? h('span',{class:'td-cheg', role:'status'}, `Chegou às ${agHora(ch)}`)
+        : canWrite ? h('button',{class:'btn btn-ghost', type:'button', onclick:() => agCheguei(m)}, 'Cheguei') : null,
+      fecha ? h('button',{class:'btn btn-ghost', type:'button', onclick:() => agFeita(m)}, 'Fechar o trabalho') : null].filter(Boolean) : [];
+    return h('div',{class:'td-c' + (feita ? ' feita' : ''), role:'listitem', 'data-marc': String(m.id), style:`--tom:var(--${est.tom})`},
+      h('div',{class:'td-h'}, h('span',{class:'td-hora'}, hora), h('span',{class:'td-tipo'}, `${AG_TIPO[m.tipo] || 'Marcação'} · ${ate}`),
+        h('span',{class:'td-est'}, ico(est.ic), est.l)),
+      h('button',{class:'td-cli', type:'button', onclick:() => openSheet(m.pedido_id)}, m.cliente || r.cliente || m.pedido_id),
+      morada ? h('a',{class:'td-ln td-mapa', href: agMapa({localidade: morada}), target:'_blank', rel:'noopener'}, ico('mapa'), morada) : null,
+      c.tel ? h('a',{class:'td-ln td-tel', href:`tel:+${c.tel}`}, ico('telefone'), c.telTxt) : null,
+      (agConf[m.id] || []).map(t => h('p',{class:'hint alert'}, t)),
+      acoes.length ? h('div',{class:'td-b'}, acoes) : null);
+  }
   function renderFila(all) {
     const eu1 = meuNome(), chefe = souChefe(), decidir = chefe ? paraDecidir(all) : [], tec = meuTecnico();
     // Sem escolha guardada neste aparelho: o técnico começa no seu dia, o chefe no que espera por ele, os outros na fila.
@@ -11486,9 +11628,11 @@ if (!Element.prototype.replaceChildren) {
     F('h-hj-fila').textContent = de === 'meus' ? 'A minha fila' : de === 'decidir' ? 'Para decidir' : de === 'dia' ? 'O meu dia' : 'A fila da equipa';
     if (de === 'dia') {
       // As minhas visitas e obras de hoje (agenda, ou a data da visita nos meus pedidos) e o que tenho atrasado ou para hoje.
-      const hoje = today(), linhas = [], vistos = {};
-      const visitas = agLigado() && tec ? agDoDia(hoje, tec.id).map(m => ({id: m.pedido_id, hora: m.tipo === 'instalacao' ? 'Obra' : agHora(m.inicio), cliente: m.cliente, loc: m.localidade, feita: m.estado === 'feita'}))
-        : rows.filter(r => r.estado === 'visita_marcada' && r.dataVisita === hoje && r.dono === eu1).map(r => ({id: r.id, hora: r.horaVisita || '', cliente: r.cliente, loc: r.localidade, feita: false}));
+      // Com a agenda, as marcações são cartões grandes (tarefa 4.2): hoje por ordem de hora, o dia útil seguinte dobrado.
+      const hoje = today(), linhas = [], vistos = {}, comAgenda = agLigado() && !!tec, amanha = agMaisUm(hoje, agCfg().sabado);
+      const visitas = comAgenda ? [] : rows.filter(r => r.estado === 'visita_marcada' && r.dataVisita === hoje && r.dono === eu1).map(r => ({id: r.id, hora: r.horaVisita || '', cliente: r.cliente, loc: r.localidade, feita: false}));
+      const deHoje = comAgenda ? agDoDia(hoje, tec.id) : [], deAmanha = comAgenda ? agDoDia(amanha, tec.id) : [];
+      deHoje.forEach(m => { vistos[m.pedido_id] = 1; });
       visitas.forEach(v => { vistos[v.id] = 1; linhas.push(hjLinha(v.feita ? 'good' : 'info', `${v.hora ? v.hora + ' · ' : ''}${v.cliente || v.id}`, () => openSheet(v.id),
         [ico('mapa'), String(v.loc || '').split('\n')[0]], (() => {
           const fecha = canWrite && fecharPode(rows.find(x => x.id === v.id));
@@ -11501,7 +11645,13 @@ if (!Element.prototype.replaceChildren) {
         .forEach(x => linhas.push(hjLinha(x.sem === 'vermelho' ? 'bad' : 'warn', x.r.cliente || x.r.id, () => openSheet(x.r.id),
           [h('span',{class:'prio p-' + x.pe.p}, x.pe.p), acaoTxt(x.r.proximaAcao) || 'Sem próxima ação'],
           canWrite ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: ev => mudarRapido(ev.currentTarget, x.r)}, 'Mudar') : null)));
-      hjLista('hjFila', 'hjFilaCount', linhas, 'Nada para hoje.', null, 12);
+      if (!comAgenda) { hjLista('hjFila', 'hjFilaCount', linhas, 'Nada para hoje.', null, 12); return; }
+      F('hjFilaCount').textContent = deHoje.length + linhas.length ? String(deHoje.length + linhas.length) : '';
+      fill(F('hjFila'),
+        h('div',{class:'td td-hoje', role:'list', 'aria-label':'As minhas marcações de hoje'}, deHoje.length ? deHoje.map(m => tdCartao(m, true)) : h('p',{class:'empty'}, 'Nada marcado para hoje.')),
+        deAmanha.length ? h('details',{class:'td-amanha'}, h('summary',null, `${amanha === addDays(hoje, 1) ? 'Amanhã' : 'Próximo dia útil, ' + agDiaTxt(amanha)} (${deAmanha.length})`),
+          h('div',{class:'td', role:'list'}, deAmanha.map(m => tdCartao(m, false)))) : null,
+        linhas.length ? h('div',{class:'td-mais'}, h('div',{class:'sec-h'}, h('h3',null, 'Atrasados ou para hoje')), linhas.slice(0, 12)) : null);
       return;
     }
     if (de === 'decidir') {

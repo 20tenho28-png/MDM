@@ -75,6 +75,7 @@ Estados: Por fazer, Em curso, Em revisão, Feita, Bloqueada (com a razão).
 | 3.3 | Ficha de equipamento criada a partir do relatório | 1 | Um toque cria a ficha com marca, modelo, série e gás | Não | Feita (pedido n.º 71, junto a 30/11/2026) |
 | 3.4 | Valores por receber por idade e lembretes em rascunho | 1 | Os totais batem com o programa de faturação | Não | Em pausa: faturação e contabilidade paradas por decisão do dono (01/12/2026) |
 | 4.1 | Calendário interativo: arrastar os pedidos de «Por marcar» e as marcações para as vagas dos técnicos, com confirmação, cores por estado e legenda | 2 | Arrastar (rato e toque) e tocar no pedido e depois na vaga marcam e remarcam pela `agenda_marcar`; cancelar não grava; ausências e feriados não aceitam; o técnico não arrasta; sem rede nada se perde (`registo-agenda`, secção 17) | Não | Em revisão |
+| 4.2 | Folha de obra a partir da visita e ecrã «Hoje» do técnico: «Começar» em cada marcação abre o relatório de intervenção ou a folha de obra já preenchidos e ligados à marcação («Continuar» a segunda vez), «Cheguei» no histórico, «Em curso» e «Feita» à vista, e «O meu dia» simples para iPhone e iPad | 2 | Começar abre o documento certo preenchido e ligado; a segunda vez diz «Continuar»; «Cheguei» regista no histórico; o Hoje do técnico mostra só as dele, por hora; funciona sem rede; alvos de 44 px (`registo-hoje-tecnico`) | Não | Em revisão |
 
 As tarefas 2.x só começam depois da 1.4, e as 3.x depois das 2.x, salvo decisão do dono. Decisão de 30/11/2026: 2.1, 2.3, 2.5 e 3.3 avançam já.
 
