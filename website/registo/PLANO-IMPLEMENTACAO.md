@@ -74,8 +74,11 @@ Estados: Por fazer, Em curso, Em revisão, Feita, Bloqueada (com a razão).
 | 3.2 | Lista de contratos e visitas do ano geradas | 2 | Cada contrato tem as visitas do ano na agenda | Autorizar a leitura dos contratos | Feita com dados inventados (pedido n.º 80, junto a 04/12/2026; `contratos.sql` aplicado no projeto real e confirmado): Agenda › Contratos e as visitas do ano; os contratos verdadeiros esperam a autorização da leitura |
 | 3.3 | Ficha de equipamento criada a partir do relatório | 1 | Um toque cria a ficha com marca, modelo, série e gás | Não | Feita (pedido n.º 71, junto a 30/11/2026) |
 | 3.4 | Valores por receber por idade e lembretes em rascunho | 1 | Os totais batem com o programa de faturação | Não | Em pausa: faturação e contabilidade paradas por decisão do dono (01/12/2026) |
+| 4.1 | Calendário interativo: arrastar os pedidos de «Por marcar» e as marcações para as vagas dos técnicos, com confirmação, cores por estado e legenda | 2 | Arrastar (rato e toque) e tocar no pedido e depois na vaga marcam e remarcam pela `agenda_marcar`; cancelar não grava; ausências e feriados não aceitam; o técnico não arrasta; sem rede nada se perde (`registo-agenda`, secção 17) | Não | Em revisão |
 
 As tarefas 2.x só começam depois da 1.4, e as 3.x depois das 2.x, salvo decisão do dono. Decisão de 30/11/2026: 2.1, 2.3, 2.5 e 3.3 avançam já.
+
+Fase 4 (agendamento e encaminhamento das leads): pedida pelo dono a 05/12/2026, «fluxo de agendamento e calendário interativo com os estados dos pedidos e encaminhamento perfeito para não perder nenhuma lead», simples e para computador e iPad. O número de sucesso desta fase fica por definir pelo dono.
 
 ## O que fica com o dono e com o escritório
 

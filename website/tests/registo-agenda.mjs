@@ -26,6 +26,11 @@
    e a de um pedido que mudou de estado, marcar à mão por cima de outra visita pede confirmação, e desativar um técnico diz
    quantas marcações futuras ele tem. Cancelar a instalação na folha do pedido devolve o botão «Marcar a instalação» e
    põe a obra em «Por marcar», e num pedido já aceite «Enviar ligação» explica porque não há ligação (entrega 4).
+   Calendário interativo (tarefa 4.1): «Por marcar» num painel ao lado da semana; arrastar um pedido para uma vaga (rato e
+   toque) marca-o depois de uma confirmação curta e o pedido passa a «Visita marcada»; arrastar uma marcação remarca;
+   cancelar a confirmação não grava; as vagas sugeridas acendem; a vaga de uma ausência fica em cinzento e não aceita;
+   por cima de outra visita pergunta como hoje; sem rede diz porquê e não perde nada; o técnico não arrasta; a
+   alternativa por toques (a pega e depois a vaga) no iPad; a legenda e os estados com ícone, texto e contraste.
    Uso: node website/tests/registo-agenda.mjs (ou website/tests/registo/correr.sh). */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1095,6 +1100,255 @@ try {
   ok(await ateQue(() => E.page.$eval('#toast', (x) => !x.hidden && /já foi aceite/.test(x.innerText)), 4000), '16: e tocar nele explica que o pedido já foi aceite', await E.page.$eval('#toast', (x) => x.innerText));
   ok((await bd.json(`select token from public.agenda_links where pedido_id = '${P2}'`)).length === 0, '16: nenhuma ligação foi criada para o pedido aceite');
   ok((await dadosDe(P2)).historico.every((x) => !/Ligação para o cliente escolher o dia enviada/.test(x.texto || '')), '16: e nada fica no histórico como enviado');
+
+  // ---------- 17. Calendário interativo (tarefa 4.1) ----------
+  // Arrastar um pedido de «Por marcar» (no painel ao lado da semana) para uma vaga de um técnico marca-o depois de uma
+  // confirmação curta; arrastar uma marcação remarca; o rato e o toque (eventos de toque do Chromium, que dão pointer
+  // events de toque como no iPad); a alternativa por toques (tocar no pedido e depois na vaga); as vagas sugeridas
+  // acesas; as de ausência em cinzento e sem largar; a sobreposição pergunta como hoje; sem rede nada se grava nem se
+  // perde; o técnico não arrasta; cores com legenda, ícone e texto.
+  await bd.sql(`delete from public.marcacoes; delete from public.ausencias; delete from public.agenda_links`);
+  await poeEstado(P1, 'visita_por_marcar'); await poeEstado(P2, 'visita_por_marcar');
+  const vagaSel = (ini, extra = '') => `#agSemana .ag-vaga[data-tec="${TEC}"][data-ini="${ini}"]${extra}`;
+  // A grelha redesenha-se quando chegam as sugestões: lê-se a posição outra vez se o elemento mudou entretanto.
+  const centro = async (page, sel) => {
+    for (let i = 0; i < 20; i++) {
+      const b = await page.$eval(sel, (x) => { x.scrollIntoView({ block: 'center', inline: 'center' }); const r = x.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }).catch(() => null);
+      if (b && b.width) return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+      await espera(150);
+    }
+    throw new Error('sem posição para ' + sel);
+  };
+  // Rato: carregar, andar um pouco (começa o arrastar e as vagas aparecem), escolher o alvo, largar lá.
+  async function arrastaRato(page, de, alvoFn) {
+    const a = await centro(page, de);
+    await page.mouse.move(a.x, a.y); await page.mouse.down();
+    await page.mouse.move(a.x + 14, a.y + 10, { steps: 4 });
+    const vagas = await page.waitForSelector('#agSemana .ag-vaga', { timeout: 5000 }).then(() => true, () => false);
+    const alvo = vagas ? await alvoFn() : null;
+    if (alvo) { const b = await centro(page, alvo); await page.mouse.move(b.x, b.y, { steps: 10 }); }
+    await page.mouse.up();
+    return vagas && !!alvo;
+  }
+  // Toque: os eventos de toque do Chromium (dão pointer events do tipo «touch», como o Safari do iPad).
+  async function arrastaToque(page, de, alvoFn) {
+    const cdp = await page.context().newCDPSession(page);
+    const a = await centro(page, de);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y }] });
+    for (let i = 1; i <= 4; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + i * 4, y: a.y + i * 3 }] });
+    const vagas = await page.waitForSelector('#agSemana .ag-vaga', { timeout: 5000 }).then(() => true, () => false);
+    const alvo = vagas ? await alvoFn() : null;
+    let b = { x: a.x + 16, y: a.y + 12 };
+    if (alvo) {
+      b = await centro(page, alvo);
+      for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + (b.x - a.x) * i / 8, y: a.y + (b.y - a.y) * i / 8 }] });
+    }
+    // O dedo pára em cima da vaga antes de levantar, como uma pessoa: levantado ainda em movimento, o Chromium conta um
+    // «fling» e engole o toque seguinte (o «Marcar» da confirmação).
+    for (let i = 0; i < 2; i++) { await espera(150); await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: b.x, y: b.y }] }); }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
+    return vagas && !!alvo;
+  }
+  // A primeira vaga livre (nem ocupada, nem indisponível), com a classe pedida, diferente das que se dão.
+  const vagaLivre = (page, classe = '', menos = []) => page.evaluate(([c, fora, tec]) => {
+    const v = [...document.querySelectorAll(`#agSemana .ag-vaga${c}[data-tec="${tec}"]:not(.indisp):not(.ocupada)`)].find((x) => fora.indexOf(x.getAttribute('data-ini')) < 0);
+    return v ? v.getAttribute('data-ini') : null;
+  }, [classe, menos, TEC]);
+  const confirmaTxt = (page) => page.waitForSelector('#agConfirma', { state: 'visible', timeout: 4000 }).then(() => page.$eval('#agConfirma', (x) => x.innerText), () => null);
+  const marcDe = async (pedido) => bd.json(`select id, tecnicos::text[] as tecs, extract(epoch from inicio)::bigint as i, extract(epoch from (fim - inicio))::int / 60 as dur
+    from public.marcacoes where pedido_id = '${pedido}' and estado <> 'cancelada' order by id`);
+  const hm = (iso) => new Date(iso).toLocaleTimeString('pt-PT', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit' });
+  const diaIso = (iso) => new Date(iso).toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' });
+  const nMarcTot = async () => (await bd.json(`select count(*)::int as n from public.marcacoes where estado <> 'cancelada'`))[0].n;
+  // A semana do primeiro dia que a base de dados propõe para a visita do Alfa.
+  const D17 = (await bd.json(`select to_char(inicio at time zone 'Europe/Lisbon', 'YYYY-MM-DD') as dia from public.agenda_sugerir('${P1}', 60, 'visita') order by inicio limit 1`))[0].dia;
+  await E.page.evaluate(() => { location.hash = '#agenda'; });
+  await reler(E.page);
+  await agenda(E.page);
+  await semanaDe(E.page, D17);
+  await E.page.waitForSelector('#agPor .sg:has-text("Cliente Fictício Alfa")', { timeout: 6000 });
+
+  // O painel ao lado e a legenda.
+  const lay = await E.page.evaluate(() => { const g = document.getElementById('agSemana').getBoundingClientRect(), p = document.getElementById('agPor').getBoundingClientRect();
+    return { gDir: g.right, pEsq: p.left, gTopo: g.top, pTopo: p.top, larg: document.documentElement.scrollWidth, janela: window.innerWidth }; });
+  ok(lay.pEsq >= lay.gDir - 1 && Math.abs(lay.pTopo - lay.gTopo) < 220 && lay.larg <= lay.janela, '17: no computador, «Por marcar» fica num painel ao lado da semana, sem barra horizontal', lay);
+  const leg = await E.page.evaluate(() => { const l = document.getElementById('agLegenda'); return l && l.offsetParent !== null ? { t: l.innerText, ic: [...l.querySelectorAll('.ag-leg-i')].map((x) => !!x.querySelector('svg') && x.innerText.trim().length > 0) } : null; });
+  ok(leg && ['Marcada', 'Confirmada', 'Feita', 'Cancelada', 'Novo', 'Visita por marcar'].every((s) => leg.t.includes(s)), '17: a legenda está à vista, com os estados da marcação e do pedido', leg);
+  ok(leg && leg.ic.length >= 4 && leg.ic.every(Boolean), '17: cada estado da legenda tem ícone e texto (não depende só da cor)', leg);
+  ok(!/[\u2014\u2013]/.test((leg && leg.t) || ''), '17: a legenda não leva travessões');
+  const pegas = await E.page.$$eval('#agPor .ag-pega', (xs) => xs.map((x) => { const b = x.getBoundingClientRect(); return [b.width, b.height]; }));
+  ok(pegas.length >= 2 && pegas.every(([w, hh]) => w >= 44 && hh >= 44), '17: cada pedido por marcar tem a pega de arrastar com 44 px ou mais', pegas);
+  const pillAlfa = await E.page.$eval('#agPor .sg:has-text("Cliente Fictício Alfa")', (x) => x.innerText);
+  ok(/Visita por marcar/.test(pillAlfa), '17: o pedido por marcar mostra o estado do pedido em texto', pillAlfa);
+
+  // Arrastar com o rato: as vagas sugeridas acendem; cancelar a confirmação não grava nada.
+  const n17 = await nMarcTot();
+  let ini17 = null, sugAcesas = 0;
+  const pegaAlfa = '#agPor .sg:has-text("Cliente Fictício Alfa") .ag-pega';
+  await arrastaRato(E.page, pegaAlfa, async () => {
+    await E.page.waitForSelector('#agSemana .ag-vaga.sug', { timeout: 5000 }).catch(() => null);
+    sugAcesas = await E.page.$$eval('#agSemana .ag-vaga.sug', (xs) => xs.length);
+    ini17 = await vagaLivre(E.page, '.sug') || await vagaLivre(E.page);
+    return ini17 ? vagaSel(ini17) : null;
+  });
+  ok(sugAcesas > 0, '17: ao arrastar, as vagas sugeridas pela agenda ficam destacadas', sugAcesas);
+  let txt17 = await confirmaTxt(E.page);
+  ok(txt17 && /Cliente Fictício Alfa/.test(txt17) && /Técnico Teste/.test(txt17) && txt17.includes(dm(diaIso(ini17 || 0))) && txt17.includes(hm(ini17 || 0)) && /60 min/.test(txt17),
+    '17: largar numa vaga abre a confirmação curta (pedido, técnico, dia e hora, duração)', txt17);
+  ok(!/[\u2014\u2013]/.test(txt17 || ''), '17: a confirmação não leva travessões');
+  if (txt17) await E.page.click('#agc-nao');
+  await espera(500);
+  ok((await nMarcTot()) === n17 && (await estadoDe(P1)) === 'visita_por_marcar', '17: cancelar a confirmação não grava nada');
+  ok(await E.page.$('#agConfirma') === null || await E.page.$eval('#agConfirma', (x) => x.hidden || x.offsetParent === null), '17: e a confirmação fecha');
+  // Outra vez, agora a confirmar.
+  stub.limpa();
+  await arrastaRato(E.page, pegaAlfa, async () => vagaSel(ini17));
+  txt17 = await confirmaTxt(E.page);
+  if (txt17) await E.page.click('#agc-ok');
+  const m17 = await ateQue(async () => { const r = await marcDe(P1); return r.length ? r : null; }, 6000);
+  ok(m17 && m17.length === 1 && m17[0].tecs.join() === TEC && m17[0].i === Date.parse(ini17) / 1000 && m17[0].dur === 60, '17: confirmar marca a visita no técnico e na hora da vaga, com a duração calculada (60 min)', m17);
+  ok(await ateQue(async () => (await estadoDe(P1)) === 'visita_marcada', 5000), '17: o pedido passa a «Visita marcada»', await estadoDe(P1));
+  ok(stub.registo.some((x) => /rpc\/agenda_marcar/.test(x.caminho) && x.status === 200), '17: pelo mesmo caminho de sempre (agenda_marcar)');
+  ok(await ateQue(() => E.page.$eval('#agPor', (x) => !/Cliente Fictício Alfa/.test(x.innerText)), 6000), '17: e sai de «Por marcar»');
+  const id17 = m17 ? m17[0].id : 0;
+  const cartao = `#agSemana .ag-c[data-id="${id17}"]`;
+  ok(await ateQue(() => E.page.$(cartao).then((x) => !!x), 6000), '17: a marcação aparece na grelha');
+  const est17 = await E.page.$eval(cartao, (x) => { const e = x.querySelector('.ag-ce'); const cor = getComputedStyle(e).color, fundo = getComputedStyle(x).backgroundColor; return { t: e.innerText, svg: !!e.querySelector('svg'), cor, fundo }; }).catch(() => null);
+  ok(est17 && /Marcada/.test(est17.t) && est17.svg, '17: o cartão diz o estado da marcação em texto, com ícone', est17);
+  const lum = (c) => { const v = (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number).map((x) => x / 255).map((x) => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+  const contraste = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  ok(est17 && contraste(est17.cor, est17.fundo) >= 4.5, '17: o texto do estado tem contraste de 4,5 ou mais', est17 && [est17.cor, est17.fundo, contraste(est17.cor, est17.fundo)]);
+
+  // Arrastar a marcação (o cartão inteiro, com o rato) para outra hora remarca, também com confirmação.
+  let ini17b = null;
+  await arrastaRato(E.page, cartao, async () => { ini17b = await vagaLivre(E.page, '', [ini17]); return ini17b ? vagaSel(ini17b) : null; });
+  const txt17b = await confirmaTxt(E.page);
+  ok(txt17b && /Mudar/.test(txt17b) && txt17b.includes(hm(ini17b || 0)) && /60 min/.test(txt17b), '17: arrastar a marcação abre a confirmação da mudança, com a hora nova', txt17b);
+  if (txt17b) await E.page.click('#agc-ok');
+  const m17b = await ateQue(async () => { const r = await marcDe(P1); return r.length && r[0].i === Date.parse(ini17b) / 1000 ? r : null; }, 6000);
+  ok(m17b && m17b.length === 1 && m17b[0].id === id17 && m17b[0].dur === 60, '17: confirmar remarca a mesma marcação, com a mesma duração', m17b || await marcDe(P1));
+  ok(Number((await dadosDe(P1)).remarcacoes) === 1, '17: o pedido conta a remarcação', (await dadosDe(P1)).remarcacoes);
+
+  // Sobreposição: largar o Beta por cima da visita do Alfa pergunta como hoje; recusar não grava.
+  await reler(E.page);
+  const pegaBeta = '#agPor .sg:has-text("Cliente Fictício Beta") .ag-pega';
+  let iniOc = null;
+  dialogos.length = 0; aceita = false;
+  await arrastaRato(E.page, pegaBeta, async () => {
+    iniOc = await E.page.evaluate((tec) => { const v = document.querySelector(`#agSemana .ag-vaga.ocupada[data-tec="${tec}"]:not(.indisp)`); return v ? v.getAttribute('data-ini') : null; }, TEC);
+    return iniOc ? vagaSel(iniOc) : null;
+  });
+  ok(!!iniOc, '17: as vagas por cima de outra visita do técnico aparecem como «ocupada»');
+  if (await confirmaTxt(E.page)) await E.page.click('#agc-ok');
+  await ateQue(() => dialogos.length > 0, 5000);
+  ok(dialogos.length === 1 && /outra marcação à mesma hora/.test(dialogos[0]) && /Marcar mesmo assim/.test(dialogos[0]), '17: largar por cima de outra visita pergunta, como hoje', dialogos);
+  await espera(400);
+  ok((await marcDe(P2)).length === 0 && (await estadoDe(P2)) === 'visita_por_marcar', '17: recusar não grava nada');
+
+  // Ausência: a vaga desse dia fica em cinzento e não aceita o largar.
+  await bd.sql(`insert into public.ausencias (tecnico, tipo, inicio, fim) values ('${TEC}', 'ferias', public.ag_hora('${diaIso(ini17b)}', '00:00'), public.ag_hora('${soma(diaIso(ini17b), 1)}', '00:00'))`);
+  await reler(E.page);
+  let indisp = null;
+  await arrastaRato(E.page, pegaBeta, async () => {
+    const s = `#agSemana .ag-vaga.indisp[data-tec="${TEC}"][data-dia="${diaIso(ini17b)}"]`;
+    indisp = await E.page.$eval(s, (x) => ({ t: x.innerText, fundo: getComputedStyle(x).backgroundColor, botao: x.tagName })).catch(() => null);
+    return indisp ? s : null;
+  });
+  ok(indisp && /Férias/.test(indisp.t) && indisp.botao !== 'BUTTON', '17: no dia da ausência, a vaga diz «Férias» e não é um alvo', indisp);
+  await espera(500);
+  ok(await E.page.$('#agConfirma') === null || await E.page.$eval('#agConfirma', (x) => x.offsetParent === null), '17: largar na vaga da ausência não abre a confirmação');
+  ok((await marcDe(P2)).length === 0, '17: nem grava nada');
+  await bd.sql(`delete from public.ausencias`);
+  await reler(E.page);
+
+  // Sem rede: escolher o pedido e tocar na vaga diz que a agenda precisa de rede; nada se grava nem se perde.
+  await E.ctx.setOffline(true);
+  await E.page.click(pegaBeta);
+  await E.page.waitForSelector('#agEscolha:not([hidden])', { timeout: 4000 }).catch(() => null);
+  const iniOff = await vagaLivre(E.page);
+  if (iniOff) await E.page.click(vagaSel(iniOff));
+  ok(await ateQue(() => E.page.$eval('#toast', (x) => !x.hidden && /Sem rede: a agenda só se muda com rede/.test(x.innerText)), 4000), '17: sem rede, tocar na vaga diz que as marcações precisam de rede', await E.page.$eval('#toast', (x) => x.innerText));
+  ok(await E.page.$('#agConfirma') === null || await E.page.$eval('#agConfirma', (x) => x.offsetParent === null), '17: sem rede não abre a confirmação');
+  ok(await E.page.$eval('#agEscolha', (x) => !x.hidden && /Cliente Fictício Beta/.test(x.innerText)), '17: e o pedido continua escolhido, à espera da rede');
+  await E.ctx.setOffline(false);
+  await espera(300);
+  ok((await marcDe(P2)).length === 0 && /Cliente Fictício Beta/.test(await E.page.$eval('#agPor', (x) => x.innerText)), '17: sem rede nada se gravou e o pedido continua em «Por marcar»');
+  await E.page.click('#agEscolha button:has-text("Cancelar")');
+  ok(await E.page.$eval('#agEscolha', (x) => x.hidden) && (await E.page.$$('#agSemana .ag-vaga')).length === 0, '17: «Cancelar» tira a escolha e as vagas');
+
+  // O técnico vê a agenda, mas não arrasta.
+  await reler(T.page);
+  await T.page.evaluate(() => { location.hash = '#agenda'; });
+  await agenda(T.page);
+  await semanaDe(T.page, D17);
+  const cartaoT = await ateQue(() => T.page.$(cartao).then((x) => !!x), 6000);
+  ok(cartaoT && (await T.page.$$('#agPor .ag-pega, #agSemana .ag-pega')).length === 0, '17: o técnico vê a marcação, sem pegas de arrastar');
+  if (cartaoT) {
+    const a = await centro(T.page, cartao);
+    await T.page.mouse.move(a.x, a.y); await T.page.mouse.down(); await T.page.mouse.move(a.x + 40, a.y + 30, { steps: 6 });
+    await espera(500);
+    ok((await T.page.$$('#agSemana .ag-vaga')).length === 0, '17: arrastar a marcação como técnico não mostra vagas');
+    await T.page.mouse.up();
+    await espera(400);
+    ok(await T.page.$('#agConfirma') === null && (await marcDe(P1))[0].i === Date.parse(ini17b) / 1000, '17: nem muda nada');
+  }
+  ok(await T.page.$eval('#agLegenda', (x) => x.offsetParent !== null), '17: o técnico também vê a legenda');
+
+  // iPad (toque): a alternativa por toques e o arrastar com o dedo.
+  const I = await aparelho({ largura: 1024, altura: 768, tatil: true, antes: () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) { /* sem armazenamento */ } } });
+  const IP = await abre(I);
+  await entra(IP, CONTAS.escritorio);
+  await IP.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
+  await IP.waitForLoadState('networkidle');
+  await agenda(IP);
+  const DB17 = (await bd.json(`select to_char(inicio at time zone 'Europe/Lisbon', 'YYYY-MM-DD') as dia from public.agenda_sugerir('${P2}', 60, null) order by inicio limit 1`))[0].dia;
+  await semanaDe(IP, DB17);
+  await IP.waitForSelector(pegaBeta, { timeout: 6000 });
+  await IP.tap(pegaBeta);
+  const esc = await IP.waitForSelector('#agEscolha:not([hidden])', { timeout: 4000 }).then(() => IP.$eval('#agEscolha', (x) => x.innerText), () => null);
+  ok(esc && /Cliente Fictício Beta/.test(esc) && /90 min/.test(esc), '17: no iPad, tocar na pega escolhe o pedido e diz a duração (reparação, 90 min)', esc);
+  await IP.waitForSelector('#agSemana .ag-vaga.sug', { timeout: 5000 }).catch(() => null);
+  const alvos = await IP.$$eval('#agSemana .ag-vaga:not(.indisp), #agPor .ag-pega', (xs) => xs.map((x) => { const b = x.getBoundingClientRect(); return Math.min(b.width, b.height); }));
+  ok(alvos.length > 2 && alvos.every((m) => m >= 44), '17: no iPad, as vagas e as pegas têm 44 px ou mais', alvos);
+  const iniT = await vagaLivre(IP, '.sug');
+  ok(!!iniT, '17: escolhido o pedido, as vagas sugeridas ficam destacadas');
+  if (iniT) await IP.tap(vagaSel(iniT));
+  const txtT = await confirmaTxt(IP);
+  ok(txtT && /Cliente Fictício Beta/.test(txtT) && /90 min/.test(txtT) && txtT.includes(hm(iniT || 0)), '17: tocar na vaga abre a mesma confirmação', txtT);
+  const okBox = await IP.$eval('#agc-ok', (x) => { const b = x.getBoundingClientRect(); return [b.width, b.height]; }).catch(() => [0, 0]);
+  ok(okBox[0] >= 44 && okBox[1] >= 44, '17: os botões da confirmação têm 44 px ou mais', okBox);
+  if (txtT) await IP.tap('#agc-ok');
+  const mT = await ateQue(async () => { const r = await marcDe(P2); return r.length ? r : null; }, 6000);
+  ok(mT && mT[0].i === Date.parse(iniT) / 1000 && mT[0].dur === 90 && mT[0].tecs.join() === TEC, '17: a alternativa por toques marca a reparação na vaga escolhida (90 min)', mT);
+  ok(await ateQue(async () => (await estadoDe(P2)) === 'visita_marcada', 5000), '17: e o pedido passa a «Visita marcada»');
+  // Arrastar com o dedo: a marcação para outra hora.
+  const cartaoB = `#agSemana .ag-c[data-id="${mT ? mT[0].id : 0}"] .ag-pega`;
+  await ateQue(() => IP.$(`#agSemana .ag-c[data-id="${mT ? mT[0].id : 0}"] .ag-cb`).then((x) => !!x), 6000);
+  ok(await IP.$(cartaoB) === null, '17: no iPad, o cartão por escolher não mostra a pega (fica compacto)');
+  await IP.tap(`#agSemana .ag-c[data-id="${mT ? mT[0].id : 0}"] .ag-cb`);
+  ok(await ateQue(() => IP.$(cartaoB).then((x) => !!x), 6000), '17: no iPad, tocar no cartão mostra a pega de arrastar');
+  const pegaB = await IP.$eval(cartaoB, (x) => { const b = x.getBoundingClientRect(); return [b.width, b.height]; }).catch(() => [0, 0]);
+  ok(pegaB[0] >= 44 && pegaB[1] >= 44, '17: a pega do cartão tem 44 px ou mais', pegaB);
+  let iniT2 = null;
+  await arrastaToque(IP, cartaoB, async () => { iniT2 = await vagaLivre(IP, '', [iniT]); return iniT2 ? vagaSel(iniT2) : null; });
+  const txtT2 = await confirmaTxt(IP);
+  ok(txtT2 && /Mudar/.test(txtT2) && txtT2.includes(hm(iniT2 || 0)), '17: arrastar com o dedo abre a confirmação da mudança', txtT2);
+  if (txtT2) await IP.tap('#agc-ok');
+  ok(await ateQue(async () => { const r = await marcDe(P2); return r.length === 1 && r[0].i === Date.parse(iniT2) / 1000 && r[0].dur === 90; }, 6000), '17: e remarca a reparação, com a mesma duração', await marcDe(P2));
+  // Arrastar com o dedo: um pedido de «Por marcar» para uma vaga.
+  await bd.sql(`delete from public.marcacoes where pedido_id = '${P1}'`);
+  await poeEstado(P1, 'visita_por_marcar');
+  await IP.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await espera(900);
+  await IP.waitForSelector(pegaAlfa, { timeout: 6000 });
+  let iniT3 = null;
+  await arrastaToque(IP, pegaAlfa, async () => { iniT3 = await vagaLivre(IP); return iniT3 ? vagaSel(iniT3) : null; });
+  const txtT3 = await confirmaTxt(IP);
+  ok(txtT3 && /Cliente Fictício Alfa/.test(txtT3) && /Marcar/.test(txtT3), '17: arrastar com o dedo um pedido por marcar abre a confirmação', txtT3);
+  if (txtT3) await IP.tap('#agc-ok');
+  ok(await ateQue(async () => { const r = await marcDe(P1); return r.length === 1 && r[0].i === Date.parse(iniT3) / 1000 && r[0].dur === 60; }, 6000), '17: e marca a visita', await marcDe(P1));
+  ok(I.erros.length === 0, '17: iPad sem erros de JavaScript', I.erros);
+  await I.close();
 
   const erros = E.ctx.erros.concat(T.ctx.erros), consola = E.ctx.consola.concat(T.ctx.consola);
   ok(erros.length === 0, 'sem erros de JavaScript', erros);
