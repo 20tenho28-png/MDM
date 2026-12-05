@@ -1,5 +1,5 @@
-/* Registo: redes de segurança (Postgres local, stub do Supabase; website/tests/registo/). Seis proteções que evitam perdas
-   caladas, sem mudar regras do negócio:
+/* Registo: redes de segurança (Postgres local, stub do Supabase; website/tests/registo/). Proteções que evitam perdas
+   caladas:
    - 6: cada gravação guarda nos eventos todas as notas dessa gravação (uma mudança de estado com escalada fica com as duas).
    - 3: um pedido novo do site (atualizadoPor «site») que chega com a página aberta dá o aviso «Pedido novo do site», com
      «Abrir», e o selo «Novo do site» na linha até alguém lhe pegar. Nada é enviado ao cliente e o técnico não vê nada disto.
@@ -11,7 +11,14 @@
      que o pedido ficaria perdido por silêncio, a tarefa diária não lhe mexe (e o pedido de controlo, sem contacto, perde-se).
    - 7: em Seguimentos, o escritório e o chefe veem a hora do último pedido recebido do site (só leitura) ou, se nunca
      chegou nenhum, um aviso discreto; o técnico não vê nada disto.
-   Os pedidos com os seguimentos todos enviados ficam com a perda marcada para amanhã: nada depende da hora a que corre.
+   - 8: travões à perda automática (decisão do dono, 05/12/2026). A perda por silêncio só acontece 7 dias depois do
+     último seguimento enviado (valor em config, «esperaPerdaDias», editável em Definições › Seguimentos) e nunca ao
+     sábado, ao domingo ou num feriado; um pedido já aceite (data de aceite, relatórios ou folha de obra) não ganha o
+     «Primeiro contacto»; um pedido aceite, em execução ou por faturar nunca se perde sozinho: fica com uma ação interna
+     para decidir e um evento, uma só vez. A página mostra as mesmas datas que a base de dados. A parte só de base de
+     dados corre no fim, com o relógio do motor fixado em 2028 («mdm.agora»).
+   Os pedidos com os seguimentos todos enviados ontem ficam com a perda marcada para daqui a 6 dias (ou o dia útil
+   seguinte): nada depende da hora a que corre.
    Uso: node website/tests/registo-redes.mjs (ou website/tests/registo/correr.sh). */
 import crypto from 'node:crypto';
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
@@ -42,23 +49,31 @@ const vista = async (page, v) => {
 const recarrega = (page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
 
 const CONTROLO = `PED0081_${ANO}`, REGISTAR = `PED0082_${ANO}`, FALEI = `PED0083_${ANO}`;
+// 8: um orçamento por aceitar na página («Aceitou: marcar a obra») e uma obra em execução parada à espera do cliente.
+const ACEITOU = `PED0084_${ANO}`, PAUSA = `PED0085_${ANO}`;
+const ACAO_DECIDIR = 'Cliente sem resposta depois do aceite: decidir';
+const ddmm = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 const CHAVE_TESTE = 'chave-de-teste-inventada-do-site';
 
 try {
   await prepara('registo-redes');
 
   // ---------- Preparação (antes de abrir a página) ----------
-  // Três pedidos com os seguimentos todos enviados e a perda por silêncio marcada para amanhã: o de controlo (novo), o do
-  // «Registar contacto» (à espera do cliente, orçamento enviado) e o do «Falei agora» (novo, do escritório).
+  // Três pedidos com os seguimentos todos enviados (o último, ontem) e a perda por silêncio marcada para uma semana depois
+  // desse envio: o de controlo (novo), o do «Registar contacto» (à espera do cliente, orçamento enviado) e o do «Falei
+  // agora» (novo, do escritório). O quarto (8) é uma obra em execução em pausa «Falta resposta do cliente», também com
+  // tudo enviado: não se perde, passa a decisão interna.
   const clone = (id, de, cliente, extra) => `insert into pedidos (id, dados, versao, atualizado, atualizado_por)
     select '${id}', dados || jsonb_build_object('cliente', '${cliente}', 'prioridade', 'P3', 'prioridadeEntrada', 'P3', 'escalado', false,
       'entrouNoEstado', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) || '${JSON.stringify(extra)}'::jsonb, 1, now(), atualizado_por
     from pedidos where id = '${de}';`;
-  const TRES = `'${CONTROLO}', '${REGISTAR}', '${FALEI}'`;
+  const TRES = `'${CONTROLO}', '${REGISTAR}', '${FALEI}', '${PAUSA}'`;
   await bd.sql(`
     ${clone(CONTROLO, PED(1), 'Cliente Fictício Controlo', { dono: 'Chefe Teste' })}
     ${clone(REGISTAR, PED(3), 'Cliente Fictício Registar', { dono: 'Chefe Teste' })}
     ${clone(FALEI, PED(1), 'Cliente Fictício Falei', { dono: 'Escritório Teste' })}
+    ${clone(ACEITOU, PED(3), 'Cliente Fictício Aceitou', { dono: 'Escritório Teste' })}
+    ${clone(PAUSA, PED(4), 'Condomínio Fictício Pausa', { dono: 'Escritório Teste', estado: 'espera_cliente', esperaMotivo: 'pausa', esperaDe: 'em_execucao', falta: ['NIF'] })}
     update seguimentos set estado = 'enviado', ancora = seg_hoje() - 6, devido_em = seg_hoje() - 6, enviado_por = 'Teste', resultado = 'enviado',
       enviado_em = ((seg_hoje() - 6)::timestamp + interval '12 hours') at time zone 'Europe/Lisbon'
       where pedido_id in (${TRES}) and numero = 0;
@@ -72,9 +87,16 @@ try {
   `);
   // A página só corre o motor depois das 07:00; o teste corre-o já, para não depender da hora a que corre.
   await bd.sql(`select public.seg_diario(public.seg_hoje())`);
-  const amanha = (await bd.sql(`select (public.seg_hoje() + 1)::text`)).trim();
+  // 8: a perda já não é no dia seguinte ao último seguimento (ontem): é 7 dias depois dele, no próprio dia se for útil.
+  const [{ amanha, semana, perda: diaPerda }] = await bd.json(`select (public.seg_hoje() + 1)::text as amanha, (public.seg_hoje() + 6)::text as semana, public.seg_dia_envio(public.seg_hoje() + 6, true)::text as perda`);
   const prox = await bd.json(`select p.id, q.tipo, q.devido::text as devido from pedidos p cross join lateral seg_proximo(p.id) q where p.id in (${TRES}) order by p.id`);
-  ok(prox.length === 3 && prox.every((x) => x.tipo === 'perdido' && x.devido === amanha), 'preparação: os três pedidos têm a perda por silêncio marcada para amanhã', { prox, amanha });
+  const proxDe = (id) => prox.filter((x) => x.id === id);
+  ok(prox.length === 4 && [CONTROLO, REGISTAR, FALEI].every((id) => proxDe(id).length === 1 && proxDe(id)[0].tipo === 'perdido' && proxDe(id)[0].devido === diaPerda),
+    'preparação e 8: os três pedidos têm a perda por silêncio marcada para 7 dias depois do último seguimento (ou o dia útil seguinte)', { prox, diaPerda });
+  ok(diaPerda >= semana && diaPerda > amanha, '8: a perda já não cai no dia seguinte ao último seguimento', { amanha, semana, diaPerda });
+  ok(proxDe(PAUSA).length === 1 && proxDe(PAUSA)[0].tipo === 'decidir' && proxDe(PAUSA)[0].devido === diaPerda, '8: a obra em execução em pausa não tem perda marcada: passa a decisão interna nesse dia', proxDe(PAUSA));
+  const acaoPausa = (await bd.json(`select acao, data::text as data from seg_acao('${PAUSA}')`))[0] || {};
+  ok(/decisão interna/.test(acaoPausa.acao || '') && !/perdido/.test(acaoPausa.acao || '') && acaoPausa.data === diaPerda, '8: e a próxima ação que o motor escreve não fala em perda', acaoPausa);
 
   const E = await entrar(CONTAS.escritorio);
   const ep = E.page;
@@ -186,6 +208,32 @@ try {
   await recarrega(Tarde.page);
   ok(await ateQue(async () => (await texto(Tarde.page, '#sgAviso')) === ''), '5: com o chefe indicado, o aviso desaparece', await texto(Tarde.page, '#sgAviso'));
 
+  // ===== 8. A espera antes da perda edita-se onde se editam os dias das sequências =====
+  const cfgSegDe = async () => ((await bd.json(`select valor from config where chave = 'seguimentos'`))[0] || {}).valor || {};
+  const devidoDe = async (id) => ((await bd.json(`select tipo, devido::text as devido from seg_proximo('${id}')`))[0] || {});
+  ok(String((await cfgSegDe()).esperaPerdaDias) === '7', '8: a configuração de origem traz 7 dias de espera antes da perda', (await cfgSegDe()).esperaPerdaDias);
+  const tc = Tarde.page;
+  await vista(tc, 'prazos');
+  await tc.waitForSelector('#sgc-espera', { state: 'attached' });
+  ok((await tc.inputValue('#sgc-espera')) === '7', '8: Definições › Seguimentos mostra a espera antes da perda (7 dias)', await tc.inputValue('#sgc-espera').catch(() => null));
+  ok(/7 dias depois do último seguimento/.test(limpa(await tc.textContent('#sgCfg'))), '8: e cada sequência diz que a perda é 7 dias depois do último seguimento', limpa(await tc.textContent('#sgCfg')).slice(0, 400));
+  await tc.fill('#sgc-espera', '0');
+  await tc.click('#sgCfg button:has-text("Guardar seguimentos")');
+  await tc.waitForSelector('#sgc-err', { state: 'visible' });
+  ok(/espera/i.test(await tc.textContent('#sgc-err')) && String((await cfgSegDe()).esperaPerdaDias) === '7', '8: uma espera de 0 dias é recusada e nada se grava', await tc.textContent('#sgc-err'));
+  await tc.fill('#sgc-espera', '3');
+  await tc.click('#sgCfg button:has-text("Guardar seguimentos")');
+  ok(await ateQue(async () => String((await cfgSegDe()).esperaPerdaDias) === '3'), '8: mudar a espera para 3 dias fica gravado na configuração dos seguimentos', (await cfgSegDe()).esperaPerdaDias);
+  ok((await cfgSegDe()).chefe === 'Chefe Teste' && !!((await cfgSegDe()).textos || {}).A, '8: sem perder o resto da configuração (chefe, textos)', Object.keys(await cfgSegDe()));
+  const comTres = await devidoDe(CONTROLO);
+  const esperadoTres = (await bd.sql(`select public.seg_dia_envio(public.seg_hoje() + 2, true)::text`)).trim();
+  ok(comTres.tipo === 'perdido' && comTres.devido === esperadoTres, '8: e a base de dados passa a marcar a perda para 3 dias depois do último seguimento', { comTres, esperadoTres });
+  await tc.waitForSelector('#sgc-espera', { state: 'attached' });
+  await tc.fill('#sgc-espera', '7');
+  await tc.click('#sgCfg button:has-text("Guardar seguimentos")');
+  ok(await ateQue(async () => String((await cfgSegDe()).esperaPerdaDias) === '7'), '8: de volta aos 7 dias', (await cfgSegDe()).esperaPerdaDias);
+  ok((await devidoDe(CONTROLO)).devido === diaPerda, '8: a perda volta ao dia de antes', await devidoDe(CONTROLO));
+
   // ===== 2. Perdidos por silêncio: 14 dias à vista, até reabrir ou «Visto» =====
   // O relógio da página fica numa segunda-feira já passada (09/03/2026: a sessão de teste não expira); os fechos são do sábado anterior, de há 16 dias, de domingo
   // (já reaberto) e de sexta (já visto).
@@ -232,6 +280,51 @@ try {
   await ep.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
   await ep.waitForLoadState('networkidle');
   await espera(800);
+  // 8: a folha do pedido mostra a data da perda que a base de dados calculou (já não «amanhã»).
+  await ep.evaluate((id) => { location.hash = '#p/' + id; }, CONTROLO);
+  await ep.waitForSelector('#sheetBody button:has-text("O cliente respondeu")');
+  const folhaControlo = limpa(await ep.textContent('#sheetBody'));
+  ok(folhaControlo.includes(`Sem resposta, fica perdido a ${ddmm(diaPerda)}`), '8: a folha do pedido diz o dia da perda igual ao da base de dados', { diaPerda, folha: (folhaControlo.match(/Sem resposta[^.]*\./) || [])[0] });
+  await ep.click('#btnClose');
+  // 8: a obra em pausa não diz «fica perdido»: diz que passa a decisão interna, no mesmo dia.
+  await ep.evaluate((id) => { location.hash = '#p/' + id; }, PAUSA);
+  await ep.waitForSelector('#sheetBody button:has-text("O cliente respondeu")');
+  const folhaPausa = limpa(await ep.textContent('#sheetBody'));
+  ok(folhaPausa.includes(`passa a decisão interna a ${ddmm(diaPerda)}`) && !/fica perdido a/.test(folhaPausa), '8: a folha da obra em pausa diz «passa a decisão interna», não «fica perdido»', (folhaPausa.match(/Sem resposta[^.]*\./) || [])[0]);
+  await ep.click('#btnClose');
+  // Seguimentos › «A seguir» mostra os próximos 7 dias: o dia da perda pode ficar um ou dois dias além disso quando
+  // passa do fim de semana para segunda. O teste cobre os dois lados, conforme o dia em que corre.
+  await vista(ep, 'seguimentos');
+  const naJanela = diaPerda <= (await bd.sql(`select (public.seg_hoje() + 7)::text`)).trim();
+  await ateQue(async () => { const t = await texto(ep, '#sgProx'); return t && (/Pausa/.test(t) || !naJanela) ? t : null; });
+  await espera(300);
+  const proxLista = (await texto(ep, '#sgProx')) || '';
+  if (naJanela) {
+    ok(/Condomínio Fictício Pausa Sem resposta depois do aceite: decisão interna/.test(proxLista), '8: em Seguimentos › «A seguir», a obra em pausa aparece como decisão interna, não como perda', proxLista);
+    ok(/Cliente Fictício Controlo Sem resposta, fica perdido/.test(proxLista), '8: e o pedido sem aceite continua a aparecer como perda', proxLista);
+  } else {
+    ok(!/Fictício Pausa/.test(proxLista) && !/Fictício Controlo/.test(proxLista), '8: a perda marcada para além dos próximos 7 dias ainda não aparece em Seguimentos › «A seguir»', proxLista);
+    ok(!/Fictício Pausa Sem resposta, fica perdido/.test(proxLista), '8: e a obra em pausa nunca aparece como perda', proxLista);
+  }
+
+  // 8: «Aceitou: marcar a obra» não cria o rascunho «Primeiro contacto» (o pedido já foi aceite).
+  ok((await ativos(ACEITOU)) === 1, 'preparação: o orçamento por aceitar tem o ciclo do orçamento ativo', await ativos(ACEITOU));
+  await ep.evaluate((id) => { location.hash = '#p/' + id; }, ACEITOU);
+  await ep.waitForSelector('#sheetWrap button:has-text("Aceitou: marcar a obra")');
+  await ep.click('#sheetWrap button:has-text("Aceitou: marcar a obra")');
+  await formularioPronto(ep, '#t-acao');
+  await ep.fill('#t-acao', 'Combinar o dia da obra de teste');
+  await ep.click('#t-ok');
+  const aceitou = await ateQue(async () => { const x = await pedido(ACEITOU); return x && x.dados.estado === 'visita_por_marcar' ? x : null; });
+  ok(!!aceitou && !!aceitou.dados.dataAceite, '8: «Aceitou: marcar a obra» deixa o pedido em «Visita por marcar», com a data do aceite', aceitou && [aceitou.dados.estado, aceitou.dados.dataAceite]);
+  const segAceitou = await bd.json(`select sequencia, numero, estado, fecho from seguimentos where pedido_id = '${ACEITOU}' order by sequencia, numero`);
+  ok(segAceitou.length > 0 && segAceitou.every((x) => x.sequencia === 'C' && x.fecho === 'mudou_estado'), '8: o ciclo do orçamento fecha e não nasce o rascunho «Primeiro contacto»', segAceitou);
+  ok(!!aceitou && aceitou.dados.proximaAcao === 'Combinar o dia da obra de teste', '8: o pedido fica com a próxima ação que a pessoa escreveu', aceitou && aceitou.dados.proximaAcao);
+  await espera(600);
+  const folhaAceitou = limpa(await ep.textContent('#sheetBody').catch(() => ''));
+  ok(!/Primeiro contacto: resposta/.test(folhaAceitou) && !(await ep.$('#sheetBody button:has-text("Recomeçar os seguimentos")')), '8: e a folha não mostra o «Primeiro contacto» nem «Recomeçar os seguimentos»', folhaAceitou.slice(0, 300));
+  await ep.click('#btnClose').catch(() => {});
+
   await ep.evaluate((id) => { location.hash = '#p/' + id; }, REGISTAR);
   await ep.waitForSelector('#sheetBody .passo-bar .mais-b', { state: 'visible' });
   await ep.waitForSelector('#sheetBody button:has-text("O cliente respondeu")'); // os seguimentos já foram lidos
@@ -262,13 +355,179 @@ try {
   const evFal = (await eventos(FALEI)).slice(-1)[0] || {};
   ok(/Contacto com o cliente/.test(evFal.texto || '') && /Próxima ação: Voltar a ligar/.test(evFal.texto || ''), '6: e o evento dessa gravação tem as duas notas (o contacto e a próxima ação)', evFal);
 
-  // O dia em que ficariam perdidos (a tarefa diária, três dias depois): só o de controlo, sem contacto, se perde.
+  // O dia em que ficariam perdidos (a tarefa diária, uma semana depois do último seguimento): só o de controlo, sem
+  // contacto, se perde. Antes da decisão de 05/12/2026 a perda era no dia seguinte ao último seguimento, e este teste
+  // corria a tarefa «três dias depois»; agora corre-a na véspera do dia da perda (nada se perde) e no próprio dia.
   ok((await pedido(CONTROLO)).dados.estado === 'novo', 'preparação: o pedido de controlo ainda está em Novo', null);
-  await bd.sql(`select set_config('mdm.agora', (now() + interval '3 days')::text, false); select public.seg_diario(public.seg_hoje());`);
-  const depois = { c: (await pedido(CONTROLO)).dados, r: (await pedido(REGISTAR)).dados, f: (await pedido(FALEI)).dados };
+  const corre = (dia) => bd.sql(`select set_config('mdm.agora', ((date '${dia}' + time '10:00') at time zone 'Europe/Lisbon')::text, false); select public.seg_diario(public.seg_hoje());`);
+  const vespera = (await bd.sql(`select (date '${diaPerda}' - 1)::text`)).trim();
+  await corre(vespera);
+  ok((await pedido(CONTROLO)).dados.estado === 'novo' && (await pedido(PAUSA)).dados.proximaAcao !== ACAO_DECIDIR, '8: na véspera (6 dias ou mais depois do último seguimento) ainda nada se perde nem passa a decisão', [vespera, (await pedido(CONTROLO)).dados.estado]);
+  await corre(diaPerda);
+  const depois = { c: (await pedido(CONTROLO)).dados, r: (await pedido(REGISTAR)).dados, f: (await pedido(FALEI)).dados, p: (await pedido(PAUSA)).dados };
   ok(depois.c.estado === 'perdido' && /^sem resposta/.test(depois.c.motivo || ''), '1 (controlo): sem contacto, o pedido fica perdido por silêncio nesse dia', [depois.c.estado, depois.c.motivo]);
+  ok(depois.c.dataFecho === diaPerda && (depois.c.perdidoSilencio || {}).sequencia === 'A', '8: com a data do fecho no dia da perda, e reabre-se como antes', [depois.c.dataFecho, depois.c.perdidoSilencio]);
   ok(depois.r.estado === 'espera_cliente', '1: com o contacto registado, o pedido do orçamento não fica perdido', [depois.r.estado, depois.r.motivo]);
   ok(depois.f.estado === 'novo', '1: nem o do «Falei agora com o cliente»', [depois.f.estado, depois.f.motivo]);
+  // 8: a obra em execução em pausa não se perde: fica com a ação interna para hoje e um evento.
+  ok(depois.p.estado === 'espera_cliente' && depois.p.esperaDe === 'em_execucao' && depois.p.esperaMotivo === 'pausa', '8: a obra em pausa fica no mesmo estado, não «perdido»', [depois.p.estado, depois.p.esperaDe, depois.p.motivo]);
+  ok(depois.p.proximaAcao === ACAO_DECIDIR && depois.p.dataProximaAcao === diaPerda, '8: com a ação interna «decidir» datada para esse dia', [depois.p.proximaAcao, depois.p.dataProximaAcao]);
+  ok((await eventos(PAUSA)).filter((e) => /sem resposta depois do aceite/i.test(e.texto)).length === 1, '8: e um evento da escalada', await eventos(PAUSA));
+
+  // ===== 8. Travões à perda automática: só a base de dados, com o relógio do motor fixado (2028) =====
+  // Datas de 2028: 3, 10 e 17 de março são sextas; 11 é sábado; 13 e 20 são segundas; 23 e 30 são quintas; 1 de abril é
+  // sábado e 3 é segunda; 24 de novembro e 1 de dezembro (feriado) são sextas, 4 de dezembro é segunda.
+  const T = (n) => `PED07${String(n).padStart(2, '0')}_${ANO}`;
+  const em = (dia, q) => bd.sql(`select set_config('mdm.agora', '${dia} 10:00+00', false); ${q}`);
+  const novoPed = (id, estado, extra) => `insert into pedidos (id, dados, versao, atualizado, atualizado_por) values ('${id}', jsonb_build_object(
+      'cliente', 'Cliente Fictício Travão ${id.slice(3, 7)}', 'contacto', '900 000 070', 'tipo', 'instalacao', 'origem', 'telefone', 'canal', 'whatsapp',
+      'prioridade', 'P3', 'prioridadeEntrada', 'P3', 'dono', 'Escritório Teste', 'estado', '${estado}', 'porConfirmar', false,
+      'entrouNoEstado', seg_iso(seg_agora()), 'criado', seg_iso(seg_agora()), 'proximaAcao', 'Ação de teste', 'dataProximaAcao', seg_hoje()::text,
+      'historico', '[]'::jsonb) || '${JSON.stringify(extra || {})}'::jsonb, 1, now(), 'escritorio@registo-teste.invalid');`;
+  // O passo inicial enviado a d0 e os três seguimentos enviados a dN (o último seguimento enviado é o de dN).
+  const enviados = (id, d0, dN) => `
+    update seguimentos set estado = 'enviado', ancora = date '${d0}', devido_em = date '${d0}', enviado_por = 'Teste', resultado = 'enviado',
+      enviado_em = (date '${d0}' + time '12:00') at time zone 'Europe/Lisbon' where pedido_id = '${id}' and numero = 0 and fechado_em is null;
+    insert into seguimentos (pedido_id, sequencia, ciclo, numero, entrada, ancora, devido_em, canal, estado, enviado_em, enviado_por, resultado)
+      select pedido_id, sequencia, ciclo, n, entrada, ancora, date '${dN}', canal, 'enviado', (date '${dN}' + time '12:00') at time zone 'Europe/Lisbon', 'Teste', 'enviado'
+      from seguimentos, generate_series(1, 3) n where pedido_id = '${id}' and numero = 0 and fechado_em is null;`;
+  const proximo = async (id) => bd.json(`select sequencia, tipo, devido::text as devido from seg_proximo('${id}')`);
+  const segs = (id) => bd.json(`select sequencia, ciclo, numero, estado, fecho, resultado from seguimentos where pedido_id = '${id}' order by sequencia, ciclo, numero`);
+  const dadosDe = async (id) => ((await pedido(id)) || { dados: {} }).dados;
+  const escaladas = async (id) => (await eventos(id)).filter((e) => /sem resposta depois do aceite/i.test(e.texto)).length;
+  const pausa = (de, extra) => ({ esperaMotivo: 'pausa', esperaDe: de, falta: ['NIF'], ...(extra || {}) });
+  const orc = (extra) => ({ esperaMotivo: 'decisao', esperaDe: 'cliente', num: `ORC0700_${ANO}`, valor: 1000, dataEnvio: '2028-03-01', ...(extra || {}) });
+
+  await em('2028-03-01', `
+    ${novoPed(T(1), 'novo')} ${novoPed(T(2), 'novo')} ${novoPed(T(3), 'novo')} ${novoPed(T(4), 'novo')} ${novoPed(T(5), 'novo')}
+    ${novoPed(T(11), 'visita_por_marcar', { dataAceite: '2028-02-28' })}
+    ${novoPed(T(12), 'visita_por_marcar', { ris: [{ num: '1/2028' }] })}
+    ${novoPed(T(13), 'visita_por_marcar', { folha: { num: '1/2028' } })}
+    ${novoPed(T(14), 'novo', { ri: { num: '2/2028' } })}
+    ${novoPed(T(15), 'visita_por_marcar')}
+    ${novoPed(T(16), 'espera_cliente', orc())}
+    ${novoPed(T(17), 'visita_marcada')}
+    ${novoPed(T(18), 'visita_marcada', { dataAceite: '2028-02-28', dataVisita: '2028-03-08', horaVisita: '10:00' })}
+    ${novoPed(T(19), 'visita_por_marcar')}
+    ${novoPed(T(21), 'espera_cliente', pausa('por_faturar'))}
+    ${novoPed(T(22), 'espera_cliente', pausa('em_execucao'))}
+    ${novoPed(T(23), 'espera_cliente', orc({ dataAceite: '2028-02-20' }))}
+    ${novoPed(T(24), 'espera_cliente', pausa('orcamento_por_fazer'))}
+    ${enviados(T(1), '2028-03-03', '2028-03-10')}
+    ${enviados(T(2), '2028-03-03', '2028-03-11')}
+    ${enviados(T(3), '2028-11-17', '2028-11-24')}
+    ${enviados(T(4), '2028-03-16', '2028-03-23')}
+    ${enviados(T(5), '2028-03-01', '2028-03-06')}
+    ${enviados(T(19), '2028-03-01', '2028-03-02')}
+    ${enviados(T(21), '2028-03-03', '2028-03-10')}
+    ${enviados(T(22), '2028-03-03', '2028-03-10')}
+    ${enviados(T(23), '2028-03-03', '2028-03-10')}
+    ${enviados(T(24), '2028-03-03', '2028-03-10')}
+    -- A ação que o motor tinha escrito pela regra antiga (perda no dia seguinte ao último seguimento), como na base real.
+    update pedidos set dados = dados || '{"proximaAcao": "Aguardar resposta; sem resposta fica perdido a 11/03", "dataProximaAcao": "2028-03-11"}' where id in ('${T(1)}', '${T(21)}');
+  `);
+
+  // --- 8.1 A data da perda: 7 dias de calendário depois do último seguimento enviado, nunca ao fim de semana nem em feriado ---
+  const umSo = (xs, tipo, devido) => xs.length === 1 && xs[0].tipo === tipo && xs[0].devido === devido;
+  ok(umSo(await proximo(T(1)), 'perdido', '2028-03-17'), '8.1: último seguimento numa sexta (10/03): a perda fica para a sexta seguinte (17/03), não para sábado', await proximo(T(1)));
+  ok(umSo(await proximo(T(2)), 'perdido', '2028-03-20'), '8.1: último seguimento num sábado (11/03): 7 dias depois é sábado, a perda passa para segunda (20/03)', await proximo(T(2)));
+  ok(umSo(await proximo(T(3)), 'perdido', '2028-12-04'), '8.1: 7 dias depois cai no feriado de 1 de dezembro (sexta): a perda passa para segunda (04/12)', await proximo(T(3)));
+  await bd.sql(`update config set valor = jsonb_set(valor, '{saltarFeriados}', 'false') where chave = 'seguimentos'`);
+  ok(umSo(await proximo(T(3)), 'perdido', '2028-12-04'), '8.1: mesmo com «Só os fins de semana» nos envios, a perda nunca cai num feriado', await proximo(T(3)));
+  await bd.sql(`update config set valor = jsonb_set(valor, '{saltarFeriados}', 'true') where chave = 'seguimentos'`);
+  ok(umSo(await proximo(T(5)), 'perdido', '2028-03-13'), '8.1: último seguimento a 06/03 (segunda): perda a 13/03', await proximo(T(5)));
+  await bd.sql(`update pedidos set dados = dados || '{"prioridade": "P1"}' where id = '${T(5)}'`);
+  ok(umSo(await proximo(T(5)), 'perdido', '2028-03-13'), '8.1: num P1 os seguimentos são mais apertados, mas a espera antes da perda é a mesma semana', await proximo(T(5)));
+  await bd.sql(`update pedidos set dados = dados || '{"prioridade": "P3"}' where id = '${T(5)}'`);
+  await bd.sql(`update config set valor = jsonb_set(valor, '{esperaPerdaDias}', '3') where chave = 'seguimentos'`);
+  ok(umSo(await proximo(T(5)), 'perdido', '2028-03-09'), '8.1: a espera lê-se da configuração (3 dias: perda a 09/03)', await proximo(T(5)));
+  await bd.sql(`update config set valor = valor - 'esperaPerdaDias' where chave = 'seguimentos'`);
+  ok(umSo(await proximo(T(5)), 'perdido', '2028-03-13'), '8.1: sem o valor na configuração (a que já existe na base real), vale 7 por omissão', await proximo(T(5)));
+  await bd.sql(`update config set valor = jsonb_set(valor, '{sequencias,A,perdidoDia}', '20') where chave = 'seguimentos'`);
+  ok(umSo(await proximo(T(5)), 'perdido', '2028-03-21'), '8.1: «nunca antes do dia» da sequência continua a valer (dia 20 depois de 01/03: 21/03)', await proximo(T(5)));
+  await bd.sql(`update config set valor = jsonb_set(jsonb_set(valor, '{sequencias,A,perdidoDia}', '7'), '{esperaPerdaDias}', '7') where chave = 'seguimentos'; delete from pedidos where id = '${T(5)}';`);
+
+  // --- 8.2 Um pedido já aceite não ganha o ciclo A ---
+  for (const [n, que] of [[11, 'com data de aceite'], [12, 'com relatórios'], [13, 'com folha de obra'], [14, 'com um relatório de antes (ri)']])
+    ok((await segs(T(n))).length === 0, `8.2: pedido ${que} em «${n === 14 ? 'Novo' : 'Visita por marcar'}»: não nasce o «Primeiro contacto»`, await segs(T(n)));
+  const seg15 = await segs(T(15));
+  ok(seg15.length === 1 && seg15[0].sequencia === 'A' && seg15[0].numero === 0 && seg15[0].estado === 'pendente', '8.2 (não regredir): sem aceite, o «Primeiro contacto» continua a nascer', seg15);
+  // «Aceitou: marcar a obra»: do orçamento enviado para «Visita por marcar», com a data do aceite.
+  await em('2028-03-02', `update pedidos set dados = dados || jsonb_build_object('estado', 'visita_por_marcar', 'dataAceite', '2028-03-02', 'esperaDe', null, 'esperaMotivo', null, 'entrouNoEstado', seg_iso(seg_agora())), versao = versao + 1 where id = '${T(16)}'`);
+  const seg16 = await segs(T(16));
+  ok(seg16.length === 1 && seg16[0].sequencia === 'C' && seg16[0].estado === 'respondido' && seg16[0].fecho === 'mudou_estado', '8.2: depois de «Aceitou: marcar a obra» o ciclo do orçamento fecha como resposta e não nasce o ciclo A', seg16);
+  // «É preciso voltar»: a visita feita deixa um relatório e o pedido volta a «Visita por marcar».
+  await em('2028-03-02', `update pedidos set dados = dados || jsonb_build_object('estado', 'visita_por_marcar', 'ris', '[{"num": "3/2028"}]'::jsonb, 'entrouNoEstado', seg_iso(seg_agora())), versao = versao + 1 where id = '${T(17)}'`);
+  ok((await segs(T(17))).length === 0, '8.2: depois de «É preciso voltar» (o pedido já tem relatório) não nasce o ciclo A', await segs(T(17)));
+  // Visita cancelada na agenda: o pedido aceite volta a «Visita por marcar».
+  const marc = (await bd.sql(`insert into marcacoes (pedido_id, tipo, inicio, fim) values ('${T(18)}', 'visita', timestamptz '2028-03-08 10:00+00', timestamptz '2028-03-08 11:00+00') returning id`)).trim().split('\n')[0];
+  await bd.sql(`begin; set local role authenticated; set local request.jwt.claims to '${JSON.stringify({ role: 'authenticated', email: CONTAS.escritorio.email })}'; set local mdm.agora to '2028-03-02 10:00+00'; select public.agenda_cancelar(${Number(marc)}); commit;`);
+  ok((await dadosDe(T(18))).estado === 'visita_por_marcar', 'preparação: cancelar a visita devolve o pedido a «Visita por marcar»', (await dadosDe(T(18))).estado);
+  ok((await segs(T(18))).length === 0, '8.2: depois de uma visita cancelada, o pedido já aceite não ganha o ciclo A', await segs(T(18)));
+  // Um ciclo A aberto antes desta regra num pedido que entretanto ficou aceite (o que pode haver na base real): fecha
+  // sem contar como resposta do cliente e o pedido não se perde.
+  await em('2028-03-03', `update pedidos set dados = dados || '{"dataAceite": "2028-03-03"}', versao = versao + 1 where id = '${T(19)}'`);
+  const seg19 = await segs(T(19));
+  ok(seg19.length === 4 && seg19.every((x) => x.fecho === 'aceite') && !seg19.some((x) => x.estado === 'respondido'), '8.2: um ciclo A de antes num pedido já aceite fecha («aceite») sem contar como resposta', seg19);
+  ok((await proximo(T(19))).length === 0, '8.2: e deixa de ter perda marcada', await proximo(T(19)));
+
+  // --- 8.3 Aceite, em execução ou por faturar: nunca perdido por silêncio; decisão interna, uma só vez ---
+  for (const [n, que] of [[21, 'por faturar, em pausa'], [22, 'em execução, em pausa'], [23, 'orçamento enviado num pedido já aceite']])
+    ok(umSo(await proximo(T(n)), 'decidir', '2028-03-17'), `8.3: ${que}: em vez da perda, decisão interna a 17/03`, await proximo(T(n)));
+  ok(umSo(await proximo(T(24)), 'perdido', '2028-03-17'), '8.3 (não regredir): pausa num pedido sem aceite (orçamento por fazer) continua com a perda marcada', await proximo(T(24)));
+  const linhasAntes = Number((await bd.sql(`select count(*) from seguimentos where pedido_id in ('${T(21)}', '${T(22)}', '${T(23)}')`)).trim());
+
+  // --- A tarefa diária, dia a dia ---
+  const versoes = async () => (await bd.json(`select id, versao from pedidos where id in ('${T(1)}', '${T(2)}', '${T(21)}') order by id`)).map((x) => x.versao);
+  let vAntes = null;
+  for (const dia of ['2028-03-11', '2028-03-12', '2028-03-13', '2028-03-16']) {
+    await em(dia, `select public.seg_diario(public.seg_hoje())`);
+    const e = [(await dadosDe(T(1))).estado, (await dadosDe(T(24))).estado, (await dadosDe(T(21))).proximaAcao];
+    ok(e[0] === 'novo' && e[1] === 'espera_cliente' && e[2] !== ACAO_DECIDIR, `8.1: a ${ddmm(dia)} (último seguimento a 10/03, uma sexta) nada se perde nem passa a decisão`, e);
+    if (dia === '2028-03-11') {
+      // A ação escrita pelo motor com a regra antiga acerta-se sozinha na primeira corrida: a página e a base dizem o mesmo.
+      const a1 = await dadosDe(T(1)), a21 = await dadosDe(T(21)), a2 = await dadosDe(T(2));
+      ok(a1.proximaAcao === 'Aguardar resposta; sem resposta fica perdido a 17/03' && a1.dataProximaAcao === '2028-03-17', '8.1: a ação «fica perdido a 11/03» que o motor tinha escrito passa a dizer 17/03', [a1.proximaAcao, a1.dataProximaAcao]);
+      ok(a21.proximaAcao === 'Aguardar resposta; sem resposta passa a decisão interna a 17/03' && a21.dataProximaAcao === '2028-03-17', '8.3: e a do pedido por faturar deixa de falar em perda', [a21.proximaAcao, a21.dataProximaAcao]);
+      ok(a2.proximaAcao === 'Ação de teste', '8.1: uma ação escrita por uma pessoa não é mudada', a2.proximaAcao);
+      ok((await eventos(T(1))).length === 0 && (a1.historico || []).length === 0, '8.1: o acerto da data não deixa nota nem evento', [await eventos(T(1)), a1.historico]);
+      vAntes = await versoes();
+    }
+  }
+  ok(JSON.stringify(await versoes()) === JSON.stringify(vAntes), '8.1: nos dias seguintes a tarefa não volta a gravar esses pedidos', [vAntes, await versoes()]);
+  const corrida = JSON.parse((await em('2028-03-17', `select public.seg_diario(public.seg_hoje())`)).trim().split('\n').pop());
+  ok(corrida.perdidos === 2 && corrida.decisoes === 3, '8: a corrida de 17/03 conta 2 perdidos e 3 decisões internas', corrida);
+  const t1 = await dadosDe(T(1)), t24 = await dadosDe(T(24));
+  ok(t1.estado === 'perdido' && t1.motivo === 'sem resposta (primeiro contacto)' && t1.dataFecho === '2028-03-17' && (t1.perdidoSilencio || {}).estado === 'novo',
+    '8.4 (não regredir): sem aceite, o pedido perde-se sozinho a 17/03, com o motivo e reabrível', [t1.estado, t1.motivo, t1.dataFecho, t1.perdidoSilencio]);
+  ok(t24.estado === 'perdido' && t24.motivo === 'sem resposta (informação em falta)', '8.4 (não regredir): a pausa sem aceite também', [t24.estado, t24.motivo]);
+  for (const [n, de] of [[21, 'por_faturar'], [22, 'em_execucao'], [23, 'cliente']]) {
+    const d = await dadosDe(T(n));
+    ok(d.estado === 'espera_cliente' && d.esperaDe === de && !d.motivo && !d.perdidoSilencio, `8.3: ${T(n)} não fica perdido: o estado não muda`, [d.estado, d.esperaDe, d.motivo]);
+    ok(d.proximaAcao === ACAO_DECIDIR && d.dataProximaAcao === '2028-03-17' && d.dono === 'Escritório Teste', `8.3: ${T(n)} fica com a ação interna «decidir» para hoje, com o mesmo dono`, [d.proximaAcao, d.dataProximaAcao, d.dono]);
+    ok((d.silencioEscalado || {}).em === '2028-03-17', `8.3: ${T(n)} fica marcado como escalado por silêncio`, d.silencioEscalado);
+    ok((await escaladas(T(n))) === 1, `8.3: ${T(n)} tem um evento da escalada`, await eventos(T(n)));
+    const sg = await segs(T(n));
+    ok(sg.every((x) => x.fecho === 'escalado') && !sg.some((x) => x.estado === 'pendente'), `8.3: o ciclo de ${T(n)} fecha («escalado»), sem rascunhos novos para o cliente`, sg);
+  }
+  // Uma só vez: a mesma corrida outra vez, e as dos dias seguintes, não repetem a escalada nem criam rascunhos.
+  for (const dia of ['2028-03-17', '2028-03-20', '2028-03-27']) await em(dia, `select public.seg_diario(public.seg_hoje())`);
+  ok((await escaladas(T(21))) === 1 && (await escaladas(T(22))) === 1 && (await escaladas(T(23))) === 1, '8.3: correr outra vez (no dia e nos seguintes) não repete a escalada', [await escaladas(T(21)), await escaladas(T(22)), await escaladas(T(23))]);
+  const linhasDepois = Number((await bd.sql(`select count(*) from seguimentos where pedido_id in ('${T(21)}', '${T(22)}', '${T(23)}')`)).trim());
+  ok(linhasDepois === linhasAntes, '8.3: nem cria rascunhos novos para o cliente', { linhasAntes, linhasDepois });
+  ok((await dadosDe(T(21))).estado === 'espera_cliente' && (await dadosDe(T(23))).estado === 'espera_cliente', '8.3: e os pedidos continuam por perder', null);
+  // O sábado: T2 (perda a segunda, 20/03) passou pelas corridas de 17 e 20; T4 (perda a quinta, 30/03) só encontra a
+  // tarefa a correr ao sábado e ao domingo: espera pela segunda.
+  ok((await dadosDe(T(2))).estado === 'perdido' && (await dadosDe(T(2))).dataFecho === '2028-03-20', '8.1: o do sábado perdeu-se na segunda, 20/03', [(await dadosDe(T(2))).estado, (await dadosDe(T(2))).dataFecho]);
+  for (const dia of ['2028-04-01', '2028-04-02']) {
+    await em(dia, `select public.seg_diario(public.seg_hoje())`);
+    ok((await dadosDe(T(4))).estado === 'novo', `8.1: com a perda vencida, a tarefa que corre a ${ddmm(dia)} (fim de semana) não dá o pedido por perdido`, (await dadosDe(T(4))).estado);
+  }
+  await em('2028-04-03', `select public.seg_diario(public.seg_hoje())`);
+  ok((await dadosDe(T(4))).estado === 'perdido' && (await dadosDe(T(4))).dataFecho === '2028-04-03', '8.1: perde-se na segunda, 03/04', [(await dadosDe(T(4))).estado, (await dadosDe(T(4))).dataFecho]);
+  // O que nunca se perde: o aceite com o ciclo A de antes, e o pedido sem aceite com o rascunho por enviar.
+  ok((await dadosDe(T(19))).estado === 'visita_por_marcar' && (await dadosDe(T(15))).estado === 'visita_por_marcar' && (await dadosDe(T(11))).estado === 'visita_por_marcar',
+    '8.2: um mês depois, os pedidos aceites em «Visita por marcar» continuam abertos', [(await dadosDe(T(19))).estado, (await dadosDe(T(15))).estado, (await dadosDe(T(11))).estado]);
 
   const todos = [E, Tec, Cedo, TecCedo, Tarde, Seg, Tab];
   ok(todos.flatMap((x) => x.ctx.erros).length === 0, 'sem erros de JavaScript', todos.flatMap((x) => x.ctx.erros));

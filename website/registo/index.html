@@ -9268,7 +9268,7 @@ if (!Element.prototype.replaceChildren) {
   const CANAIS = {whatsapp:'WhatsApp', email:'Email', telefone:'Telefone'};
   // Em minúsculas: entram a meio da frase da mensagem («precisamos de: fotos do local, NIF»).
   const FALTAS = ['fotos do local', 'datas disponíveis para a visita', 'acesso ao local', 'NIF'];
-  const SEG_PADRAO = {saltarFeriados:true, sequencias:{
+  const SEG_PADRAO = {saltarFeriados:true, esperaPerdaDias:7, sequencias:{
     A:{nome:'Primeiro contacto', dias:[1,3,5], perdidoDia:7, motivo:'sem resposta (primeiro contacto)', metadeP1:true, inicial:true},
     B:{nome:'Informação em falta', dias:[2,4,6], perdidoDia:7, motivo:'sem resposta (informação em falta)', metadeP1:true, inicial:true},
     C:{nome:'Orçamento', dias:[3,5,7], perdidoDia:7, motivo:'sem resposta (orçamento)', metadeP1:true, inicial:false},
@@ -9276,11 +9276,15 @@ if (!Element.prototype.replaceChildren) {
   let segTabela = null, cfgSeg = null, cfgSegVersao = 0, segMotor = null, sg = null, sgDono = '', sgEdit = null, sgCorreu = false, sgBusy = false, sgCfgSujo = false, sgRespondeu = null;
   const segCfg = () => (cfgSeg && cfgSeg.sequencias) ? cfgSeg : SEG_PADRAO;
   const segLigado = () => segTabela === true;
+  // Quantos dias se espera depois do último seguimento enviado antes da perda por silêncio (seg_espera_perda): 7 por omissão.
+  const segEspera = c => { const n = Number(c && c.esperaPerdaDias); return Number.isInteger(n) && n >= 1 && n <= 90 ? n : 7; };
 
   // As mesmas regras de supabase/seguimentos.sql, para as sugestões dos formulários.
+  // Um pedido já aceite (data de aceite, relatórios ou folha de obra) ou de contrato não corre o primeiro contacto (A).
+  const segAceite = r => !!(String(r.dataAceite || '').trim() || (Array.isArray(r.ris) && r.ris.length) || (r.ri && typeof r.ri === 'object') || (r.folha && typeof r.folha === 'object'));
   function seqDe(r) {
     if (r.porConfirmar) return null;
-    if (r.estado === 'novo' || r.estado === 'visita_por_marcar') return 'A';
+    if (r.estado === 'novo' || r.estado === 'visita_por_marcar') return (r.contrato && r.contrato.id) || segAceite(r) ? null : 'A';
     if (r.estado === 'espera_cliente') return r.esperaMotivo === 'pausa' ? 'B' : 'C';
     if (r.estado === 'faturado') return 'D';
     return null;
@@ -9628,10 +9632,10 @@ if (!Element.prototype.replaceChildren) {
     F('sgProxCount').textContent = prox.length ? String(prox.length) : '';
     fill(F('sgProx'), prox.length ? prox.slice(0, 40).map(x => {
       const r = rows.find(y => y.id === x.pedido_id) || {};
-      const tone = x.tipo === 'perdido' ? 'bad' : x.tipo === 'escalar' ? 'warn' : 'info';
+      const tone = x.tipo === 'perdido' ? 'bad' : x.tipo === 'escalar' || x.tipo === 'decidir' ? 'warn' : 'info';
       return h('button',{class:'lp', type:'button', style:`--stripe:var(--${tone})`, onclick:() => openSheet(x.pedido_id)},
         h('span',{class:'ld'}, ddmm(x.devido)), h('span',{class:'ln'}, r.cliente || x.pedido_id),
-        h('span',{class:'la'}, x.tipo === 'perdido' ? 'Sem resposta, fica perdido' : x.tipo === 'escalar' ? 'Cobrança passa à gerência (P1)' : `${x.rotulo} · ${CANAIS[x.canal] || x.canal}`));
+        h('span',{class:'la'}, x.tipo === 'perdido' ? 'Sem resposta, fica perdido' : x.tipo === 'decidir' ? 'Sem resposta depois do aceite: decisão interna' : x.tipo === 'escalar' ? 'Cobrança passa à gerência (P1)' : `${x.rotulo} · ${CANAIS[x.canal] || x.canal}`));
     }) : h('p',{class:'empty'}, 'Nada marcado para os próximos 7 dias.'));
 
     const pag = sg.pag.filter(x => x.dias != null), dias = pag.map(x => Number(x.dias)).sort((a, b) => a - b);
@@ -9676,6 +9680,7 @@ if (!Element.prototype.replaceChildren) {
       h('span',{class:'when'}, x.ancora && x.numero === 0 && x.sequencia !== 'A' && x.sequencia !== 'B' || x.resultado === 'reaberto' || x.resultado === 'recomeçado' ? ddmm(x.ancora) : x.enviado_em ? quando(new Date(x.enviado_em)) : ddmm(x.devido_em)),
       h('span',null, `${segRotulo(x.sequencia, x.numero, segTotal(x.sequencia, r.prioridade))} · ${CANAIS[x.canal] || x.canal} · ${estadoTxt(x)}${x.enviado_por ? ` (${x.enviado_por})` : ''}`)))));
     prox.forEach(x => { if (x.tipo !== 'enviar') els.push(h('p',{class:'hint'}, x.tipo === 'perdido' ? `Sem resposta, fica perdido a ${ddmm(x.devido)} (${(segCfg().sequencias[x.sequencia] || {}).motivo || 'sem resposta'}).`
+      : x.tipo === 'decidir' ? `Sem resposta, o pedido não se perde sozinho: passa a decisão interna a ${ddmm(x.devido)}.`
       : x.tipo === 'escalar' ? `Sem pagamento, a cobrança passa à gerência (P1) a ${ddmm(x.devido)}.` : `A seguir: ${x.rotulo} a ${ddmm(x.devido)}, por ${CANAIS[x.canal] || x.canal}.`)); });
     if (r.cobrancaEscalada && !souTecnico()) els.push(h('p',{class:'hint alert'}, `Cobrança em atraso desde ${ddmm(r.cobrancaEscalada)}: tarefa P1 de ${r.dono || 'o chefe'}.`));
     const bts = [];
@@ -9696,10 +9701,11 @@ if (!Element.prototype.replaceChildren) {
     const c = cfgSeg || {}, S = c.sequencias || SEG_PADRAO.sequencias, T = c.textos || {};
     const ro = !canWrite ? true : null;
     const area = (id, v, lbl) => h('div',null, h('label',{for:id}, lbl), h('textarea',{id, readonly: ro}, v || ''));
-    const blocos = [h('p',{class:'note', style:'margin:0'}, 'Os textos podem levar {nome}, {orc}, {valor}, {falta}, {fatura}, {data_fatura}, {valor_fatura}, {dias} e {assinatura}. Curtos, educados, sem travessões. Os dias contam do envio da mensagem inicial, do orçamento ou da fatura; ao fim de semana e nos feriados passam para o dia útil seguinte. Os P1 usam metade dos intervalos.'),
+    const blocos = [h('p',{class:'note', style:'margin:0'}, 'Os textos podem levar {nome}, {orc}, {valor}, {falta}, {fatura}, {data_fatura}, {valor_fatura}, {dias} e {assinatura}. Curtos, educados, sem travessões. Os dias contam do envio da mensagem inicial, do orçamento ou da fatura; ao fim de semana e nos feriados passam para o dia útil seguinte. Os P1 usam metade dos intervalos. Depois do último seguimento enviado espera-se os dias indicados em baixo antes de dar o pedido por perdido, e a perda nunca cai ao sábado, ao domingo nem num feriado. Um pedido já aceite, em execução ou por faturar nunca se perde sozinho: fica com uma ação interna para decidir.'),
       h('div',{class:'sgc-g'},
         h('div',null, h('label',{for:'sgc-chefe'}, 'Chefe (recebe a cobrança em atraso)'), inp('sgc-chefe', c.chefe || '', {list:'sgc-chefe-l', readonly: ro}), h('datalist',{id:'sgc-chefe-l'}, donosConhecidos().map(d => h('option',{value:d})))),
         h('div',null, h('label',{for:'sgc-fer'}, 'Feriados'), sel('sgc-fer', [['sim','Também saltam os feriados'], ['nao','Só os fins de semana']], c.saltarFeriados === false ? 'nao' : 'sim')),
+        h('div',null, h('label',{for:'sgc-espera'}, 'Dias de espera depois do último seguimento, antes da perda'), inp('sgc-espera', segEspera(c), {readonly: ro, inputmode:'numeric'})),
         area('sgc-assin', c.assinatura, 'Assinatura dos emails'))];
     ['A','B','C','D'].forEach(q => {
       const s = S[q] || SEG_PADRAO.sequencias[q], n = (s.dias || []).length, txt = T[q] || [];
@@ -9711,10 +9717,10 @@ if (!Element.prototype.replaceChildren) {
             ? h('div',null, h('label',{for:`sgc-${q}-${i}-${k}`}, l), inp(`sgc-${q}-${i}-${k}`, t[k] || '', {readonly: ro}))
             : area(`sgc-${q}-${i}-${k}`, t[k], l)))));
       }
-      blocos.push(h('details',null, h('summary',null, `${q}. ${SEQ_NOME[q]}: dias ${(s.dias || []).join(', ')}${q === 'D' ? `, gerência depois de ${s.escalarDepoisDia}` : `, perdido ao dia ${s.perdidoDia}`}`),
+      blocos.push(h('details',null, h('summary',null, `${q}. ${SEQ_NOME[q]}: dias ${(s.dias || []).join(', ')}${q === 'D' ? `, gerência depois de ${s.escalarDepoisDia}` : `, perdido ${segEspera(c)} dias depois do último seguimento (nunca antes do dia ${s.perdidoDia})`}`),
         h('div',{class:'sgc-g'},
           h('div',null, h('label',{for:`sgc-${q}-dias`}, 'Dias dos seguimentos'), inp(`sgc-${q}-dias`, (s.dias || []).join(', '), {readonly: ro, inputmode:'numeric'})),
-          h('div',null, h('label',{for:`sgc-${q}-fim`}, q === 'D' ? 'Passa à gerência depois do dia' : 'Sem resposta, perdido ao dia'), inp(`sgc-${q}-fim`, q === 'D' ? s.escalarDepoisDia : s.perdidoDia, {readonly: ro, inputmode:'numeric'})),
+          h('div',null, h('label',{for:`sgc-${q}-fim`}, q === 'D' ? 'Passa à gerência depois do dia' : 'Sem resposta, perdido nunca antes do dia'), inp(`sgc-${q}-fim`, q === 'D' ? s.escalarDepoisDia : s.perdidoDia, {readonly: ro, inputmode:'numeric'})),
           q === 'D' ? null : h('div',null, h('label',{for:`sgc-${q}-motivo`}, 'Motivo da perda'), inp(`sgc-${q}-motivo`, s.motivo || '', {readonly: ro}))),
         passos));
     });
@@ -9726,6 +9732,8 @@ if (!Element.prototype.replaceChildren) {
     const erro = m => { const e = F('sgc-err'); e.textContent = m; e.hidden = false; };
     if (!navigator.onLine) return erro('Sem rede: os seguimentos só se gravam com rede. O que mudaste fica no ecrã, por guardar.');
     const c = JSON.parse(JSON.stringify(cfgSeg || {})), S = c.sequencias || JSON.parse(JSON.stringify(SEG_PADRAO.sequencias)), T = c.textos || {};
+    const esperaPerda = Number(val('sgc-espera'));
+    if (!Number.isInteger(esperaPerda) || esperaPerda < 1 || esperaPerda > 90) return erro('A espera depois do último seguimento é um número inteiro de dias, de 1 a 90 (por exemplo 7).');
     for (const q of ['A','B','C','D']) {
       const dias = val(`sgc-${q}-dias`).split(/[,;\s]+/).filter(Boolean).map(Number), fim = Number(val(`sgc-${q}-fim`));
       if (!dias.length || dias.some((d, i) => !Number.isInteger(d) || d < 1 || (i && d <= dias[i - 1]))) return erro(`${SEQ_NOME[q]}: os dias são números inteiros a subir, por exemplo 3, 5, 7.`);
@@ -9746,7 +9754,7 @@ if (!Element.prototype.replaceChildren) {
     }
     const assin = F('sgc-assin').value;
     if (/[\u2014\u2013]/.test(assin)) return erro('Sem travessões na assinatura.');
-    Object.assign(c, {chefe: val('sgc-chefe'), saltarFeriados: val('sgc-fer') !== 'nao', assinatura: assin, sequencias: S, textos: T, atualizado: new Date().toISOString()});
+    Object.assign(c, {chefe: val('sgc-chefe'), saltarFeriados: val('sgc-fer') !== 'nao', esperaPerdaDias: esperaPerda, assinatura: assin, sequencias: S, textos: T, atualizado: new Date().toISOString()});
     try {
       const {error} = await sb.from('config').upsert({chave:'seguimentos', valor: c, atualizado_por: eu.email}, {onConflict:'chave'});
       if (error) throw error;
