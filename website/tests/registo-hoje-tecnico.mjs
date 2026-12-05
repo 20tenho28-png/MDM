@@ -12,6 +12,7 @@
    - Sem rede: «Começar» abre o relatório preenchido, fica na fila do aparelho e grava quando a rede volta.
    - Na agenda: o detalhe da marcação e a lista do dia têm «Começar» ou «Continuar»; o escritório começa o relatório de
      uma visita de outro técnico, com esse técnico.
+   - Chegada depois do fim da marcação: «às» é «Das» mais a duração da marcação (até às 23:59) e «Preencher horas» aceita.
    - Sem travessões, sem erros de JavaScript.
    Uso: node website/tests/registo-hoje-tecnico.mjs (ou website/tests/registo/correr.sh). */
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
@@ -267,6 +268,38 @@ try {
   ok(E.ctx.erros.length === 0, '9: nenhum erro de JavaScript no escritório', E.ctx.erros);
   ok((await marcEstado(mAmanha)) === 'marcada' && (await marcEstado(mOutro)) === 'marcada' && (await marcEstado(mOutro2)) === 'marcada', '9: começar não muda o estado das marcações na base de dados');
   await E.ctx.close();
+
+  // ---------- 10. Chegada depois do fim da marcação: «às» é «Das» mais a duração da marcação (até às 23:59) ----------
+  // A hora de chegada vai direta para o pedido, para o teste não depender do relógio.
+  const P6 = PED(6);
+  const mTarde = await marca(P6, 'reparacao', [TEC], HA(HOJE, '07:00'), HA(HOJE, '08:00'));
+  const mTarde2 = await marca(P5, 'reparacao', [TEC], HA(HOJE, '06:00'), HA(HOJE, '07:30'));
+  const isoDe = async (hh) => (await bd.sql(`select to_char(${HA(HOJE, hh)} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.000"Z"')`)).trim();
+  const poeChegada = async (p, m, hh) => bd.sql(`update public.pedidos set dados = dados || jsonb_build_object('estado', 'visita_marcada', 'chegadas', jsonb_build_object('${m}', '${await isoDe(hh)}')) where id = '${p}'`);
+  await poeChegada(P6, mTarde, '21:00');
+  await poeChegada(P5, mTarde2, '23:15');
+  const T10 = await entrar(CONTAS.tecnico, IPAD);
+  await hoje(T10.page);
+  const horas10 = async (cliente) => {
+    await cartao(T10.page, cliente).locator('.td-b button:has-text("Começar")').click();
+    await T10.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
+    await espera(300);
+    const ecra = await T10.page.evaluate(() => ({ das: document.getElementById('riIni').value, as: document.getElementById('riFim').value }));
+    await T10.page.click('#riAjuda button:has-text("Preencher horas")');
+    await espera(300);
+    ecra.linha = await T10.page.$$eval('#riPg .ri-tp', (xs) => xs.slice(0, 2).map((x) => x.textContent));
+    await fechaRI(T10.page);
+    await hoje(T10.page);
+    return ecra;
+  };
+  const e10 = await horas10('Cliente Fictício Zeta');
+  ok(e10.das === '21:00' && e10.as === '22:00', '10: chegada às 21:00 numa marcação das 07:00 às 08:00: «Das» 21:00 e «às» 22:00 (a duração da marcação)', e10);
+  ok(e10.linha.join('-') === '21:00-22:00', '10: e «Preencher horas» aceita e preenche a linha', e10.linha);
+  const e10b = await horas10('Empresa Fictícia Épsilon');
+  ok(e10b.das === '23:15' && e10b.as === '23:59', '10: chegada às 23:15 numa marcação de 1h30: «às» fica nas 23:59', e10b);
+  ok(e10b.linha.join('-') === '23:15-23:59', '10: e «Preencher horas» aceita', e10b.linha);
+  ok(T10.ctx.erros.length === 0, '10: nenhum erro de JavaScript', T10.ctx.erros);
+  await T10.ctx.close();
 
   await fim();
 } catch (e) { await rebentou(e); }

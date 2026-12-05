@@ -6834,12 +6834,14 @@ if (!Element.prototype.replaceChildren) {
       mesmoDia && m.tipo !== 'instalacao' ? {marcIni: agHora(m.inicio), marcFim: agHora(m.fim)} : {});
   }
   // «Das» e «às» de «Preencher horas»: a hora de chegada registada, senão a da marcação, nunca antes da hora de estar no
-  // cliente; sem marcação, o horário do técnico, como sempre.
+  // cliente; sem marcação, o horário do técnico, como sempre. Com chegada depois do fim da marcação, «às» é «Das» mais a
+  // duração da marcação, até às 23:59.
   function riHorasPadrao(d, hor) {
     const r = riId ? rows.find(x => x.id === riId) : null, ch = d.marcacao != null && r && r.chegadas ? r.chegadas[d.marcacao] : null;
     const chM = ch && agDiaDe(ch) === d.dataInicio ? Math.floor(minDe(agHora(ch)) / 5) * 5 : null;
     const base = chM != null ? chM : minDe(d.marcIni);
-    const ini = base == null ? hor.cliente : Math.max(base, hor.cliente), fimM = minDe(d.marcFim);
+    const ini = base == null ? hor.cliente : Math.max(base, hor.cliente), iniM = minDe(d.marcIni), fimM = minDe(d.marcFim);
+    if (chM != null && fimM != null && chM >= fimM && iniM != null && fimM > iniM) return {ini: hhmm2(ini), fim: hhmm2(Math.min(ini + fimM - iniM, 1439))};
     return {ini: hhmm2(ini), fim: hhmm2(fimM != null && fimM > ini ? fimM : hor.fim)};
   }
   function riDur(l) { const a = minDe(l.ini), b = minDe(l.fim); if (a == null || b == null) return null; let d = b - a; if (d < 0) d += 1440; return d; }
