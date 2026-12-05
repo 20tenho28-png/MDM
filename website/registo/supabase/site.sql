@@ -5,12 +5,14 @@
 --
 -- * segredos: o resumo (SHA-256) de chaves que só o servidor conhece. Ninguém da API a lê ou escreve (RLS ligada, sem
 --   regras, sem privilégios para anon nem authenticated); só o SQL Editor e a chave de serviço lhe chegam. A linha
---   «site_entrada» guarda o resumo da chave que o formulário do site envia; põe-se (e muda-se) à mão no SQL Editor, com
---   a chave no sítio de <a chave>, e a chave em si nunca se escreve num ficheiro do repositório:
+--   «site_entrada» guarda o resumo da chave que a ponte do site envia (a função do Netlify
+--   netlify/functions/submission-created.mjs, que a lê da variável de ambiente SITE_ENTRADA_CHAVE); põe-se (e muda-se)
+--   à mão no SQL Editor, com a chave no sítio de <a chave>, e a chave em si nunca se escreve num ficheiro do repositório:
 --     insert into public.segredos (nome, hash) values ('site_entrada', encode(extensions.digest('<a chave>', 'sha256'), 'hex'))
 --       on conflict (nome) do update set hash = excluded.hash, atualizado = now();
--- * pedido_do_site(): a entrada do formulário do site. Quem a chama (sem sessão, com a chave publicável) tem de enviar a
---   chave certa; com a chave errada, ou sem a linha em segredos, recusa com «sem permissão». Cria o pedido «novo», sem dono,
+-- * pedido_do_site(): a entrada do formulário do site. Quem a chama (a ponte do Netlify, sem sessão, com a chave
+--   publicável; é ela que traduz o serviço do site para um dos quatro tipos, e o que não for um deles entra sem tipo)
+--   tem de enviar a chave certa; com a chave errada, ou sem a linha em segredos, recusa com «sem permissão». Cria o pedido «novo», sem dono,
 --   com o número seguinte do ano (PEDnnnn_AAAA), e o evento correspondente. A mesma referência do site devolve o pedido
 --   que já existe. Se chegar sem telefone nem email, entra na mesma (o prazo continua a contar) com a próxima ação
 --   «Completar contacto (ver email do Netlify, ref. X)» e a nota «sem telefone nem email» no histórico e no evento.

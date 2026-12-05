@@ -1578,6 +1578,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
 
   <div id="v-seguimentos" role="tabpanel" aria-labelledby="tab-seguimentos" hidden>
     <p class="hint alert" id="sgAviso" hidden></p>
+    <p class="hint" id="sgSite" style="margin-bottom:10px" hidden></p>
     <section aria-labelledby="h-sg-hoje">
       <div class="sec-h"><h2 id="h-sg-hoje">Para enviar hoje</h2><span class="count" id="sgHojeCount"></span></div>
       <div class="chips" id="sgDonos" role="group" aria-label="Dono" style="margin-bottom:10px"></div>
@@ -9544,7 +9545,27 @@ if (!Element.prototype.replaceChildren) {
     novo.historico = (novo.historico || []).slice(-60); novo.historico.push(nota(`Perda por silêncio vista por ${meuNome()}: fica perdido`));
     await gravar(id, novo, 'Visto: sai da lista por rever');
   }
+  // A ponte do site (netlify/functions/submission-created.mjs): a hora de Lisboa a que entrou o último pedido criado por
+  // pedido_do_site (traz formularioSite e referenciaSite; um pedido com a origem «Site» escrita à mão não conta), ou um
+  // aviso discreto se nunca chegou nenhum. Só leitura, calculado dos pedidos já carregados; o técnico não vê.
+  function renderSegSite() {
+    const el = F('sgSite');
+    if (!el) return;
+    if (!eu || souTecnico() || status !== 'ok') { el.hidden = true; el.textContent = ''; return; }
+    const ult = rows.filter(r => (typeof r.formularioSite === 'string' || r.referenciaSite) && r.criado).map(r => String(r.criado)).sort().pop();
+    const d = ult ? new Date(ult) : null;
+    if (d && !isNaN(d)) {
+      const p = {};
+      new Intl.DateTimeFormat('pt-PT', {timeZone: 'Europe/Lisbon', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'})
+        .formatToParts(d).forEach(x => { p[x.type] = x.value; });
+      el.textContent = `Último pedido recebido do site: ${p.day}/${p.month} às ${p.hour}:${p.minute}.`;
+    } else {
+      el.textContent = 'Ainda não chegou nenhum pedido do site ao registo. Se o site já recebeu pedidos, confirmar a ligação no Netlify.';
+    }
+    el.hidden = false;
+  }
   function renderSeg() {
+    renderSegSite();
     const av = F('sgAviso');
     if (segTabela === false) {
       av.hidden = false; av.textContent = 'O motor de seguimentos ainda não está instalado (supabase/seguimentos.sql). Até lá, os seguimentos registam-se à mão no pedido.';

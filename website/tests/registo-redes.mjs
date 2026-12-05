@@ -9,6 +9,8 @@
      página numa segunda-feira, o de sábado aparece).
    - 1: «Registar contacto com o cliente» e «Falei agora com o cliente» travam os seguimentos como «Respondeu»: no dia em
      que o pedido ficaria perdido por silêncio, a tarefa diária não lhe mexe (e o pedido de controlo, sem contacto, perde-se).
+   - 7: em Seguimentos, o escritório e o chefe veem a hora do último pedido recebido do site (só leitura) ou, se nunca
+     chegou nenhum, um aviso discreto; o técnico não vê nada disto.
    Os pedidos com os seguimentos todos enviados ficam com a perda marcada para amanhã: nada depende da hora a que corre.
    Uso: node website/tests/registo-redes.mjs (ou website/tests/registo/correr.sh). */
 import crypto from 'node:crypto';
@@ -96,6 +98,11 @@ try {
   await ep.click('#btnClose');
 
   // ===== 3. Pedido novo do site: aviso e selo, só dentro da aplicação =====
+  // 7: antes de chegar algum pedido do site, Seguimentos di-lo, sem alarme.
+  await vista(ep, 'seguimentos');
+  const semSite = await ateQue(async () => (await texto(ep, '#sgSite')) || null);
+  ok(/Ainda não chegou nenhum pedido do site ao registo/.test(semSite || ''), '7: sem nenhum pedido do site, Seguimentos avisa que ainda não chegou nenhum', semSite);
+  ok(await ep.$eval('#sgSite', (x) => !x.classList.contains('alert') && !x.querySelector('button, a, input')), '7: o aviso é discreto e só de leitura', null);
   await vista(ep, 'gerir');
   ok(!(await texto(ep, '#toast') || '').includes('Pedido novo do site'), '3: antes de chegar o pedido não há aviso', await texto(ep, '#toast'));
   stub.limpa();
@@ -114,6 +121,13 @@ try {
   await ep.waitForSelector('#sheetWrap', { state: 'visible' });
   ok(limpa(await ep.textContent('#sheetSub')).startsWith(idSite), '3: «Abrir» abre o pedido do site', await ep.textContent('#sheetSub'));
   await ep.click('#btnClose');
+  // 7: com o pedido do site no registo, Seguimentos mostra a hora (de Lisboa) a que entrou.
+  const horaSite = (await bd.sql(`select to_char((dados ->> 'criado')::timestamptz at time zone 'Europe/Lisbon', 'DD/MM "às" HH24:MI') from pedidos where id = '${idSite}'`)).trim();
+  await vista(ep, 'seguimentos');
+  const comSite = await ateQue(async () => { const t = await texto(ep, '#sgSite'); return t && /Último pedido recebido do site/.test(t) ? t : null; });
+  ok(!!comSite && comSite.includes(`Último pedido recebido do site: ${horaSite}`), '7: Seguimentos mostra a hora do último pedido recebido do site', { comSite, horaSite });
+  ok(!/Ainda não chegou/.test(comSite || ''), '7: e o aviso de que nunca chegou nenhum sai', comSite);
+  await vista(ep, 'gerir');
   // Nada sai para o cliente: nenhuma escrita desta página, o rascunho do primeiro contacto continua por enviar.
   const escritas = stub.registo.filter((r) => !/^\/auth\//.test(r.caminho) && (r.metodo !== 'GET' && !/\/rpc\/(seg_proximo|seg_acao|seg_cfg|seg_quem)$/.test(r.caminho)) && r.metodo !== 'HEAD');
   ok(escritas.every((r) => !/\/rpc\/(seg_enviar|guardar_pedido|seg_respondeu|seg_editar)/.test(r.caminho)), '3: o aviso não grava nem envia nada', escritas.map((r) => `${r.metodo} ${r.caminho}`));
@@ -129,10 +143,20 @@ try {
   await espera(800);
   await vista(Tec.page, 'gerir');
   ok(!/Pedido novo do site/.test((await texto(Tec.page, '#toast')) || '') && (await Tec.page.$$eval('.tag-site', (xs) => xs.length)) === 0, '3: o técnico não recebe o aviso nem vê o selo', await texto(Tec.page, '#toast'));
+  // 7: o técnico não vê o indicador do site; o chefe vê-o, e continua lá depois de alguém pegar no pedido.
+  await vista(Tec.page, 'seguimentos');
+  await espera(500);
+  ok((await texto(Tec.page, '#sgSite')) === '', '7: o técnico não vê o indicador do último pedido do site', await texto(Tec.page, '#sgSite'));
+  const Che = await entrar(CONTAS.chefe);
+  await vista(Che.page, 'seguimentos');
+  const chefeSite = await ateQue(async () => { const t = await texto(Che.page, '#sgSite'); return t && /Último pedido recebido do site/.test(t) ? t : null; });
+  ok(!!chefeSite && chefeSite.includes(horaSite), '7: o chefe também vê a hora do último pedido do site', { chefeSite, horaSite });
   // Alguém pegou no pedido (gravou-o): o selo sai.
   await bd.sql(`update pedidos set dados = dados || '{"atualizadoPor": "escritorio@registo-teste.invalid", "dono": "Escritório Teste"}'::jsonb, versao = versao + 1 where id = '${idSite}'`);
   await recarrega(ep);
   ok(await ateQue(async () => ((await selo()) || []).length === 0), '3: depois de alguém pegar no pedido, o selo sai', await selo());
+  await vista(ep, 'seguimentos');
+  ok(((await texto(ep, '#sgSite')) || '').includes(`Último pedido recebido do site: ${horaSite}`), '7: depois de alguém pegar no pedido, a hora do último pedido do site continua à vista', await texto(ep, '#sgSite'));
 
   // ===== 5. Avisos: a tarefa diária nunca correu; o chefe está vazio =====
   await bd.sql(`delete from config where chave = 'seguimentos_motor'`);
