@@ -5709,7 +5709,7 @@ if (!Element.prototype.replaceChildren) {
       if (semContacto30(r)) blocos.push(h('p',{class:'hint alert'}, 'Sem contacto há 30 dias: fecha como perdido ou dá-lhe uma ação para hoje.'));
       // Possível duplicado (pedido_do_site, site.sql): só um aviso enquanto o outro estiver aberto; nada se junta sozinho.
       const dup = r.possivelDuplicado && rows.find(x => x.id === r.possivelDuplicado.de && ABERTOS.includes(x.estado));
-      if (dup) blocos.push(h('p',{class:'hint alert', id:'avisoDuplicado'}, `Possível duplicado de ${dup.id} (mesmo ${r.possivelDuplicado.por === 'email' ? 'email' : 'telefone'}): vê os dois antes de responder.`,
+      if (dup) blocos.push(h('p',{class:'hint alert', id:'avisoDuplicado'}, `Possível duplicado de ${dup.id} (mesmo ${r.possivelDuplicado.por === 'email' ? 'email' : r.possivelDuplicado.por === 'nome' ? 'nome' : 'telefone'}): vê os dois antes de responder.`,
         h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => openSheet(dup.id)}, 'Abrir')));
     } else {
       blocos.push(h('p',{class:'hint'}, `${e.l}${r.motivo && !fechoPago(r) ? ': ' + r.motivo : ''}${r.dataFecho && !fechoPago(r) ? ` (${ddmm(r.dataFecho)})` : ''}.`));
@@ -5741,7 +5741,9 @@ if (!Element.prototype.replaceChildren) {
     if (r.estado === 'em_execucao' || (r.estado === 'espera_fornecedor' && r.esperaDe === 'em_execucao')) blocos.push(formObra(r));
     blocos.push(formDados(r));
     const hist = histVisivel(r.historico).slice().reverse();
-    if (hist.length) blocos.push(h('div',{class:'block'}, h('h3',null,'Histórico'), h('ul',{class:'hist'}, hist.map(x => h('li',null, h('span',{class:'when'}, x.em ? quando(new Date(x.em)) : ''), h('span',null, histTexto(x.texto)))))));
+    // As mensagens recebidas pelo WhatsApp (whatsapp.sql, tarefa 4.4) levam canal «whatsapp»: aparecem com o ícone.
+    const waIco = () => { const i = ico('whatsapp'); i.setAttribute('role', 'img'); i.setAttribute('aria-label', 'WhatsApp'); return i; };
+    if (hist.length) blocos.push(h('div',{class:'block'}, h('h3',null,'Histórico'), h('ul',{class:'hist'}, hist.map(x => h('li',x.canal === 'whatsapp' ? {class:'hist-wa'} : null, h('span',{class:'when'}, x.em ? quando(new Date(x.em)) : ''), h('span',null, x.canal === 'whatsapp' ? waIco() : null, histTexto(x.texto)))))));
     body.replaceChildren(...blocos);
   }
 
@@ -6137,6 +6139,8 @@ if (!Element.prototype.replaceChildren) {
     const agora = new Date().toISOString();
     novo.ultimoContacto = agora;
     (novo.historico = (novo.historico || []).slice(-60)).push(nota('Contacto com o cliente'));
+    // Uma mensagem do WhatsApp por ver (tarefa 4.4) fica vista: alguém falou com o cliente.
+    if (waNovo(novo)) novo.whatsappNovo = Object.assign({}, novo.whatsappNovo, {visto: agora});
     if (souTecnico() && seqDe(r) === 'D') return false;
     novo.contactoCliente = agora;
     return segLigado() && !!sg && (sg.todos[r.id] || []).some(x => !x.fechado_em);
@@ -11629,12 +11633,23 @@ if (!Element.prototype.replaceChildren) {
      à espera de resposta e pausas à espera do cliente (sem aceite e fora dos contratos). Lê só o que a página já tem (os
      pedidos e os seguimentos, também da cópia do aparelho sem rede) e não grava nada sozinha: cada linha tem uma ação
      principal (o rascunho do canal certo, a ligação, a agenda da 4.1 ou o «Mudar» de sempre) e as outras no «⋯». */
-  const LD_SINAIS = [['semdono','Sem dono','bad'], ['semacao','Sem próxima ação','bad'], ['atraso','Primeira resposta em atraso','bad'],
+  const LD_SINAIS = [['semdono','Sem dono','bad'], ['semacao','Sem próxima ação','bad'], ['wa','Mensagem nova no WhatsApp','bad'], ['atraso','Primeira resposta em atraso','bad'],
     ['vencida','Ação atrasada','bad'], ['semresp','Cliente sem resposta','warn'], ['site','Novo do site','info'], ['dup','Possível duplicado','warn']];
   // Uma pausa vinda destes estados já não é uma lead: o trabalho foi aceite.
   const LD_DEPOIS = ['em_execucao', 'por_faturar', 'faturado', 'espera_fornecedor'];
   const LD_CANAL_L = {whatsapp:'Responder por WhatsApp', email:'Responder por email', telefone:'Ligar'};
   let ldFiltro = {sinal:'', canal:'', dono:''};
+  // Mensagem do WhatsApp por ver (whatsapp.sql, tarefa 4.4): a base escreve dados.whatsappNovo a cada mensagem recebida;
+  // «Marcar como vista» ou registar o contacto com o cliente põem-lhe «visto». O registo nunca responde sozinho.
+  function waNovo(r) { return !!(r && r.whatsappNovo && typeof r.whatsappNovo === 'object' && !r.whatsappNovo.visto); }
+  async function waVista(r0) {
+    const r = rows.find(x => x.id === r0.id) || r0;
+    if (!waNovo(r)) return;
+    const novo = JSON.parse(JSON.stringify(r)); delete novo.id;
+    novo.whatsappNovo = Object.assign({}, novo.whatsappNovo, {visto: new Date().toISOString()});
+    (novo.historico = (novo.historico || []).slice(-60)).push(nota('Mensagem do WhatsApp vista'));
+    await gravar(r.id, novo, 'Mensagem do WhatsApp marcada como vista');
+  }
   function ehLead(r) {
     if (!r || (r.contrato && r.contrato.id) || r.origem === 'contrato' || segAceite(r)) return false;
     if (r.estado === 'novo' || r.estado === 'visita_por_marcar') return true;
@@ -11687,8 +11702,8 @@ if (!Element.prototype.replaceChildren) {
       const dup = r.possivelDuplicado && rows.find(y => y.id === r.possivelDuplicado.de && ABERTOS.includes(y.estado));
       const resp = ldSemResposta(r, x.rel, ult, atraso);
       const s = {semdono: !r.dono, semacao: !r.proximaAcao || !r.dataProximaAcao, atraso, vencida: !!(r.proximaAcao && r.dataProximaAcao && r.dataProximaAcao < hoje),
-        semresp: !!resp, site: doSite(r), dup: !!dup};
-      const tier = s.semdono || s.semacao ? 0 : s.atraso ? 1 : s.vencida ? 2 : s.semresp ? 3 : 4;
+        semresp: !!resp, site: doSite(r), dup: !!dup, wa: waNovo(r)};
+      const tier = s.semdono || s.semacao ? 0 : s.atraso || s.wa ? 1 : s.vencida ? 2 : s.semresp ? 3 : 4;
       out.push({x, r, s, ult, resp, dup: dup ? dup.id : null, tier, ent: ldEntrou(r)});
     });
     return out.sort((a, b) => (a.tier - b.tier) || ((a.ent == null ? Infinity : a.ent) - (b.ent == null ? Infinity : b.ent)) || String(a.r.id).localeCompare(String(b.r.id)));
@@ -11749,8 +11764,11 @@ if (!Element.prototype.replaceChildren) {
     const enviar = rasc ? [tel ? 'Ligar' : r.estado === 'espera_cliente' ? 'Enviar seguimento' : 'Responder',
       () => tel ? (linkEnvio(rasc, r) ? abrirLink(linkEnvio(rasc, r)) : openSheet(r.id)) : segEnviar(rasc, r), rasc.canal] : null;
     const conversa = k ? [r.estado === 'espera_cliente' ? 'Contactar' : 'Responder', () => ldAbre(k, c, r), k] : null;
+    // Mensagem nova no WhatsApp: responder na mesma conversa, pela ligação wa.me (a pessoa escreve e envia).
+    const wa = l.s.wa && c.tel ? ['Responder', () => ldAbre('whatsapp', c, r), 'whatsapp'] : null;
     let p;
-    if (l.s.semdono || l.s.semacao) p = definir;
+    if (wa) p = wa;
+    else if (l.s.semdono || l.s.semacao) p = definir;
     else if (r.estado === 'visita_por_marcar') p = marcar;
     else if (r.estado === 'novo') p = enviar || conversa || abrir;
     else p = enviar || (l.s.semresp && conversa) || (l.s.vencida ? definir : null) || abrir;
@@ -11758,8 +11776,9 @@ if (!Element.prototype.replaceChildren) {
       rasc && p !== enviar ? [`Enviar o rascunho (${CANAIS[rasc.canal] || rasc.canal})`, enviar[1], rasc.canal] : null,
       tel ? ['Atendeu', () => segAtendeu(rasc), 'ok'] : null,
       tel ? ['Não atendeu', () => segRpc('seg_enviar', {p_id: rasc.id, p_resultado:'nao_atendeu'}, 'Registado: não atendeu', rasc.id), 'x'] : null]
-      .concat(['whatsapp', 'email', 'telefone'].filter(q => (q === 'email' ? c.email : c.tel) && !(p === conversa && q === k)).map(q => [LD_CANAL_L[q], () => ldAbre(q, c, r), q]))
-      .concat([['Registar contacto com o cliente', () => ldContacto(r), 'ok'], l.dup ? ['Ver o possível duplicado', () => openSheet(l.dup), 'seta'] : null])
+      .concat(['whatsapp', 'email', 'telefone'].filter(q => (q === 'email' ? c.email : c.tel) && !(p === conversa && q === k) && !(p === wa && q === 'whatsapp')).map(q => [LD_CANAL_L[q], () => ldAbre(q, c, r), q]))
+      .concat([l.s.wa ? ['Marcar como vista', () => waVista(r), 'ok'] : null,
+        ['Registar contacto com o cliente', () => ldContacto(r), 'ok'], l.dup ? ['Ver o possível duplicado', () => openSheet(l.dup), 'seta'] : null])
       .filter(a => a && a !== p && a[0] !== p[0]);
     return {p, resto};
   }

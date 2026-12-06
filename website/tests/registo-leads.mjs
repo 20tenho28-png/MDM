@@ -26,6 +26,13 @@ const diaLx = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString('sv-
 const isoHa = (horas) => new Date(Date.now() - horas * 3600000).toISOString();
 const pedido = async (id) => (await bd.json(`select dados from public.pedidos where id = '${id}'`))[0].dados;
 const limpa = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+// O orçamento de L5 foi enviado há 10 dias completos, seja que hora for: a página conta o dia do envio a partir do meio-dia
+// (hora de Lisboa), por isso antes do meio-dia o envio é de há 11 dias de calendário. O último contacto é esse meio-dia.
+// (Antes, com o envio sempre há 10 dias de calendário, a suite dizia «há 9 dias» de manhã: AGENTES.md, secção 15.)
+const meioDiaLx = (d) => [12, 11, 13].map((h) => new Date(`${d}T${String(h).padStart(2, '0')}:00:00Z`))
+  .find((t) => t.toLocaleTimeString('en-GB', { timeZone: 'Europe/Lisbon', hour12: false }).startsWith('12:')).toISOString();
+const ENVIO_L5 = Date.now() - new Date(meioDiaLx(diaLx(-10))).getTime() >= 10 * 86400000 ? diaLx(-10) : diaLx(-11);
+const MEIO_DIA_L5 = meioDiaLx(ENVIO_L5);
 
 // As ligações que a página abre (WhatsApp, email, telefone) ficam guardadas em vez de saírem da página.
 const prendeLigacoes = () => {
@@ -93,7 +100,7 @@ try {
     poe(L4, base('Cliente Inventado Visita', 72, { estado: 'visita_por_marcar', origem: 'telefone', canal: 'telefone', contacto: '900 000 104', dono: 'Chefe Teste',
       proximaAcao: 'Combinar a data da visita', ultimoContacto: isoHa(24), contactoCliente: isoHa(24), primeiroContacto: isoHa(24) })),
     poe(L5, base('Cliente Inventado Orçamento', 288, { estado: 'espera_cliente', esperaDe: 'orcamento_por_fazer', esperaMotivo: 'decisao', origem: 'email', canal: 'email',
-      contacto: 'orcamento.inventado@exemplo.invalid', num: `ORC0105_${ANO}`, ano: ANO, dataEnvio: diaLx(-10), enviadoPorOnde: 'email', ultimoContacto: isoHa(240),
+      contacto: 'orcamento.inventado@exemplo.invalid', num: `ORC0105_${ANO}`, ano: ANO, dataEnvio: ENVIO_L5, enviadoPorOnde: 'email', ultimoContacto: MEIO_DIA_L5,
       entrouNoEstado: isoHa(240), dono: 'Chefe Teste', proximaAcao: 'Ligar ao cliente se não responder' })),
     poe(L6, base('Cliente Inventado Pausa', 120, { estado: 'espera_cliente', esperaDe: 'visita_por_marcar', esperaMotivo: 'pausa', falta: ['fotos do local'], origem: 'telefone',
       canal: 'whatsapp', contacto: '900 000 106', ultimoContacto: isoHa(24), contactoCliente: isoHa(24), entrouNoEstado: isoHa(24),
