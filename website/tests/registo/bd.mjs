@@ -5,7 +5,7 @@
    - O Postgres recusa correr como root. Como root (este contentor), os programas do servidor correm como o utilizador
      «postgres» (ou «nobody», se não houver), com runuser; como outro utilizador (o GitHub Actions), correm como ele.
    - Carrega a base «registo_modelo»: supabase-shim.sql, os SQL de produção pela ordem do LEIA-ME (migracao, papeis,
-     painel, seguimentos, agenda, contratos, orcamento-calculo, relatorios, faturacao, site) e a semente inventada (semente.sql). Cada suite começa com uma
+     painel, seguimentos, agenda, contratos, orcamento-calculo, relatorios, faturacao, site, whatsapp) e a semente inventada (semente.sql). Cada suite começa com uma
      cópia limpa, «registo», feita a partir do modelo (CREATE DATABASE ... TEMPLATE), por isso as suites não dependem
      umas das outras.
    - sql() corre um comando com o psql (o cliente de linha de comandos, sem módulos do npm) e devolve o texto. O stub
@@ -28,8 +28,8 @@ const DADOS = path.join(PG_DIR, 'dados');
 const LOG = path.join(PG_DIR, 'servidor.log');
 
 // Os SQL de produção, pela ordem dos cabeçalhos de cada um (agenda.sql precisa de seguimentos.sql; contratos.sql precisa
-// de papeis.sql, seguimentos.sql e agenda.sql; orcamento-calculo.sql precisa de papeis.sql).
-export const SQL_PRODUCAO = ['migracao.sql', 'papeis.sql', 'painel.sql', 'seguimentos.sql', 'agenda.sql', 'contratos.sql', 'orcamento-calculo.sql', 'relatorios.sql', 'faturacao.sql', 'site.sql']
+// de papeis.sql, seguimentos.sql e agenda.sql; orcamento-calculo.sql precisa de papeis.sql; whatsapp.sql precisa de site.sql).
+export const SQL_PRODUCAO = ['migracao.sql', 'papeis.sql', 'painel.sql', 'seguimentos.sql', 'agenda.sql', 'contratos.sql', 'orcamento-calculo.sql', 'relatorios.sql', 'faturacao.sql', 'site.sql', 'whatsapp.sql']
   .map((f) => path.join(W, 'registo/supabase', f));
 
 function pgBin() {

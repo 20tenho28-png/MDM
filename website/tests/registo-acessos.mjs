@@ -166,6 +166,161 @@ try {
     && await recusado(ANON, `select public.ag_cfg()`) === '42501', 'depois de correr outra vez, anon continua fechado');
   const idDepois = (await como(...ANON, PEDIDO_SITE(CHAVE_TESTE, 'REF-SITE-1'))).trim();
   ok(idDepois === id1, 'depois de correr outra vez, o formulário do site continua a funcionar', idDepois);
+
+  // ---------- Pedido do site sem telefone nem email: entra na mesma, com a ação de completar o contacto ----------
+  const SEM_CONTACTO = (ref, tel, email) => `select public.pedido_do_site('${CHAVE_TESTE}', ${ref === null ? 'null' : `'${ref}'`}, 'orcamento', 'Cliente Sem Contacto', '${tel}', '${email}', 'reparacao', 'Lisboa', 'Avaria inventada.')`;
+  const idSem = (await como(...ANON, SEM_CONTACTO('REF-SITE-SEM', '  ', ''))).trim();
+  const sem = ((await bd.json(`select dados from public.pedidos where id = '${idSem}'`))[0] || {}).dados || {};
+  ok(sem.proximaAcao === 'Completar contacto (ver email do Netlify, ref. REF-SITE-SEM)', 'pedido do site sem telefone nem email: a próxima ação é completar o contacto, com a referência', sem.proximaAcao);
+  ok(sem.estado === 'novo' && sem.porConfirmar === false && /^\d{4}-\d{2}-\d{2}$/.test(sem.dataProximaAcao || '') && !!sem.entrouNoEstado,
+    'e o prazo continua a contar (em «novo», sem «por confirmar», com data na ação)', [sem.estado, sem.porConfirmar, sem.dataProximaAcao]);
+  ok((sem.historico || []).some((x) => /sem telefone nem email/.test(x.texto || '')), 'e o histórico diz que veio sem contacto', sem.historico);
+  const evSem = await bd.json(`select texto from public.eventos where pedido_id = '${idSem}'`);
+  ok(evSem.length === 1 && /sem telefone nem email/.test(evSem[0].texto), 'e o evento também', evSem);
+  const idSemRef = (await como(...ANON, SEM_CONTACTO(null, '', ''))).trim();
+  const semRef = ((await bd.json(`select dados from public.pedidos where id = '${idSemRef}'`))[0] || {}).dados || {};
+  ok(semRef.proximaAcao === 'Completar contacto (ver email do Netlify)', 'sem referência do site, a ação não inventa uma', semRef.proximaAcao);
+  const idCom = (await como(...ANON, SEM_CONTACTO('REF-SITE-COM', '', 'inventado@exemplo.invalid'))).trim();
+  const com = ((await bd.json(`select dados from public.pedidos where id = '${idCom}'`))[0] || {}).dados || {};
+  ok(com.proximaAcao === 'Responder ao cliente' && com.contacto === 'inventado@exemplo.invalid', 'só com email, o pedido continua com «Responder ao cliente»', [com.proximaAcao, com.contacto]);
+
+  // ---------- Entrega 3: o pedido do site nasce com dono, e a primeira resposta em atraso escala uma só vez ----------
+  // Decisão do dono (05/12/2026): o dono por omissão é o escritório, escolhido em Definições (config «seguimentos»,
+  // «donoSite»); sem ele, o chefe; sem os dois, entra sem dono, como antes. Os nomes são os inventados da semente.
+  const SITE3 = (ref, tipo, tel) => `select public.pedido_do_site('${CHAVE_TESTE}', '${ref}', 'orcamento', 'Cliente Fictício Dono ${ref.slice(-2)}', '${tel}', null, '${tipo}', 'Lisboa', 'Pedido inventado.')`;
+  const dadosDe = async (id) => ((await bd.json(`select dados from public.pedidos where id = '${id}'`))[0] || {}).dados || {};
+  const cfgSeg = (patch) => bd.sql(`update public.config set valor = valor || '${JSON.stringify(patch)}'::jsonb where chave = 'seguimentos'`);
+  await cfgSeg({ chefe: '', donoSite: '' });
+  const idD0 = (await como(...ANON, SITE3('REF-DONO-00', 'instalacao', '900 000 300'))).trim();
+  ok((await dadosDe(idD0)).dono === null, '3: sem dono dos pedidos do site nem chefe na configuração, o pedido entra sem dono (como antes)', (await dadosDe(idD0)).dono);
+  await cfgSeg({ chefe: 'Chefe Teste' });
+  const idD1 = (await como(...ANON, SITE3('REF-DONO-01', 'instalacao', '900 000 301'))).trim();
+  ok((await dadosDe(idD1)).dono === 'Chefe Teste', '3: sem dono dos pedidos do site, fica o chefe', (await dadosDe(idD1)).dono);
+  await cfgSeg({ donoSite: 'Escritório Teste' });
+  const idD2 = (await como(...ANON, SITE3('REF-DONO-02', 'instalacao', '900 000 302'))).trim();
+  const dD2 = await dadosDe(idD2);
+  ok(dD2.dono === 'Escritório Teste', '3: com o dono dos pedidos do site na configuração, o pedido nasce com esse dono', dD2.dono);
+  ok(/dono Escritório Teste/.test(((dD2.historico || [])[0] || {}).texto || ''), '3: e o histórico diz com que dono entrou', dD2.historico);
+  ok((await como(...equipa('escritorio'), `select count(*) from public.v_fila_humana where id = '${idD2}' and e_meu`)).trim() === '1',
+    '3: o pedido do site aparece na fila do escritório («A tua fila»)');
+
+  // A tarefa diária, com o relógio do motor fixado: 6 de março de 2028 é segunda-feira (inverno: Lisboa = UTC).
+  // Os pedidos entram às 10:00 de segunda; P3 (instalação) tem 18 h úteis de prazo e P1 (avaria) 4 h úteis.
+  const idPA = (await como(...ANON, SITE3('REF-ATRASO-1', 'instalacao', '900 000 311'))).trim(); // dono à entrada (Escritório Teste)
+  const idPB = (await como(...ANON, SITE3('REF-ATRASO-2', 'instalacao', '900 000 312'))).trim(); // dono mudado à mão: fica
+  const idPN = (await como(...ANON, SITE3('REF-ATRASO-3', 'instalacao', '900 000 313'))).trim(); // entrou sem dono (antes da configuração)
+  const idPC = (await como(...ANON, SITE3('REF-ATRASO-4', 'instalacao', '900 000 314'))).trim(); // já houve contacto: não escala
+  const idP1 = (await como(...ANON, SITE3('REF-ATRASO-5', 'reparacao', '900 000 315'))).trim();  // P1: escala mais cedo
+  const meus = [idPA, idPB, idPN, idPC, idP1];
+  await bd.sql(`update public.pedidos set dados = dados || '{"criado": "2028-03-06T10:00:00.000Z", "entrouNoEstado": "2028-03-06T10:00:00.000Z", "dataPedido": "2028-03-06"}'::jsonb
+      where id in (${meus.map((x) => `'${x}'`).join(', ')});
+    update public.pedidos set dados = dados || '{"dono": "Chefe Teste"}'::jsonb where id = '${idPB}';
+    update public.pedidos set dados = dados || '{"dono": null}'::jsonb where id = '${idPN}';
+    update public.pedidos set dados = dados || '{"ultimoContacto": "2028-03-06T11:00:00.000Z", "primeiroContacto": "2028-03-06T11:00:00.000Z"}'::jsonb where id = '${idPC}';`);
+  const diario = async (agora) => JSON.parse((await bd.sql(`select set_config('mdm.agora', '${agora}', false); select public.seg_diario(public.seg_hoje());`)).trim().split('\n').pop());
+  const atrasoEv = async (id) => (await bd.json(`select texto from public.eventos where pedido_id = '${id}' and texto like 'Primeira resposta em atraso%'`)).length;
+  const versoes = async () => (await bd.json(`select id, versao from public.pedidos where id in (${meus.map((x) => `'${x}'`).join(', ')}) order by id`)).map((x) => x.versao);
+
+  // Terça às 10:00: 9 h úteis. O P1 passou o prazo, os P3 ainda não.
+  const c1 = await diario('2028-03-07 10:00+00');
+  ok(typeof c1.primeiraResposta === 'number' && c1.primeiraResposta >= 1, '3: a corrida conta os pedidos com a primeira resposta em atraso', c1);
+  const p1 = await dadosDe(idP1);
+  ok(/^Primeira resposta em atraso/.test(p1.proximaAcao || '') && p1.dataProximaAcao === '2028-03-07', '3: o P1 do site sem resposta passadas 4 h úteis fica com a ação interna «Primeira resposta em atraso» para hoje', [p1.proximaAcao, p1.dataProximaAcao]);
+  ok((await atrasoEv(idP1)) === 1, '3: e com um evento', await atrasoEv(idP1));
+  ok(!/^Primeira resposta em atraso/.test((await dadosDe(idPA)).proximaAcao || '') && (await atrasoEv(idPA)) === 0, '3: o P3 com 9 h úteis ainda está dentro do prazo (18 h úteis)', (await dadosDe(idPA)).proximaAcao);
+
+  // Quarta às 12:00: 20 h úteis. Os P3 sem contacto passaram o prazo.
+  await diario('2028-03-08 12:00+00');
+  const pA = await dadosDe(idPA), pB = await dadosDe(idPB), pN = await dadosDe(idPN), pC = await dadosDe(idPC);
+  ok(/^Primeira resposta em atraso/.test(pA.proximaAcao || '') && pA.dataProximaAcao === '2028-03-08' && pA.estado === 'novo', '3: dois dias úteis depois, o P3 sem resposta fica com a ação interna, no mesmo estado', [pA.proximaAcao, pA.dataProximaAcao, pA.estado]);
+  ok(pA.dono === 'Escritório Teste' && pB.dono === 'Chefe Teste', '3: o dono que o pedido já tinha não muda', [pA.dono, pB.dono]);
+  ok(pN.dono === 'Escritório Teste', '3: o pedido que entrou sem dono fica com o dono dos pedidos do site', pN.dono);
+  ok(((pA.primeiraRespostaAtraso || {}).em) === '2028-03-08', '3: a escalada fica gravada no pedido', pA.primeiraRespostaAtraso);
+  ok((pA.historico || []).some((x) => /^Primeira resposta em atraso/.test(x.texto || '')), '3: e no histórico', pA.historico);
+  ok((await atrasoEv(idPA)) === 1 && (await atrasoEv(idPB)) === 1 && (await atrasoEv(idPN)) === 1, '3: um evento por pedido', [await atrasoEv(idPA), await atrasoEv(idPB), await atrasoEv(idPN)]);
+  ok(!pC.primeiraRespostaAtraso && (await atrasoEv(idPC)) === 0 && pC.proximaAcao === 'Responder ao cliente', '3: o pedido com contacto feito não escala', [pC.proximaAcao, pC.primeiraRespostaAtraso]);
+
+  // Uma só vez: a mesma corrida e a do dia seguinte não mudam nada.
+  const vAntes = await versoes();
+  await diario('2028-03-08 15:00+00');
+  await diario('2028-03-09 10:00+00');
+  ok(JSON.stringify(await versoes()) === JSON.stringify(vAntes), '3: correr outra vez (no dia e no seguinte) não volta a gravar os pedidos', [vAntes, await versoes()]);
+  ok((await atrasoEv(idPA)) === 1 && (await atrasoEv(idP1)) === 1, '3: nem repete o evento', [await atrasoEv(idPA), await atrasoEv(idP1)]);
+
+  // «Escalados hoje» no Painel: os pedidos do site em Novo, sem contacto, com o prazo da primeira resposta passado.
+  const escalados = async (filtro) => JSON.parse((await bd.sql(`set mdm.agora = '2028-03-09 10:00+00'; select coalesce(json_agg(t order by t.id), '[]'::json) from (
+      select id, dono, horas_uteis, prazo_horas, escalado_em::text as escalado_em from public.v_escalados_hoje where ${filtro}) t;`)).trim());
+  const esc = await escalados(`id in (${meus.map((x) => `'${x}'`).join(', ')})`);
+  ok(esc.length === 4 && !esc.some((x) => x.id === idPC), '3: v_escalados_hoje lista os quatro pedidos sem resposta e não o que teve contacto', esc);
+  ok(esc.every((x) => Number(x.horas_uteis) > Number(x.prazo_horas)) && esc.some((x) => x.id === idPA && x.escalado_em === '2028-03-08' && x.dono === 'Escritório Teste'), '3: com as horas, o prazo, o dia da escalada e o dono', esc);
+  ok(await recusado(ANON, `select * from public.v_escalados_hoje`) === '42501', '3: anon não lê v_escalados_hoje');
+  ok((await como(...equipa('escritorio'), `select count(*) from public.v_escalados_hoje`)).trim() !== '', '3: a equipa lê v_escalados_hoje');
+  await bd.sql(`update public.pedidos set dados = dados || '{"estado": "visita_por_marcar"}'::jsonb where id = '${idPA}'`);
+  ok((await escalados(`id = '${idPA}'`)).length === 0, '3: quando o pedido avança, sai de «Escalados hoje»');
+
+  // ---------- Entrega 7: o pedido do site com o mesmo telefone ou email de outro aberto fica marcado ----------
+  ok((await bd.sql(`select public.tel_norm('+351 912 345 671'), public.tel_norm('00351912345671'), public.tel_norm('912-345-671'), coalesce(public.tel_norm('12 345'), 'nulo'), public.email_norm(' Duplo.Email@Exemplo.INVALID ')`)).trim()
+    === '912345671|912345671|912345671|nulo|duplo.email@exemplo.invalid', '7: tel_norm só com os dígitos e sem o 351; email_norm em minúsculas');
+  const SITE7 = (ref, tel, email) => `select public.pedido_do_site('${CHAVE_TESTE}', '${ref}', 'orcamento', 'Cliente Fictício Duplo ${ref.slice(-1)}', ${tel === null ? 'null' : `'${tel}'`}, ${email === null ? 'null' : `'${email}'`}, 'instalacao', 'Lisboa', 'Pedido inventado.')`;
+  const site7 = async (ref, tel, email) => (await como(...ANON, SITE7(ref, tel, email))).trim();
+  const idU1 = await site7('REF-DUP-1', '912 345 671', null);
+  const idU2 = await site7('REF-DUP-2', '+351 912345671', null);
+  const dU1 = await dadosDe(idU1), dU2 = await dadosDe(idU2);
+  ok(!dU1.possivelDuplicado, '7: o primeiro pedido não é duplicado de nada', dU1.possivelDuplicado);
+  ok(dU2.estado === 'novo' && idU2 !== idU1, '7: o segundo, com o mesmo telefone noutro formato e outra referência, entra na mesma', [idU1, idU2, dU2.estado]);
+  ok(dU2.possivelDuplicado && dU2.possivelDuplicado.de === idU1 && dU2.possivelDuplicado.por === 'telefone', '7: e fica marcado como possível duplicado do primeiro, pelo telefone', dU2.possivelDuplicado);
+  ok((dU2.historico || []).some((x) => new RegExp(`Possível duplicado: já há ${idU1} aberto com o mesmo telefone`).test(x.texto || '')), '7: com uma nota no histórico', dU2.historico);
+  ok((await bd.json(`select texto from public.eventos where pedido_id = '${idU2}'`)).some((x) => /possível duplicado de/.test(x.texto)), '7: e no evento da entrada');
+  ok((await dadosDe(idU1)).historico.length === dU1.historico.length && (await bd.sql(`select versao from public.pedidos where id = '${idU1}'`)).trim() === '1', '7: o primeiro pedido não é tocado (nada se junta)');
+  const idU3 = await site7('REF-DUP-3', null, 'Duplo.Email@Exemplo.invalid');
+  const idU4 = await site7('REF-DUP-4', '913 000 004', 'duplo.email@exemplo.invalid');
+  const dU4 = await dadosDe(idU4);
+  ok(!(await dadosDe(idU3)).possivelDuplicado && dU4.possivelDuplicado && dU4.possivelDuplicado.de === idU3 && dU4.possivelDuplicado.por === 'email', '7: o mesmo email com outras maiúsculas também marca, pelo email', dU4.possivelDuplicado);
+  await bd.sql(`update public.pedidos set dados = dados || '{"estado": "perdido"}'::jsonb where id in ('${idU1}', '${idU2}')`);
+  const idU5 = await site7('REF-DUP-5', '912345671', null);
+  ok(!(await dadosDe(idU5)).possivelDuplicado, '7: um pedido fechado (perdido ou resolvido) não conta como duplicado', (await dadosDe(idU5)).possivelDuplicado);
+
+  // ---------- Entrega 8: o primeiro contacto grava-se uma só vez, e o indicador usa-o ----------
+  const idC1 = (await como(...ANON, SITE3('REF-PRIM-01', 'instalacao', '914 000 001'))).trim();
+  const idC2 = (await como(...ANON, SITE3('REF-PRIM-02', 'instalacao', '914 000 002'))).trim();
+  const idC3 = (await como(...ANON, SITE3('REF-PRIM-03', 'instalacao', '914 000 003'))).trim();
+  await bd.sql(`update public.pedidos set dados = dados || '{"criado": "2028-03-06T10:00:00.000Z", "entrouNoEstado": "2028-03-06T10:00:00.000Z", "dataPedido": "2028-03-06"}'::jsonb
+    where id in ('${idC1}', '${idC2}', '${idC3}')`);
+  const prim = async (id) => (await dadosDe(id)).primeiroContacto;
+  ok(!(await prim(idC1)), '8: o pedido do site entra sem primeiro contacto', await prim(idC1));
+  await bd.sql(`update public.pedidos set dados = dados || '{"ultimoContacto": "2028-03-06T14:00:00.000Z", "contactoCliente": "2028-03-06T14:00:00.000Z"}'::jsonb where id = '${idC1}'`);
+  ok((await prim(idC1)) === '2028-03-06T14:00:00.000Z', '8: o primeiro contacto registado grava primeiroContacto com essa hora', await prim(idC1));
+  await bd.sql(`update public.pedidos set dados = dados || '{"ultimoContacto": "2028-03-08T10:00:00.000Z", "contactoCliente": "2028-03-08T10:00:00.000Z"}'::jsonb where id = '${idC1}'`);
+  ok((await prim(idC1)) === '2028-03-06T14:00:00.000Z' && (await dadosDe(idC1)).ultimoContacto === '2028-03-08T10:00:00.000Z', '8: um segundo contacto noutro dia muda o último contacto, não o primeiro', [await prim(idC1), (await dadosDe(idC1)).ultimoContacto]);
+  await bd.sql(`update public.pedidos set dados = (dados - 'primeiroContacto') || '{"notas": "Cópia antiga sem o campo"}'::jsonb where id = '${idC1}'`);
+  await bd.sql(`update public.pedidos set dados = dados || '{"primeiroContacto": "2028-03-09T09:00:00.000Z"}'::jsonb where id = '${idC1}'`);
+  ok((await prim(idC1)) === '2028-03-06T14:00:00.000Z', '8: nunca se reescreve (nem por uma cópia antiga sem ele, nem por outro valor)', await prim(idC1));
+  // «Enviar» no separador Seguimentos é contacto; «Não atendeu» não é.
+  const segDe = async (id) => (await bd.sql(`select id from public.seguimentos where pedido_id = '${id}' and numero = 0 and fechado_em is null and estado = 'pendente'`)).trim();
+  const s2 = await segDe(idC2), s3 = await segDe(idC3);
+  ok(/^\d+$/.test(s2) && /^\d+$/.test(s3), 'preparação: os pedidos do site têm o rascunho do primeiro contacto', [s2, s3]);
+  await como(...equipa('escritorio'), `set local mdm.agora to '2028-03-07 10:00+00'; select public.seg_enviar(${s2})`);
+  await como(...equipa('escritorio'), `set local mdm.agora to '2028-03-07 10:00+00'; select public.seg_enviar(${s3}, null, null, 'telefone', 'nao_atendeu')`);
+  ok((await prim(idC2)) === '2028-03-07T10:00:00.000Z', '8: o seguimento enviado grava o primeiro contacto', await prim(idC2));
+  ok(!(await prim(idC3)), '8: «Não atendeu» não conta como contacto', await prim(idC3));
+  // Registado à mão (guardar_pedido): o registo não conta; o primeiro contacto depois dele, sim.
+  const doc = { cliente: 'Cliente Fictício Balcão', origem: 'telefone', estado: 'novo', prioridade: 'P3', dono: 'Escritório Teste', criado: '2028-03-06T10:00:00.000Z',
+    entrouNoEstado: '2028-03-06T10:00:00.000Z', dataPedido: '2028-03-06', ultimoContacto: '2028-03-06T10:00:00.000Z', proximaAcao: 'Ligar', dataProximaAcao: '2028-03-06', historico: [] };
+  await como(...equipa('escritorio'), `select public.guardar_pedido('PED0901_2028', '${JSON.stringify(doc)}'::jsonb, 0)`);
+  ok(!(await prim('PED0901_2028')), '8: registar o pedido à mão não grava o primeiro contacto (deixa de dar sempre zero)', await prim('PED0901_2028'));
+  await como(...equipa('escritorio'), `select public.guardar_pedido('PED0901_2028', '${JSON.stringify({ ...doc, ultimoContacto: '2028-03-06T12:00:00.000Z' })}'::jsonb, 1)`);
+  ok((await prim('PED0901_2028')) === '2028-03-06T12:00:00.000Z', '8: o contacto seguinte, gravado pela página, grava-o', await prim('PED0901_2028'));
+
+  // As vistas: v_primeiro_contacto (Painel) e v_funil_canal usam o primeiro contacto. Site: 1 h (PC), 4 h (C1) e 9 h úteis (C2).
+  const vista8 = async (q) => JSON.parse((await bd.sql(`set mdm.agora = '2028-03-09 10:00+00'; select coalesce(json_agg(t), '[]'::json) from (${q}) t;`)).trim());
+  const pc = await vista8(`select canal, pedidos, com_contacto, mediana_horas_uteis from public.v_primeiro_contacto where canal in ('site', 'telefone') order by canal`);
+  const pcSite = pc.find((x) => x.canal === 'site') || {}, pcTel = pc.find((x) => x.canal === 'telefone') || {};
+  ok(pcSite.com_contacto === 3 && Number(pcSite.mediana_horas_uteis) === 4, '8: v_primeiro_contacto dá a mediana em horas úteis do site (1, 4 e 9: 4 h)', pc);
+  ok(pcTel.com_contacto === 1 && Number(pcTel.mediana_horas_uteis) === 2 && pcSite.pedidos > pcSite.com_contacto, '8: por canal, e conta também os pedidos ainda sem contacto', pc);
+  const fc = await vista8(`select horas_ate_contacto, mediana_horas_uteis_ate_contacto from public.v_funil_canal where mes = '2028-03' and canal = 'site'`);
+  ok(fc.length === 1 && Number(fc[0].horas_ate_contacto) === 9.7 && Number(fc[0].mediana_horas_uteis_ate_contacto) === 4, '8: v_funil_canal conta até ao primeiro contacto (média 9,7 h; mediana 4 h úteis), não até ao último', fc);
+  ok(await recusado(ANON, `select * from public.v_primeiro_contacto`) === '42501', '8: anon não lê v_primeiro_contacto');
+  ok((await como(...equipa('escritorio'), `select count(*) from public.v_primeiro_contacto`)).trim() !== '', '8: a equipa lê v_primeiro_contacto');
 } catch (e) {
   falhas++;
   console.log('FALHA inesperada: ' + (e.stack || e.message));

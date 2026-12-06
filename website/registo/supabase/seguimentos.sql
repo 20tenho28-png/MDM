@@ -6,12 +6,25 @@
 --
 -- O sistema nunca envia mensagens. Prepara o rascunho; o escritório toca «Enviar» (abre o WhatsApp, o email ou o
 -- telefone) e só aí o relógio começa. Sequências, dias e textos ficam em config, chave «seguimentos».
---   A  primeiro contacto sem resposta (novo, visita por marcar): resposta, depois dias 1, 3, 5; dia 7 perdido
---   B  falta informação do cliente (à espera do cliente, pausa): pedido com a lista, depois dias 2, 4, 6; dia 7 perdido
---   C  orçamento enviado (à espera do cliente, decisão): dias 3, 5, 7 depois do envio; sem resposta, perdido
+--   A  primeiro contacto sem resposta (novo, visita por marcar, pedido ainda não aceite): resposta, depois dias 1, 3, 5
+--   B  falta informação do cliente (à espera do cliente, pausa): pedido com a lista, depois dias 2, 4, 6
+--   C  orçamento enviado (à espera do cliente, decisão): dias 3, 5, 7 depois do envio
 --   D  pagamento (faturado): lembretes aos 30, 45 e 60 dias da fatura; depois dos 60, tarefa P1 do chefe, nunca perdido
 -- P1 (avarias) usa metade dos intervalos, arredondada para cima (A, B e C). Envios nunca ao fim de semana nem em
 -- feriado: passam para o dia útil seguinte. A perda por silêncio é automática, fica nos eventos e reabre-se num toque.
+-- Travões à perda automática (decisão do dono, 05/12/2026):
+--   1. A perda (A, B e C) só acontece «esperaPerdaDias» dias de calendário depois do último seguimento enviado (7 por
+--      omissão, igual para P1) e nunca antes do «perdidoDia» da sequência; nunca cai em sábado, domingo ou feriado.
+--   2. Um pedido já aceite (data de aceite, relatórios ou folha de obra) não ganha o ciclo A.
+--   3. Um pedido aceite, em execução ou por faturar nunca se perde sozinho: no dia em que se perderia fica com uma ação
+--      interna para decidir, datada para esse dia, e um evento, uma só vez (sem rascunhos novos para o cliente).
+-- Dono desde a entrada e primeira resposta em atraso (decisão do dono, 05/12/2026; entrega 3):
+--   O pedido do site nasce com o dono escolhido em Definições › Seguimentos («donoSite», o escritório; sem ele, o
+--   «chefe»; sem os dois, sem dono, como antes). Os nomes não se escrevem aqui: escolhem-se no ecrã.
+--   Um pedido do site em Novo, sem contacto com o cliente, que passou o prazo de «novo» da tabela de prazos (config
+--   «prazos», horas úteis por prioridade) fica, na tarefa diária, com a ação interna «Primeira resposta em atraso» para
+--   hoje, o dono dos pedidos do site se não tinha dono (o que tinha não muda) e um evento, uma só vez
+--   (dados.primeiraRespostaAtraso). A vista v_escalados_hoje (site.sql) mostra-os no Painel. Não há resumo por email.
 -- Os textos do primeiro contacto (A) levam {link_marcacao}: com a agenda (agenda.sql), a página troca-o pela ligação
 -- para o cliente escolher o dia da visita; sem a agenda, desaparece.
 
@@ -132,8 +145,10 @@ insert into public.config (chave, valor) values ('seguimentos', $json$
 {
   "instalado": null,
   "chefe": "",
+  "donoSite": "",
   "assinatura": "Com os melhores cumprimentos,\nMDM Assistência Técnica\n218 935 050",
   "saltarFeriados": true,
+  "esperaPerdaDias": 7,
   "sequencias": {
     "A": {"nome": "Primeiro contacto", "dias": [1, 3, 5], "perdidoDia": 7, "motivo": "sem resposta (primeiro contacto)", "metadeP1": true, "inicial": true},
     "B": {"nome": "Informação em falta", "dias": [2, 4, 6], "perdidoDia": 7, "motivo": "sem resposta (informação em falta)", "metadeP1": true, "inicial": true},
@@ -221,17 +236,74 @@ returns jsonb language sql stable set search_path = public as $$
   select coalesce((select valor from public.config where chave = 'seguimentos'), '{}'::jsonb);
 $$;
 
+-- Quantos dias de calendário se espera depois do último seguimento enviado antes de dar um pedido por perdido por
+-- silêncio (config «esperaPerdaDias»; muda-se em Definições › Seguimentos). Sem o valor, ou com um valor que não é um
+-- número inteiro de 1 a 90, vale 7: a configuração que já existe não precisa de ser mudada.
+create or replace function public.seg_espera_perda(cfg jsonb)
+returns int language sql immutable set search_path = public as $$
+  select case when n is not null and n = trunc(n) and n between 1 and 90 then n::int else 7 end
+  from (select public.seg_numero(cfg ->> 'esperaPerdaDias') as n) x;
+$$;
+
+-- O pedido já foi aceite: tem data de aceite, relatórios de intervenção (ris; ri nos de antes) ou folha de obra.
+create or replace function public.seg_aceite(d jsonb)
+returns boolean language sql immutable set search_path = public as $$
+  select coalesce(btrim(d ->> 'dataAceite'), '') <> ''
+      or case when jsonb_typeof(d -> 'ris') = 'array' then jsonb_array_length(d -> 'ris') > 0 else false end
+      or coalesce(jsonb_typeof(d -> 'ri'), '') = 'object'
+      or coalesce(jsonb_typeof(d -> 'folha'), '') = 'object';
+$$;
+
+-- O pedido nunca se perde sozinho por silêncio: já aceite, em execução, por faturar ou faturado (também numa pausa
+-- vinda desses estados). Em vez da perda, a tarefa diária deixa uma ação interna para decidir (seg_diario).
+create or replace function public.seg_protegido(d jsonb)
+returns boolean language sql immutable set search_path = public as $$
+  select public.seg_aceite(d)
+      or coalesce(d ->> 'estado', '') in ('em_execucao', 'por_faturar', 'faturado')
+      or (coalesce(d ->> 'estado', '') in ('espera_cliente', 'espera_fornecedor')
+          and coalesce(d ->> 'esperaDe', '') in ('em_execucao', 'por_faturar', 'faturado'));
+$$;
+
+-- O dono por omissão dos pedidos do site: «donoSite» da configuração; sem ele, o «chefe»; sem os dois, nulo.
+create or replace function public.seg_dono_site(cfg jsonb)
+returns text language sql immutable set search_path = public as $$
+  select coalesce(nullif(btrim(coalesce(cfg ->> 'donoSite', '')), ''), nullif(btrim(coalesce(cfg ->> 'chefe', '')), ''));
+$$;
+
+-- Primeira resposta de um pedido do site: as horas úteis gastas em Novo (como o relógio da página: o acumulado mais as
+-- horas desde a entrada no estado) e o prazo de «novo» para a prioridade (config «prazos»; sem ela, os valores de
+-- origem). «atrasado» só num pedido do site em Novo, sem contacto com o cliente e sem «por confirmar».
+create or replace function public.seg_primeira_resposta(d jsonb, agora timestamptz,
+  out horas numeric, out prazo numeric, out atrasado boolean)
+language sql stable set search_path = public as $$
+  select x.h, x.pz,
+    coalesce(d ->> 'estado', '') = 'novo'
+      and (coalesce(d ->> 'origem', '') = 'site' or coalesce(btrim(d ->> 'referenciaSite'), '') <> '')
+      and coalesce(btrim(d ->> 'primeiroContacto'), '') = '' and coalesce(btrim(d ->> 'ultimoContacto'), '') = ''
+      and coalesce(btrim(d ->> 'contactoCliente'), '') = ''
+      and coalesce(d ->> 'porConfirmar', 'false') <> 'true'
+      and x.pz is not null and x.h > x.pz
+  from (select
+      coalesce(public.numero_de(d ->> 'acumuladoH'), 0)
+        + public.horas_uteis(coalesce(public.instante_de(d ->> 'entrouNoEstado'), public.instante_de(d ->> 'criado')), agora) as h,
+      public.prazo_de(public.prazos_padrao() || coalesce((select c.valor -> 'valores' from public.config c where c.chave = 'prazos'), '{}'::jsonb),
+        'novo', coalesce(nullif(d ->> 'prioridade', ''), 'P3')) as pz) x;
+$$;
+
 -- ---------- Regras: que sequência corre em cada estado, os dias e os textos ----------
 
 -- A sequência do estado atual do pedido, ou nula (bola com a MDM ou com o fornecedor, fechado, por confirmar).
 -- O pedido de uma visita de contrato (criado por contrato_visita_pedido, contratos.sql, com dados.contrato) não é um
 -- cliente novo: sem primeiro contacto automático (A), por isso sem rascunhos nem «perdido por silêncio»; o escritório
 -- marca a visita na agenda. Escolher à mão a origem «Contrato» num pedido não desliga a sequência A.
+-- Um pedido já aceite (seg_aceite) também não é um cliente novo: depois de «Aceitou: marcar a obra», de «É preciso
+-- voltar» ou de uma visita cancelada fica em «Visita por marcar» com a próxima ação que a página escreveu, sem o
+-- rascunho «Primeiro contacto».
 create or replace function public.seg_sequencia_de(d jsonb)
 returns text language sql immutable set search_path = public as $$
   select case
     when coalesce(d ->> 'porConfirmar', 'false') = 'true' then null
-    when d ->> 'estado' in ('novo', 'visita_por_marcar') and coalesce(d #>> '{contrato,id}', '') = '' then 'A'
+    when d ->> 'estado' in ('novo', 'visita_por_marcar') and coalesce(d #>> '{contrato,id}', '') = '' and not public.seg_aceite(d) then 'A'
     when d ->> 'estado' = 'espera_cliente' and d ->> 'esperaMotivo' = 'pausa' then 'B'
     when d ->> 'estado' = 'espera_cliente' then 'C'
     when d ->> 'estado' = 'faturado' then 'D'
@@ -327,20 +399,25 @@ declare
   v_entrada text := coalesce(d ->> 'entrouNoEstado', d ->> 'criado', '');
   fer boolean := coalesce((cfg ->> 'saltarFeriados')::boolean, true);
   sem_resposta boolean := d ->> 'estado' = 'perdido' and coalesce(d ->> 'motivo', '') ilike 'sem resposta%';
-  c record; v_ciclo int; v_canal text; v_txt record; v_ancora date;
+  c record; v_ciclo int; v_canal text; v_txt record; v_ancora date; ja_aceite boolean;
 begin
   -- Fechar o que já não se aplica. Mudar de estado depois de um contacto conta como resposta do cliente
   -- (aceitou, recusou, pediu revisão, pagou), exceto a perda por silêncio.
+  -- Um ciclo A num pedido já aceite que não mudou de estado (aberto antes de a regra existir, ou o aceite, o relatório
+  -- ou a folha de obra chegaram depois) fecha como «aceite»: não houve resposta nova do cliente a contar.
   for c in select distinct s.sequencia, s.ciclo from public.seguimentos s
            where s.pedido_id = p_id and s.fechado_em is null and s.sequencia is distinct from v_seq loop
-    if not sem_resposta then
+    ja_aceite := c.sequencia = 'A' and not sem_resposta and d ->> 'estado' in ('novo', 'visita_por_marcar') and public.seg_aceite(d)
+      and exists (select 1 from public.seguimentos x where x.pedido_id = p_id and x.sequencia = c.sequencia and x.ciclo = c.ciclo and x.entrada = v_entrada);
+    if not sem_resposta and not ja_aceite then
       update public.seguimentos s set estado = 'respondido', resultado = coalesce(s.resultado || '; ', '') || 'mudou para ' || coalesce(d ->> 'estado', '?')
         where s.id = (select x.id from public.seguimentos x where x.pedido_id = p_id and x.sequencia = c.sequencia and x.ciclo = c.ciclo
                       and x.estado = 'enviado' order by x.numero desc limit 1);
     end if;
-    update public.seguimentos s set estado = 'cancelado', resultado = coalesce(s.resultado, 'mudou de estado')
+    update public.seguimentos s set estado = 'cancelado', resultado = coalesce(s.resultado, case when ja_aceite then 'pedido já aceite' else 'mudou de estado' end)
       where s.pedido_id = p_id and s.sequencia = c.sequencia and s.ciclo = c.ciclo and s.estado = 'pendente';
-    update public.seguimentos s set fechado_em = public.seg_agora(), fecho = case when sem_resposta then 'perdido' else 'mudou_estado' end
+    update public.seguimentos s set fechado_em = public.seg_agora(),
+        fecho = case when sem_resposta then 'perdido' when ja_aceite then 'aceite' else 'mudou_estado' end
       where s.pedido_id = p_id and s.sequencia = c.sequencia and s.ciclo = c.ciclo and s.fechado_em is null;
   end loop;
 
@@ -375,21 +452,86 @@ begin
   end if;
 end $$;
 
+-- Fecha os ciclos ativos de um pedido porque o cliente respondeu: o último passo enviado fica «respondido», os
+-- rascunhos por enviar ficam cancelados e o ciclo fecha com «respondeu». Devolve quantos ciclos fechou.
+-- Usam-na «Respondeu» (seg_respondeu) e o contacto registado na página (seg_gatilho).
+create or replace function public.seg_fecha_resposta(p_pedido text, p_resposta text, p_cancelado text)
+returns int language plpgsql security definer set search_path = public as $$
+declare c record; n int := 0;
+begin
+  for c in select distinct sequencia, ciclo from public.seguimentos where pedido_id = p_pedido and fechado_em is null loop
+    update public.seguimentos set estado = 'respondido', resultado = p_resposta
+      where id = (select id from public.seguimentos where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo
+                  and estado = 'enviado' order by numero desc limit 1);
+    update public.seguimentos set estado = 'cancelado', resultado = p_cancelado
+      where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo and estado = 'pendente';
+    update public.seguimentos set fechado_em = public.seg_agora(), fecho = 'respondeu'
+      where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo and fechado_em is null;
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+
+-- Em cada gravação do pedido. Um contacto com o cliente registado na página («Registar contacto com o cliente», «Falei
+-- agora com o cliente») muda dados.contactoCliente: trava os seguimentos ativos como «Respondeu», para o pedido não
+-- ficar perdido por silêncio depois de um contacto registado. Vale também para o que foi gravado sem rede (a fila do
+-- aparelho grava o pedido inteiro). A próxima ação escreve-a a página, na mesma gravação.
 create or replace function public.seg_gatilho()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  if tg_op = 'UPDATE' then
+    if nullif(new.dados ->> 'contactoCliente', '') is not null
+       and (new.dados ->> 'contactoCliente') is distinct from (old.dados ->> 'contactoCliente') then
+      perform public.seg_fecha_resposta(new.id, 'contacto registado', 'contacto registado');
+    end if;
+  end if;
   perform public.seg_sincronizar(new.id, new.dados);
   return null;
 end $$;
+-- O primeiro contacto real com o cliente (entrega 8): dados.primeiroContacto grava-se uma só vez, na primeira gravação
+-- que muda dados.ultimoContacto (contacto registado, seguimento enviado, «Respondeu», marcação feita, orçamento ou
+-- ligação enviados) ou dados.contactoCliente, com essa hora; depois nunca se reescreve, nem se a página gravar uma
+-- cópia antiga do pedido sem ele. Registar o pedido (a primeira gravação) não conta como contacto. Corre antes dos
+-- outros gatilhos e serve também o que foi gravado sem rede.
+create or replace function public.seg_primeiro_contacto()
+returns trigger language plpgsql set search_path = public as $$
+declare v_antes text := nullif(btrim(coalesce(old.dados ->> 'primeiroContacto', '')), '');
+begin
+  if v_antes is not null then
+    if (new.dados -> 'primeiroContacto') is distinct from (old.dados -> 'primeiroContacto') then
+      new.dados := jsonb_set(new.dados, '{primeiroContacto}', old.dados -> 'primeiroContacto');
+    end if;
+  elsif nullif(btrim(coalesce(new.dados ->> 'primeiroContacto', '')), '') is null then
+    if nullif(btrim(coalesce(new.dados ->> 'ultimoContacto', '')), '') is not null
+       and (new.dados ->> 'ultimoContacto') is distinct from (old.dados ->> 'ultimoContacto') then
+      new.dados := jsonb_set(new.dados, '{primeiroContacto}', new.dados -> 'ultimoContacto');
+    -- Uma mensagem que o próprio cliente manda pelo WhatsApp (whatsapp.sql) regista contactoCliente mas não é
+    -- uma resposta da MDM: não conta como primeiro contacto.
+    elsif nullif(btrim(coalesce(new.dados ->> 'contactoCliente', '')), '') is not null
+       and (new.dados ->> 'contactoCliente') is distinct from (old.dados ->> 'contactoCliente')
+       and coalesce(new.atualizado_por, '') <> 'whatsapp' then
+      new.dados := jsonb_set(new.dados, '{primeiroContacto}', new.dados -> 'contactoCliente');
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists pedidos_primeiro_contacto on public.pedidos;
+create trigger pedidos_primeiro_contacto before update of dados on public.pedidos
+  for each row execute function public.seg_primeiro_contacto();
+
 drop trigger if exists pedidos_seguimentos on public.pedidos;
 create trigger pedidos_seguimentos after insert or update of dados on public.pedidos
   for each row execute function public.seg_gatilho();
 
 -- ---------- O passo seguinte de um ciclo ativo ----------
 -- tipo: «enviar» (há um rascunho pendente), «passo» (o próximo seguimento, ainda por preparar), «perdido» (o dia em
--- que, sem resposta, o pedido fica perdido) ou «escalar» (pagamento: o dia em que passa ao chefe).
+-- que, sem resposta, o pedido fica perdido), «decidir» (o mesmo dia, num pedido que nunca se perde sozinho: passa a
+-- decisão interna) ou «escalar» (pagamento: o dia em que passa ao chefe).
 -- Cada passo conta da âncora (o envio da mensagem inicial, do orçamento ou da fatura) e nunca vem antes do dia
 -- seguinte ao envio do passo anterior: um seguimento enviado tarde não junta dois no mesmo dia.
+-- O dia da perda (ou da decisão) é o da espera depois do último seguimento enviado (seg_espera_perda, 7 dias de
+-- calendário por omissão), nunca antes do «perdidoDia» da sequência, e passa para o dia útil seguinte se cair em
+-- sábado, domingo ou feriado (os feriados contam sempre aqui, mesmo com «Só os fins de semana» nos envios).
 create or replace function public.seg_proximo(p_id text)
 returns table (sequencia text, ciclo int, numero int, total int, devido date, tipo text, rotulo text, canal text, seg_id bigint)
 language plpgsql stable set search_path = public as $$
@@ -420,8 +562,14 @@ begin
     elsif c.sq = 'D' then
       continue when coalesce(d ->> 'cobrancaEscalada', '') <> '';
       return query select c.sq, c.ci, ult.numero + 1, n, v_ancora + dias[n + 1], 'escalar'::text, 'Cobrança em atraso'::text, public.seg_canal(d), null::bigint;
+    elsif public.seg_protegido(d) then
+      return query select c.sq, c.ci, ult.numero + 1, n,
+        public.seg_dia_envio(greatest(v_ancora + dias[n + 1], v_ult + public.seg_espera_perda(cfg)), true), 'decidir'::text,
+        'Sem resposta depois do aceite: decisão interna'::text, public.seg_canal(d), null::bigint;
     else
-      return query select c.sq, c.ci, ult.numero + 1, n, greatest(v_ancora + dias[n + 1], v_ult + 1), 'perdido'::text, 'Sem resposta: perdido'::text, public.seg_canal(d), null::bigint;
+      return query select c.sq, c.ci, ult.numero + 1, n,
+        public.seg_dia_envio(greatest(v_ancora + dias[n + 1], v_ult + public.seg_espera_perda(cfg)), true), 'perdido'::text,
+        'Sem resposta: perdido'::text, public.seg_canal(d), null::bigint;
     end if;
   end loop;
 end $$;
@@ -446,6 +594,7 @@ begin
     when 'enviar' then case when x.canal = 'telefone' then 'Ligar: ' || x.rotulo else 'Enviar ' || x.rotulo || ' por ' || public.seg_canal_txt(x.canal) end
     when 'passo' then 'Aguardar resposta; a seguir ' || x.rotulo || ' a ' || to_char(x.devido, 'DD/MM')
     when 'escalar' then 'Aguardar o pagamento; passa à gerência a ' || to_char(x.devido, 'DD/MM')
+    when 'decidir' then 'Aguardar resposta; sem resposta passa a decisão interna a ' || to_char(x.devido, 'DD/MM')
     else 'Aguardar resposta; sem resposta fica perdido a ' || to_char(x.devido, 'DD/MM') end;
 end $$;
 
@@ -481,8 +630,14 @@ $$;
 -- ---------- A tarefa diária (07:00 de Lisboa) ----------
 -- 1. confirma os ciclos de todos os pedidos (abre os que faltam, fecha os que já não se aplicam);
 -- 2. prepara os rascunhos que vencem hoje (ou antes) e põe-nos como próxima ação;
--- 3. sem resposta depois do último seguimento, dá o pedido por perdido (com motivo, no histórico e nos eventos);
--- 4. pagamento com mais de 60 dias: tarefa P1 do chefe «cobrança em atraso», uma vez só.
+-- 3. sem resposta uma semana depois do último seguimento (seg_proximo), dá o pedido por perdido (com motivo, no
+--    histórico e nos eventos), nunca ao sábado, ao domingo nem num feriado; um pedido já aceite, em execução ou por
+--    faturar não se perde: fica com a ação interna «Cliente sem resposta depois do aceite: decidir» para hoje e um
+--    evento, uma vez só (o ciclo fecha como «escalado»; não nasce nenhum rascunho para o cliente);
+-- 4. pagamento com mais de 60 dias: tarefa P1 do chefe «cobrança em atraso», uma vez só;
+-- 5. a ação «Aguardar resposta; sem resposta ...» que o motor escreveu acompanha o dia da perda de seg_proximo;
+-- 6. pedido do site em Novo sem contacto, com o prazo da primeira resposta passado (seg_primeira_resposta): ação interna
+--    «Primeira resposta em atraso» para hoje, o dono dos pedidos do site se faltar e um evento, uma só vez.
 -- Correr duas vezes no mesmo dia não muda nada.
 create or replace function public.seg_diario(p_hoje date default null)
 returns jsonb language plpgsql security definer set search_path = public as $$
@@ -491,7 +646,8 @@ declare
   cfg jsonb := public.seg_cfg();
   fer boolean := coalesce((cfg ->> 'saltarFeriados')::boolean, true);
   r record; x record; v_txt record; v_acao record; d jsonb; s jsonb; v_ancora date; v_dias int;
-  n_rasc int := 0; n_perd int := 0; n_esc int := 0; v_chefe text;
+  n_rasc int := 0; n_perd int := 0; n_esc int := 0; n_dec int := 0; n_pr int := 0; v_chefe text; v_pr record;
+  dia_util boolean := public.seg_util(coalesce(p_hoje, public.seg_hoje()), true);
 begin
   for r in select p.id, p.dados from public.pedidos p
            where p.dados ->> 'estado' in ('novo','visita_por_marcar','visita_marcada','orcamento_por_fazer','espera_cliente','espera_fornecedor','em_execucao','por_faturar','faturado')
@@ -501,6 +657,15 @@ begin
 
   for x in select p.id as pid, p.dados as pd, q.* from public.pedidos p cross join lateral public.seg_proximo(p.id) q
            where exists (select 1 from public.seguimentos z where z.pedido_id = p.id and z.fechado_em is null) loop
+    -- A próxima ação que o motor tinha escrito («Aguardar resposta; sem resposta fica perdido a ...») acompanha a data
+    -- de seg_proximo quando a regra ou a configuração mudam: a página e a base de dados dizem o mesmo dia. Só mexe no
+    -- texto do motor, nunca numa ação escrita por uma pessoa; sem nota nem evento.
+    if x.tipo in ('perdido', 'decidir') and x.devido > hoje and coalesce(x.pd ->> 'proximaAcao', '') like 'Aguardar resposta; sem resposta %' then
+      select * into v_acao from public.seg_acao(x.pid);
+      if v_acao.acao is not null and (v_acao.acao is distinct from x.pd ->> 'proximaAcao' or v_acao.data::text is distinct from x.pd ->> 'dataProximaAcao') then
+        perform public.seg_patch(x.pid, public.seg_patch_acao(v_acao.acao, v_acao.data), null, 'motor');
+      end if;
+    end if;
     continue when x.devido is null or x.devido > hoje;
     if x.tipo = 'passo' then
       select * into v_txt from public.seg_texto(cfg, x.sequencia, x.numero, x.canal, x.pd, hoje);
@@ -515,7 +680,21 @@ begin
             || jsonb_build_object('dono', coalesce(nullif(x.pd ->> 'dono', ''), nullif(cfg ->> 'chefe', ''))),
           'Rascunho pronto: ' || x.rotulo || ' (' || public.seg_canal_txt(x.canal) || ')', 'motor');
       end if;
+    elsif x.tipo = 'decidir' then
+      -- Aceite, em execução ou por faturar: nunca perdido por silêncio. Uma ação interna para hoje e um evento; o ciclo
+      -- fecha, por isso não se repete (a sincronização não abre outro para a mesma entrada no estado).
+      continue when not dia_util;
+      update public.seguimentos z set fechado_em = public.seg_agora(), fecho = 'escalado'
+        where z.pedido_id = x.pid and z.sequencia = x.sequencia and z.ciclo = x.ciclo and z.fechado_em is null;
+      perform public.seg_patch(x.pid, jsonb_build_object(
+          'proximaAcao', 'Cliente sem resposta depois do aceite: decidir', 'dataProximaAcao', hoje::text,
+          'dono', coalesce(nullif(x.pd ->> 'dono', ''), nullif(btrim(coalesce(cfg ->> 'chefe', '')), '')),
+          'silencioEscalado', jsonb_build_object('sequencia', x.sequencia, 'ciclo', x.ciclo, 'em', hoje::text)),
+        'Cliente sem resposta depois do aceite: o pedido não se perde sozinho, fica para decisão interna', 'motor');
+      n_dec := n_dec + 1;
     elsif x.tipo = 'perdido' then
+      -- A perda nunca cai em sábado, domingo ou feriado: se a tarefa só correr num desses dias, espera pelo dia útil.
+      continue when not dia_util;
       s := cfg -> 'sequencias' -> x.sequencia;
       update public.seguimentos z set fechado_em = public.seg_agora(), fecho = 'perdido'
         where z.pedido_id = x.pid and z.sequencia = x.sequencia and z.ciclo = x.ciclo and z.fechado_em is null;
@@ -547,13 +726,32 @@ begin
     n_esc := n_esc + 1;
   end loop;
 
+  -- Primeira resposta em atraso (pedidos do site): uma ação interna e um evento, uma só vez; o dono que o pedido já tem
+  -- não muda. A ação que lá estava fica entre parênteses, se não era a de origem («Responder ao cliente»).
+  for r in select p.id, p.dados from public.pedidos p
+           where p.dados ->> 'estado' = 'novo' and p.dados -> 'primeiraRespostaAtraso' is null
+             and (p.dados ->> 'origem' = 'site' or coalesce(btrim(p.dados ->> 'referenciaSite'), '') <> '') loop
+    select * into v_pr from public.seg_primeira_resposta(r.dados, public.seg_agora());
+    continue when not coalesce(v_pr.atrasado, false);
+    perform public.seg_patch(r.id, jsonb_build_object(
+        'proximaAcao', 'Primeira resposta em atraso'
+          || case when coalesce(btrim(r.dados ->> 'proximaAcao'), '') in ('', 'Responder ao cliente') then ''
+                  else ' (' || btrim(r.dados ->> 'proximaAcao') || ')' end,
+        'dataProximaAcao', hoje::text,
+        'dono', coalesce(nullif(btrim(coalesce(r.dados ->> 'dono', '')), ''), public.seg_dono_site(cfg)),
+        'primeiraRespostaAtraso', jsonb_build_object('em', hoje::text, 'horas', round(v_pr.horas, 1), 'prazo', v_pr.prazo)),
+      'Primeira resposta em atraso: ' || replace(round(v_pr.horas, 1)::text, '.', ',') || ' h úteis sem contacto (prazo '
+        || coalesce(nullif(r.dados ->> 'prioridade', ''), 'P3') || ': ' || replace(v_pr.prazo::text, '.', ',') || ' h úteis)', 'motor');
+    n_pr := n_pr + 1;
+  end loop;
+
   -- A última corrida fica em config; a segunda corrida no mesmo dia não a muda.
   insert into public.config (chave, valor) values ('seguimentos_motor', jsonb_build_object('dia', hoje::text, 'em', public.seg_iso(public.seg_agora()),
-      'rascunhos', n_rasc, 'perdidos', n_perd, 'escaladas', n_esc))
+      'rascunhos', n_rasc, 'perdidos', n_perd, 'escaladas', n_esc, 'decisoes', n_dec, 'primeiraResposta', n_pr))
     on conflict (chave) do update set valor = excluded.valor, versao = public.config.versao + 1, atualizado = now()
     where coalesce(public.config.valor ->> 'dia', '') < excluded.valor ->> 'dia'
-       or n_rasc + n_perd + n_esc > 0;
-  return jsonb_build_object('dia', hoje, 'rascunhos', n_rasc, 'perdidos', n_perd, 'escaladas', n_esc);
+       or n_rasc + n_perd + n_esc + n_dec + n_pr > 0;
+  return jsonb_build_object('dia', hoje, 'rascunhos', n_rasc, 'perdidos', n_perd, 'escaladas', n_esc, 'decisoes', n_dec, 'primeiraResposta', n_pr);
 end $$;
 
 -- O pg_cron corre em UTC: duas marcações (06:00 e 07:00 UTC) e só a que cai às 07:00 de Lisboa faz o trabalho,
@@ -640,19 +838,10 @@ end $$;
 -- «Respondeu»: o cliente respondeu. Cancela os seguimentos pendentes desta fase e pede a próxima ação.
 create or replace function public.seg_respondeu(p_pedido text, p_nota text default null)
 returns void language plpgsql security definer set search_path = public as $$
-declare c record; v_quem text := public.seg_quem(); n int := 0;
+declare v_quem text := public.seg_quem(); n int;
 begin
   perform public.seg_exigir();
-  for c in select distinct sequencia, ciclo from public.seguimentos where pedido_id = p_pedido and fechado_em is null loop
-    update public.seguimentos set estado = 'respondido', resultado = coalesce(p_nota, 'cliente respondeu')
-      where id = (select id from public.seguimentos where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo
-                  and estado = 'enviado' order by numero desc limit 1);
-    update public.seguimentos set estado = 'cancelado', resultado = 'cliente respondeu'
-      where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo and estado = 'pendente';
-    update public.seguimentos set fechado_em = public.seg_agora(), fecho = 'respondeu'
-      where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo and fechado_em is null;
-    n := n + 1;
-  end loop;
+  n := public.seg_fecha_resposta(p_pedido, coalesce(p_nota, 'cliente respondeu'), 'cliente respondeu');
   if n = 0 then raise exception 'este pedido não tem seguimentos ativos' using errcode = 'P0001'; end if;
   perform public.seg_patch(p_pedido, jsonb_build_object('ultimoContacto', public.seg_iso(public.seg_agora()),
       'proximaAcao', 'Definir a próxima ação: o cliente respondeu', 'dataProximaAcao', public.seg_hoje()::text),
@@ -768,7 +957,8 @@ from public.seguimentos
 where enviado_em is not null and coalesce(resultado, '') not in ('reaberto', 'recomeçado')
 group by grouping sets ((sequencia, numero, canal), (sequencia, numero), (sequencia));
 
--- Perdidos por silêncio: um por ciclo, com a semana e se foi reaberto.
+-- Perdidos por silêncio: um por ciclo, com a semana e se foi reaberto. A página mostra os dos últimos 14 dias que
+-- continuam perdidos, até serem reabertos ou alguém marcar «Visto» (dados.perdaVista).
 create view public.v_perdidos_silencio_lista with (security_invoker = true) as
 select distinct on (s.pedido_id, s.sequencia, s.ciclo)
        date_trunc('week', s.fechado_em at time zone 'Europe/Lisbon')::date as semana, s.pedido_id, p.dados ->> 'cliente' as cliente,
@@ -802,13 +992,15 @@ declare f text;
 begin
   -- Internas: só o gatilho, a tarefa diária e as outras funções as chamam.
   foreach f in array array['seg_sincronizar(text, jsonb, date)', 'seg_gatilho()', 'seg_patch(text, jsonb, text, text)', 'seg_diario(date)',
-                           'seg_cron()', 'seg_novo_ciclo(text, text, text, text)'] loop
+                           'seg_cron()', 'seg_novo_ciclo(text, text, text, text)', 'seg_fecha_resposta(text, text, text)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  -- O que a página chama (cada uma confirma que a conta está em colaboradores).
+  -- O que a página chama (cada uma confirma que a conta está em colaboradores) e as três regras que seg_proximo lê
+  -- com as permissões de quem chama (só olham para o JSON que recebem; fechadas a quem não entrou).
   foreach f in array array['seg_enviar(bigint, text, text, text, text)', 'seg_desfazer(bigint)', 'seg_editar(bigint, text, text, text)',
                            'seg_respondeu(text, text)', 'seg_reabrir(text)', 'seg_recomecar(text)', 'seg_correr()',
-                           'seg_proximo(text)', 'seg_acao(text)', 'seg_cfg()', 'seg_quem()'] loop
+                           'seg_proximo(text)', 'seg_acao(text)', 'seg_cfg()', 'seg_quem()',
+                           'seg_espera_perda(jsonb)', 'seg_aceite(jsonb)', 'seg_protegido(jsonb)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;

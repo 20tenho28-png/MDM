@@ -59,6 +59,20 @@ jobs:
       - name: Run the billing connection tests (mocked TOConline)
         run: node --experimental-strip-types --test 'website/tests/faturacao/*.test.mjs'
 
+  ponte-site-tests:
+    name: Pontes para o registo (site e WhatsApp, funções do Netlify, respostas simuladas)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # As funções são JavaScript simples, sem dependências: correm no Node sem instalar nada. ponte.test.mjs é a ponte do
+      # site (submission-created) e whatsapp.test.mjs a entrada do WhatsApp (whatsapp-entrada, só recebe). Os casos com a
+      # base de dados de teste (registo-ponte-site, registo-whatsapp) correm no trabalho «Registo», abaixo.
+      - name: Run the site and WhatsApp bridge tests (mocked Supabase and Meta)
+        run: node --test 'website/tests/ponte-site/*.test.mjs'
+
   registo-browser:
     name: Registo (testes de browser, Postgres local)
     runs-on: ubuntu-latest

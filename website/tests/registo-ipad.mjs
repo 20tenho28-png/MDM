@@ -388,9 +388,13 @@ try {
     const T = await entrar(CONTAS.tecnico, ALTO);
     await vista(T.page, 'hoje');
     await T.page.evaluate(() => { try { localStorage.setItem('registo-fila', 'dia'); } catch (e) {} });
-    await T.page.reload(); await T.page.waitForSelector('#hjFila .hj-l'); await espera(300);
+    await T.page.reload(); await T.page.waitForSelector('#hjFila .hj-l, #hjFila .td-c'); await espera(300);
+    // As linhas (atrasados ou para hoje): uma ação à vista. Os cartões das marcações (tarefa 4.2, a pedido do dono: «Começar»,
+    // «Cheguei» e «Fechar o trabalho») têm uma só ação principal (cheia); as outras são secundárias (contorno).
     const dia = await T.page.$$eval('#hjFila .hj-l', (ls) => ls.map((l) => [...l.querySelectorAll('button.btn, a.btn')].filter((b) => b.offsetParent !== null).length));
-    ok(dia.length > 0 && dia.every((n) => n <= 1), '10: O meu dia, uma ação à vista e o «⋯»', dia);
+    const cartoesDia = await T.page.$$eval('#hjFila .td-c', (cs) => cs.map((c) => [...c.querySelectorAll('button.btn, a.btn')].filter((b) => b.offsetParent !== null && !b.classList.contains('btn-ghost')).length));
+    ok(dia.length + cartoesDia.length > 0 && dia.every((n) => n <= 1), '10: O meu dia, uma ação à vista e o «⋯»', dia);
+    ok(cartoesDia.every((n) => n <= 1), '10: O meu dia, cada cartão de marcação tem uma só ação principal', cartoesDia);
     // RI: equipamento.
     await abrePedido(T.page, 2);
     await T.page.locator('#sheetWrap .acao', { hasText: 'Relatório de intervenção' }).locator('button:has-text("Relatório")').click();
@@ -400,11 +404,11 @@ try {
     await espera(200);
     const eq = await T.page.$$eval('#riEquip .ri-eq-ac', (ls) => ls.map((l) => [...l.querySelectorAll('button')].filter((b) => b.offsetParent !== null && !b.classList.contains('mais-b')).length));
     ok(eq.length > 0 && eq.every((n) => n <= 1), '10: RI, cada equipamento tem uma ação à vista e o «⋯»', eq);
-    // Com «Sim» no circuito aparecem as listas dos gases fluorados: no iPad, campos e listas com 44 px de altura.
-    await T.page.click('#riEquip button[data-fg="circuito"][data-v="sim"]');
+    // O campo «Carga adicional ou deteção de fuga» segue a mesma regra: no iPad, os campos do equipamento têm 44 px de altura.
+    await T.page.fill('#riEquip input[data-eq=notaCircuito]', '+0,3 kg R32');
     await espera(200);
-    const baixos = await T.page.$$eval('#riEquip input, #riEquip select', (els) => els.filter((e) => e.offsetParent !== null).map((e) => [e.tagName, e.getAttribute('data-eq') || e.getAttribute('data-fg'), Math.round(e.getBoundingClientRect().height)]).filter((x) => x[2] < 44));
-    ok(baixos.length === 0, '10: RI no iPad, os campos e as listas do equipamento têm 44 px de altura', baixos);
+    const baixos = await T.page.$$eval('#riEquip input, #riEquip select', (els) => els.filter((e) => e.offsetParent !== null).map((e) => [e.tagName, e.getAttribute('data-eq'), Math.round(e.getBoundingClientRect().height)]).filter((x) => x[2] < 44));
+    ok(baixos.length === 0 && (await T.page.$('#riEquip input[data-eq=notaCircuito]')) !== null, '10: RI no iPad, os campos do equipamento (com a nota da carga adicional ou fuga) têm 44 px de altura', baixos);
     await T.ctx.close();
   });
 

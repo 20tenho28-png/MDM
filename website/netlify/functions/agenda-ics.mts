@@ -5,9 +5,7 @@
    Sentido único: o Google lê o registo de tantas em tantas horas (o iPhone pode ler de 15 em 15 minutos); mudar uma
    visita no Google não a muda no registo. */
 import type { Config } from "@netlify/functions"
-
-const SUPABASE_URL = "https://kfhxlrikqjynvjdtywuc.supabase.co"
-const SUPABASE_KEY = "sb_publishable_Kpi28Ee4n0q7NAOaFVg7tQ_EtjyFgov"
+import { SUPABASE_URL, SUPABASE_KEY } from "../lib/registo-supabase.mjs"
 
 /* RFC 5545: linhas com mais de 75 octetos partem-se e a continuação começa com um espaço. Conta em bytes UTF-8 e nunca
    parte um carácter a meio. */

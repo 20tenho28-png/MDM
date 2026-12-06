@@ -37,6 +37,7 @@ const vista = async (page, v) => {
   await page.waitForSelector('#v-' + v, { state: 'visible', timeout: 5000 }).catch(() => {});
   await espera(300);
 };
+const recarrega = (page) => page.evaluate(() => window.dispatchEvent(new Event('online')));
 const texto = (page, sel) => page.$eval(sel, (x) => x.innerText.replace(/\s+/g, ' ').trim()).catch(() => null);
 
 try {
@@ -232,8 +233,79 @@ try {
   const tilesNoite = await np.$$eval('#hjKpis .kpi', (xs) => xs.map((x) => [x.querySelector('.k-l').innerText.trim(), x.querySelector('.k-v').innerText.trim()]));
   ok((tilesNoite.find((t) => t[0].toLowerCase() === 'atrasados') || [])[1] === '0', '4: e «Atrasados» não conta esse pedido', tilesNoite);
 
+  // Entrega 3 (Definições): o dono dos pedidos do site escolhe-se entre o escritório e o chefe (o técnico não aparece) e
+  // fica na configuração dos seguimentos.
+  await vista(cp, 'prazos');
+  await cp.waitForSelector('#sgc-dono-site', { state: 'attached', timeout: 8000 }).catch(() => {});
+  const opDono = await cp.$$eval('#sgc-dono-site option', (xs) => xs.map((x) => x.value)).catch(() => []);
+  ok(opDono.includes('Escritório Teste') && opDono.includes('Chefe Teste') && !opDono.includes('Técnico Teste') && opDono.includes(''),
+    '3: Definições › Seguimentos tem «Dono dos pedidos do site», com o escritório e o chefe (sem o técnico) e a opção vazia', opDono);
+  if (opDono.length) {
+    await cp.selectOption('#sgc-dono-site', 'Escritório Teste');
+    await cp.click('button:has-text("Guardar seguimentos")');
+  }
+  const cfgDono = await ateQue(async () => { const c = await config('seguimentos'); return c && c.valor && c.valor.donoSite === 'Escritório Teste' ? c : null; });
+  ok(!!cfgDono, '3: «Guardar seguimentos» grava o dono dos pedidos do site', (await config('seguimentos') || {}).valor && (await config('seguimentos')).valor.donoSite);
+
+  // Entrega 3 (Painel): «Escalados hoje» mostra o pedido do site sem resposta depois do prazo, só para ler.
+  await bd.sql(`insert into pedidos (id, dados, versao, atualizado, atualizado_por) values ('PED0090_${ANO}', jsonb_build_object(
+      'cliente', 'Cliente Fictício Escalado', 'contacto', '900 000 090', 'tipo', 'reparacao', 'origem', 'site', 'referenciaSite', 'REF-ESC-1', 'canal', 'telefone',
+      'prioridade', 'P1', 'prioridadeEntrada', 'P1', 'dono', null, 'estado', 'novo', 'porConfirmar', false,
+      'entrouNoEstado', to_char((now() - interval '7 days') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'criado', to_char((now() - interval '7 days') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'dataPedido', to_char(now() - interval '7 days', 'YYYY-MM-DD'), 'proximaAcao', 'Responder ao cliente', 'dataProximaAcao', to_char(now() - interval '7 days', 'YYYY-MM-DD'),
+      'acumuladoH', 0, 'historico', '[]'::jsonb), 1, now(), 'site');
+    select public.seg_diario(public.seg_hoje());`);
+  // Entrega 7 (preparação): o Gama fica com email, e o pedido do site fica marcado como possível duplicado do Alfa.
+  await bd.sql(`update pedidos set dados = dados || '{"email": "Gama.Teste@Exemplo.invalid"}'::jsonb where id = '${PED(3)}';
+    update pedidos set dados = dados || jsonb_build_object('possivelDuplicado', jsonb_build_object('de', '${PED(1)}', 'por', 'telefone')) where id = 'PED0090_${ANO}';`);
+  const esc = await pedido(`PED0090_${ANO}`);
+  ok(esc && /^Primeira resposta em atraso/.test(esc.dados.proximaAcao || '') && esc.dados.dono === 'Escritório Teste', 'preparação: a tarefa diária escalou o pedido do site e deu-lhe o dono escolhido', esc && [esc.dados.proximaAcao, esc.dados.dono]);
+  const P = await entrar(CONTAS.escritorio);
+  await vista(P.page, 'painel');
+  const escTxt = await ateQue(async () => { const t = await texto(P.page, '#pnEscalados'); return t && /Escalado/.test(t) ? t : null; });
+  ok(!!escTxt && /Primeira resposta em atraso|h úteis/.test(escTxt), '3: Números › «Escalados hoje» lista o pedido do site com a primeira resposta em atraso', await texto(P.page, '#pnEscalados'));
+  ok((await P.page.$$('#pnEscalados button, #pnEscalados input, #pnEscalados select')).length <= (await P.page.$$('#pnEscalados .lp')).length,
+    '3: o bloco é só de leitura (cada linha só abre o pedido)', null);
+
+  // Entrega 7: «Já tem PEDxxxx aberto» no computador (não só no tablet), pelo telefone, pelo email e pelo nome.
+  P.page.on('dialog', (d) => d.accept());
+  await P.page.click('#railNovo');
+  await formularioPronto(P.page, '#d-cliente');
+  const avisoNovo = () => texto(P.page, '.ja-aberto');
+  await P.page.fill('#d-cliente', 'Nome Inventado Diferente');
+  await P.page.fill('#d-contacto', '+351 900 000 003');
+  const porTel = await ateQue(async () => { const t = await avisoNovo(); return t && /Já tem/.test(t) ? t : null; });
+  ok(!!porTel && porTel.includes(`Já tem ${PED(3)} aberto`) && /mesmo telefone/.test(porTel), '7: no computador, um telefone de um pedido aberto (noutro formato) mostra «Já tem … aberto»', porTel);
+  await P.page.fill('#d-contacto', 'gama.teste@exemplo.invalid');
+  const porMail = await ateQue(async () => { const t = await avisoNovo(); return t && /mesmo email/.test(t) ? t : null; });
+  ok(!!porMail && porMail.includes(PED(3)), '7: e o email, sem contar maiúsculas', await avisoNovo());
+  await P.page.fill('#d-contacto', '');
+  await P.page.fill('#d-cliente', 'Cliente Fictício Alfa');
+  const porNome = await ateQue(async () => { const t = await avisoNovo(); return t && t.includes(PED(1)) ? t : null; });
+  ok(!!porNome, '7: e o nome, como antes', await avisoNovo());
+  await P.page.fill('#d-cliente', 'Nome Inventado Diferente');
+  await P.page.fill('#d-contacto', '900 000 777');
+  await espera(300);
+  ok(!/Já tem/.test((await avisoNovo()) || ''), '7: sem nada em comum, não há aviso', await avisoNovo());
+  await P.page.click('#btnClose');
+  await P.page.evaluate((id) => { location.hash = '#p/' + id; }, `PED0090_${ANO}`);
+  await P.page.waitForSelector('#avisoDuplicado', { state: 'visible', timeout: 5000 }).catch(() => {});
+  const avDup = await texto(P.page, '#avisoDuplicado');
+  ok(!!avDup && avDup.includes(`Possível duplicado de ${PED(1)}`), '7: o pedido marcado como possível duplicado avisa na folha, com «Abrir»', avDup);
+  await P.page.click('#btnClose');
+
+  // Entrega 8: Números › «Primeiro contacto» mostra a mediana em horas úteis por canal.
+  await bd.sql(`update pedidos set dados = dados || jsonb_build_object('ultimoContacto', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) where id = 'PED0090_${ANO}'`);
+  ok(!!(await pedido(`PED0090_${ANO}`)).dados.primeiroContacto, 'preparação: o contacto grava o primeiro contacto do pedido do site', (await pedido(`PED0090_${ANO}`)).dados.primeiroContacto);
+  await recarrega(P.page);
+  await vista(P.page, 'painel');
+  const linhaSite = await ateQue(async () => { const t = await texto(P.page, '#pnPrimeiro tr[data-canal="site"]'); return t && /h úteis/.test(t) ? t : null; });
+  ok(!!linhaSite && /Site/.test(linhaSite) && /1 de 1/.test(linhaSite), '8: Números › «Primeiro contacto» mostra a mediana do site em horas úteis', await texto(P.page, '#pnPrimeiro'));
+  ok(/Telefone/.test((await texto(P.page, '#pnPrimeiro')) || '') && /ainda sem dados/.test((await texto(P.page, '#pnPrimeiro')) || ''), '8: e os outros canais, com «ainda sem dados» onde não há primeiro contacto', await texto(P.page, '#pnPrimeiro'));
+
   // O único erro de rede esperado é o 409 do número repetido no ponto 8 (o navegador regista-o na consola do segundo aparelho).
-  const erros = [E, C, T, Tec, { ctx: Noite }].flatMap((x) => x.ctx.erros), consola = [E, C, T, Tec, { ctx: Noite }].flatMap((x) => x.ctx.consola);
+  const erros = [E, C, T, Tec, P, { ctx: Noite }].flatMap((x) => x.ctx.erros), consola = [E, C, T, Tec, P, { ctx: Noite }].flatMap((x) => x.ctx.consola);
   const conflitos = consola.filter((m) => /status of 409/.test(m));
   ok(erros.length === 0, 'sem erros de JavaScript', erros);
   ok(conflitos.length === 1, '8: houve um só número repetido (409), e só esse', consola);

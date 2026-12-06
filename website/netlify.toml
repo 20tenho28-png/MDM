@@ -3,6 +3,10 @@
 # data/site.json tiver "preview": true. No lançamento muda-se só esse valor (README.md, "Visual novo").
 # Formulários de pedido: Netlify Forms «orcamento» e «orcamento-comercial», declarados em site/formularios.html;
 # a deteção e os avisos por email ligam-se no painel do Netlify (Forms).
+# Cada submissão verificada corre a função netlify/functions/submission-created.mjs (o nome é o do acontecimento), que
+# leva o pedido ao registo; precisa da variável de ambiente SITE_ENTRADA_CHAVE (README.md, «Ponte para o registo»).
+# As mensagens do WhatsApp (só a entrada) chegam pela função netlify/functions/whatsapp-entrada.mjs; precisa de
+# WHATSAPP_VERIFY_TOKEN, WHATSAPP_APP_SECRET e WHATSAPP_ENTRADA_CHAVE (README.md, «Entrada do WhatsApp»).
 # O site publicado é o visual novo (site/, HTML estático): publica.py copia-o para public/ com a página da equipa e
 # confere os formulários e as ligações. O site antigo (build.py) fica no repositório para a página da equipa e a skill.
 [build]

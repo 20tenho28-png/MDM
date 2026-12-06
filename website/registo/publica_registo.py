@@ -4,8 +4,9 @@ O publica.py do site chama copia() e confere() e não sabe mais nada do registo.
 (páginas, CSS, formulários, publica.py) não toca no registo, e o trabalho no registo não toca no site.
 
 O registo não depende do site em funcionamento: lê e grava só na base de dados (Supabase). Os pedidos do formulário do
-site entram pelo encaminhamento do Netlify e pela função pedido_do_site (supabase/site.sql), nunca pelo código do site.
-A única ligação que fica no repositório é o bloco do orçamento: o build.py (check_registo) confirma que a potência e os
+site entram pela ponte netlify/functions/submission-created.mjs (o Netlify corre-a em cada submissão), que chama a
+função pedido_do_site (supabase/site.sql); as páginas do site não falam com o registo.
+No repositório ficam essa ponte e o bloco do orçamento: o build.py (check_registo) confirma que a potência e os
 nomes do registo/index.html são os mesmos do netlify/lib/ do site.
 
 copia(root, out, nao_publicar): copia registo/ (só a app: sem o SQL, sem os .md, sem este ficheiro) e marcar/ para a
