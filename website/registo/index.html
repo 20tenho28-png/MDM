@@ -1206,7 +1206,7 @@ html[data-disp=largo] .t-cab,html[data-disp=estreito] .t-cab{margin:-12px -12px 
 html.simples .rail #rail-contactar{display:grid}
 html.simples[data-disp=largo] .rail #rail-contactar,html.simples[data-disp=estreito] .rail #rail-contactar{display:flex}
 html.simples:not([data-disp=largo]):not([data-disp=estreito]) .rail #rail-mais{display:grid}
-html.simples #rail-agenda,html.simples #rail-clientes,html.simples #rail-prazos,html.simples #btnSair,html.simples #subnav{display:none!important}
+html.simples #rail-clientes,html.simples #rail-prazos,html.simples #btnSair,html.simples #subnav{display:none!important}
 .hj-simples{margin-top:0;margin-bottom:22px}
 html[data-disp=largo].com-pedido .hj-simples,html[data-disp=largo].com-pedido .hj-grid{grid-template-columns:minmax(0,1fr)}
 html[data-disp=largo].com-pedido .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1290,6 +1290,12 @@ html[data-disp=largo] .hj-fila,html[data-disp=estreito] .hj-fila{display:block}
 .td-amanha > summary{min-height:48px;display:flex;align-items:center;font-size:18px;font-weight:700;color:var(--ink);cursor:pointer;padding:4px 2px}
 .td-amanha .td{margin-top:8px}
 .td-mais{margin-top:16px}
+.ag-c .ag-folha{flex:0 0 auto;align-self:flex-start;display:grid;place-items:center;min-width:36px;min-height:36px;margin:2px;border:0;border-radius:6px;background:none;color:var(--accent);cursor:pointer}
+.ag-c .ag-folha .ic svg{width:18px;height:18px}
+@media (hover:hover){.ag-c .ag-folha:hover{background:var(--accent-soft,var(--sunk))}}
+.ag-conf-ri{margin-top:8px}
+.f-aviso-topo{font-size:16px;line-height:1.45;background:var(--info-soft,#e8f1f8);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--info,#0d6788);border-radius:8px;padding:10px 14px;margin:0 0 12px;white-space:pre-line}
+.f-aviso-topo p{margin:0 0 4px}
 .ag-c .ag-comecar{flex:1 0 100%;border-radius:0;min-height:44px;margin:0;border-width:1px 0 0}
 html[data-disp=telefone] .hj-dono,html[data-disp=escritorio] .hj-dono{display:none}
 .hj-dono{margin-bottom:18px}
@@ -2259,6 +2265,7 @@ if (!Element.prototype.replaceChildren) {
     estrela: '<svg viewBox="0 0 24 24"><path d="M12 4l2.4 5 5.4.6-4 3.7 1.1 5.4L12 16l-4.9 2.7 1.1-5.4-4-3.7 5.4-.6z"/></svg>',
     bloqueio: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M6 6l12 12"/></svg>',
     pessoa: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>',
+    doc: '<svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg>',
   };
   const ico = (nome, texto) => { const sp = document.createElement('span'); sp.className = 'ic'; sp.innerHTML = IC[nome] || ''; if (texto) sp.appendChild(document.createTextNode(texto)); return sp; };
   let popEl = null, popDe = null, popNovo = false;
@@ -2588,7 +2595,8 @@ if (!Element.prototype.replaceChildren) {
     try { return localStorage.getItem('registo-simples') !== '0'; } catch (e) { return true; }
   }
   // O botão da barra que fica aceso em cada vista, no modo simples.
-  const naBarraSimples = t => t === 'hoje' || t === 'gerir' ? t : t === 'leads' ? 'hoje' : t === 'clientes' ? 'contactar' : 'mais';
+  // A Agenda também fica na barra (pedido do dono, 06/12/2026: a folha de obra em poucos toques a partir da visita).
+  const naBarraSimples = t => t === 'hoje' || t === 'gerir' ? t : t === 'agenda' ? 'agenda' : t === 'leads' ? 'hoje' : t === 'clientes' ? 'contactar' : 'mais';
   function disponivel(t) {
     if (souTecnico() && ['leads', 'painel', 'faturacao', 'clientes', 'prazos', 'contratos'].indexOf(t) >= 0) return false;
     try {
@@ -2637,7 +2645,9 @@ if (!Element.prototype.replaceChildren) {
     if (t === 'contactos' && status === 'ok') renderContactos();
   }
   TABS.forEach(k => { F('tab-' + k).addEventListener('click', () => setTab(k)); });
-  SECOES.forEach(([k, , vs]) => { F('rail-' + k).addEventListener('click', () => { tabelaNoTablet = false; setTab(modoSimples() && (k === 'hoje' || k === 'gerir') ? k : ultimaVista[k] || vs.filter(disponivel)[0] || vs[0]); }); });
+  SECOES.forEach(([k, , vs]) => { F('rail-' + k).addEventListener('click', () => { tabelaNoTablet = false; setTab(modoSimples() && (k === 'hoje' || k === 'gerir') ? k : ultimaVista[k] || vs.filter(disponivel)[0] || vs[0]);
+    // No computador, abrir Pedidos já deixa escrever na pesquisa (pedido do dono, 06/12/2026); no iPad não abre o teclado.
+    if (k === 'gerir' && tab === 'gerir' && !tatil() && F('q')) F('q').focus(); }); });
   F('rail-contactar').addEventListener('click', () => { tabelaNoTablet = false; setTab('clientes'); });
   F('tabs').addEventListener('keydown', e => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -2918,6 +2928,14 @@ if (!Element.prototype.replaceChildren) {
     if (t) abrirTrans(t);
   }
 
+  // «Folha» na linha do pedido (Tabela e lista), quando há visita ou obra: abre a folha de obra sem abrir a ficha (pedido
+  // do dono, 06/12/2026). Não aparece ao técnico (a folha dele é só para ler e abre-se no cartão do dia).
+  let vazioTabela = null; // com a pesquisa sem abertos mas com fechados: o botão que os abre (renderLista)
+  function folhaNaLinha(r) {
+    if (souTecnico() || !(marcacaoAtivaDe(r) || ['visita_marcada', 'em_execucao', 'por_faturar'].includes(r.estado))) return null;
+    return h('button',{class:'btn btn-ghost btn-sm tb-folha', type:'button', title:'Abrir a folha de obra deste pedido', 'aria-label':`Folha de obra de ${r.cliente || r.id}`,
+      onclick: ev => { ev.stopPropagation(); abrirFolha(r.id, marcacaoAtivaDe(r)); }}, ico('doc'), 'Folha');
+  }
   function linha(x) {
     const {r, rel, sem, pe} = x;
     const e = ESTADOS[r.estado] || ESTADOS.novo;
@@ -2930,7 +2948,7 @@ if (!Element.prototype.replaceChildren) {
     const podePerder = aberto && transicoes(r).some(t => t.para === 'perdido');
     const podeReabrir = !aberto && transicoes(r).some(t => t.reabrir);
     const nome = h('button',{class:'t-nome', type:'button', onclick:() => openSheet(r.id)}, r.cliente || 'Sem nome');
-    const col1 = h('div',{style:'min-width:0'}, nome,
+    const col1 = h('div',{style:'min-width:0'}, nome, folhaNaLinha(r),
       h('div',{class:'t-sub'},
         h('span',{class:'tl'}, h('span',{class:`prio p-${pe.p}`}, pe.p), h('span',null, e.l)),
         doSite(r) ? h('span',{class:'tag-conf tag-site'}, 'Novo do site') : null,
@@ -2985,12 +3003,16 @@ if (!Element.prototype.replaceChildren) {
     const fn = filtros.find(f => f[0] === fEstado)[2];
     const vista = F('fVista').value;
     const q = norm(query.trim());
+    // Um telefone escreve-se de muitas maneiras: com 6 ou mais algarismos, compara-se só os algarismos (sem o 351 da frente).
+    const qDig = query.replace(/\D/g, '').replace(/^(00)?351(?=\d{9})/, ''), porDig = qDig.length >= 6 && !/[a-z]/i.test(query);
+    const casa = x => porDig ? procuraDigitos(x.r).includes(qDig) || String(x.r.contacto || '').replace(/\D/g, '').includes(qDig)
+      : norm([x.r.id, x.r.num, x.r.cliente, x.r.localidade, x.r.descricao, x.r.contacto, acaoTxt(x.r.proximaAcao)].join(' ')).includes(q);
     let lista = all.filter(fn)
       .filter(x => vista !== 'mdm' || DA_MDM.includes(x.r.estado))
       .filter(x => vista !== 'fechados' || !ABERTOS.includes(x.r.estado))
       .filter(x => !F('fDono').value || (x.r.dono || 'Sem dono') === F('fDono').value)
       .filter(x => !fPrio || x.pe.p === fPrio)
-      .filter(x => !q || norm([x.r.id, x.r.num, x.r.cliente, x.r.localidade, x.r.descricao, x.r.contacto, acaoTxt(x.r.proximaAcao)].join(' ')).includes(q))
+      .filter(x => !q || casa(x))
       .filter(x => !fCli || chaveCli(x.r.cliente || '') === fCli.k);
     // Vindo de Contactos: só os pedidos desse cliente (pela chave do nome, a mesma que junta o SAF-T e o registo).
     F('fCliBox').hidden = !fCli; F('fCliChip').textContent = fCli ? `Cliente: ${fCli.nome}  ✕` : '';
@@ -3001,9 +3023,15 @@ if (!Element.prototype.replaceChildren) {
     else lista.sort(ordem);
     F('listaCount').textContent = `${lista.length} ${lista.length === 1 ? 'pedido' : 'pedidos'}`;
     F('btnSelecionar').hidden = !canWrite || !tatil();
-    renderTabela(lista);
     const head = h('div',{class:'t-head', role:'row'}, h('span',null,'Cliente'), h('span',null,'O que fazer a seguir'), h('span',null,'Prazo'), h('span',{style:'text-align:right;padding-right:58px'},'Ações'));
-    if (!lista.length) { box.replaceChildren(head, h('p',{class:'t-vazio'}, rows.length ? 'Nenhum pedido com estes filtros.' : 'Ainda não há pedidos. Usa «Adicionar pedido» quando chegar o primeiro.')); return; }
+    // Nada nos abertos, mas a pesquisa encontra pedidos fechados: diz quais, com «Abrir» (sem ter de mudar o filtro).
+    const fechados = !lista.length && q && fEstado === 'abertos' ? all.filter(x => !ABERTOS.includes(x.r.estado) && casa(x)) : [];
+    const vazioFechados = () => fechados.length === 1
+      ? h('button',{class:'btn btn-ghost vazio-fechados', type:'button', onclick:() => openSheet(fechados[0].r.id)}, `1 pedido fechado: ${fechados[0].r.cliente || fechados[0].r.id} · Abrir`)
+      : h('button',{class:'btn btn-ghost vazio-fechados', type:'button', onclick:() => { F('fVista').value = 'fechados'; fEstado = VISTA_ESTADO.fechados || 'abertos'; renderAll(); }}, `${fechados.length} pedidos fechados · Ver`);
+    vazioTabela = fechados.length ? vazioFechados : null;
+    renderTabela(lista);
+    if (!lista.length) { box.replaceChildren(head, fechados.length ? h('p',{class:'t-vazio'}, vazioFechados()) : h('p',{class:'t-vazio'}, rows.length ? 'Nenhum pedido com estes filtros.' : 'Ainda não há pedidos. Usa «Adicionar pedido» quando chegar o primeiro.')); return; }
     box.replaceChildren(head, ...lista.map(linha));
   }
 
@@ -3312,7 +3340,7 @@ if (!Element.prototype.replaceChildren) {
     obrigatorio: (x, c, curto) => !c.extra && tbObrigatorio(x.r, c.id) ? (curto ? 'Um pedido aberto tem sempre dono.' : 'Um pedido aberto tem sempre dono, próxima ação e data.') : null,
     validar: (x, c, v) => c.id === 'probabilidade' && (v < 0 || v > 100) ? 'A probabilidade vai de 0 a 100.' : null,
     aviso: (x, c) => c.id === 'probabilidade' ? `Vazio volta ao valor do passo (${Number(((cfgProb || {})[x.r.estado] != null ? cfgProb : PROB_PADRAO)[x.r.estado] || 0)}%).` : null,
-    vazio: () => rows.length ? 'Nenhum pedido com estes filtros.' : 'Ainda não há pedidos.',
+    vazio: () => vazioTabela ? vazioTabela() : rows.length ? 'Nenhum pedido com estes filtros.' : 'Ainda não há pedidos.',
     classeLinha: x => ABERTOS.includes(x.r.estado) ? '' : ' fechado',
     grupoDe: x => {
       const r = x.r, g = TB_PED.grupo;
@@ -3327,14 +3355,15 @@ if (!Element.prototype.replaceChildren) {
       const r = x.r, aberto = ABERTOS.includes(r.estado), Q = TB_PED;
       switch (c.id) {
         case 'cliente': return h('td',{class:'tb-c tb-cli' + (doSite(r) ? ' tb-selo' : '')}, canWrite && Q.arrastavel() ? h('span',{class:'tb-pega', title:'Arrastar para outro grupo', 'aria-hidden':'true'}, '⠿') : null,
-          h('button',{type:'button', onclick:() => openSheet(r.id)}, r.cliente || 'Sem nome'),
+          h('button',{type:'button', onclick:() => openSheet(r.id)}, r.cliente || 'Sem nome'), folhaNaLinha(r),
           r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : null,
           doSite(r) ? h('span',{class:'tag-conf tag-site'}, 'Novo do site') : null);
         case 'estado': return tbTd(tbPill((ESTADOS[r.estado] || {}).l || r.estado, tomEstado(r.estado), 'cheia'), td => tbPasso(td, x), 'tb-estado');
         case 'prioridade': return tbTd(tbPill(x.pe.p, TOM_P[x.pe.p], 'cheia'), aberto ? td => tbPrioridade(td, r) : null, 'tb-estado tb-p');
         case 'dono': return tbTd(r.dono ? h('span',{class:'tb-dono'}, h('i',null, iniciais(r.dono)), r.dono) : h('span',{class:'tb-vazio'}, 'Sem dono'),
           td => tbEscolher(Q, td, x, {id:'dono', nome:'Dono'}, donosConhecidos().map(d => [d, d])));
-        case 'proximaAcao': return tbTd(acaoTxt(r.proximaAcao), td => tbEditarTexto(Q, td, x, {id:'proximaAcao', nome:'Próxima ação'}, 'text'));
+        // O texto inteiro no «title» (a célula corta): lê-se sem abrir o pedido (pedido do dono, 06/12/2026).
+        case 'proximaAcao': { const td = tbTd(acaoTxt(r.proximaAcao), td => tbEditarTexto(Q, td, x, {id:'proximaAcao', nome:'Próxima ação'}, 'text')); if (acaoTxt(r.proximaAcao)) td.title = acaoTxt(r.proximaAcao); return td; }
         case 'dataProximaAcao': return tbTd(r.dataProximaAcao ? ddmm(r.dataProximaAcao) : '', td => tbEditarTexto(Q, td, x, {id:'dataProximaAcao', nome:'Data da próxima ação'}, 'date'),
           aberto && r.dataProximaAcao && r.dataProximaAcao < today() ? 'tb-late' : '');
         case 'prazo': return h('td',{class:'tb-c tb-prazo'}, aberto && !r.porConfirmar ? [h('i',{class:'tb-dot', style:`--c:var(--${semTone(x.sem)})`}), tempoTxt(r, x.rel)] : '');
@@ -5689,7 +5718,7 @@ if (!Element.prototype.replaceChildren) {
     const rel = relogio(r); const sem = semaforo(r, rel); const pe = pEfetiva(r, rel);
     F('sheetTitle').textContent = r.cliente || 'Sem nome';
     fill(F('sheetSub'), [r.id, r.num && r.num !== r.id ? r.num : null].filter(Boolean).join(' · '), r.cliente ? [' · ', h('button',{class:'lk', type:'button', style:'background:none;border:0;padding:0;font:inherit;color:var(--accent);cursor:pointer', onclick:() => openFicha(chaveCli(r.cliente), r.cliente)}, 'Ficha do cliente')] : null);
-    const blocos = [];
+    const blocos = []; let folhaJa = false;
     blocos.push(h('div',{class:'status'},
       h('span',{class:`prio p-${pe.p}`}, pe.p), pe.de ? h('span',{class:'esc'}, `Sobe de ${pe.de} na próxima mudança`) : null,
       h('span',{class:`pill t-${e.t}`}, e.l), e.bola ? h('span',{class:'bola'}, e.bola !== 'MDM' ? `bola com o ${e.bola}, o relógio da MDM pausa` : rel && rel.parado ? 'bola com a MDM' : 'bola com a MDM, o relógio conta') : null,
@@ -5711,7 +5740,10 @@ if (!Element.prototype.replaceChildren) {
           h('div',{class:'who'}, `${r.dono || 'Sem dono'} · ${r.dataProximaAcao ? (acaoAtrasada ? 'devia ser a ' : 'até ') + ddmm(r.dataProximaAcao) : 'sem data'}`)),
         canWrite ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirTrans({id:'acao', label:'Mudar a próxima ação', para:null, soAcao:true})}, 'Mudar ação') : null));
       blocos.push(contactoRapido(r));
-      if (canWrite && !trans && fecharPode(r)) blocos.push(h('div',{class:'acao fechar-t', style:'--stripe:var(--good)'},
+      // Com visita marcada (hoje ou mais à frente), obra em execução ou trabalho por faturar, a folha de obra vem logo a
+      // seguir à próxima ação, à vista sem deslizar (pedido do dono, 06/12/2026).
+      if (folhaCedo(r)) { folhaJa = true; blocos.push(blocoFolha(r)); }
+      if (canWrite && !trans && fecharJa(r)) blocos.push(h('div',{class:'acao fechar-t', style:'--stripe:var(--good)'},
         h('div',{style:'min-width:0'}, h('div',{class:'what'}, 'O trabalho está feito?'), h('div',{class:'who'}, 'O que foi feito, os materiais, as horas e como ficou, de uma vez')),
         h('button',{class:'btn', type:'button', id:'btnFecharT', onclick:() => abrirFechar(r.id)}, 'Fechar o trabalho')));
       const bf = blocoFechado(r); if (bf) blocos.push(bf);
@@ -5728,13 +5760,7 @@ if (!Element.prototype.replaceChildren) {
     const bs = blocoSeg(r); if (bs) blocos.push(bs);
     const ba = blocoAgenda(r); if (ba) blocos.push(ba);
     const bo = blocoOrc(r); if (bo) blocos.push(bo);
-    blocos.push(h('div',{class:'acao', style:'--stripe:var(--accent)'},
-      h('div',{style:'min-width:0'}, h('div',{class:'what'}, r.folha ? `Folha de obra ${r.folha.num}${r.folha.numProv ? ' (provisória)' : ''}` : 'Folha de obra'),
-        h('div',{class:'who'}, r.folha && r.folha.totalDebito && !souTecnico() ? `${eur(r.folha.totalDebito)} a debitar · custo ${eur(r.folha.totalCustos || 0)}`
-          : souTecnico() ? (r.folha ? 'Para ler: o que o escritório preparou para a obra' : 'Para ler: ainda não foi preparada pelo escritório')
-          : r.folha ? `Pronta para a visita${r.folha.guardadaEm ? ' · guardada a ' + ddmm(r.folha.guardadaEm.slice(0, 10)) : ''}`
-          : 'Pronta a imprimir para a visita')),
-      h('button',{class:'btn btn-sm' + (r.folha ? ' btn-ghost' : ''), type:'button', onclick:() => abrirFolha(r.id)}, r.folha ? 'Abrir' : 'Folha de obra')));
+    if (!folhaJa) blocos.push(blocoFolha(r));
     const bri = blocoRI(r); if (bri) blocos.push(bri);
     if (trans) blocos.push(trans.fechar ? formFechar(r) : formTrans(r));
     else if (canWrite) {
@@ -5746,6 +5772,7 @@ if (!Element.prototype.replaceChildren) {
       if (T.length || aberto) blocos.push(h('div',{class:'block passo-bar'}, h('h3',null,'Próximo passo'),
         h('div',{class:'trans'}, principais.map((t, i) => h('button',{class:'btn' + (i ? ' btn-ghost' : ''), type:'button', onclick:() => abrirTrans(t)}, t.label)),
           menu(resto.map(t => [t.label, () => abrirTrans(t), t.fecho ? 'x' : t.pausa ? 'cal' : 'seta', t.fecho && t.para === 'perdido'])
+            .concat(fecharPode(r) && !fecharJa(r) ? [['Fechar o trabalho', () => abrirFechar(r.id), 'ok']] : [])
             .concat(aberto ? [['Registar contacto com o cliente', registarContacto, 'telefone']] : []), 'Outras mudanças'))));
     }
     if (r.estado === 'em_execucao' || (r.estado === 'espera_fornecedor' && r.esperaDe === 'em_execucao')) blocos.push(formObra(r));
@@ -5759,6 +5786,36 @@ if (!Element.prototype.replaceChildren) {
 
   // Ligar, WhatsApp e mapa do pedido num toque, com o número e a morada à vista para copiar: o «tel:» do iPad só
   // liga com um iPhone emparelhado, e o WhatsApp pode não estar instalado.
+  // A marcação que interessa ao pedido: a próxima por acabar (hoje ou mais à frente), senão nenhuma.
+  function marcacaoAtivaDe(r) {
+    if (!r || !agLigado()) return null;
+    const agora = new Date();
+    return agMarc.filter(m => m.pedido_id === r.id && m.estado !== 'cancelada' && m.estado !== 'feita' && new Date(m.fim) >= agora)
+      .sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)))[0] || null;
+  }
+  // A folha sobe para junto da próxima ação quando é o que vem a seguir: visita marcada, obra em execução, por faturar.
+  const folhaCedo = r => !!marcacaoAtivaDe(r) || ['visita_marcada', 'em_execucao', 'por_faturar'].includes(r.estado);
+  // «Fechar o trabalho» só à vista quando a visita já começou (ou não há marcação); antes disso fica em «Outras mudanças».
+  const fecharJa = r => {
+    if (!fecharPode(r)) return false;
+    const ms = agLigado() ? agMarc.filter(m => m.pedido_id === r.id && m.estado !== 'cancelada' && m.estado !== 'feita') : [];
+    return !ms.length || ms.some(m => new Date(m.inicio) <= new Date());
+  };
+  // O RI mais recente do pedido sem a assinatura do cliente (para o avisar, sem bloquear).
+  const riPorAssinar = r => riLista(r).filter(x => !x.assCli).slice(-1)[0] || null;
+  function blocoFolha(r) {
+    const m = marcacaoAtivaDe(r), hoje = today(), ri = riLista(r).slice(-1)[0];
+    const quando = m ? `${m.tipo === 'instalacao' ? 'Obra' : 'Visita'} ${agDiaDe(m.inicio) === hoje ? 'hoje' : 'a ' + ddmm(agDiaDe(m.inicio))} às ${agHora(m.inicio)} · ` : '';
+    const nome = r.folha ? `Folha de obra ${r.folha.num}${r.folha.numProv ? ' (provisória)' : ''}` : 'Folha de obra';
+    return h('div',{class:'acao folha-bloco', style:'--stripe:var(--accent)'},
+      h('div',{style:'min-width:0'}, h('div',{class:'what'}, quando + nome),
+        h('div',{class:'who'}, r.folha && r.folha.totalDebito && !souTecnico() ? `${eur(r.folha.totalDebito)} a debitar · custo ${eur(r.folha.totalCustos || 0)}`
+          : souTecnico() ? (r.folha ? 'Para ler: o que o escritório preparou para a obra' : 'Para ler: ainda não foi preparada pelo escritório')
+          : r.estado === 'por_faturar' && !r.folha ? `Por preparar para faturar${ri && ri.dataInicio ? ` (vem do RI de ${ddmm(ri.dataInicio)})` : ''}`
+          : r.folha ? `Pronta para a visita${r.folha.guardadaEm ? ' · guardada a ' + ddmm(r.folha.guardadaEm.slice(0, 10)) : ''}`
+          : 'Pronta a imprimir para a visita')),
+      h('button',{class:'btn btn-sm' + (r.folha ? ' btn-ghost' : ''), type:'button', onclick:() => abrirFolha(r.id, m)}, r.folha ? 'Abrir' : 'Folha de obra'));
+  }
   function contactoRapido(r) {
     const ct = contactosDe(r), f = fichas[chaveCli(r.cliente || '')] || {}, morada = String(f.morada || r.localidade || '').split('\n')[0];
     if (!ct.telTxt && !ct.email && !morada) return null;
@@ -5783,7 +5840,10 @@ if (!Element.prototype.replaceChildren) {
       h('b',null, titulo), h('button',{class:'btn', type:'button', onclick:confirmarTrans}, 'Confirmar')), h('h3',null, titulo)];
     if (t.ri) els.push(h('div',{class:'fields'}, campo('t-ri','Data do RI', inp('t-ri', (riLista(r).slice(-1)[0] || {}).dataInicio || today(), {type:'date'})), campo('t-ri-n','N.º do RI (opcional)', inp('t-ri-n', (r.obra && r.obra.riNum) || (riLista(r).slice(-1)[0] || {}).num || ''))));
     if (t.fatura) els.push(h('div',{class:'fields'}, campo('t-fat-n','N.º da fatura', inp('t-fat-n', r.fatura || '', {placeholder:'FT 2600/000082'})), campo('t-fat-d','Data da fatura', inp('t-fat-d', today(), {type:'date'})),
-      campo('t-fat-v','Valor da fatura (€)', inp('t-fat-v', r.valorFatura != null ? String(r.valorFatura).replace('.',',') : r.valor != null ? String(r.valor).replace('.',',') : '', {inputmode:'decimal'})),
+      // O valor vem da folha de obra (o débito ao cliente), senão da fatura já escrita ou do orçamento; muda-se aqui.
+      campo('t-fat-v','Valor da fatura (€)', inp('t-fat-v', r.folha && r.folha.totalDebito ? String(r.folha.totalDebito).replace('.',',') : r.valorFatura != null ? String(r.valorFatura).replace('.',',') : r.valor != null ? String(r.valor).replace('.',',') : '', {inputmode:'decimal'}),
+        r.folha && r.folha.totalDebito ? `Da folha ${r.folha.num || 'de obra'} (podes mudar).` : null),
+      riPorAssinar(r) ? h('p',{class:'hint alert', id:'t-fat-nota'}, `O cliente ainda não assinou o RI de ${ddmm(riPorAssinar(r).dataInicio || today())}. Podes registar a fatura na mesma.`) : null,
       h('div',{class:'f'}, h('span',{class:'lbl'},'Adiantamento'), h('label',{class:'check'}, h('input',{type:'checkbox', id:'t-fat-a', checked: r.adiantamento ? true : null}), 'O cliente pagou um adiantamento'))));
     if (t.pago) els.push(h('div',{class:'fields'}, campo('t-pag','Data do pagamento', inp('t-pag', today(), {type:'date'}), r.fatura ? `Fatura ${r.fatura}${r.dataFatura ? ' de ' + ddmm(r.dataFatura) : ''}${r.valorFatura != null ? ', ' + eur(r.valorFatura) : ''}.` : null)));
     if (t.pausa && para === 'espera_cliente') els.push(h('div',{class:'block'}, h('span',{class:'lbl'}, 'O que falta (vai na mensagem ao cliente)'),
@@ -6137,7 +6197,18 @@ if (!Element.prototype.replaceChildren) {
     novo.estado = t.para; novo.entrouNoEstado = agora.toISOString();
     if (t.para === 'resolvido' || t.para === 'perdido') { novo.acumuladoH = 0; novo.esperaDe = null; novo.esperaMotivo = null; }
     hist.push(nota(`${ESTADOS[r.estado].l} → ${ESTADOS[t.para].l}${t.fecho && novo.motivo ? ` (${novo.motivo})` : ''}${!t.fecho ? ` · ${novo.dono}: ${novo.proximaAcao}` : ''}`));
-    return gravar(r.id, novo, `Passou a ${ESTADOS[t.para].l}`);
+    // «Desfazer» no aviso (pedido do dono, 06/12/2026): volta ao pedido como estava, com uma linha no histórico. Não nos
+    // passos que mexem no orçamento (envio, aceite), que têm versão própria.
+    const comDesfazer = !t.envio && !t.ganho && !(orcEmMao(r, t) || t.maoRev != null);
+    return gravar(r.id, novo, `Passou a ${ESTADOS[t.para].l}`, comDesfazer ? {desfazer: {antes: r, de: ESTADOS[r.estado].l}} : undefined);
+  }
+  // Repõe o pedido como estava antes da mudança, se ninguém lhe mexeu depois (a versão é a que esta mudança gravou).
+  function desfazerMudanca(id, antes, de, versao) {
+    const atual = rows.find(x => x.id === id);
+    if (!atual || atual._versao !== versao) { toast('O pedido mudou entretanto: abre-o e muda o estado à mão.'); return; }
+    const doc = JSON.parse(JSON.stringify(antes)); delete doc.id;
+    doc.historico = (atual.historico || []).slice(-60).concat([nota(`Desfeito: voltou a ${de}`)]);
+    gravar(id, doc, `Desfeito: voltou a ${de}`);
   }
 
   // Um contacto com o cliente registado à mão («Registar contacto com o cliente», «Falei agora com o cliente») trava os
@@ -6211,7 +6282,10 @@ if (!Element.prototype.replaceChildren) {
       const linha = {id, ...doc, _versao: Number(data) || versao + 1, _escrita: ++escritas};
       if (i >= 0) rows[i] = linha; else rows.push(linha);
       if (!(opts && opts.manter)) { trans = null; modo = null; sheetSujo = false; }
-      if (!(opts && opts.calado)) { toast(msg); renderAll(); }
+      if (!(opts && opts.calado)) {
+        const d = opts && opts.desfazer;
+        toast(msg, d ? {label:'Desfazer', fn: () => desfazerMudanca(id, d.antes, d.de, linha._versao)} : null); renderAll();
+      }
       return true;
     } catch (e) {
       const txt = String((e && e.message) || '');
@@ -6506,6 +6580,28 @@ if (!Element.prototype.replaceChildren) {
       executante: equipa, tipo: temContrato ? 'contrato' : '', tipoOutro: '', taxaDeslocacao: null,
     };
   }
+  // A folha para faturar a partir dos RI do pedido (pedido do dono, 06/12/2026): uma linha de mão de obra por técnico com
+  // as horas, os materiais (sem preço: o preço é do escritório), o que foi feito, o dia do primeiro RI e quem foi.
+  // Devolve true se trouxe alguma coisa.
+  function folhaDoRI(r, f) {
+    const ris = riLista(r).filter(d => (d.linhas || []).some(l => l.ini && l.fim) || (d.materiais || []).some(m => m.desc));
+    if (!ris.length) return false;
+    const porTec = new Map(), mats = [], feito = [];
+    ris.forEach(d => {
+      (d.linhas || []).forEach(l => { const m = riDur(l); if (!m) return; const t = String(l.tec || d.tecResp || '').trim() || 'técnico'; porTec.set(t, (porTec.get(t) || 0) + m); });
+      (d.materiais || []).forEach(m => { if (String(m.desc || '').trim()) mats.push({g:'mat', ref:'', desc: String(m.desc).trim(), qtd: numPT(m.qtd) == null ? (m.qtd || '') : numPT(m.qtd), custo:'', venda:null}); });
+      (d.obs || []).map(x => String(x || '').trim()).filter(Boolean).forEach(x => { if (feito.indexOf(x) < 0) feito.push(x); });
+    });
+    const base = f.linhas.find(l => l.g === 'mo') || {g:'mo', ref:'Hora_Técnico', custo:25, venda:null};
+    const mo = [...porTec].map(([t, m], i) => Object.assign({}, base, {ref:'Hora_Técnico', custo: tarifa('mo', 'Hora_Técnico')[2], desc: porTec.size > 1 ? `Mão de obra: técnico (${t})` : 'Mão de obra: técnico', qtd: Math.round(m / 60 * 100) / 100}));
+    f.linhas = mo.concat(f.linhas.filter(l => l.g !== 'mo'), mats);
+    if (feito.length) f.trabalhos = [f.trabalhos, 'O que foi feito:', ...feito.map(x => '- ' + x)].filter(Boolean).join('\n');
+    const d0 = ris[0], nomes = [...new Set(ris.flatMap(d => [d.tecResp].concat(String(d.outrosTec || '').split(','))).map(x => String(x || '').trim()).filter(Boolean))];
+    if (d0.dataInicio) f.dataExecucao = d0.dataInicio;
+    if (nomes.length) f.executante = nomes.join(' e ');
+    f.doRI = d0.dataInicio || today();
+    return true;
+  }
   const precoLinha = (l, modo) => modo === 'debito' && l.venda != null && l.venda !== '' ? numDe(l.venda) : numDe(l.custo);
   function totaisFolha(f, modo) {
     const t = {mo:0, desl:0, mat:0, div:0};
@@ -6519,7 +6615,10 @@ if (!Element.prototype.replaceChildren) {
   // execução e a marcação nas observações (numa folha que já existia, só a ligação e a data de execução em falta).
   function abrirFolha(id, marc) {
     const r = rows.find(x => x.id === id); if (!r) return;
-    folId = id; fol = r.folha ? JSON.parse(JSON.stringify(r.folha)) : folhaNova(r); folSujo = !r.folha;
+    // Abrir só para ver não deixa nada por guardar (pedido do dono, 06/12/2026): tudo o que a folha nova traz vem do
+    // pedido e volta a vir na próxima vez, por isso fechar sem mexer não pergunta nada. «Ainda não guardada» continua na
+    // barra (marcaEstado vê que o pedido ainda não tem folha). Só as edições (e o que vem do RI) a deixam por guardar.
+    folId = id; fol = r.folha ? JSON.parse(JSON.stringify(r.folha)) : folhaNova(r); folSujo = false;
     // Só para ler (o técnico) e ainda sem folha: o cabeçalho que vem do pedido, sem número (nem provisório), sem linhas e
     // sem trabalhos inventados. O número e o resto são do escritório quando a preparar.
     if (folLeitura() && !r.folha) Object.assign(fol, {num: '', numProv: false, linhas: [], trabalhos: ''});
@@ -6531,8 +6630,10 @@ if (!Element.prototype.replaceChildren) {
       }
       fol.marcacao = marc.id;
       if (!fol.dataExecucao) fol.dataExecucao = a <= hoje && hoje <= b ? hoje : a;
-      folSujo = true;
     }
+    // Por faturar, sem folha e com o RI do técnico: a folha vem preenchida do RI (horas, materiais sem preço, o que foi
+    // feito, o dia e quem foi). Fica por guardar, porque tem conteúdo que ainda não está no pedido.
+    if (!r.folha && folEdita() && riLista(r).length && posVisita(r)) folSujo = folhaDoRI(r, fol);
     folMarc = marc || null;
     if (folLeitura()) folSujo = false; // só para ler: nada se grava, nem a folha que ainda não existe
     folModo = folLeitura() ? 'leitura' : posVisita(r) ? 'custos' : 'visita';
@@ -6594,7 +6695,8 @@ if (!Element.prototype.replaceChildren) {
   const autoAltura = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
   function marcaEstado() {
     const r = rows.find(x => x.id === folId);
-    F('folhaBarEstado').textContent = folSujo ? (r && r.folha ? 'Alterações por guardar' : 'Ainda não guardada') : (r && r.folha && r.folha.guardadaEm ? `Guardada a ${quando(new Date(r.folha.guardadaEm))}` : '');
+    const doRI = !(r && r.folha) && fol && fol.doRI ? ` · Veio do RI de ${ddmm(fol.doRI)}` : '';
+    F('folhaBarEstado').textContent = r && !r.folha && folEdita() ? 'Ainda não guardada' + doRI : folSujo ? 'Alterações por guardar' : (r && r.folha && r.folha.guardadaEm ? `Guardada a ${quando(new Date(r.folha.guardadaEm))}` : '');
   }
 
   // A linha com preços (Admin e escritório; o técnico vê a folha só para ler, em linhaFolhaLeitura).
@@ -6682,7 +6784,13 @@ if (!Element.prototype.replaceChildren) {
     }
     const tipoRadios = TIPOS_INT.map(([k, l]) => h('label',null, h('input',{type:'radio', name:'f-tipo', value:k, checked: fol.tipo === k ? true : null, disabled: edita ? null : true, onchange:() => { fol.tipo = k; folSujo = true; marcaEstado(); }}), l,
       k === 'outros' ? h('span',{class:'outro'}, campoF('tipoOutro', {label:'Outro tipo'})) : null));
+    // O técnico lê a folha: o aviso e o essencial (trabalhos, observações, quem executa) logo no cimo, em letra grande,
+    // sem ter de descer até ao fim da folha (pedido do dono, 06/12/2026). O aviso do fundo (f-nota) fica.
+    const lerLinha = (rot, v) => String(v || '').trim() ? h('p',null, h('b',null, rot + ': '), String(v).trim()) : null;
     fill(F('folha'),
+      ler ? h('div',{class:'f-aviso-topo no-print', role:'note'},
+        h('p',null, h('b',null, 'Só para ler.'), r.folha ? ' A folha é do escritório: o que fizeres escreve-se no relatório de intervenção.' : ' O escritório ainda não preparou esta folha: escreve o que fizeres no relatório de intervenção.'),
+        lerLinha('Trabalhos', fol.trabalhos), lerLinha('Observações', fol.observacoes), lerLinha('Executante', fol.executante)) : null,
       h('div',{class:'f-top'},
         h('div',{class:'f-logo'}, h('img',{src:'logo-folha.jpg', alt:'MDM, Manuel Domingos Melancia, Lda.'})),
         h('div',null,
@@ -6922,7 +7030,7 @@ if (!Element.prototype.replaceChildren) {
     const a = agDiaDe(m.inicio), b = agDiaDe(m.fim), hoje = today(), nomes = riNomesDe(m).slice(0, 3), mesmoDia = a === b;
     return Object.assign({marcacao: m.id, dataInicio: a <= hoje && hoje <= b ? hoje : a},
       nomes.length ? {tecResp: nomes[0], outrosTec: nomes.slice(1).join(', ')} : {},
-      mesmoDia && m.tipo !== 'instalacao' ? {marcIni: agHora(m.inicio), marcFim: agHora(m.fim)} : {});
+      mesmoDia ? {marcIni: agHora(m.inicio), marcFim: agHora(m.fim)} : {});
   }
   // «Das» e «às» de «Preencher horas»: a hora de chegada registada, senão a da marcação, nunca antes da hora de estar no
   // cliente; sem marcação, o horário do técnico, como sempre. Com chegada depois do fim da marcação, «às» é «Das» mais a
@@ -6933,7 +7041,11 @@ if (!Element.prototype.replaceChildren) {
     const base = chM != null ? chM : minDe(d.marcIni);
     const ini = base == null ? hor.cliente : Math.max(base, hor.cliente), iniM = minDe(d.marcIni), fimM = minDe(d.marcFim);
     if (chM != null && fimM != null && chM >= fimM && iniM != null && fimM > iniM) return {ini: hhmm2(ini), fim: hhmm2(Math.min(ini + fimM - iniM, 1439))};
-    return {ini: hhmm2(ini), fim: hhmm2(fimM != null && fimM > ini ? fimM : hor.fim)};
+    // O fim nunca fica antes do início (pedido do dono, 06/12/2026: chegar tarde não pode dar erro em «Preencher horas»):
+    // sem hora melhor, o início mais a duração da marcação (ou 1 hora), até às 23:59.
+    const fim = fimM != null && fimM > ini ? fimM : hor.fim;
+    if (fim > ini) return {ini: hhmm2(ini), fim: hhmm2(fim)};
+    return {ini: hhmm2(ini), fim: hhmm2(Math.min(ini + (iniM != null && fimM != null && fimM > iniM ? fimM - iniM : 60), 1439))};
   }
   function riDur(l) { const a = minDe(l.ini), b = minDe(l.fim); if (a == null || b == null) return null; let d = b - a; if (d < 0) d += 1440; return d; }
   function riTotalMin(d) { return (d.linhas || []).reduce((t, l) => t + (riDur(l) || 0), 0); }
@@ -7091,7 +7203,7 @@ if (!Element.prototype.replaceChildren) {
   }
   function riPreencher() {
     const d = riD, hor = riHorario(d), ini = F('riIni').value, fim = F('riFim').value, per = riPeriodos(ini, fim, hor);
-    if (!per.length) { toast('Escolhe o início e o fim (o fim depois do início).'); return; }
+    if (!per.length) { toast(ini && fim ? `O fim (${fim}) está antes do início (${ini}). Muda o fim para depois das ${ini}.` : 'Escolhe a hora de início e a hora de fim em «Das» e «às».'); return; }
     if (minDe(ini) < hor.cliente) { toast(`No cliente, nunca antes das ${hhmmDe(hor.cliente)}.`); return; }
     const novas = riLinhasDe(d, per);
     const vazias = d.linhas.map((l, i) => riLinhaVazia(l) ? i : -1).filter(i => i >= 0), n = Math.min(vazias.length, novas.length);
@@ -10243,7 +10355,10 @@ if (!Element.prototype.replaceChildren) {
       const nomes = tecs.map(t => (agTecDe(t) || {}).nome).filter(Boolean).join(' e ');
       const txt = `${id ? 'Mudado' : 'Marcado'}: ${agQuando({tipo, inicio, fim})}${nomes ? ' com ' + nomes : ''}`;
       agBusy = false;
-      toast(txt, id ? null : {label:'Desfazer', fn: () => agCancelar(data, true)});
+      // Depois de marcar, avisar o cliente fica a um toque: abre a conversa do WhatsApp com o número, sem texto (o texto
+      // para clientes é do dono, AGENTES.md secção 9) e sem enviar nada (secção 6).
+      const tel = contactosDe(rows.find(x => x.id === pedido) || {}).tel;
+      toast(txt, id ? null : [tel ? {label:'Avisar o cliente', fn: () => abrirLink('https://wa.me/' + tel)} : null, {label:'Desfazer', fn: () => agCancelar(data, true)}]);
       await carregar();
       agRedesenha();
       return true;
@@ -10424,7 +10539,10 @@ if (!Element.prototype.replaceChildren) {
       // A pega só aparece no cartão escolhido (ou a mudar): no iPad toca-se no cartão e arrasta-se a pega (ou toca-se nela
       // e depois na vaga); com o rato arrasta-se o cartão inteiro.
       // O cartão escolhido também começa (ou continua) o relatório ou a folha da visita (tarefa 4.2).
-      aSel && !emMov ? agComecarBt(m, 'btn btn-sm ag-comecar') : null,
+      // Quem não vai ao local (o escritório) abre a folha de obra direto do cartão, sem o escolher primeiro (pedido do
+      // dono, 06/12/2026); não escreve nada. O técnico, no cartão escolhido, começa (ou continua) o relatório.
+      !souTecnico() && agPedDe(m) ? h('button',{class:'ag-folha', type:'button', title:'Folha de obra', 'aria-label':`Folha de obra de ${m.cliente || m.pedido_id}`, onclick: ev => { ev.stopPropagation(); abrirFolha(m.pedido_id, m); }}, ico('doc')) : null,
+      aSel && !emMov && souTecnico() ? agComecarBt(m, 'btn btn-sm ag-comecar') : null,
       arr && (aSel || emMov) ? agPega('m:' + m.id, `Mudar ${m.cliente || m.pedido_id} na grelha`, 'Mover') : null);
   }
 
@@ -10555,13 +10673,19 @@ if (!Element.prototype.replaceChildren) {
     const conf = agConf[m.id] || [];
     const r = rows.find(x => x.id === m.pedido_id) || {};
     const c = contactosDe(r);
-    // A ação principal é começar (ou continuar) o documento da visita; abrir o pedido fica ao lado (tarefa 4.2).
-    const com = agComecarBt(m);
+    // O técnico: a ação principal é começar (ou continuar) o relatório; a folha abre-se para ler (tarefa 4.2). Quem não
+    // vai ao local (o escritório): a ação principal é a folha de obra, e o relatório começa-se no «⋯», com uma pergunta
+    // na própria página, porque escreve no pedido e põe a visita «Em curso» (pedido do dono, 06/12/2026).
+    const tec = souTecnico(), temPed = !!agPedDe(m);
+    const com = tec ? agComecarBt(m) : temPed ? h('button',{class:'btn btn-sm ag-folha', type:'button', onclick:() => abrirFolha(m.pedido_id, m)}, r.folha ? 'Abrir folha' : 'Folha de obra') : null;
     const bts = [com, h('button',{class:'btn btn-sm' + (com ? ' btn-ghost' : ''), type:'button', onclick:() => openSheet(m.pedido_id)}, 'Abrir pedido'),
-      souTecnico() ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirFolha(m.pedido_id, m)}, 'Folha de obra') : null];
+      tec ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirFolha(m.pedido_id, m)}, 'Folha de obra') : null];
     const pode = canWrite && m.estado !== 'feita';
     if (pode) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agAbrir('agenda', m.pedido_id, m.tipo, m.id, 'sug')}, 'Mudar'));
+    const riM = temPed ? riLista(r).findIndex(x => Number(x.marcacao) === Number(m.id)) : -1;
     bts.push(menu([
+      !tec && riM >= 0 ? ['Continuar o relatório', () => abrirRI(r.id, riM), 'lapis'] : null,
+      !tec && riM < 0 && temPed && canWrite && m.estado !== 'feita' && m.estado !== 'cancelada' ? ['Começar o relatório', () => { agConfRi = m.id; renderAgenda(); }, 'lapis'] : null,
       pode && (m.estado === 'marcada' || m.estado === 'proposta') ? ['Confirmada com o cliente', () => agEstado(m.id, 'confirmada', 'Confirmada com o cliente'), 'ok'] : null,
       pode && new Date(m.inicio) <= new Date() ? ['Feita', () => agFeita(m), 'ok'] : null,
       ['Pôr no Google Calendar', () => abrirLink(agGoogle(m)), 'cal'],
@@ -10578,6 +10702,9 @@ if (!Element.prototype.replaceChildren) {
       m.notas ? h('p',{class:'hint'}, m.notas) : null,
       conf.map(t => h('p',{class:'hint alert'}, t)),
       h('div',{class:'sg-b'}, bts),
+      agConfRi === m.id ? h('div',{class:'ag-conf-ri hint', role:'alert'}, 'Isto abre um relatório de intervenção e marca a visita Em curso.',
+        h('div',{class:'sg-b'}, h('button',{class:'btn btn-sm', type:'button', onclick:() => { agConfRi = null; agComecarRI(m); }}, 'Começar'),
+          h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { agConfRi = null; renderAgenda(); }}, 'Cancelar'))) : null,
       agPainel('agenda', 'm' + m.id));
   }
 
@@ -10662,6 +10789,17 @@ if (!Element.prototype.replaceChildren) {
       abrirFolha(r.id, m);
       await guardarFolha(false);
     }
+    renderInicio(enriquecidos()); renderAgenda();
+  }
+  // O relatório de uma marcação pelo escritório, depois de confirmar na página (agDetalhe): o mesmo de «Começar» do técnico.
+  let agConfRi = null;
+  async function agComecarRI(m) {
+    const r = agPedDe(m);
+    if (!r || !canWrite) return;
+    const i = riLista(r).findIndex(x => Number(x.marcacao) === Number(m.id));
+    if (i >= 0) { abrirRI(r.id, i); return; }
+    abrirRI(r.id, 'novo', null, m);
+    await guardarRI(false, true);
     renderInicio(enriquecidos()); renderAgenda();
   }
   function agCheguei(m) {
@@ -10894,8 +11032,12 @@ if (!Element.prototype.replaceChildren) {
     fill(l, grupos);
   }
 
+  // Os dias úteis da semana, mais o sábado e o domingo quando hoje é um deles ou quando têm marcações (pedido do dono,
+  // 06/12/2026: uma visita ao fim de semana não pode ficar fora da grelha).
   function agDias() {
-    const n = agCfg().sabado ? 6 : 5, seg = agSemana || agSeg(today());
+    const seg = agSemana || agSeg(today()), hoje = today();
+    const temDia = d => d === hoje || agMarc.some(m => agDiaDe(m.inicio) <= d && agDiaDe(m.fim) >= d && m.estado !== 'cancelada');
+    const n = temDia(addDays(seg, 6)) ? 7 : agCfg().sabado || temDia(addDays(seg, 5)) ? 6 : 5;
     const out = []; for (let i = 0; i < n; i++) out.push(addDays(seg, i)); return out;
   }
   // As marcações de um técnico (ou sem técnico) num dia; as instalações aparecem em todos os dias da obra.
@@ -11597,8 +11739,13 @@ if (!Element.prototype.replaceChildren) {
       .concat(all.filter(x => x.r.estado === 'espera_cliente' && x.r.esperaMotivo === 'decisao' && devido(x)).sort(ordem)
         .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.num || 'Orçamento'} enviado${x.r.dataEnvio ? ' a ' + ddmm(x.r.dataEnvio) : ''}, sem resposta${x.r.valor && verValores() ? ' · ' + eur(x.r.valor) : ''}`, passo(x.r.id, 'seg', 'Seguimento'))));
     const dFat = r => r.dataFatura || String(r.entrouNoEstado || '').slice(0, 10);
+    // Por faturar: o que falta à vista (o RI sem a assinatura do cliente, a folha por preparar) e o passo certo no botão:
+    // primeiro «Preparar a folha» (vem do RI), depois «Registar fatura» (pedido do dono, 06/12/2026).
+    const sinal = t => h('span',{class:'chip chip-sinal'}, t);
     const fat = all.filter(x => x.r.estado === 'por_faturar').sort(ordem)
-      .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id), `Por faturar${x.r.valor && verValores() ? ' · ' + eur(x.r.valor) : ''}`, passo(x.r.id, 'fat', 'Registar fatura')))
+      .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id),
+        [`Por faturar${x.r.valor && verValores() ? ' · ' + eur(x.r.valor) : ''}`, riPorAssinar(x.r) ? sinal('RI por assinar') : null, !x.r.folha ? sinal('Folha por preparar') : null],
+        !x.r.folha && canWrite ? bt('Preparar a folha', () => abrirFolha(x.r.id, marcacaoAtivaDe(x.r)), true) : passo(x.r.id, 'fat', 'Registar fatura')))
       .concat(all.filter(x => x.r.estado === 'faturado' && !x.r.dataPagamento && dFat(x.r) && dFat(x.r) < addDays(hoje, -30)).sort((a, b) => dFat(a.r).localeCompare(dFat(b.r)))
         .map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.fatura || 'Fatura'} de ${ddmm(dFat(x.r))}, por receber${x.r.valorFatura != null ? ' · ' + eur(x.r.valorFatura) : ''}`, passo(x.r.id, 'pago', 'Registar pagamento'))));
     let cts = [];
@@ -11636,12 +11783,20 @@ if (!Element.prototype.replaceChildren) {
     const hoje = today();
     const vis = agLigado()
       ? agMarc.filter(m => agDiaDe(m.inicio) <= hoje && agDiaDe(m.fim) >= hoje).sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)))
-        .map(m => ({id: m.pedido_id, hora: m.tipo === 'instalacao' ? 'Obra' : agHora(m.inicio), cliente: m.cliente, loc: m.localidade, quem: agNomes(m), feita: m.estado === 'feita'}))
+        // A obra de um dia também diz a hora («14:00 · Obra»); só a de vários dias fica com os dias (pedido do dono, 06/12/2026).
+        .map(m => ({id: m.pedido_id, hora: m.tipo !== 'instalacao' ? agHora(m.inicio) : agDiaDe(m.inicio) === agDiaDe(m.fim) ? agHora(m.inicio) + ' · Obra' : `Obra · ${ddmm(agDiaDe(m.inicio))} a ${ddmm(agDiaDe(m.fim))}`,
+          cliente: m.cliente, loc: m.localidade, quem: agNomes(m), feita: m.estado === 'feita', marc: m}))
       : rows.filter(r => r.estado === 'visita_marcada' && r.dataVisita === hoje).sort((a, b) => String(a.horaVisita || '').localeCompare(String(b.horaVisita || '')))
-        .map(r => ({id: r.id, hora: r.horaVisita || '', cliente: r.cliente, loc: r.localidade, quem: r.dono || '', feita: false}));
-    const linhasVis = vis.map(v => hjLinha(v.feita ? 'good' : 'info', `${v.hora ? v.hora + ' · ' : ''}${v.cliente || v.id}`, () => openSheet(v.id),
-      [ico('mapa'), [String(v.loc || '').split('\n')[0], v.quem].filter(Boolean).join(' · ')],
-      v.loc ? h('a',{class:'btn btn-ghost btn-sm', href:'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(String(v.loc).split('\n')[0]), target:'_blank', rel:'noopener'}, 'Mapa') : null));
+        .map(r => ({id: r.id, hora: r.horaVisita || '', cliente: r.cliente, loc: r.localidade, quem: r.dono || '', feita: false, marc: null}));
+    // Cada visita abre a folha de obra num toque, já com o técnico e o dia da marcação; o mapa fica no «⋯».
+    const linhasVis = vis.map(v => {
+      const r = rows.find(x => x.id === v.id), mapa = v.loc ? () => abrirLink('https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(String(v.loc).split('\n')[0])) : null;
+      const folhaBt = r && !souTecnico() ? h('button',{class:'btn btn-sm hj-folha', type:'button', title:'Abrir a folha de obra desta visita', onclick:() => abrirFolha(v.id, v.marc)}, r.folha ? 'Abrir folha' : 'Folha de obra') : null;
+      return hjLinha(v.feita ? 'good' : 'info', `${v.hora ? v.hora + ' · ' : ''}${v.cliente || v.id}`, () => openSheet(v.id),
+        [ico('mapa'), [String(v.loc || '').split('\n')[0], v.quem].filter(Boolean).join(' · ')],
+        folhaBt ? h('span',{class:'hj-acoes'}, folhaBt, mapa ? menu([['Ver no mapa', mapa, 'mapa']]) : null)
+          : mapa ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:mapa}, 'Mapa') : null);
+    });
     // Alertas: fora do prazo, sem próxima ação, conflitos na agenda
     const verm = all.filter(x => ABERTOS.includes(x.r.estado) && x.sem === 'vermelho').sort(ordem);
     const al = verm.map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), [h('span',{class:'prio p-' + x.pe.p}, x.pe.p), motivoVermelho(x.r, x.rel)],
@@ -12364,9 +12519,10 @@ if (!Element.prototype.replaceChildren) {
   F('fVista').addEventListener('change', e => { fEstado = VISTA_ESTADO[e.target.value] || 'abertos'; setTab('gerir'); renderAll(); });
 
   let toastT = null;
+  // acao: {label, fn}, ou uma lista delas (por exemplo «Avisar o cliente» e «Desfazer»).
   function toast(msg, acao) {
     const t = F('toast');
-    fill(t, msg, acao ? h('button',{type:'button', onclick:() => { t.hidden = true; acao.fn(); }}, acao.label) : null);
+    fill(t, msg, (Array.isArray(acao) ? acao : acao ? [acao] : []).filter(Boolean).map(a => h('button',{type:'button', onclick:() => { t.hidden = true; a.fn(); }}, a.label)));
     t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, acao ? 9000 : 3600);
   }
 

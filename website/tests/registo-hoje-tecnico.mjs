@@ -5,14 +5,14 @@
      as marcações de outro técnico não aparecem; alvos de 44 px ou mais e texto com contraste alto.
    - «Começar» abre o documento certo já preenchido e ligado à marcação: ao técnico, sempre o relatório de intervenção
      (cliente, morada, técnico, dia e a hora da marcação em «Das»), também numa instalação, e «Folha de obra» abre a folha
-     só para ler (decisão do dono de 06/12/2026); ao escritório, numa instalação, a folha de obra (cliente, morada,
-     executante, data de execução e a marcação nas observações); fica gravado no pedido com a marcação.
+     só para ler (decisão do dono de 06/12/2026); fica gravado no pedido com a marcação. Ao escritório, «Folha de obra»
+     abre a folha (cliente, morada, executante, data de execução e a marcação nas observações), gravada ao «Guardar».
    - A segunda vez o botão diz «Continuar» e abre o mesmo documento (não cria outro); a marcação mostra «Em curso».
    - «Cheguei» escreve a hora de chegada no histórico do pedido e a marcação passa a «Em curso».
    - «Fechar o trabalho» abre o fluxo que já existia e, ao guardar, a marcação fica «Feita».
    - Sem rede: «Começar» abre o relatório preenchido, fica na fila do aparelho e grava quando a rede volta.
-   - Na agenda: o detalhe da marcação e a lista do dia têm «Começar» ou «Continuar»; o escritório começa o relatório de
-     uma visita de outro técnico, com esse técnico.
+   - Na agenda: o detalhe da marcação e a lista do dia têm «Começar» ou «Continuar» (o técnico); o escritório tem a folha
+     de obra como ação principal e começa o relatório de uma visita de outro técnico em «⋯», com esse técnico.
    - Chegada depois do fim da marcação: «às» é «Das» mais a duração da marcação (até às 23:59) e «Preencher horas» aceita.
    - Sem travessões, sem erros de JavaScript.
    Uso: node website/tests/registo-hoje-tecnico.mjs (ou website/tests/registo/correr.sh). */
@@ -257,7 +257,13 @@ try {
   ok(TI.ctx.erros.length === 0, '8: nenhum erro de JavaScript no iPad', TI.ctx.erros);
   await TI.ctx.close();
 
-  // ---------- 9. O escritório na agenda: o detalhe da marcação começa o relatório de outro técnico ----------
+  // ---------- 9. O escritório na agenda: a folha de obra à vista; o relatório de outro técnico começa-se no «⋯» ----------
+  // Pedido do dono de 06/12/2026 (o teste da secretária cansada): quem não vai ao local abre a folha de obra num toque e
+  // nunca escreve um relatório sem querer. Antes, «Começar» era a ação principal do escritório e escrevia logo o relatório
+  // (ou a folha) no pedido; agora a ação principal é «Folha de obra» (não escreve nada até «Guardar») e o relatório começa
+  // em «⋯ › Começar o relatório», depois de uma pergunta na página. O que se verifica é o mesmo: o relatório vem com o
+  // técnico da marcação, a marcação fica «Em curso», a folha fica ligada à marcação com o cliente, a morada, o executante,
+  // a data de execução, a marcação nas observações e o número, e abrir outra vez não cria outra.
   const E = await entrar(CONTAS.escritorio);
   await E.page.evaluate(() => { location.hash = '#agenda'; });
   await E.page.waitForSelector('#agSemana .ag-grid', { timeout: 8000 });
@@ -266,9 +272,13 @@ try {
   await E.page.click(`#agSemana .ag-c[data-id="${mOutro2}"] .ag-cb`);
   await E.page.waitForSelector('#agDet .ag-det', { timeout: 5000 });
   const bts9 = await E.page.$$eval('#agDet .sg-b > button.btn', (xs) => xs.map((x) => ({ t: x.textContent.trim(), cheio: !x.classList.contains('btn-ghost') })));
-  ok(bts9.length && bts9[0].t === 'Começar' && bts9[0].cheio, '9: o detalhe da marcação tem «Começar» como ação principal', bts9);
-  ok(await E.page.$(`#agSemana .ag-c[data-id="${mOutro2}"] .ag-comecar`) !== null, '9: o cartão escolhido na grelha também tem «Começar»');
-  await E.page.click('#agDet .sg-b > button.btn:has-text("Começar")');
+  ok(bts9.length && bts9[0].t === 'Folha de obra' && bts9[0].cheio, '9: o detalhe da marcação tem «Folha de obra» como ação principal do escritório', bts9);
+  ok(await E.page.$(`#agSemana .ag-c[data-id="${mOutro2}"] .ag-folha`) !== null, '9: o cartão na grelha também abre a folha de obra');
+  await E.page.click('#agDet .sg-b .mais-b');
+  await E.page.click('[role="menuitem"]:has-text("Começar o relatório")');
+  await E.page.waitForSelector('#agDet .ag-conf-ri', { timeout: 4000 });
+  ok(!((await pedido(P3)).ris || []).length, '9: antes de confirmar, nada se escreve');
+  await E.page.click('#agDet .ag-conf-ri button:has-text("Começar")');
   await E.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
   const d9 = await ateQue(async () => { const d = await pedido(P3); return (d.ris || []).length ? d : null; }, 8000);
   ok(d9 && Number(d9.ris[0].marcacao) === mOutro2 && d9.ris[0].tecResp === 'Técnico Outro Fictício', '9: o relatório vem com o técnico da marcação', d9 && d9.ris[0] && d9.ris[0].tecResp);
@@ -276,34 +286,38 @@ try {
   await espera(400);
   const c9 = await E.page.$eval(`#agSemana .ag-c[data-id="${mOutro2}"]`, (x) => x.innerText.replace(/\s+/g, ' '));
   ok(/Em curso/.test(c9), '9: o cartão da grelha mostra «Em curso»', c9);
-  ok(/Continuar/.test(await E.page.$eval('#agDet', (x) => x.innerText)), '9: e o detalhe diz «Continuar»');
+  await E.page.click('#agDet .sg-b .mais-b');
+  const menu9 = await E.page.$eval('.pop.menu', (x) => x.innerText).catch(() => '');
+  ok(/Continuar o relatório/.test(menu9), '9: e o detalhe passa a ter «Continuar o relatório»', menu9);
+  await E.page.keyboard.press('Escape');
   const leg = await E.page.$eval('#agLegenda', (x) => x.innerText);
   ok(/Em curso/.test(leg), '9: a legenda tem «Em curso»', leg);
   ok(E.ctx.erros.length === 0, '9: nenhum erro de JavaScript no escritório', E.ctx.erros);
-  // O escritório, numa instalação: «Começar» abre a folha de obra, gravada e ligada à marcação (o técnico vê-a só para ler).
+  // O escritório, numa instalação: «Folha de obra» abre a folha já ligada à marcação; «Guardar» grava-a com número.
   await E.page.click(`#agSemana .ag-c[data-id="${mObraE}"] .ag-cb`);
   await E.page.waitForSelector('#agDet .ag-det', { timeout: 5000 });
-  await E.page.click('#agDet .sg-b > button.btn:has-text("Começar")');
+  await E.page.click('#agDet .sg-b > button.btn:has-text("Folha de obra")');
   await E.page.waitForSelector('#folhaWrap:not([hidden]) #folha input', { timeout: 6000 });
+  await E.page.click('#folhaGuardar');
   const d9f = await ateQue(async () => { const d = await pedido(PED(6)); return d.folha && d.folha.guardadaEm ? d : null; }, 8000);
   const f9 = d9f && d9f.folha;
-  ok(f9 && Number(f9.marcacao) === mObraE, '9: «Começar» numa instalação abre a folha de obra ao escritório, gravada e ligada à marcação', f9 && f9.marcacao);
+  ok(f9 && Number(f9.marcacao) === mObraE, '9: a folha de obra da instalação fica gravada e ligada à marcação', f9 && f9.marcacao);
   ok(f9 && f9.cliente === 'Cliente Fictício Zeta' && /Rua Inventada 6/.test(f9.morada) && f9.executante === 'Técnico Outro Fictício' && f9.dataExecucao === AMANHA,
     '9: com o cliente, a morada, o executante e a data de execução', f9 && { c: f9.cliente, m: f9.morada, e: f9.executante, d: f9.dataExecucao });
   ok(f9 && new RegExp(`Instalação a ${AMANHA.slice(8, 10)}\\.${AMANHA.slice(5, 7)}\\.${AMANHA.slice(0, 4)} às 16:00`).test(f9.observacoes || ''), '9: a marcação fica nas observações da folha', f9 && f9.observacoes);
   ok(f9 && /^\d+\/\d{4}$/.test(f9.num), '9: a folha tem número', f9 && f9.num);
   await fechaFolha(E.page);
   await espera(300);
-  ok(/Continuar/.test(await E.page.$eval('#agDet', (x) => x.innerText)), '9: e o detalhe da instalação passa a dizer «Continuar»');
-  // «Continuar» abre a mesma folha, sem gravar outra nem lhe dar outro número.
+  ok(/Abrir folha/.test(await E.page.$eval('#agDet', (x) => x.innerText)), '9: e o detalhe da instalação passa a dizer «Abrir folha»');
+  // «Abrir folha» abre a mesma folha, sem gravar outra nem lhe dar outro número.
   const ver9 = (await bd.json(`select versao from public.pedidos where id = '${PED(6)}'`))[0].versao;
-  await E.page.click('#agDet .sg-b > button.btn:has-text("Continuar")');
+  await E.page.click('#agDet .sg-b > button.btn:has-text("Abrir folha")');
   await E.page.waitForSelector('#folhaWrap:not([hidden]) #folha input', { timeout: 6000 });
   const num9 = await E.page.$eval('#folha input[aria-label="Número da folha"]', (x) => x.value);
   await fechaFolha(E.page);
   await espera(400);
   ok(num9 === (f9 && f9.num) && (await bd.json(`select versao from public.pedidos where id = '${PED(6)}'`))[0].versao === ver9 && (await pedido(PED(6))).folha.num === (f9 && f9.num),
-    '9: «Continuar» abre a mesma folha sem gravar outra', [num9, f9 && f9.num]);
+    '9: «Abrir folha» abre a mesma folha sem gravar outra', [num9, f9 && f9.num]);
   ok((await marcEstado(mAmanha)) === 'marcada' && (await marcEstado(mOutro)) === 'marcada' && (await marcEstado(mOutro2)) === 'marcada' && (await marcEstado(mObraE)) === 'marcada', '9: começar não muda o estado das marcações na base de dados');
   await E.ctx.close();
 

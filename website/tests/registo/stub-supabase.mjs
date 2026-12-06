@@ -139,18 +139,20 @@ export function criaStub({ sql = sqlBd } = {}) {
   const tokens = new Map(); // refresh_token → user
   const funcoes = new Map(); // nome → [{args: [{nome, tipo}], retset, ret}]
   const chaves = new Map(); // tabela → colunas da chave primária
-  const stub = { registo: [], cortado: false, atraso: 0, sockets: new Set(), pasta: null, assinados: [] };
+  // validade: segundos de vida da sessão (1 h, como o Supabase); uma suite com o relógio do browser parado noutro dia
+  // (registo-poucos-toques) alarga-a, para a página não dar a sessão por expirada.
+  const stub = { registo: [], cortado: false, atraso: 0, sockets: new Set(), pasta: null, assinados: [], validade: 3600 };
   const links = new Map(); // token → {bucket, nome, ate}
 
   const utilizador = (u) => ({ id: u.id, aud: 'authenticated', role: 'authenticated', email: u.email, email_confirmed_at: '2026-01-01T00:00:00Z',
     phone: '', app_metadata: { provider: 'email', providers: ['email'] }, user_metadata: {}, identities: [], created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' });
   function sessao(u) {
-    const agora = Math.floor(Date.now() / 1000), exp = agora + 3600;
+    const agora = Math.floor(Date.now() / 1000) - (stub.validade > 3600 ? stub.validade : 0), exp = Math.floor(Date.now() / 1000) + stub.validade;
     const claims = { aud: 'authenticated', exp, iat: agora, sub: u.id, email: u.email, role: 'authenticated', session_id: randomUUID() };
     const access = `${b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))}.${b64url(JSON.stringify(claims))}.${b64url('assinatura-de-teste')}`;
     const refresh = 'rt-' + randomUUID();
     tokens.set(refresh, u);
-    return { access_token: access, token_type: 'bearer', expires_in: 3600, expires_at: exp, refresh_token: refresh, user: utilizador(u) };
+    return { access_token: access, token_type: 'bearer', expires_in: exp - Math.floor(Date.now() / 1000), expires_at: exp, refresh_token: refresh, user: utilizador(u) };
   }
   // As claims vêm só do token que a página manda; sem token (a chave publicável), é anon.
   function claimsDe(headers) {
