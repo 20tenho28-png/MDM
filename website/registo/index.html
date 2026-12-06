@@ -430,6 +430,7 @@ body.app-on .col{background:var(--sunk)}
 .f-tab th:nth-child(2){text-align:left}
 .folha .f-tab td{padding:.5mm 1mm;font-size:9pt}
 .f-tab col.c1{width:27mm}.f-tab col.c3{width:23mm}.f-tab col.c4{width:24mm}.f-tab col.c5{width:27mm}
+.folha .f-tab input:disabled,.folha textarea:disabled,.folha select:disabled{color:#000;-webkit-text-fill-color:#000;opacity:1}
 .f-tab tr.sep td{background:var(--fg);height:3mm;padding:0}
 .folha .f-tab td.f-branco{background:#fff;padding-top:1mm;padding-bottom:1.5mm}
 .folha .f-tab tr.grupo td{font-size:7.5pt;font-weight:700;color:#444;padding-top:1.2mm;padding-bottom:0}
@@ -1947,7 +1948,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
 <text x="20" y="592" font-size="11" fill="currentColor" opacity=".8">Regras que fecham as fugas: todo o pedido aberto tem dono, próxima ação e data (não se grava sem eles); o prazo passado põe o pedido a vermelho e sobe o P uma vez; nenhum pedido fica 30 dias sem contacto;</text>
 <text x="20" y="608" font-size="11" fill="currentColor" opacity=".8">a obra só avança com cada passo feito (adjudicado, encomendado, material, data, véspera, RI); a fatura liga ao pedido pelo n.º do orçamento; o recibo e a manutenção entram na lista «Para contactar».</text>
 </svg></div>
-        <figcaption class="note" style="padding:0 2px 8px">Os nove passos do processo interno «Do primeiro contacto à instalação», com os estados do registo e as saídas de cada um. As linhas vermelhas são as fugas que o registo vigia: perdido com motivo, pagamento por cobrar, cliente a esfriar. Os prazos são provisórios até o chefe os validar com dados reais.</figcaption>
+        <figcaption class="note" style="padding:0 2px 8px">Os nove passos do processo interno «Do primeiro contacto à instalação», com os estados do registo e as saídas de cada um. As linhas vermelhas são as fugas que o registo vigia: perdido com motivo, pagamento por cobrar, cliente a esfriar. Os prazos são provisórios até o Admin os validar com dados reais.</figcaption>
       </figure>
       <details class="dados" style="margin-top:14px"><summary>Os nove passos: quem, documento, quando avança, prazo</summary>
       <div class="panel tw" style="margin-top:10px"><table>
@@ -1958,7 +1959,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
           <tr><td><b>3. Visita técnica</b><div class="sub">levantamento por divisão, fotos, NIF, prazo, marca</div></td><td>Técnico</td><td>Folha da visita na PAT</td><td>PAT «visita feita» com o levantamento completo</td><td class="sub">entregar até ao dia útil seguinte</td><td>Visita marcada</td></tr>
           <tr><td><b>4. Orçamento</b><div class="sub">opções de marca; só com dados medidos; enviar e registar</div></td><td>Escritório</td><td>ORC (Excel e PDF)</td><td>Enviado, com a data registada</td><td class="sub">P1 1 · P2 2 · P3 3 dias úteis</td><td>Orçamento por fazer</td></tr>
           <tr><td><b>5. Seguimento</b><div class="sub">ligar e repetir; revisão volta ao 4; 3.º sem resposta: perdido</div></td><td>Escritório</td><td>Seguimentos no registo</td><td>Ganho, perdido com motivo ou nova data</td><td class="sub">P1 3 · P2 5 · P3 7 dias; nunca 30 dias sem contacto</td><td>À espera do cliente</td></tr>
-          <tr><td><b>6. Adjudicação</b><div class="sub">aceite por escrito; folha de obra; encomenda</div></td><td>Escritório e chefe</td><td>Folha de obra · Nota de encomenda</td><td>Obra aberta e equipamento encomendado</td><td class="sub">encomendar no próprio dia</td><td>Em execução (obra: adjudicado, encomendado)</td></tr>
+          <tr><td><b>6. Adjudicação</b><div class="sub">aceite por escrito; folha de obra; encomenda</div></td><td>Escritório e Admin</td><td>Folha de obra · Nota de encomenda</td><td>Obra aberta e equipamento encomendado</td><td class="sub">encomendar no próprio dia</td><td>Em execução (obra: adjudicado, encomendado)</td></tr>
           <tr><td><b>7. Preparar a instalação</b><div class="sub">material recebido; data, técnico e ajudante; acessos; véspera</div></td><td>Escritório e técnico</td><td>Folha de obra com data e equipa</td><td>Nada falta para começar</td><td class="sub">confirmação na véspera</td><td>Em execução (obra: material, data, véspera)</td></tr>
           <tr><td><b>8. Instalação</b><div class="sub">montar, vácuo, ensaio, arranque; explicar; fotos; RI assinado</div></td><td>Técnico certificado</td><td>Relatório de intervenção (RI)</td><td>Trabalho feito e RI assinado</td><td class="sub">RI no escritório no próprio dia</td><td>«Instalação feita: RI assinado» → Por faturar</td></tr>
           <tr><td><b>9. Fecho e faturação</b><div class="sub">faturar; registar o número; acompanhar o pagamento</div></td><td>Escritório</td><td>Fatura · obra «faturada»</td><td>Fatura emitida e registada; pago → resolvido</td><td class="sub">faturar até 2 dias úteis depois do RI; cobrar aos 30 dias</td><td>Por faturar → Faturado → Resolvido</td></tr>
@@ -2559,7 +2560,14 @@ if (!Element.prototype.replaceChildren) {
   // calculados a partir dos custos. As notas do histórico escritas por outros (a folha guarda «(X € a debitar)») perdem,
   // só no ecrã dele, a parte do dinheiro; o escritório e o chefe leem-nas inteiras.
   // O mesmo para o «(Pago)» da nota do fecho com o pagamento.
-  function histTexto(t) { t = String(t == null ? '' : t); return souTecnico() ? t.replace(/\s*\([^()]*€ a debitar\)/g, '').replace(/\s*\(Pago\)/g, '') : t; }
+  // Decisão do dono de 06/12/2026: o técnico também não orçamenta, por isso nenhum valor em euros lhe aparece. As notas
+  // de outros com valores («Orçamento ORC0002_2026 emitido (rev. 1, 1 opção: 2 500,00 € s/IVA)») perdem-nos no ecrã dele.
+  function histTexto(t) { t = String(t == null ? '' : t); return souTecnico() ? semValores(t.replace(/\s*\(Pago\)/g, '')) : t; }
+  // Tira de um texto os valores em euros: os parênteses que os têm e os valores soltos («, no valor de 1 000,00 € + IVA»).
+  const semValores = t => String(t == null ? '' : t).replace(/\s*\([^()]*€[^()]*\)/g, '')
+    .replace(/,?\s*(?:no valor de\s+)?-?\d[\d\s.\u00a0\u202f]*(?:,\d+)?\s*k?€(?:\s*(?:\+\s*IVA|[sc]\/\s*IVA|com IVA|sem IVA))?/g, '').replace(/\s+·\s*$/, '');
+  // Quem vê valores em euros (orçamentos, folha com preços, faturação): o Admin e o escritório, nunca o técnico.
+  const verValores = () => !souTecnico();
   // O motor de seguimentos escreve a cobrança no próprio pedido: a próxima ação («Enviar Pagamento 1/3 por ...», «Cobrança em
   // atraso: fatura FT 1/2026 com 70 dias»), as notas do histórico e o alerta da escalada. Ao técnico nada disto chega: a ação
   // aparece como «Com o escritório», as notas saem do histórico e da atividade, e a procura não as encontra. As notas
@@ -3010,8 +3018,8 @@ if (!Element.prototype.replaceChildren) {
   const TB_TIPOS_COL = [['texto','Texto'], ['numero','Número'], ['data','Data'], ['caixa','Caixa (sim/não)'], ['lista','Lista'], ['estado','Estado (com cores)']];
   const TB_BASE = [
     {id:'cliente', nome:'Cliente', fixa:true}, {id:'estado', nome:'Passo', fixa:true}, {id:'prioridade', nome:'P'}, {id:'dono', nome:'Dono'},
-    {id:'proximaAcao', nome:'Próxima ação'}, {id:'dataProximaAcao', nome:'Data'}, {id:'prazo', nome:'Prazo'}, {id:'valor', nome:'Valor'},
-    {id:'prob', nome:'Prob.'}, {id:'previsao', nome:'Previsão'}, {id:'dataFechoPrevista', nome:'Fecho previsto'}, {id:'tipo', nome:'Tipo'},
+    {id:'proximaAcao', nome:'Próxima ação'}, {id:'dataProximaAcao', nome:'Data'}, {id:'prazo', nome:'Prazo'}, {id:'valor', nome:'Valor', fat:true},
+    {id:'prob', nome:'Prob.'}, {id:'previsao', nome:'Previsão', fat:true}, {id:'dataFechoPrevista', nome:'Fecho previsto'}, {id:'tipo', nome:'Tipo'},
     {id:'origem', nome:'Origem'}, {id:'localidade', nome:'Localidade'}, {id:'contacto', nome:'Contacto'}, {id:'notas', nome:'Notas'}];
   const TB_OCULTAS_PADRAO = ['origem','localidade','contacto','notas'];
   let cfgProb = null;
@@ -3032,7 +3040,7 @@ if (!Element.prototype.replaceChildren) {
   const iniciais = n => String(n || '?').trim().split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase();
   function tbColunas(q) {
     const c = tbCfg(q), ordem = (q.cfg && q.cfg.ordem) || [];
-    // As colunas de faturação (fat) não existem para o técnico.
+    // As colunas de faturação e de valores (fat) não existem para o técnico.
     const todas = q.base.filter(x => !(x.fat && souTecnico())).map(x => Object.assign({}, x, {oculta: !x.fixa && c.ocultas.indexOf(x.id) >= 0}))
       .concat(c.extra.map(x => Object.assign({}, x, {extra: true, oculta: !!x.oculta})));
     const pos = x => { const i = ordem.indexOf(x.id); return x.fixa ? -100 + q.base.findIndex(z => z.id === x.id) : i < 0 ? 1000 + todas.indexOf(x) : i; };
@@ -3173,7 +3181,7 @@ if (!Element.prototype.replaceChildren) {
       itens.push([alvos[k].agenda ? 'Marcar a visita (agenda)' : alvos[k].label, abre(alvos[k]), 'seta']);
       if (k === 'perdido') transicoes(x.r).filter(t => t.para === 'perdido' && t.id !== alvos[k].id && !t.reabrir).forEach(t => itens.push([t.label, abre(t), 'seta']));
     });
-    if (blocoOrcMostra(x.r) && (x.r.orcamento || canWrite)) itens.push([x.r.orcamento ? 'Abrir o orçamento' : 'Fazer o orçamento', () => abrirOrc(x.r.id), 'lapis']);
+    if (verValores() && blocoOrcMostra(x.r) && (x.r.orcamento || canWrite)) itens.push([x.r.orcamento ? 'Abrir o orçamento' : 'Fazer o orçamento', () => abrirOrc(x.r.id), 'lapis']);
     itens.push(['Abrir o pedido', () => openSheet(x.r.id), 'lapis']);
     abrePop(td, itens.map(([l, fn, ic]) => { const b = h('button',{type:'button', role:'menuitem', onclick:() => { fechaPop(); fn(); }}); b.innerHTML = IC[ic] || ''; b.appendChild(document.createTextNode(l)); return b; }), 'menu');
   }
@@ -3353,7 +3361,7 @@ if (!Element.prototype.replaceChildren) {
       const bateria = h('span',{class:'tb-bat', title: Object.keys(porEstado).map(e => `${(ESTADOS[e] || {}).l || e}: ${porEstado[e]}`).join('\n')},
         Object.keys(porEstado).map(e => h('i',{style:`background:${tomEstado(e)};width:${(100 * porEstado[e] / g.xs.length).toFixed(1)}%`})));
       const pm = g.xs.length ? Math.round(g.xs.reduce((t, x) => t + probDe(x.r), 0) / g.xs.length) : 0;
-      return {resumo: soma ? ' · ' + eur(soma) : '',
+      return {resumo: soma && verValores() ? ' · ' + eur(soma) : '',
         celula: c => c.id === 'estado' ? bateria : c.id === 'valor' ? (soma ? eur(soma) : '') : c.id === 'previsao' ? (prev ? eur(prev) : '') : c.id === 'prob' ? `${pm}% méd.` : ''};
     },
     podeAdicionar: k => { const g = TB_PED.grupo; return (g !== 'estado' || k === 'novo') && g !== 'trimestre' && g.indexOf('x:') !== 0; },
@@ -4648,7 +4656,7 @@ if (!Element.prototype.replaceChildren) {
     switch (c.estado) {
       case 'cobrar': { const xs = c.semRecibo.filter(d => mesesEntre(d.data, ref) >= 1); if (!xs.length) { const r = c.pedidos.find(r => r.estado === 'faturado'); return `${r.fatura || 'Fatura'} de ${ddmm(r.dataFatura || r.entrouNoEstado)} sem pagamento registado${r.valor ? `, ${eur(r.valor)} s/IVA` : ''}`; } return `${xs.length} ${xs.length === 1 ? 'fatura' : 'faturas'} sem recibo, ${eur(xs.reduce((t, d) => t + d.bruto, 0))}: a mais antiga de ${ddmm(xs[0].data)}/${xs[0].data.slice(2, 4)}`; }
       case 'manutencao': { const m = mesesEntre(c.proxima, ref); return `${c.contrato ? 'Manutenção' : 'Visita'} prevista a ${ddmm(c.proxima)}/${c.proxima.slice(2, 4)} (${m >= 0 ? `passou há ${num1(m)} ${m < 1.5 ? 'mês' : 'meses'}` : 'no próximo mês'})${c.cadencia ? ` · ritmo de ${c.cadencia} ${c.cadencia === 1 ? 'mês' : 'meses'}` : ' · um ano depois da instalação'}`; }
-      case 'orcamento': { const r = c.orcSemResposta[0]; return `${r.num || 'Orçamento'} enviado ${r.dataEnvio ? 'a ' + ddmm(r.dataEnvio) : ''}${r.valor ? `, ${eur(r.valor)} s/IVA` : ''}${r.seguimentos ? `, ${r.seguimentos} seguimento${r.seguimentos > 1 ? 's' : ''}` : ', sem seguimentos'}`; }
+      case 'orcamento': { const r = c.orcSemResposta[0]; return `${r.num || 'Orçamento'} enviado ${r.dataEnvio ? 'a ' + ddmm(r.dataEnvio) : ''}${r.valor && verValores() ? `, ${eur(r.valor)} s/IVA` : ''}${r.seguimentos ? `, ${r.seguimentos} seguimento${r.seguimentos > 1 ? 's' : ''}` : ', sem seguimentos'}`; }
       case 'frio': { const m = mesesEntre(c.ultima, ref); return `Última fatura a ${ddmm(c.ultima)}/${c.ultima.slice(2, 4)}, há ${num1(m)} meses${c.cadencia ? `; costumava faturar de ${c.cadencia} em ${c.cadencia} meses` : ''}`; }
       case 'perdido': return `Última fatura a ${ddmm(c.ultima)}/${c.ultima.slice(2, 4)}`;
       case 'ignorado': return c.cfg.nota || 'Marcado para ignorar';
@@ -4747,7 +4755,7 @@ if (!Element.prototype.replaceChildren) {
   const TB_CLI_BASE = [
     {id:'nome', nome:'Cliente', fixa:true}, {id:'situacao', nome:'Situação', fixa:true}, {id:'dono', nome:'Dono'}, {id:'prioridade', nome:'Prioridade'},
     {id:'tipoCliente', nome:'Tipo'}, {id:'telefone', nome:'Telefone'}, {id:'email', nome:'Email'}, {id:'pedidos', nome:'Pedidos'},
-    {id:'valorAberto', nome:'Em aberto'}, {id:'total12', nome:'Faturado 12 meses', fat:true}, {id:'porCobrar', nome:'Por cobrar', fat:true}, {id:'ultima', nome:'Última fatura', fat:true},
+    {id:'valorAberto', nome:'Em aberto', fat:true}, {id:'total12', nome:'Faturado 12 meses', fat:true}, {id:'porCobrar', nome:'Por cobrar', fat:true}, {id:'ultima', nome:'Última fatura', fat:true},
     {id:'proxima', nome:'Próxima visita'}, {id:'proximoContacto', nome:'Próximo contacto'}, {id:'contacto', nome:'Pessoa de contacto'}, {id:'localidade', nome:'Localidade'},
     {id:'nif', nome:'NIF'}, {id:'morada', nome:'Morada'}, {id:'faturas', nome:'Faturas', fat:true}, {id:'ritmo', nome:'Ritmo'}, {id:'contactado', nome:'Contactado'}, {id:'notas', nome:'Notas'}];
   const ddmmaa = d => d ? `${ddmm(d)}/${String(d).slice(2, 4)}` : '';
@@ -4820,7 +4828,7 @@ if (!Element.prototype.replaceChildren) {
       const por = {}; g.xs.forEach(c => { por[c.estado] = (por[c.estado] || 0) + 1; });
       const bat = h('span',{class:'tb-bat', title: Object.keys(por).map(e => `${MOTIVO[e]}: ${por[e]}`).join('\n')},
         Object.keys(por).map(e => h('i',{style:`background:${TOM_MOTIVO[e]};width:${(100 * por[e] / g.xs.length).toFixed(1)}%`})));
-      return {resumo: t12 ? ` · ${eur(t12)} em 12 meses` : '',
+      return {resumo: t12 && verValores() ? ` · ${eur(t12)} em 12 meses` : '',
         celula: c => c.id === 'situacao' ? bat : c.id === 'pedidos' ? (nAb ? `${nAb} ${nAb === 1 ? 'aberto' : 'abertos'}` : '') : c.id === 'valorAberto' ? (ab ? eur(ab) : '') : c.id === 'total12' ? (t12 ? eur(t12) : '') : c.id === 'porCobrar' ? (pc ? eur(pc) : '') : ''};
     },
     podeAdicionar: () => ['nenhum','dono','prioridade','tipoCliente'].indexOf(TB_CLI.grupo) >= 0,
@@ -4899,7 +4907,8 @@ if (!Element.prototype.replaceChildren) {
       campo('ct-per','Periodicidade (meses)', inp('ct-per', ct.periodicidade, {inputmode:'numeric', placeholder:'2, 3, 6, 12'}), 'Define o ritmo das visitas; sem valor, a página deduz das faturas.'),
       campo('ct-ini','Início', inp('ct-ini', ct.inicio, {type:'date'})),
       campo('ct-fim','Fim ou renovação', inp('ct-fim', ct.fim, {type:'date'})),
-      campo('ct-valor','Valor anual s/IVA (€)', inp('ct-valor', ct.valor != null ? String(ct.valor).replace('.', ',') : '', {inputmode:'decimal'})));
+      // O valor do contrato não é para o técnico (decisão do dono, 06/12/2026): sem o campo, o valor gravado fica.
+      souTecnico() ? null : campo('ct-valor','Valor anual s/IVA (€)', inp('ct-valor', ct.valor != null ? String(ct.valor).replace('.', ',') : '', {inputmode:'decimal'})));
     // Equipamentos
     // A última intervenção: a mais recente das que o relatório de intervenção junta (equipamentos criados a partir do RI).
     const ultimaInterv = e => (e.intervencoes || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data)))[0] || null;
@@ -4920,7 +4929,7 @@ if (!Element.prototype.replaceChildren) {
       eqForm);
     // Histórico: pedidos, faturas, recibos
     const hist = [];
-    for (const r of c.pedidos) { hist.push({em: dataPedidoDe(r), t: `Pedido ${r.id}: ${TIPOS[r.tipo] || ''} · ${(ESTADOS[r.estado] || {}).l || r.estado}${r.num ? ' · ' + r.num : ''}${r.valor ? ' · ' + eur(r.valor) : ''}`, go: () => openSheet(r.id)}); if (r.dataVisita) hist.push({em: r.dataVisita, t: `Visita${r.horaVisita ? ' às ' + r.horaVisita : ''} (${r.dono || 'sem técnico'})`, go: () => openSheet(r.id)}); }
+    for (const r of c.pedidos) { hist.push({em: dataPedidoDe(r), t: `Pedido ${r.id}: ${TIPOS[r.tipo] || ''} · ${(ESTADOS[r.estado] || {}).l || r.estado}${r.num ? ' · ' + r.num : ''}${r.valor && verValores() ? ' · ' + eur(r.valor) : ''}`, go: () => openSheet(r.id)}); if (r.dataVisita) hist.push({em: r.dataVisita, t: `Visita${r.horaVisita ? ' às ' + r.horaVisita : ''} (${r.dono || 'sem técnico'})`, go: () => openSheet(r.id)}); }
     for (const d of c.docs) hist.push({em: d.data, t: `${TIPO_DOC[d.tipo] || d.tipo} ${d.n.replace(/^\d+\s+/, '')} · ${eur(d.liquido)} s/IVA${d.desc ? ' · ' + d.desc.slice(0, 90) : ''}`, go: null});
     for (const r of recibos) hist.push({em: r.data, t: `Recibo ${r.n.replace(/^\d+\s+/, '')} · ${eur(r.valor)}`, go: null});
     hist.sort((a, b) => String(b.em).localeCompare(String(a.em)));
@@ -4928,7 +4937,7 @@ if (!Element.prototype.replaceChildren) {
     const guardar = async () => {
       const nome = val('c-nome'); if (!nome) { toast('Falta o nome.'); return; }
       const k = fichaKey || chaveCli(nome); if (!k) { toast('Nome inválido.'); return; }
-      const per = val('ct-per'), valor = parseValor(val('ct-valor'));
+      const per = val('ct-per'), valor = F('ct-valor') ? parseValor(val('ct-valor')) : (f.contrato && f.contrato.valor != null ? f.contrato.valor : null);
       if (per && !/^\d+$/.test(per)) { toast('A periodicidade é um número de meses.'); return; }
       // Cliente novo com o nome de um que já existe (do SAF-T, do registo ou de um colega): abre esse em vez de lhe escrever por cima.
       if (novo && ((fichas[k] && !fichas[k]._novo) || cfgClientes[k] || (cliUltima || clientes()).lista.some(x => x.k === k))) { toast('Já existe um cliente com este nome: abri a ficha dele.'); openFicha(k); return; }
@@ -5047,14 +5056,14 @@ if (!Element.prototype.replaceChildren) {
       h('span',{class:'ft'}, t, h('small',null, sub)), h('span',{class:'fn'}, n ? 'ver' : ''))));
     // Os nove passos com os pedidos
     const ab = all.filter(x => ABERTOS.includes(x.r.estado)).sort(ordem);
-    F('boardCount').textContent = `${ab.length} abertos · ${eur(ab.reduce((t, x) => t + valorN(x.r), 0))} em orçamentos`;
+    F('boardCount').textContent = verValores() ? `${ab.length} abertos · ${eur(ab.reduce((t, x) => t + valorN(x.r), 0))} em orçamentos` : `${ab.length} abertos`;
     if (kArr) kPendente = true;
     else F('board').replaceChildren(...PASSOS.map(([k, num, titulo]) => {
       const xs = ab.filter(x => x.r.estado === k);
       const v = xs.reduce((t, x) => t + valorN(x.r), 0);
       return h('div',{class:'col', 'data-estado': k},
         h('div',{class:'col-h'}, h('div',{class:'cn'}, h('span',null, num ? h('span',{class:'cp'}, num) : null, ESTADOS[k].l.replace(', à espera do pagamento', '')), h('b',null, String(xs.length))),
-          h('div',{class:'cr'}, `${titulo}${regraPasso(k) ? ' · ' + regraPasso(k) : ''}${v ? ' · ' + eur(v) : ''}`)),
+          h('div',{class:'cr'}, `${titulo}${regraPasso(k) ? ' · ' + regraPasso(k) : ''}${v && verValores() ? ' · ' + eur(v) : ''}`)),
         h('div',{class:'col-b'}, xs.length ? xs.map(({r, rel, sem, pe}) => {
           const falta = k === 'em_execucao' ? obraFalta(r) : null;
           return h('button',{class:`kcard u-${pe.p}`, type:'button', 'data-id': r.id, style:`--tone:var(--${r.porConfirmar ? 'ink-2' : semTone(sem)})`, onclick:() => { if (!kSoltou) openSheet(r.id); }},
@@ -5076,8 +5085,8 @@ if (!Element.prototype.replaceChildren) {
     const step = (l, n, sub) => h('div',{class:'fstep'}, h('span',{class:'k-l'}, l), h('span',{class:'k-v'}, String(n), novos.length ? h('small',null, `${Math.round(100 * n / base)}%`) : null), h('span',{class:'fb'}, h('i',{style:`width:${100 * n / base}%`})), h('span',{class:'k-s'}, sub));
     fill(F('funil'), h('div',{class:'funil'},
       step('Pedidos registados', novos.length, `${novos.filter(r => ABERTOS.includes(r.estado)).length} ainda abertos`),
-      step('Orçamentos enviados', enviados.length, eur(enviados.reduce((t, r) => t + valorN(r), 0)) + ' s/IVA'),
-      step('Ganhos', ganhos.length, eur(ganhos.reduce((t, r) => t + valorN(r), 0)) + ' s/IVA'),
+      step('Orçamentos enviados', enviados.length, verValores() ? eur(enviados.reduce((t, r) => t + valorN(r), 0)) + ' s/IVA' : ''),
+      step('Ganhos', ganhos.length, verValores() ? eur(ganhos.reduce((t, r) => t + valorN(r), 0)) + ' s/IVA' : ''),
       souTecnico() ? null : step('Faturados', faturados.length, ms.length ? 'com fatura no registo ou no SAF-T' : 'junta os SAF-T para confirmar'),
       step('Perdidos', perdidos.length, perdidos.length ? Object.entries(perdidos.reduce((a, r) => { a[r.motivo || 'sem motivo'] = (a[r.motivo || 'sem motivo'] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([m, n]) => `${m} ${n}`).join(' · ') : 'nenhum')),
       abertosAntigos ? h('p',{class:'note vis', style:'padding:10px 12px'}, `${abertosAntigos} pedidos abertos com mais de 90 dias ficam fora do funil mas não da lista de fugas.`) : null);
@@ -5374,7 +5383,7 @@ if (!Element.prototype.replaceChildren) {
           h('td',{class:'n', colspan:'3'}, editavel ? h('input',{id:'pz-limite', inputmode:'numeric', value:String(limiteDono()), 'aria-label':'Limite de abertos por dono'}) : String(limiteDono()))))));
     F('prazosNota').textContent = (cfgPrazos && cfgPrazos.provisorio === false)
       ? 'Prazos validados. Contam em horas e dias úteis (9h às 18h, sem feriados nem Santo António), menos a espera do cliente, em dias de calendário.'
-      : 'Provisórios, escolhidos à mão até haver dados reais. Os definitivos saem do modo sombra do mdm-funil com 6 a 12 meses de exportações; escreve-os aqui quando o chefe os validar.';
+      : 'Provisórios, escolhidos à mão até haver dados reais. Os definitivos saem do modo sombra do mdm-funil com 6 a 12 meses de exportações; escreve-os aqui quando o Admin os validar.';
     F('btnPrazos').hidden = !editavel;
   }
 
@@ -5581,12 +5590,13 @@ if (!Element.prototype.replaceChildren) {
     const T = [];
     // Com técnicos na agenda, a visita marca-se no bloco «Agenda» (sugestões, à mão ou pelo cliente), não com uma data escrita.
     const pelaAgenda = agPronto(), marcada = pelaAgenda && agMarc.some(m => m.pedido_id === r.id && m.tipo !== 'instalacao' && m.estado !== 'feita' && new Date(m.fim) > new Date());
-    // O técnico não regista faturas nem pagamentos (nem lembra a cobrança, nem dá o pedido faturado por perdido). Os outros
+    // O técnico não regista faturas nem pagamentos (nem lembra a cobrança, nem dá o pedido faturado por perdido), nem faz ou
+    // regista o envio do orçamento: pede-o com «Pedir orçamento» (decisão do dono, 06/12/2026). Os outros
     // seguimentos (perguntar ao fornecedor, numa pausa vinda de «Por faturar») ficam-lhe: não são faturação. Com o cliente,
     // à espera do pagamento (faturado, ou em pausa com o cliente vinda de «Faturado»), o seguimento é lembrar o pagamento.
     const semFat = souTecnico() && [r.estado, r.estado === 'espera_cliente' || r.estado === 'espera_fornecedor' ? r.esperaDe : null].some(e => e === 'por_faturar' || e === 'faturado');
     const segCobr = r.estado === 'faturado' || (r.estado === 'espera_cliente' && r.esperaDe === 'faturado');
-    const add = (id, label, para, o) => { if (o && o.pedeVisita && pelaAgenda && (!o.remarcar || marcada)) return; if (semFat && (o && (o.fatura || o.pago || (o.seguimento && segCobr)) || id === 'perd')) return; if (fechoPago(r) && o && o.reabrir) return; T.push({id, label, para, ...(o || {})}); };
+    const add = (id, label, para, o) => { if (souTecnico() && (id === 'orc' || id === 'enviado')) return; if (o && o.pedeVisita && pelaAgenda && (!o.remarcar || marcada)) return; if (semFat && (o && (o.fatura || o.pago || (o.seguimento && segCobr)) || id === 'perd')) return; if (fechoPago(r) && o && o.reabrir) return; T.push({id, label, para, ...(o || {})}); };
     const origem = ESTADOS[r.esperaDe] ? ESTADOS[r.esperaDe].l : null;
     switch (r.estado) {
       case 'novo':
@@ -5721,7 +5731,7 @@ if (!Element.prototype.replaceChildren) {
     blocos.push(h('div',{class:'acao', style:'--stripe:var(--accent)'},
       h('div',{style:'min-width:0'}, h('div',{class:'what'}, r.folha ? `Folha de obra ${r.folha.num}${r.folha.numProv ? ' (provisória)' : ''}` : 'Folha de obra'),
         h('div',{class:'who'}, r.folha && r.folha.totalDebito && !souTecnico() ? `${eur(r.folha.totalDebito)} a debitar · custo ${eur(r.folha.totalCustos || 0)}`
-          : r.folha && souTecnico() && folhaDebitoTec(r.folha) ? `${eur(folhaDebitoTec(r.folha))} a debitar`
+          : souTecnico() ? (r.folha ? 'Para ler: o que o escritório preparou para a obra' : 'Para ler: ainda não foi preparada pelo escritório')
           : r.folha ? `Pronta para a visita${r.folha.guardadaEm ? ' · guardada a ' + ddmm(r.folha.guardadaEm.slice(0, 10)) : ''}`
           : 'Pronta a imprimir para a visita')),
       h('button',{class:'btn btn-sm' + (r.folha ? ' btn-ghost' : ''), type:'button', onclick:() => abrirFolha(r.id)}, r.folha ? 'Abrir' : 'Folha de obra')));
@@ -6378,7 +6388,11 @@ if (!Element.prototype.replaceChildren) {
   };
   const pontos = s => s ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : '';
   const numDe = v => { const n = parseValor(v); return n == null || Number.isNaN(n) ? 0 : n; };
-  let fol = null, folId = null, folModo = 'visita', folSujo = false, folSugerido = null;
+  let fol = null, folId = null, folModo = 'visita', folSujo = false, folSugerido = null, folMarc = null;
+  // O técnico vê a folha só para ler (decisão do dono, 06/12/2026): o mesmo papel, sem preços, sem totais, sem «Factura
+  // Nº» e sem nada que se mude (modo «leitura»). Ele preenche o relatório de intervenção (RI).
+  const folLeitura = () => souTecnico();
+  const folEdita = () => canWrite && !folLeitura();
   // Antes da obra, a folha é só para a visita (confirmar o combinado, linhas e totais em branco para o técnico, como o
   // Excel impresso). As versões com preços (Custos e Débito) aparecem a partir de «Em execução», para a fatura; o
   // orçamento faz-se no próprio pedido (Orçamento, mais abaixo).
@@ -6449,7 +6463,7 @@ if (!Element.prototype.replaceChildren) {
   // nota no histórico. Uma folha ou um RI abertos no ecrã esperam (a folha aberta faz o mesmo ao guardar).
   let folhasAFinalizar = false;
   async function folhasFinaliza() {
-    if (folhasAFinalizar || !canWrite || !eu || semRede()) return;
+    if (folhasAFinalizar || !folEdita() || !eu || semRede()) return; // o técnico já não faz folhas nem lê o contador
     const pode = r => r && r.folha && r.folha.numProv && r.folha.provPor === eu.email && !r._pendente && r.id !== folId && r.id !== riId;
     const xs = rows.filter(pode);
     if (!xs.length) return;
@@ -6515,15 +6529,17 @@ if (!Element.prototype.replaceChildren) {
       if (!fol.dataExecucao) fol.dataExecucao = a <= hoje && hoje <= b ? hoje : a;
       folSujo = true;
     }
-    folModo = posVisita(r) ? (souTecnico() ? 'debito' : 'custos') : 'visita';
+    folMarc = marc || null;
+    if (folLeitura()) folSujo = false; // só para ler: nada se grava, nem a folha que ainda não existe
+    folModo = folLeitura() ? 'leitura' : posVisita(r) ? 'custos' : 'visita';
     folSugerido = fol.numProv ? fol.num : null; // o provisório: se ficar igual, guardar com rede reserva o definitivo
     if (!FOL_ESTADOS.some(e => e[0] === fol.estado)) fol.estado = 'aberta'; // as folhas de antes não têm estado
     F('folhaWrap').hidden = false; document.body.style.overflow = 'hidden';
     renderFolha();
   }
   function fecharFolha(forcar) {
-    if (!forcar && folSujo && canWrite && !confirm('A folha tem alterações por guardar. Fechar mesmo assim?')) return;
-    F('folhaWrap').hidden = true; document.body.style.overflow = F('sheetWrap').hidden ? '' : 'hidden'; fol = null; folId = null;
+    if (!forcar && folSujo && folEdita() && !confirm('A folha tem alterações por guardar. Fechar mesmo assim?')) return;
+    F('folhaWrap').hidden = true; document.body.style.overflow = F('sheetWrap').hidden ? '' : 'hidden'; fol = null; folId = null; folMarc = null;
     if (!forcar) folhasFinaliza(); // um provisório que esperava por esta folha fechada (forcar: a sair da conta)
   }
 
@@ -6566,7 +6582,7 @@ if (!Element.prototype.replaceChildren) {
   }
   function campoF(chave, extra) {
     const multi = extra && extra.multi;
-    const el = h(multi ? 'textarea' : 'input', {class: (extra && extra.cls) || '', rows: multi ? 1 : null, value: multi ? null : (fol[chave] == null ? '' : String(fol[chave])), 'aria-label': (extra && extra.label) || chave, disabled: canWrite ? null : true, type: extra && extra.type || null,
+    const el = h(multi ? 'textarea' : 'input', {class: (extra && extra.cls) || '', rows: multi ? 1 : null, value: multi ? null : (fol[chave] == null ? '' : String(fol[chave])), 'aria-label': (extra && extra.label) || chave, disabled: folEdita() ? null : true, type: extra && extra.type || null,
       oninput: ev => { fol[chave] = ev.target.value; folSujo = true; if (multi) autoAltura(ev.target); marcaEstado(); }});
     if (multi) { el.value = fol[chave] || ''; setTimeout(() => autoAltura(el), 0); }
     return el;
@@ -6577,23 +6593,13 @@ if (!Element.prototype.replaceChildren) {
     F('folhaBarEstado').textContent = folSujo ? (r && r.folha ? 'Alterações por guardar' : 'Ainda não guardada') : (r && r.folha && r.folha.guardadaEm ? `Guardada a ${quando(new Date(r.folha.guardadaEm))}` : '');
   }
 
-  // O técnico (papel «tecnico») nunca vê nem muda preços de custo: só a versão para a visita e o débito ao cliente,
-  // com os preços de venda que o escritório pôs (sem preço de venda, a linha e os totais ficam em branco).
-  const folSemCusto = () => souTecnico();
-  const folVendaVazia = l => l.venda == null || l.venda === '';
-  function totaisFolhaTec(f) {
-    if (f.linhas.some(l => numDe(l.qtd) && folVendaVazia(l) && !(l.g === 'desl' && f.taxaDeslocacao === false))) return null;
-    return totaisFolha(f, 'debito');
-  }
-  // O débito que o técnico vê no cartão da folha: o mesmo da folha dele (só com todos os preços de venda postos), nunca o
-  // total gravado, que sem preços de venda é o dos custos.
-  function folhaDebitoTec(f) { const t = f && Array.isArray(f.linhas) ? totaisFolhaTec(f) : null; return t && t.total ? t.total : 0; }
+  // A linha com preços (Admin e escritório; o técnico vê a folha só para ler, em linhaFolhaLeitura).
   function linhaFolha(l, i) {
-    const modo = folModo, campoPreco = modo === 'debito' ? 'venda' : 'custo', semCusto = folSemCusto();
+    const modo = folModo, campoPreco = modo === 'debito' ? 'venda' : 'custo';
     const total = h('span',{id:'ft-' + i});
     // Sem taxa de deslocação, o débito ao cliente não cobra a deslocação: a linha mostra 0, como o total.
     const semTaxa = () => l.g === 'desl' && modo === 'debito' && fol.taxaDeslocacao === false;
-    const atualizarTotal = () => { if (semCusto && !semTaxa() && folVendaVazia(l)) { total.textContent = ''; return; }
+    const atualizarTotal = () => {
       const v = semTaxa() ? 0 : numDe(l.qtd) * precoLinha(l, modo); total.textContent = v ? eur2(v) : (semTaxa() && numDe(l.qtd) ? eur2(0) : ''); };
     atualizarTotal();
     const muda = (k, v) => { l[k] = v; folSujo = true; atualizarTotal(); recalcFolha(); marcaEstado(); };
@@ -6601,7 +6607,7 @@ if (!Element.prototype.replaceChildren) {
     if (l.g === 'mo' || l.g === 'desl') {
       const opcoes = tarifas()[l.g];
       const sel = h('select',{'aria-label':'Tarifa', disabled: canWrite ? null : true, onchange: ev => { const t = tarifa(l.g, ev.target.value); l.ref = t[0]; l.custo = t[2]; if (l.g === 'desl') { l.desc = `Deslocação (${t[1]})`; fol.local = t[1]; } folSujo = true; renderFolha(); }},
-        opcoes.map(([k, nome, v]) => h('option',{value:k, title: semCusto ? null : `${v} € por ${l.g === 'mo' ? 'hora' : 'deslocação'}`}, nome)));
+        opcoes.map(([k, nome, v]) => h('option',{value:k, title: `${v} € por ${l.g === 'mo' ? 'hora' : 'deslocação'}`}, nome)));
       sel.value = l.ref; refCel = h('td',null, sel);
     } else refCel = h('td',null, h('input',{value: l.ref || '', 'aria-label':'Referência', disabled: canWrite ? null : true, oninput: ev => muda('ref', ev.target.value)}));
     const vazioSeNull = v => v == null ? '' : v;
@@ -6610,21 +6616,32 @@ if (!Element.prototype.replaceChildren) {
       refCel,
       h('td',null, h('input',{value: l.desc || '', 'aria-label':'Designação', disabled: canWrite ? null : true, oninput: ev => muda('desc', ev.target.value)})),
       h('td',null, h('input',{class:'num', value: String(vazioSeNull(l.qtd)).replace('.', ','), inputmode:'decimal', 'aria-label':'Quantidade', disabled: canWrite ? null : true, oninput: ev => muda('qtd', ev.target.value)})),
-      h('td',null, h('input',{class:'num', value: precoValor, placeholder: modo === 'debito' && !semCusto ? String(vazioSeNull(l.custo)).replace('.', ',') : '', inputmode:'decimal', 'aria-label':'Preço unitário', disabled: canWrite && !semCusto ? null : true, oninput: ev => muda(campoPreco, ev.target.value)})),
+      h('td',null, h('input',{class:'num', value: precoValor, placeholder: modo === 'debito' ? String(vazioSeNull(l.custo)).replace('.', ',') : '', inputmode:'decimal', 'aria-label':'Preço unitário', disabled: canWrite ? null : true, oninput: ev => muda(campoPreco, ev.target.value)})),
       h('td',null, h('span',{class:'tot'}, total, canWrite ? h('button',{class:'x no-print', type:'button', title:'Tirar a linha', 'aria-label':'Tirar a linha', onclick:() => { fol.linhas.splice(i, 1); folSujo = true; renderFolha(); }}, '×') : null)));
+  }
+
+  // A linha da folha só para ler (técnico): a referência (o nome da tarifa), a designação e a quantidade, sem preços.
+  function linhaFolhaLeitura(l) {
+    const ro = (v, label, cls) => h('input',{class: cls || null, value: v == null ? '' : String(v), 'aria-label': label, disabled: true});
+    const ref = l.g === 'mo' || l.g === 'desl' ? tarifa(l.g, l.ref)[1] : l.ref;
+    return h('tr',null, h('td',null, ro(ref, 'Referência')), h('td',null, ro(l.desc, 'Designação')), h('td',null, ro(String(l.qtd == null ? '' : l.qtd).replace('.', ','), 'Quantidade', 'num')));
+  }
+  // A nota da folha do técnico: o que é para ele, a visita (ou a marcação de onde veio) e os equipamentos do cliente.
+  function folhaNotaTec(r) {
+    const f = fichas[chaveCli(r.cliente || '')] || {};
+    const eq = (f.equipamentos || []).map(e => [e.marca, e.modelo].filter(x => String(x || '').trim()).join(' ') + (e.local ? ` (${e.local})` : '')).filter(x => x.trim());
+    const m = folMarc || agMarc.find(x => x.pedido_id === r.id && x.estado !== 'cancelada' && x.estado !== 'feita') || null;
+    const vis = m ? `${AG_TIPO[m.tipo] || 'Marcação'} a ${ddmm(agDiaDe(m.inicio))} às ${agHora(m.inicio)}` : r.dataVisita ? `Visita a ${ddmm(r.dataVisita)}${r.horaVisita ? ' às ' + r.horaVisita : ''}` : '';
+    return ['Só para ler: a folha de obra é do escritório. O que fizeres escreve-se no relatório de intervenção.', vis ? vis + '.' : '', eq.length ? `Equipamentos do cliente: ${eq.join('; ')}.` : '']
+      .filter(Boolean).join(' ');
   }
 
   function recalcFolha() {
     if (!fol) return;
+    if (folModo === 'leitura') { fill(F('folhaMargem'), []); return; } // sem preços nem totais
     if (folModo === 'visita') {
       for (const k of ['mo','mat','desl','div','total']) { const el = F('fto-' + k); if (el) el.textContent = ''; }
       fill(F('folhaMargem'), ['Para a visita: confirma ou ajusta o que ficou combinado ao telefone ou por email (a caixa amarela) e imprime. O resto veio do pedido e da ficha do cliente. As linhas e os totais ficam em branco para o técnico preencher no local.']);
-      return;
-    }
-    if (folSemCusto()) { // o técnico: só o débito, e só com todos os preços de venda postos
-      const tt = totaisFolhaTec(fol);
-      for (const k of ['mo','mat','desl','div','total']) { const el = F('fto-' + k); if (el) el.textContent = tt ? eur2(tt[k]) : ''; }
-      fill(F('folhaMargem'), []);
       return;
     }
     const t = totaisFolha(fol, folModo);
@@ -6638,32 +6655,34 @@ if (!Element.prototype.replaceChildren) {
 
   function renderFolha() {
     const r = rows.find(x => x.id === folId); if (!r || !fol) return;
-    if (folSemCusto() && folModo === 'custos') folModo = 'debito';
+    if (folLeitura()) folModo = 'leitura';
+    const ler = folModo === 'leitura', edita = folEdita();
     F('folhaModoVisita').setAttribute('aria-pressed', String(folModo === 'visita'));
     F('folhaModoCustos').setAttribute('aria-pressed', String(folModo === 'custos')); F('folhaModoDebito').setAttribute('aria-pressed', String(folModo === 'debito'));
-    F('folhaModos').hidden = !posVisita(r);
+    F('folhaModos').hidden = ler || !posVisita(r);
     F('folhaBarTitulo').textContent = `Folha de obra ${fol.num || ''}${fol.numProv ? ' (provisória)' : ''} · ${fol.cliente || r.cliente || ''}`;
-    F('folhaGuardar').hidden = F('folhaImprimir').hidden = !canWrite;
+    F('folhaGuardar').hidden = F('folhaImprimir').hidden = !edita;
     const corpo = [];
-    corpo.push(h('tr',null, h('td',{class:'f-branco'}, ''), h('td',{colspan:'4', class:'f-branco'}, campoF('trabalhos', {multi:true, label:'Trabalhos'}))));
+    const nCol = ler ? '3' : '5';
+    corpo.push(h('tr',null, h('td',{class:'f-branco'}, ''), h('td',{colspan: ler ? '2' : '4', class:'f-branco'}, campoF('trabalhos', {multi:true, label:'Trabalhos'}))));
     for (const [g, nome] of (folModo === 'visita' ? [] : GRUPOS)) {
       const idx = fol.linhas.map((l, i) => [l, i]).filter(([l]) => l.g === g);
-      if (g === 'mat') corpo.push(h('tr',{class:'sep'}, h('td',{colspan:'5'})));
-      if (idx.length || canWrite) corpo.push(h('tr',{class:'grupo' + (idx.length ? '' : ' vazio')}, h('td',{colspan:'5'}, nome, canWrite ? [' ', h('button',{class:'f-add no-print', type:'button', onclick:() => {
+      if (g === 'mat') corpo.push(h('tr',{class:'sep'}, h('td',{colspan: nCol})));
+      if (idx.length || edita) corpo.push(h('tr',{class:'grupo' + (idx.length ? '' : ' vazio')}, h('td',{colspan: nCol}, nome, edita ? [' ', h('button',{class:'f-add no-print', type:'button', onclick:() => {
         const base = g === 'mo' ? {ref:'Hora_Ajudante', desc:'Mão de obra: ajudante', custo:20} : g === 'desl' ? {ref:zonaDe(fol.morada), desc:`Deslocação (${tarifa('desl', zonaDe(fol.morada))[1]})`, custo:tarifa('desl', zonaDe(fol.morada))[2]} : {ref:'', desc:'', custo:''};
         fol.linhas.push({g, qtd: g === 'desl' ? 1 : '', venda:null, ...base}); folSujo = true; renderFolha();
         const ins = F('folha').querySelectorAll(`tr[data-g="${g}"] input`); if (ins.length) foca(ins[ins.length - (g === 'mo' || g === 'desl' ? 3 : 4)]);
       }}, '+ linha')] : null)));
-      for (const [l, i] of idx) { const tr = linhaFolha(l, i); tr.dataset.g = g; corpo.push(tr); }
+      for (const [l, i] of idx) { const tr = ler ? linhaFolhaLeitura(l) : linhaFolha(l, i); tr.dataset.g = g; corpo.push(tr); }
     }
-    const tipoRadios = TIPOS_INT.map(([k, l]) => h('label',null, h('input',{type:'radio', name:'f-tipo', value:k, checked: fol.tipo === k ? true : null, disabled: canWrite ? null : true, onchange:() => { fol.tipo = k; folSujo = true; marcaEstado(); }}), l,
+    const tipoRadios = TIPOS_INT.map(([k, l]) => h('label',null, h('input',{type:'radio', name:'f-tipo', value:k, checked: fol.tipo === k ? true : null, disabled: edita ? null : true, onchange:() => { fol.tipo = k; folSujo = true; marcaEstado(); }}), l,
       k === 'outros' ? h('span',{class:'outro'}, campoF('tipoOutro', {label:'Outro tipo'})) : null));
     fill(F('folha'),
       h('div',{class:'f-top'},
         h('div',{class:'f-logo'}, h('img',{src:'logo-folha.jpg', alt:'MDM, Manuel Domingos Melancia, Lda.'})),
         h('div',null,
           h('div',{class:'f-tit'}, 'Folha de Obra Nº', campoF('num', {label:'Número da folha', cls:'auto'}), fol.numProv ? h('span',{class:'f-prov', title:'Número provisório: o definitivo dá-se quando houver rede'}, 'Provisório') : null),
-          h('div',{class:'f-emissao'}, 'Data de Emissão:', h('input',{type:'date', class:'auto so-ecra', value: fol.emissao || '', 'aria-label':'Data de emissão', disabled: canWrite ? null : true, oninput: ev => { fol.emissao = ev.target.value; F('folhaDataPrint').textContent = pontos(ev.target.value); folSujo = true; marcaEstado(); }}), h('span',{class:'so-print', id:'folhaDataPrint'}, pontos(fol.emissao))),
+          h('div',{class:'f-emissao'}, 'Data de Emissão:', h('input',{type:'date', class:'auto so-ecra', value: fol.emissao || '', 'aria-label':'Data de emissão', disabled: edita ? null : true, oninput: ev => { fol.emissao = ev.target.value; F('folhaDataPrint').textContent = pontos(ev.target.value); folSujo = true; marcaEstado(); }}), h('span',{class:'so-print', id:'folhaDataPrint'}, pontos(fol.emissao))),
           h('div',{class:'f-cli'}, h('span',{class:'l'}, 'Cliente:'), h('span',{class:'c'}, campoF('cliente', {label:'Cliente', cls:'auto'})), h('span',{class:'l'}, 'Morada'), campoF('morada', {multi:true, label:'Morada', cls:'auto'})))),
       h('div',{class:'f-dados'},
         h('span',{class:'l'}, 'Ref. Interna :'), campoF('refInterna', {label:'Referência interna', cls:'auto'}),
@@ -6675,20 +6694,22 @@ if (!Element.prototype.replaceChildren) {
         souTecnico() ? null : h('label',null, 'Factura Nº', (() => { const e = campoF('fatura', {label:'Fatura', cls:'auto'}); e.id = 'f-fatura'; return e; })())),
       h('div',{class:'f-linha5'},
         h('label',null, 'Orçamento Nº', campoLista('orcamento', r, 'Orçamento')),
-        h('label',null, 'Estado:', h('select',{id:'f-estado', class:'so-ecra', 'aria-label':'Estado da folha', disabled: canWrite && !(souTecnico() && fol.estado === 'faturada') ? null : true, onchange: ev => { fol.estado = ev.target.value; F('folhaEstadoPrint').textContent = folEstadoTxt(fol.estado); folSujo = true; marcaEstado(); }},
+        h('label',null, 'Estado:', h('select',{id:'f-estado', class:'so-ecra', 'aria-label':'Estado da folha', disabled: edita ? null : true, onchange: ev => { fol.estado = ev.target.value; F('folhaEstadoPrint').textContent = folEstadoTxt(fol.estado); folSujo = true; marcaEstado(); }},
             folEstadosTec().map(([k, l]) => h('option',{value:k, selected: fol.estado === k ? true : null}, l))),
           h('span',{class:'so-print', id:'folhaEstadoPrint'}, folEstadoTxt(fol.estado))),
-        h('label',null, 'Execução:', h('input',{type:'date', id:'f-dataExecucao', class:'so-ecra', value: fol.dataExecucao || '', 'aria-label':'Data de execução', disabled: canWrite ? null : true, oninput: ev => { fol.dataExecucao = ev.target.value; F('folhaExecPrint').textContent = pontos(ev.target.value); folSujo = true; marcaEstado(); }}), h('span',{class:'so-print', id:'folhaExecPrint'}, fol.dataExecucao ? pontos(fol.dataExecucao) : ''))),
-      h('div',{class:'f-corpo'}, ['27mm', '112mm', '135mm', '159mm'].map(x => h('i',{class:'f-v', style:`left:${x}`, 'aria-hidden':'true'})), h('table',{class:'f-tab'},
-        h('colgroup',null, h('col',{class:'c1'}), h('col',{class:'c2'}), h('col',{class:'c3'}), h('col',{class:'c4'}), h('col',{class:'c5'})),
-        h('thead',null, h('tr',null, h('th',null,'Referência'), h('th',null,'Designação'), h('th',null,'Quantidade'), h('th',null, 'Preço Unitário', folModo === 'debito' ? h('span',{class:'so-ecra'}, ' (venda)') : null), h('th',null,'Preço total'))),
+        h('label',null, 'Execução:', h('input',{type:'date', id:'f-dataExecucao', class:'so-ecra', value: fol.dataExecucao || '', 'aria-label':'Data de execução', disabled: edita ? null : true, oninput: ev => { fol.dataExecucao = ev.target.value; F('folhaExecPrint').textContent = pontos(ev.target.value); folSujo = true; marcaEstado(); }}), h('span',{class:'so-print', id:'folhaExecPrint'}, fol.dataExecucao ? pontos(fol.dataExecucao) : ''))),
+      h('div',{class:'f-corpo'}, (ler ? ['27mm', 'calc(100% - 23mm)'] : ['27mm', '112mm', '135mm', '159mm']).map(x => h('i',{class:'f-v', style:`left:${x}`, 'aria-hidden':'true'})), h('table',{class:'f-tab' + (ler ? ' f-tab-ler' : '')},
+        ler ? h('colgroup',null, h('col',{class:'c1'}), h('col',{class:'c2'}), h('col',{class:'c3'}))
+          : h('colgroup',null, h('col',{class:'c1'}), h('col',{class:'c2'}), h('col',{class:'c3'}), h('col',{class:'c4'}), h('col',{class:'c5'})),
+        h('thead',null, h('tr',null, h('th',null,'Referência'), h('th',null,'Designação'), h('th',null,'Quantidade'),
+          ler ? null : h('th',null, 'Preço Unitário', folModo === 'debito' ? h('span',{class:'so-ecra'}, ' (venda)') : null), ler ? null : h('th',null,'Preço total'))),
         h('tbody',null, corpo))),
       h('div',{class:'f-pe'},
         h('div',{class:'esq'},
           h('span',{class:'assin'}, 'Visto: __________________'), h('span',{class:'assin'}, 'Na Data: _____/____/______'),
           h('span',{class:'l'}, 'Observações:'), campoF('observacoes', {multi:true, label:'Observações'}),
           h('span',{class:'l'}, 'Executante:'), campoF('executante', {label:'Executante'})),
-        h('div',null,
+        ler ? h('div',null) : h('div',null,
           h('table',{class:'f-tots'}, h('tbody',null,
             h('tr',null, h('td',null,'Total de Mão de Obra:'), h('td',{id:'fto-mo'})),
             h('tr',null, h('td',null,'Total de Materiais:'), h('td',{id:'fto-mat'})),
@@ -6700,9 +6721,9 @@ if (!Element.prototype.replaceChildren) {
         h('div',{class:'t'}, 'Tipo de Intervenção:'),
         h('div',{class:'barra'}, tipoRadios,
           h('span',{class:'desl'}, 'Taxa de Deslocação:',
-            h('label',null, h('input',{type:'radio', name:'f-desl', checked: fol.taxaDeslocacao === true ? true : null, disabled: canWrite ? null : true, onchange:() => { fol.taxaDeslocacao = true; folSujo = true; renderFolha(); }}), 'SIM'),
-            h('label',null, h('input',{type:'radio', name:'f-desl', checked: fol.taxaDeslocacao === false ? true : null, disabled: canWrite ? null : true, onchange:() => { fol.taxaDeslocacao = false; folSujo = true; renderFolha(); }}), 'NÃO')))),
-      h('p',{class:'f-nota no-print'}, folModo === 'visita'
+            h('label',null, h('input',{type:'radio', name:'f-desl', checked: fol.taxaDeslocacao === true ? true : null, disabled: edita ? null : true, onchange:() => { fol.taxaDeslocacao = true; folSujo = true; renderFolha(); }}), 'SIM'),
+            h('label',null, h('input',{type:'radio', name:'f-desl', checked: fol.taxaDeslocacao === false ? true : null, disabled: edita ? null : true, onchange:() => { fol.taxaDeslocacao = false; folSujo = true; renderFolha(); }}), 'NÃO')))),
+      h('p',{class:'f-nota no-print'}, ler ? folhaNotaTec(r) : folModo === 'visita'
         ? 'A caixa amarela é o que ficou combinado: confirma ou ajusta. Os campos transparentes vieram do pedido e da ficha do cliente e também se corrigem. O tipo de intervenção e a taxa de deslocação podem ficar para o técnico assinalar.'
         : 'Os campos amarelos são para preencher; os transparentes vieram do pedido e da ficha do cliente e podem ser corrigidos. As tarifas são as da folha «Folha1» do Excel.'));
     recalcFolha(); marcaEstado();
@@ -6710,7 +6731,7 @@ if (!Element.prototype.replaceChildren) {
 
   async function guardarFolha(imprimir) {
     let r = rows.find(x => x.id === folId); if (!r || !fol) return;
-    if (!canWrite) { if (imprimir) imprimirFolha(); return; }
+    if (!folEdita()) { if (imprimir) imprimirFolha(); return; } // só para ler (o técnico): nunca grava
     // Nada mudou desde a última gravação: não há versão nova nem linha no histórico (como no RI), imprime-se na mesma.
     // O provisório com rede segue, porque dá lugar ao número definitivo.
     if (r.folha && !(fol.numProv && !semRede()) && cliNorm(fol) === cliNorm(r.folha)) { folSujo = false; marcaEstado(); if (imprimir) imprimirFolha(); return; }
@@ -6775,9 +6796,9 @@ if (!Element.prototype.replaceChildren) {
   F('folhaFechar').addEventListener('click', () => fecharFolha());
   F('folhaGuardar').addEventListener('click', () => guardarFolha(false));
   F('folhaImprimir').addEventListener('click', () => guardarFolha(true));
-  F('folhaModoVisita').addEventListener('click', () => { folModo = 'visita'; renderFolha(); });
-  F('folhaModoCustos').addEventListener('click', () => { if (souTecnico()) return; folModo = 'custos'; renderFolha(); });
-  F('folhaModoDebito').addEventListener('click', () => { folModo = 'debito'; renderFolha(); });
+  F('folhaModoVisita').addEventListener('click', () => { if (folLeitura()) return; folModo = 'visita'; renderFolha(); });
+  F('folhaModoCustos').addEventListener('click', () => { if (folLeitura()) return; folModo = 'custos'; renderFolha(); });
+  F('folhaModoDebito').addEventListener('click', () => { if (folLeitura()) return; folModo = 'debito'; renderFolha(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !F('folhaWrap').hidden) { e.stopImmediatePropagation(); fecharFolha(); } }, true);
 
 
@@ -6926,7 +6947,9 @@ if (!Element.prototype.replaceChildren) {
   const numPT = v => { const n = parseFloat(String(v == null ? '' : v).replace(/\s|€/g, '').replace(',', '.')); return isNaN(n) ? null : n; };
   const eurPT = n => n.toLocaleString('pt-PT', {minimumFractionDigits: 2, maximumFractionDigits: 2});
   function riMatNum(d) { let t = 0, algum = false; (d.materiais || []).forEach(m => { const v = numPT(m.vtot); if (v != null) { t += v; algum = true; } }); return algum ? t : null; }
-  function riMatTotal(d, trans) { const v = riMatNum(d); return v == null && trans == null ? '' : eurPT((v || 0) + (trans || 0)); }
+  // O técnico não vê valores (decisão do dono, 06/12/2026): os valores dos materiais ficam vazios e fechados para ele, e o
+  // que o escritório lá escreveu não se perde (o campo não se mexe, por isso o valor gravado fica).
+  function riMatTotal(d, trans) { if (souTecnico()) return ''; const v = riMatNum(d); return v == null && trans == null ? '' : eurPT((v || 0) + (trans || 0)); }
   const riLinhaVazia = l => !l.desc && !l.ini && !l.fim && !l.tec && !l.data;
   const riCheio = d => !d.linhas.some(riLinhaVazia) || !d.materiais.some(m => !m.desc && !m.qtd);
 
@@ -6959,6 +6982,7 @@ if (!Element.prototype.replaceChildren) {
   // Um campo de texto ligado ao RI (caminho «chave» ou [lista, índice, chave]). fixo: calculado, nunca se escreve.
   function riIn(obj, k, extra) {
     const x = extra || {};
+    if (x.valor && souTecnico()) return h('input',{class:'rf' + (x.c ? ' rc' : ''), value:'', readonly:true, 'data-fixo':'1', 'aria-label': x.label || k, id: x.id || null});
     return h('input',{class:'rf' + (x.c ? ' rc' : ''), type: x.type || null, value: obj[k] == null ? '' : String(obj[k]), inputmode: x.inputmode || null,
       readonly: x.fixo || !(x.cli ? riPodeCli() : riPode()) ? true : null, 'data-fixo': x.fixo ? '1' : null, 'data-cli': x.cli ? '1' : null, 'aria-label': x.label || k, id: x.id || null,
       oninput: ev => { obj[k] = ev.target.value; riMuda(); if (x.depois) x.depois(ev.target); }});
@@ -7153,9 +7177,9 @@ if (!Element.prototype.replaceChildren) {
     const matRows = d.materiais.map((m, i) => h('tr',null,
       h('td',null, riIn(m, 'desc', {label:'Material'})),
       h('td',{class:'cx'}, riCx(m, 'adq', 'Adquirido')), h('td',{class:'cx'}, riCx(m, 'stk', 'Stock')), h('td',{class:'cx'}, riCx(m, 'cli', 'Cliente')),
-      h('td',null, riIn(m, 'qtd', {c:1, label:'Quantidade', depois: () => riCalcMat(i)})),
-      h('td',{class:'g'}, riIn(m, 'vun', {c:1, inputmode:'decimal', label:'Valor unitário', depois: () => riCalcMat(i)})),
-      h('td',{class:'g'}, riIn(m, 'vtot', {c:1, inputmode:'decimal', label:'Valor total', id:'ri-vtot-' + i, depois: riMatTotalEcra}))));
+      h('td',null, riIn(m, 'qtd', {c:1, label:'Quantidade', depois: () => { if (!souTecnico()) riCalcMat(i); }})),
+      h('td',{class:'g'}, riIn(m, 'vun', {c:1, inputmode:'decimal', label:'Valor unitário', valor:true, depois: () => riCalcMat(i)})),
+      h('td',{class:'g'}, riIn(m, 'vtot', {c:1, inputmode:'decimal', label:'Valor total', id:'ri-vtot-' + i, valor:true, depois: riMatTotalEcra}))));
     const sigTec = riAssinatura('assTec'), sigCli = riAssinatura('assCli');
     const limpar = (campo, sig) => canWrite ? h('button',{type:'button', class:'ri-limpar', 'data-campo': campo, hidden: (campo === 'assCli' ? riPodeCli() : pode) ? null : true, onclick:() => sig.limpar()}, 'limpar') : null;
     const horasMao = () => { d.horasMao = !!(String(d.horasNormais || '').trim() || String(d.horasExtras || '').trim()); };
@@ -7213,7 +7237,7 @@ if (!Element.prototype.replaceChildren) {
           h('colgroup',null, h('col',{style:'width:45%'}), h('col',{style:'width:5%'}), h('col',{style:'width:5%'}), h('col',{style:'width:5%'}), h('col',{style:'width:12%'}), h('col',{style:'width:14%'}), h('col',{style:'width:14%'})),
           h('thead',null, h('tr',null, ['Materiais Utilizados - Designação', 'Adq', 'Stk', 'Cli', 'Quant.', 'Val. Unit.', 'Valor Total'].map(t => h('th',null, t)))),
           h('tbody',null, matRows),
-          h('tfoot',null, h('tr',null, h('td',{colspan:'6', class:'ri-ftt'}, pg.transMat != null ? `Transporte ${eurPT(pg.transMat)} · Total / Total a Transportar` : 'Total / Total a Transportar'),
+          h('tfoot',null, h('tr',null, h('td',{colspan:'6', class:'ri-ftt'}, pg.transMat != null && verValores() ? `Transporte ${eurPT(pg.transMat)} · Total / Total a Transportar` : 'Total / Total a Transportar'),
             h('td',{class:'g'}, h('input',{class:'rf rc', id:'riMatTotal', readonly:true, 'data-fixo':'1', value: riMatTotal(d, pg.transMat), 'aria-label':'Total de materiais'})))))),
         h('section',{class:'ri-box ri-obs'},
           h('div',{class:'ri-obs-top'},
@@ -7611,8 +7635,8 @@ if (!Element.prototype.replaceChildren) {
       pg.pag > 1 ? `Transp. ${hhmmDe(pg.transMin)} · Total ${hhmmDe(pg.transMin + riTotalMin(d))}` : `Duração total ${hhmmDe(riTotalMin(d))}`);
     const mats = (d.materiais || []).filter(m => m.desc || m.qtd);
     if (mats.length) tabela([{t: 'Materiais Utilizados - Designação', w: .44}, {t: 'Origem', w: .16}, {t: 'Quant.', w: .10, a: 'r'}, {t: 'Val. Unit.', w: .15, a: 'r'}, {t: 'Valor Total', w: .15, a: 'r'}],
-      mats.map(m => [m.desc, [m.adq && 'Adquirido', m.stk && 'Stock', m.cli && 'Cliente'].filter(Boolean).join(', '), m.qtd, m.vun, m.vtot]),
-      pg.transMat != null ? `Transporte ${eurPT(pg.transMat)} · Total / Total a Transportar` : 'Total / Total a Transportar', riMatTotal(d, pg.transMat));
+      mats.map(m => [m.desc, [m.adq && 'Adquirido', m.stk && 'Stock', m.cli && 'Cliente'].filter(Boolean).join(', '), m.qtd, verValores() ? m.vun : '', verValores() ? m.vtot : '']),
+      pg.transMat != null && verValores() ? `Transporte ${eurPT(pg.transMat)} · Total / Total a Transportar` : 'Total / Total a Transportar', riMatTotal(d, pg.transMat));
     else { precisa(16); T(M, y + 10, 'Materiais utilizados:', 9, true); T(M + 108, y + 10, 'nenhum', 9.5); y += 20; }
     // A nota de cada equipamento (carga adicional ou deteção de fuga), só quando está preenchida: «Nota: ...».
     (d.equip || []).forEach((e, k) => {
@@ -8157,6 +8181,7 @@ if (!Element.prototype.replaceChildren) {
 
   function blocoOrcMostra(r) { return !!(r.orcamento || r.num || ['orcamento_por_fazer','espera_cliente'].indexOf(r.estado) >= 0); }
   function blocoOrc(r) {
+    if (souTecnico()) return blocoPedirOrc(r);
     if (!blocoOrcMostra(r) || (!r.orcamento && !canWrite)) return null;
     // O card diz o que está no último PDF (número de opções e valor); aceite, o valor da opção aceite.
     const o = r.orcamento, c = orcDoPdf(o), n = c ? c.opcoes.length : 0, a = o && o.aceite;
@@ -8184,8 +8209,37 @@ if (!Element.prototype.replaceChildren) {
     if ((o.num || null) !== (r.num || null)) { o.num = r.num || null; o.revBaseFixo = false; }
     if (!o.revBaseFixo) o.revBase = o.num ? orcRevBase(r) : 0;
   }
+  /* «Pedir orçamento» (decisão do dono, 06/12/2026): o técnico não faz orçamentos nem vê valores. No pedido tem um botão
+     que, com umas notas curtas opcionais, escreve no histórico «Pedido de orçamento do técnico: <notas>» e põe a próxima
+     ação «Fazer orçamento (pedido pelo técnico)» para hoje. Grava pelo caminho de sempre (sem rede, na fila do aparelho)
+     e nunca manda nada ao cliente. */
+  let pedOrc = null; // o pedido com o formulário «Pedir orçamento» aberto
+  const PED_ORC_ACAO = 'Fazer orçamento (pedido pelo técnico)', PED_ORC_NOTA = 'Pedido de orçamento do técnico';
+  function blocoPedirOrc(r) {
+    if (!canWrite || !ABERTOS.includes(r.estado)) return null;
+    const ult = (r.historico || []).filter(x => x && String(x.texto || '').indexOf(PED_ORC_NOTA) === 0).slice(-1)[0];
+    if (pedOrc !== r.id) return h('div',{class:'acao', style:'--stripe:var(--accent)'},
+      h('div',{style:'min-width:0'}, h('div',{class:'what'}, 'Orçamento'),
+        h('div',{class:'who'}, ult && ult.em ? `Pedido ao escritório a ${ddmm(ult.em.slice(0, 10))}` : 'Faz-se no escritório: pede-o daqui')),
+      h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'btnPedirOrc', onclick:() => { pedOrc = r.id; renderSheet(); foca(F('po-notas')); }}, 'Pedir orçamento'));
+    return h('div',{class:'block po-form'}, h('h3',null, 'Pedir orçamento ao escritório'),
+      h('div',{class:'fields'}, campo('po-notas', 'Notas para o escritório (opcional)', inp('po-notas', '', {maxlength:'200', placeholder:'Por exemplo: duas salas, ver a tubagem'}), 'Fica no histórico do pedido. Nada vai para o cliente.', true)),
+      h('div',{class:'row-end'},
+        h('button',{class:'btn btn-ghost', type:'button', onclick:() => { pedOrc = null; renderSheet(); }}, 'Cancelar'),
+        h('button',{class:'btn', type:'button', id:'po-ok', onclick: pedirOrcamento}, 'Pedir orçamento')));
+  }
+  async function pedirOrcamento() {
+    const r = cur(); if (!r || !souTecnico() || !canWrite) return;
+    const notas = String(F('po-notas') ? F('po-notas').value : '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    const novo = JSON.parse(JSON.stringify(r)); delete novo.id;
+    (novo.historico = (novo.historico || []).slice(-60)).push(nota(notas ? `${PED_ORC_NOTA}: ${notas}` : PED_ORC_NOTA));
+    novo.proximaAcao = PED_ORC_ACAO; novo.dataProximaAcao = today();
+    pedOrc = null;
+    if (!await gravar(r.id, novo, 'Orçamento pedido ao escritório')) { pedOrc = r.id; renderSheet(); }
+  }
   function abrirOrc(id) {
     const r = rows.find(x => x.id === id); if (!r) return;
+    if (souTecnico()) return; // o orçamento é do escritório (o técnico pede-o com «Pedir orçamento»)
     if (orcAGuardar) { toast('Ainda a guardar o orçamento. Espera um instante.'); return; }
     orcId = id; orcV = orcVDe(r); orcCriado = r.criado || null; motFecha();
     orc = orcParaEditar(r.orcamento || orcNovo(r)); orcSujo = false; orcVista = 'editar'; orcEnvio = null;
@@ -8249,7 +8303,7 @@ if (!Element.prototype.replaceChildren) {
     const guardado = !!(rows.find(x => x.id === orcId) || {}).orcamento;
     F('orcBarEstado').textContent = orcSujo ? 'Alterações por guardar' : !orc.num ? 'Rascunho, ainda sem número (sai no primeiro PDF)'
       : !orc.rev ? (guardado ? 'Rascunho guardado, ainda sem PDF do registo' : 'Ainda não guardado, sem PDF do registo')
-      : !orc.hash || orcHash(orc) !== orc.hash ? (orcMudouPdf(orc) ? 'Guardado, com alterações depois do último PDF' : `PDF da revisão ${orc.rev} na folha ORC0068: imprime-se com o motor de preços (chefe e escritório)`)
+      : !orc.hash || orcHash(orc) !== orc.hash ? (orcMudouPdf(orc) ? 'Guardado, com alterações depois do último PDF' : `PDF da revisão ${orc.rev} na folha ORC0068: imprime-se com o motor de preços (Admin e escritório)`)
       : `PDF da revisão ${orc.rev} de ${pontos(orc.data)}${orc.enviadoRev === orc.rev ? ', enviado' : ''}`;
     const imp = F('orcImprimir');
     imp.disabled = !pronto;
@@ -8758,7 +8812,7 @@ if (!Element.prototype.replaceChildren) {
         tc.n ? caixa('tirarComuns', motComunsTxt(op, tc), true) : null,
         m.tipo !== 'manutencao' && m.reap && ((c.textos || {}).notaSubstituicao) ? caixa('notaSub', 'Juntar às notas a nota da substituição', true) : null),
       h('div',{class:'oe-acoes'}, h('button',{class:'btn btn-sm', type:'button', onclick:() => motPor(op)}, `Pôr na opção ${op.k}`)),
-      h('p',{class:'note'}, 'Custos e margens só aparecem aqui (chefe e escritório) e não vão para o pedido, que um técnico lê. Na folha do cliente ficam o equipamento e uma linha de instalação, com o total do cálculo.'));
+      h('p',{class:'note'}, 'Custos e margens só aparecem aqui (Admin e escritório) e não vão para o pedido, que um técnico lê. Na folha do cliente ficam o equipamento e uma linha de instalação, com o total do cálculo.'));
     motResultado(op, res);
     return painel;
   }
@@ -9047,7 +9101,7 @@ if (!Element.prototype.replaceChildren) {
     }});
     fill(box, resumo,
       problema ? h('p',{class:'hint alert'}, `O motor guardado tem um problema: ${problema} Até o trocares por um ficheiro certo, o cálculo não dá preços e a folha ORC0068 não sai.`) : null,
-      h('p',{class:'note'}, 'Os custos e as margens só aparecem ao chefe e ao escritório: a base de dados não os dá a um técnico. No orçamento, «Calcular preço» em cada opção. Funciona sem rede com a última leitura.'),
+      h('p',{class:'note'}, 'Os custos e as margens só aparecem ao Admin e ao escritório: a base de dados não os dá a um técnico. No orçamento, «Calcular preço» em cada opção. Funciona sem rede com a última leitura.'),
       h('div',{class:'row-end', style:'margin-top:10px'},
         C ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => {
           // target: o Safari do iOS 12 não conhece «download» e abriria o ficheiro no lugar da app; assim abre ao lado.
@@ -9080,7 +9134,7 @@ if (!Element.prototype.replaceChildren) {
         oeCampo('Morada', oeInp(o.cliente, 'morada', {multi:true}), true),
         motorOk() ? oeCampo('Folha do PDF', oeSel(o, 'formato', [['', 'MDM (cartões das opções)'], ['orc0068', 'ORC0068 (como a folha do Excel)']], () => { renderOrc(); })) : null,
         o.cliente.tipo === 'empresa' ? h('label',{class:'check oe-largo'}, h('input',{type:'checkbox', checked: o.autoliquidacao ? true : null, disabled: ro, onchange: ev => { o.autoliquidacao = ev.target.checked; orcMuda(); }}), 'Autoliquidação do IVA (serviços de construção para empresas: confirmar com a contabilidade)') : null),
-      o.formato === 'orc0068' ? h('p',{class:'hint'}, !motorOk() ? 'Folha ORC0068: precisa do motor de preços (chefe e escritório). Aqui sai a folha MDM, com os mesmos valores.'
+      o.formato === 'orc0068' ? h('p',{class:'hint'}, !motorOk() ? 'Folha ORC0068: precisa do motor de preços (Admin e escritório). Aqui sai a folha MDM, com os mesmos valores.'
         : motCfgErro() ? `Folha ORC0068: o motor de preços guardado tem um problema (${motCfgErro()}). Aqui sai a folha MDM.`
         : !orc68Pode(o) ? 'A folha ORC0068 só tem uma taxa de IVA (23 %), sem autoliquidação: com este orçamento sai a folha MDM.' : 'Folha ORC0068: os valores são os do orçamento (opção recomendada em cima, as outras como «Opção»). Por baixo de cada opção, o que a folha escreve do equipamento.') : null,
       h('p',{class:'note'}, o.num ? `N.º ${o.num}${o.rev ? `, revisão ${o.rev}` : ''}. O número não muda; um PDF com outro conteúdo sai como revisão seguinte.${o.rev ? '' : ' Número de fora do registo: confere a revisão (as versões que o cliente já recebeu, mais uma).'}` : 'O número é dado no primeiro PDF («Guardar e imprimir») e não muda depois.'));
@@ -9756,7 +9810,8 @@ if (!Element.prototype.replaceChildren) {
       }
       segTabela = true;
       // O técnico não vê a cobrança (sequência D, depois da fatura), os avisos da fatura e do pagamento em falta, nem os dias da fatura ao pagamento.
-      const sem = lista => souTecnico() ? (lista || []).filter(x => x.sequencia !== 'D' && x.tipo !== 'fatura_sem_data' && x.tipo !== 'fechado_sem_pagamento') : (lista || []);
+      // Nem o seguimento dos orçamentos enviados (sequência C, leva o valor): o orçamento é do escritório (decisão do dono, 06/12/2026).
+      const sem = lista => souTecnico() ? (lista || []).filter(x => x.sequencia !== 'D' && x.sequencia !== 'C' && x.tipo !== 'fatura_sem_data' && x.tipo !== 'fechado_sem_pagamento') : (lista || []);
       const grupo = lista => { const o = {}; sem(lista).forEach(x => { (o[x.pedido_id] = o[x.pedido_id] || []).push(x); }); return o; };
       sg = {todos: grupo(s.data), hoje: sem(res[1].data), prox: grupo(res[2].data), viol: sem(res[3].data), taxa: sem(res[4].data), perd: sem(res[5].data), pag: souTecnico() ? [] : res[6].data || []};
       renderSeg(); renderSegCfg(); renderInicio(enriquecidos()); renderLeads(); if (pn) renderPnFollow(); setTab(tab);
@@ -9813,7 +9868,7 @@ if (!Element.prototype.replaceChildren) {
     const avisos = [];
     if (parado) avisos.push(`A tarefa diária correu pela última vez a ${ddmm(segMotor.dia)}: confirma no Supabase que o pg_cron está ligado. Abrir a página corre-a.`);
     if (!segMotor) avisos.push('A tarefa diária dos seguimentos nunca correu: confirma no Supabase que o pg_cron está ligado. Depois das 07:00, abrir a página com rede corre-a.');
-    if (!souTecnico() && cfgSeg && !String(cfgSeg.chefe || '').trim()) avisos.push('Falta indicar o chefe em Definições, na secção Seguimentos: sem ele, a cobrança em atraso fica com o dono que o pedido já tinha.');
+    if (!souTecnico() && cfgSeg && !String(cfgSeg.chefe || '').trim()) avisos.push('Falta indicar o Admin em Definições, na secção Seguimentos: sem ele, a cobrança em atraso fica com o dono que o pedido já tinha.');
     av.hidden = !avisos.length;
     fill(av, avisos.map(t => h('span',{style:'display:block'}, t)));
     const hoje = sg.hoje.slice().sort((a, b) => (b.dias_atraso - a.dias_atraso) || String(a.prioridade).localeCompare(String(b.prioridade)));
@@ -9912,7 +9967,7 @@ if (!Element.prototype.replaceChildren) {
     prox.forEach(x => { if (x.tipo !== 'enviar') els.push(h('p',{class:'hint'}, x.tipo === 'perdido' ? `Sem resposta, fica perdido a ${ddmm(x.devido)} (${(segCfg().sequencias[x.sequencia] || {}).motivo || 'sem resposta'}).`
       : x.tipo === 'decidir' ? `Sem resposta, o pedido não se perde sozinho: passa a decisão interna a ${ddmm(x.devido)}.`
       : x.tipo === 'escalar' ? `Sem pagamento, a cobrança passa à gerência (P1) a ${ddmm(x.devido)}.` : `A seguir: ${x.rotulo} a ${ddmm(x.devido)}, por ${CANAIS[x.canal] || x.canal}.`)); });
-    if (r.cobrancaEscalada && !souTecnico()) els.push(h('p',{class:'hint alert'}, `Cobrança em atraso desde ${ddmm(r.cobrancaEscalada)}: tarefa P1 de ${r.dono || 'o chefe'}.`));
+    if (r.cobrancaEscalada && !souTecnico()) els.push(h('p',{class:'hint alert'}, `Cobrança em atraso desde ${ddmm(r.cobrancaEscalada)}: tarefa P1 de ${r.dono || 'o Admin'}.`));
     const bts = [];
     if (canWrite && ativo && !cobr) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => segRespondeu(r.id)}, 'O cliente respondeu'));
     if (canWrite && !ativo && seqDe(r) && !cobr) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => segRpc('seg_recomecar', {p_pedido: r.id}, 'Seguimentos recomeçados a partir de hoje')}, 'Recomeçar os seguimentos'));
@@ -9933,7 +9988,7 @@ if (!Element.prototype.replaceChildren) {
     const area = (id, v, lbl) => h('div',null, h('label',{for:id}, lbl), h('textarea',{id, readonly: ro}, v || ''));
     const blocos = [h('p',{class:'note', style:'margin:0'}, 'Os textos podem levar {nome}, {orc}, {valor}, {falta}, {fatura}, {data_fatura}, {valor_fatura}, {dias} e {assinatura}. Curtos, educados, sem travessões. Os dias contam do envio da mensagem inicial, do orçamento ou da fatura; ao fim de semana e nos feriados passam para o dia útil seguinte. Os P1 usam metade dos intervalos. Depois do último seguimento enviado espera-se os dias indicados em baixo antes de dar o pedido por perdido, e a perda nunca cai ao sábado, ao domingo nem num feriado. Um pedido já aceite, em execução ou por faturar nunca se perde sozinho: fica com uma ação interna para decidir.'),
       h('div',{class:'sgc-g'},
-        h('div',null, h('label',{for:'sgc-chefe'}, 'Chefe (recebe a cobrança em atraso)'), inp('sgc-chefe', c.chefe || '', {list:'sgc-chefe-l', readonly: ro}), h('datalist',{id:'sgc-chefe-l'}, donosConhecidos().map(d => h('option',{value:d})))),
+        h('div',null, h('label',{for:'sgc-chefe'}, 'Admin (recebe a cobrança em atraso)'), inp('sgc-chefe', c.chefe || '', {list:'sgc-chefe-l', readonly: ro}), h('datalist',{id:'sgc-chefe-l'}, donosConhecidos().map(d => h('option',{value:d})))),
         h('div',null, h('label',{for:'sgc-dono-site'}, 'Dono dos pedidos do site'), donoSiteSel(c.donoSite, ro)),
         h('div',null, h('label',{for:'sgc-fer'}, 'Feriados'), sel('sgc-fer', [['sim','Também saltam os feriados'], ['nao','Só os fins de semana']], c.saltarFeriados === false ? 'nao' : 'sim')),
         h('div',null, h('label',{for:'sgc-espera'}, 'Dias de espera depois do último seguimento, antes da perda'), inp('sgc-espera', segEspera(c), {readonly: ro, inputmode:'numeric'})),
@@ -9964,7 +10019,7 @@ if (!Element.prototype.replaceChildren) {
   function donoSiteSel(atual, ro) {
     const nomes = equipa.filter(x => x.nome && (x.papel === 'escritorio' || x.papel === 'chefe')).map(x => x.nome);
     if (atual && !nomes.includes(atual)) nomes.push(atual);
-    const s = sel('sgc-dono-site', nomes.sort().map(n => [n, n]), atual || '', 'Ninguém fixo (fica o chefe)');
+    const s = sel('sgc-dono-site', nomes.sort().map(n => [n, n]), atual || '', 'Ninguém fixo (fica o Admin)');
     if (ro) s.disabled = true;
     return s;
   }
@@ -10491,7 +10546,8 @@ if (!Element.prototype.replaceChildren) {
     const c = contactosDe(r);
     // A ação principal é começar (ou continuar) o documento da visita; abrir o pedido fica ao lado (tarefa 4.2).
     const com = agComecarBt(m);
-    const bts = [com, h('button',{class:'btn btn-sm' + (com ? ' btn-ghost' : ''), type:'button', onclick:() => openSheet(m.pedido_id)}, 'Abrir pedido')];
+    const bts = [com, h('button',{class:'btn btn-sm' + (com ? ' btn-ghost' : ''), type:'button', onclick:() => openSheet(m.pedido_id)}, 'Abrir pedido'),
+      souTecnico() ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirFolha(m.pedido_id, m)}, 'Folha de obra') : null];
     const pode = canWrite && m.estado !== 'feita';
     if (pode) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agAbrir('agenda', m.pedido_id, m.tipo, m.id, 'sug')}, 'Mudar'));
     bts.push(menu([
@@ -10560,7 +10616,9 @@ if (!Element.prototype.replaceChildren) {
      aparelho): a partir daí o botão diz «Continuar» e abre esse documento. «Cheguei» escreve a hora de chegada no
      histórico do pedido (e em chegadas, pela marcação). Uma marcação com documento ou chegada, e que ainda não está feita,
      mostra «Em curso»: é só da página, a base de dados e os estados dos pedidos não mudam. */
-  const agDocTipo = m => m.tipo === 'instalacao' ? 'folha' : 'ri';
+  // O técnico preenche só o relatório (decisão do dono, 06/12/2026): numa instalação também começa pelo RI, e a folha de
+  // obra abre-se à parte, para ler.
+  const agDocTipo = m => m.tipo === 'instalacao' && !souTecnico() ? 'folha' : 'ri';
   const agPedDe = m => rows.find(x => x.id === m.pedido_id) || null;
   function agDocDe(m, r) {
     r = r || agPedDe(m);
@@ -11526,10 +11584,10 @@ if (!Element.prototype.replaceChildren) {
     const orc = all.filter(x => x.r.estado === 'orcamento_por_fazer').sort(ordem)
       .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id), `Por fazer${x.r.revisaoPendente ? ' (revisão pedida)' : ''} · ${x.r.dono || 'sem dono'}`, passo(x.r.id, 'enviado', 'Registar envio')))
       .concat(all.filter(x => x.r.estado === 'espera_cliente' && x.r.esperaMotivo === 'decisao' && devido(x)).sort(ordem)
-        .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.num || 'Orçamento'} enviado${x.r.dataEnvio ? ' a ' + ddmm(x.r.dataEnvio) : ''}, sem resposta${x.r.valor ? ' · ' + eur(x.r.valor) : ''}`, passo(x.r.id, 'seg', 'Seguimento'))));
+        .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.num || 'Orçamento'} enviado${x.r.dataEnvio ? ' a ' + ddmm(x.r.dataEnvio) : ''}, sem resposta${x.r.valor && verValores() ? ' · ' + eur(x.r.valor) : ''}`, passo(x.r.id, 'seg', 'Seguimento'))));
     const dFat = r => r.dataFatura || String(r.entrouNoEstado || '').slice(0, 10);
     const fat = all.filter(x => x.r.estado === 'por_faturar').sort(ordem)
-      .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id), `Por faturar${x.r.valor ? ' · ' + eur(x.r.valor) : ''}`, passo(x.r.id, 'fat', 'Registar fatura')))
+      .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id), `Por faturar${x.r.valor && verValores() ? ' · ' + eur(x.r.valor) : ''}`, passo(x.r.id, 'fat', 'Registar fatura')))
       .concat(all.filter(x => x.r.estado === 'faturado' && !x.r.dataPagamento && dFat(x.r) && dFat(x.r) < addDays(hoje, -30)).sort((a, b) => dFat(a.r).localeCompare(dFat(b.r)))
         .map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.fatura || 'Fatura'} de ${ddmm(dFat(x.r))}, por receber${x.r.valorFatura != null ? ' · ' + eur(x.r.valorFatura) : ''}`, passo(x.r.id, 'pago', 'Registar pagamento'))));
     let cts = [];
@@ -11882,6 +11940,8 @@ if (!Element.prototype.replaceChildren) {
     const fecha = deHoje && canWrite && !feita && fecharPode(agPedDe(m));
     const acoes = deHoje ? [
       agComecarBt(m, 'btn'),
+      // O técnico abre a folha de obra para ler (o escritório prepara-a); preenche o relatório com «Começar».
+      souTecnico() && agPedDe(m) ? h('button',{class:'btn btn-ghost', type:'button', onclick:() => abrirFolha(m.pedido_id, m)}, 'Folha de obra') : null,
       feita ? null : ch ? h('span',{class:'td-cheg', role:'status'}, `Chegou às ${agHora(ch)}`)
         : canWrite ? h('button',{class:'btn btn-ghost', type:'button', onclick:() => agCheguei(m)}, 'Cheguei') : null,
       fecha ? h('button',{class:'btn btn-ghost', type:'button', onclick:() => agFeita(m)}, 'Fechar o trabalho') : null].filter(Boolean) : [];
@@ -11961,12 +12021,12 @@ if (!Element.prototype.replaceChildren) {
       h('div',{class:'f'}, h('span',{class:'lbl'},'Data'), h('label',{class:'check'}, h('input',{type:'checkbox', id:'d-dimp', checked: r.dataImposta ? true : null}), 'Data imposta pelo cliente')),
       campo('d-prio','Prioridade', sel('d-prio', PRIOS.map(p => [p, PRIO_NOME[p]]), r.prioridade || sug.p), `Pelas regras: ${sug.p} (${sug.why}).`, true),
       campo('d-desc','Descrição do trabalho', h('textarea',{id:'d-desc'}, r.descricao || ''), null, true),
-      novo ? null : campo('d-num','Nº do orçamento', inp('d-num', r.num, {spellcheck:'false', placeholder: orcTemPdf(r) ? r.orcamento.num : 'ORC0073_2026', readonly: orcTemPdf(r) ? true : null}),
+      novo ? null : campo('d-num','Nº do orçamento', inp('d-num', r.num, {spellcheck:'false', placeholder: orcTemPdf(r) ? r.orcamento.num : 'ORC0073_2026', readonly: orcTemPdf(r) || souTecnico() ? true : null}),
         orcManda(r) ? `Vêm do orçamento ${r.orcamento.num} (o número entra no envio): mudam-se lá.` : orcTemPdf(r) ? (r.num && r.dataEnvio ? `O número vem do orçamento ${r.orcamento.num}. O valor escreve-se aqui: o envio foi registado antes do PDF do registo.`
           : `O PDF do registo (${r.orcamento.num}) não foi enviado nem aceite pelo registo: o valor escreve-se aqui.`) : null),
-      novo ? null : campo('d-valor','Valor s/IVA (€)', inp('d-valor', r.valor != null ? String(r.valor).replace('.',',') : '', {inputmode:'decimal', readonly: orcManda(r) ? true : null})),
+      novo || souTecnico() ? null : campo('d-valor','Valor s/IVA (€)', inp('d-valor', r.valor != null ? String(r.valor).replace('.',',') : '', {inputmode:'decimal', readonly: orcManda(r) ? true : null})),
       campo('d-dped','Data do pedido', inp('d-dped', r.dataPedido || today(), {type:'date'})),
-      novo ? null : campo('d-denv','Data de envio do orçamento', inp('d-denv', r.dataEnvio, {type:'date'})),
+      novo ? null : campo('d-denv','Data de envio do orçamento', inp('d-denv', r.dataEnvio, {type:'date', readonly: souTecnico() ? true : null})),
       !novo && !souTecnico() && (r.fatura || ['por_faturar','faturado','resolvido'].includes(r.estado)) ? [
         campo('d-fat-n','N.º da fatura', inp('d-fat-n', r.fatura)),
         campo('d-fat-d','Data da fatura', inp('d-fat-d', r.dataFatura, {type:'date'})),
@@ -11982,10 +12042,11 @@ if (!Element.prototype.replaceChildren) {
     // Com o orçamento do registo em PDF, o número (e o valor, enquanto vem do orçamento) são os do pedido acabado de ler,
     // nunca os do formulário (que pode ter sido aberto antes de um colega fazer o PDF).
     const doOrc = orcTemPdf(base), valorDoOrc = orcManda(base);
-    const v = parseValor(val('d-valor'));
+    // Sem o campo do valor (o técnico não o vê), o valor fica o que estava.
+    const temValor = !!F('d-valor'), v = temValor ? parseValor(val('d-valor')) : base.valor;
     const n = val('d-num').toUpperCase(), m = /^ORC(\d{4})_(\d{4})$/.exec(n);
     if (!doOrc && n && !m) return {erro:'O número do orçamento tem de seguir o formato ORC0073_2026.'};
-    if (!valorDoOrc && Number.isNaN(v)) return {erro:'O valor não é um número. Usa por exemplo 1250,00.'};
+    if (!valorDoOrc && temValor && Number.isNaN(v)) return {erro:'O valor não é um número. Usa por exemplo 1250,00.'};
     if (!val('d-cliente')) return {erro:'Falta o nome do cliente.'};
     const u = val('d-unid'); if (u && !/^\d+$/.test(u)) return {erro:'As unidades são um número inteiro.'};
     const vf = F('d-fat-v') ? parseValor(val('d-fat-v')) : null;
@@ -11997,7 +12058,7 @@ if (!Element.prototype.replaceChildren) {
       dataPedido: val('d-dped') || null, pasta: val('d-pasta') || null, notas: val('d-notas') || null,
       canal: val('d-canal') || null, contactoNome: val('d-cnome') || null,
       ...(F('d-fat-n') ? {fatura: val('d-fat-n') || null, dataFatura: val('d-fat-d') || null, valorFatura: vf, dataPagamento: val('d-pag') || null, adiantamento: F('d-fat-a').checked} : {}),
-      ...(F('d-num') ? Object.assign(doOrc ? {} : {num: n || null, seq: m ? Number(m[1]) : null, ano: m ? Number(m[2]) : null}, valorDoOrc ? {} : {valor: v}, {dataEnvio: val('d-denv') || null, porConfirmar: F('d-conf').checked}) : {}),
+      ...(F('d-num') ? Object.assign(doOrc ? {} : {num: n || null, seq: m ? Number(m[1]) : null, ano: m ? Number(m[2]) : null}, valorDoOrc || !temValor ? {} : {valor: v}, {dataEnvio: val('d-denv') || null, porConfirmar: F('d-conf').checked}) : {}),
     });
   }
   function formDados(r) {

@@ -9,13 +9,14 @@
    Base de dados (pedidos feitos de dentro da página, com a sessão de cada um, pelo stub do Supabase):
    - faturação: o escritório lê o mês da semente, o técnico recebe uma lista vazia;
    - config: o técnico não lê «objetivos»; não cria nem muda chaves (insert recusado com 403 e a mensagem da RLS, update
-     sem efeito), mas pode avançar «orcamento_numero», a exceção de papeis.sql;
+     sem efeito), nem o contador «orcamento_numero» (decisão do dono de 06/12/2026: o técnico já não orçamenta;
+     o resto dessa decisão está em registo-papeis-tecnico.mjs);
    - orcamento_calculo (orcamento-calculo.sql): o técnico não lê nem escreve;
    - a mesma recusa diretamente no Postgres, com as claims do técnico e o papel authenticated (sem BYPASSRLS).
    Faturação (AGENTES.md, secção 6: «O técnico não vê custos, margens, faturação nem definições»), com o escritório
    como prova de que o resto fica como estava:
    - Dados do pedido sem n.º, data, valor da fatura nem data do pagamento; o histórico, o cartão da folha e a atividade
-     sem «X € a debitar» (sem preços de venda, esse total é o dos custos); sem «Fatura emitida», «Pagamento recebido»,
+     sem «X € a debitar» (nem com os preços de venda postos); sem «Fatura emitida», «Pagamento recebido»,
      «Lembrei o pagamento» nem «Perdido» num pedido por faturar ou faturado, nem no menu «Passo» da Tabela, nem como
      destino do arrastar no Quadro; a folha faturada aparece-lhe como «Concluída» e ele não a muda;
    - a procura não encontra pelo n.º da fatura; Quadro sem o passo «Faturados» do funil nem os avisos de cobrança;
@@ -106,7 +107,7 @@ try {
   const prob = await bd.json(`select valor from config where chave = 'probabilidades'`);
   ok(JSON.stringify(prob[0].valor) === '{}', '3: a chave ficou como estava', prob);
   r = await api(T.page, 'POST', '/rest/v1/config', { chave: 'orcamento_numero', valor: { ano: ANO, n: 1 } });
-  ok(r.status === 201, '3: o técnico pode avançar o contador orcamento_numero (exceção de papeis.sql)', r);
+  ok(r.status === 403 && /row-level security/.test((r.corpo && r.corpo.message) || ''), '3: o técnico não cria o contador orcamento_numero (403, RLS)', r);
   r = await api(T.page, 'GET', '/rest/v1/orcamento_calculo?select=pedido_id');
   ok(r.status === 200 && r.corpo.length === 0, '3: orcamento_calculo vazio para o técnico', r);
   r = await api(T.page, 'POST', '/rest/v1/orcamento_calculo', { pedido_id: PED(3), dados: { teste: 1 } });
@@ -248,7 +249,8 @@ try {
     ok(tec ? alvos.length > 0 && !alvos.includes('faturado') : alvos.includes('faturado'), `5: ao arrastar o pedido por faturar, o passo «Faturado» ${tec ? 'não acende' : 'acende'} (${nome})`, alvos);
   }
 
-  // 5.5 Com todos os preços de venda postos, o técnico vê o débito ao cliente (o da folha dele), nunca o total dos custos.
+  // 5.5 Mesmo com todos os preços de venda postos, o técnico não vê o débito ao cliente nem o custo (decisão do dono de
+  // 06/12/2026: nenhum valor em euros para o técnico; antes via o débito).
   folha.linhas[0].venda = 30; folha.linhas[1].venda = 50; folha.totalDebito = 140;
   await bd.sql(`update pedidos set dados = dados || $j$${JSON.stringify({ folha })}$j$::jsonb where id = '${ped4}'`);
   await T5.page.reload();
@@ -256,7 +258,7 @@ try {
   await T5.page.waitForLoadState('networkidle');
   await abrePedido(T5.page, ped4);
   txt = await corpo(T5.page);
-  ok(/140,00\s€ a debitar/.test(txt) && !/ · custo|115,00/.test(txt), '5: com preços de venda, o técnico vê o débito ao cliente e não o custo', txt.slice(0, 600));
+  ok(!/a debitar|140,00|115,00| · custo|€/.test(txt), '5: com preços de venda, o técnico continua sem o débito, sem o custo e sem «€»', txt.slice(0, 600));
   await fechaPedido(T5.page);
 
   // 5.6 A procura (tablet): o n.º da fatura só o escritório encontra.
