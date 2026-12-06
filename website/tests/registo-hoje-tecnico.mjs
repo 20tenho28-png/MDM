@@ -3,8 +3,9 @@
    - Hoje do técnico (iPhone e iPad): só as marcações dele de hoje, por ordem de hora, em cartões grandes com a hora, o
      cliente, a morada (ligação para o mapa), o telefone (ligação para ligar), o tipo e o estado; amanhã numa secção dobrada;
      as marcações de outro técnico não aparecem; alvos de 44 px ou mais e texto com contraste alto.
-   - «Começar» abre o documento certo já preenchido e ligado à marcação: o relatório de intervenção numa reparação ou numa
-     visita (cliente, morada, técnico, dia e a hora da marcação em «Das»), a folha de obra numa instalação (cliente, morada,
+   - «Começar» abre o documento certo já preenchido e ligado à marcação: ao técnico, sempre o relatório de intervenção
+     (cliente, morada, técnico, dia e a hora da marcação em «Das»), também numa instalação, e «Folha de obra» abre a folha
+     só para ler (decisão do dono de 06/12/2026); ao escritório, numa instalação, a folha de obra (cliente, morada,
      executante, data de execução e a marcação nas observações); fica gravado no pedido com a marcação.
    - A segunda vez o botão diz «Continuar» e abre o mesmo documento (não cria outro); a marcação mostra «Em curso».
    - «Cheguei» escreve a hora de chegada no histórico do pedido e a marcação passa a «Em curso».
@@ -89,6 +90,8 @@ try {
   const mAmanha = await marca(P5, 'manutencao', [TEC], HA(AMANHA, '10:00'), HA(AMANHA, '11:00'));
   // Para o escritório na agenda (secção 9): uma visita do outro técnico num dia útil, que a semana da grelha mostra.
   const mOutro2 = await marca(P3, 'visita', [OUTRO], HA(AMANHA, '14:00'), HA(AMANHA, '15:00'));
+  // Para o escritório na agenda (secção 9): uma instalação do outro técnico, que começa pela folha de obra.
+  const mObraE = await marca(PED(6), 'instalacao', [OUTRO], HA(AMANHA, '16:00'), HA(AMANHA, '17:00'));
 
   // ---------- 1. Hoje do técnico, no iPhone ----------
   const T = await entrar(CONTAS.tecnico, IPHONE);
@@ -150,25 +153,36 @@ try {
   await fechaRI(T.page);
   ok(((await pedido(P2)).ris || []).length === 1, '2: «Continuar» não cria outro relatório');
 
-  // ---------- 3. Começar numa instalação: a folha de obra ----------
+  // ---------- 3. Começar numa instalação: o técnico preenche o relatório; a folha de obra só para ler ----------
+  // Decisão do dono de 06/12/2026: o técnico preenche só o RI. Numa instalação «Começar» abre o relatório (antes abria a
+  // folha de obra, que agora o escritório prepara; ver a secção 9) e «Folha de obra» abre a folha para ler.
+  const riAntes3 = ((await pedido(P4)).ris || []).length;
   await cartao(T.page, 'Condomínio Fictício Delta').locator('.td-b button:has-text("Começar")').click();
-  await T.page.waitForSelector('#folhaWrap:not([hidden]) #folha input', { timeout: 6000 });
-  const d3 = await ateQue(async () => { const d = await pedido(P4); return d.folha && d.folha.guardadaEm ? d : null; }, 8000);
-  const f3 = d3 && d3.folha;
-  ok(f3 && Number(f3.marcacao) === mObra, '3: «Começar» numa instalação abre a folha de obra, gravada e ligada à marcação', f3 && f3.marcacao);
-  ok(f3 && f3.cliente === 'Condomínio Fictício Delta' && /Rua Inventada 4/.test(f3.morada) && f3.executante === 'Técnico Teste' && f3.dataExecucao === HOJE,
-    '3: com o cliente, a morada, o executante e a data de execução', f3 && { c: f3.cliente, m: f3.morada, e: f3.executante, d: f3.dataExecucao });
-  ok(f3 && new RegExp(`Instalação a ${HOJE.slice(8, 10)}\\.${HOJE.slice(5, 7)}\\.${HOJE.slice(0, 4)} às 08:00`).test(f3.observacoes || ''), '3: a marcação fica nas observações da folha', f3 && f3.observacoes);
-  ok(f3 && /^\d+\/\d{4}$/.test(f3.num), '3: a folha tem número', f3 && f3.num);
-  await fechaFolha(T.page);
+  await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
+  const d3 = await ateQue(async () => { const d = await pedido(P4); return (d.ris || []).length > riAntes3 ? d : null; }, 8000);
+  const r3 = d3 && d3.ris[d3.ris.length - 1];
+  ok(r3 && Number(r3.marcacao) === mObra, '3: «Começar» numa instalação abre o relatório de intervenção, gravado e ligado à marcação', r3 && r3.marcacao);
+  ok(r3 && r3.cliente === 'Condomínio Fictício Delta' && /Rua Inventada 4/.test(r3.morada || '') && r3.tecResp === 'Técnico Teste',
+    '3: com o cliente, a morada e o técnico', r3 && { c: r3.cliente, m: r3.morada, t: r3.tecResp });
+  ok(!d3 || !d3.folha, '3: e não cria a folha de obra', d3 && d3.folha);
+  await fechaRI(T.page);
   await ateQue(async () => (await cartao(T.page, 'Condomínio Fictício Delta').innerText()).includes('Continuar'), 5000);
   ok(/Continuar/.test(await cartao(T.page, 'Condomínio Fictício Delta').innerText()), '3: a segunda vez diz «Continuar»');
   await cartao(T.page, 'Condomínio Fictício Delta').locator('.td-b button:has-text("Continuar")').click();
-  await T.page.waitForSelector('#folhaWrap:not([hidden]) #folha input', { timeout: 6000 });
+  await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
   const ver3 = (await bd.json(`select versao from public.pedidos where id = '${P4}'`))[0].versao;
-  await fechaFolha(T.page);
+  await fechaRI(T.page);
   await espera(400);
-  ok((await bd.json(`select versao from public.pedidos where id = '${P4}'`))[0].versao === ver3 && (await pedido(P4)).folha.num === f3.num, '3: «Continuar» abre a mesma folha sem gravar outra');
+  ok((await bd.json(`select versao from public.pedidos where id = '${P4}'`))[0].versao === ver3 && (await pedido(P4)).ris.length === riAntes3 + 1, '3: «Continuar» abre o mesmo relatório sem gravar outro');
+  await cartao(T.page, 'Condomínio Fictício Delta').locator('.td-b button:has-text("Folha de obra")').click();
+  await T.page.waitForSelector('#folhaWrap:not([hidden]) #folha', { timeout: 6000 });
+  await espera(300);
+  const f3 = await T.page.evaluate(() => ({ editaveis: [...document.querySelectorAll('#folha input, #folha select, #folha textarea')].filter((e) => !e.disabled && !e.readOnly).length,
+    guardar: !document.getElementById('folhaGuardar').hidden, txt: document.getElementById('folhaWrap').textContent }));
+  ok(f3.editaveis === 0 && !f3.guardar && !f3.txt.includes('€'), '3: «Folha de obra» no cartão abre a folha só para ler, sem preços', f3.editaveis);
+  await fechaFolha(T.page);
+  await espera(300);
+  ok(!(await pedido(P4)).folha && (await bd.json(`select versao from public.pedidos where id = '${P4}'`))[0].versao === ver3, '3: ler a folha não grava nada');
 
   // ---------- 4. Cheguei ----------
   const antes4 = (await pedido(P1)).historico.length;
@@ -266,7 +280,31 @@ try {
   const leg = await E.page.$eval('#agLegenda', (x) => x.innerText);
   ok(/Em curso/.test(leg), '9: a legenda tem «Em curso»', leg);
   ok(E.ctx.erros.length === 0, '9: nenhum erro de JavaScript no escritório', E.ctx.erros);
-  ok((await marcEstado(mAmanha)) === 'marcada' && (await marcEstado(mOutro)) === 'marcada' && (await marcEstado(mOutro2)) === 'marcada', '9: começar não muda o estado das marcações na base de dados');
+  // O escritório, numa instalação: «Começar» abre a folha de obra, gravada e ligada à marcação (o técnico vê-a só para ler).
+  await E.page.click(`#agSemana .ag-c[data-id="${mObraE}"] .ag-cb`);
+  await E.page.waitForSelector('#agDet .ag-det', { timeout: 5000 });
+  await E.page.click('#agDet .sg-b > button.btn:has-text("Começar")');
+  await E.page.waitForSelector('#folhaWrap:not([hidden]) #folha input', { timeout: 6000 });
+  const d9f = await ateQue(async () => { const d = await pedido(PED(6)); return d.folha && d.folha.guardadaEm ? d : null; }, 8000);
+  const f9 = d9f && d9f.folha;
+  ok(f9 && Number(f9.marcacao) === mObraE, '9: «Começar» numa instalação abre a folha de obra ao escritório, gravada e ligada à marcação', f9 && f9.marcacao);
+  ok(f9 && f9.cliente === 'Cliente Fictício Zeta' && /Rua Inventada 6/.test(f9.morada) && f9.executante === 'Técnico Outro Fictício' && f9.dataExecucao === AMANHA,
+    '9: com o cliente, a morada, o executante e a data de execução', f9 && { c: f9.cliente, m: f9.morada, e: f9.executante, d: f9.dataExecucao });
+  ok(f9 && new RegExp(`Instalação a ${AMANHA.slice(8, 10)}\\.${AMANHA.slice(5, 7)}\\.${AMANHA.slice(0, 4)} às 16:00`).test(f9.observacoes || ''), '9: a marcação fica nas observações da folha', f9 && f9.observacoes);
+  ok(f9 && /^\d+\/\d{4}$/.test(f9.num), '9: a folha tem número', f9 && f9.num);
+  await fechaFolha(E.page);
+  await espera(300);
+  ok(/Continuar/.test(await E.page.$eval('#agDet', (x) => x.innerText)), '9: e o detalhe da instalação passa a dizer «Continuar»');
+  // «Continuar» abre a mesma folha, sem gravar outra nem lhe dar outro número.
+  const ver9 = (await bd.json(`select versao from public.pedidos where id = '${PED(6)}'`))[0].versao;
+  await E.page.click('#agDet .sg-b > button.btn:has-text("Continuar")');
+  await E.page.waitForSelector('#folhaWrap:not([hidden]) #folha input', { timeout: 6000 });
+  const num9 = await E.page.$eval('#folha input[aria-label="Número da folha"]', (x) => x.value);
+  await fechaFolha(E.page);
+  await espera(400);
+  ok(num9 === (f9 && f9.num) && (await bd.json(`select versao from public.pedidos where id = '${PED(6)}'`))[0].versao === ver9 && (await pedido(PED(6))).folha.num === (f9 && f9.num),
+    '9: «Continuar» abre a mesma folha sem gravar outra', [num9, f9 && f9.num]);
+  ok((await marcEstado(mAmanha)) === 'marcada' && (await marcEstado(mOutro)) === 'marcada' && (await marcEstado(mOutro2)) === 'marcada' && (await marcEstado(mObraE)) === 'marcada', '9: começar não muda o estado das marcações na base de dados');
   await E.ctx.close();
 
   // ---------- 10. Chegada depois do fim da marcação: «às» é «Das» mais a duração da marcação (até às 23:59) ----------

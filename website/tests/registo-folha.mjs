@@ -5,7 +5,8 @@
      fica como estava (versão e folha). Um orçamento vazio é permitido (nem toda a obra tem orçamento).
    - Com valores que existem, a folha grava orcamento, pat, estado (aberta, concluida, faturada ou cancelada), dataExecucao
      e fatura em dados.folha; recarregar a página e abrir outra vez mostra o mesmo.
-   - O técnico não vê o campo da fatura (nem a opção «Faturada») e a folha que grava mantém a fatura que lá estava.
+   - O técnico não vê o campo da fatura (nem a opção «Faturada»); a folha é para ele só para ler (decisão do dono de
+     06/12/2026) e abri-la não grava nada, por isso a fatura que lá estava fica.
    - Na impressão os valores saem em texto simples (o estado e a data de execução em .so-print).
    - Guardar sem mudar nada não grava versão nova nem linha no histórico, e a folha «Para a visita» não fala em débito
      (conta o estado do pedido, não a vista escolhida no ecrã).
@@ -137,18 +138,19 @@ try {
   ok(!/Factura|Fatura/.test(await pageT.$eval('#folha', (e) => e.innerText)), '8: nem o texto «Factura Nº» na folha');
   const estT = await pageT.$$eval('#f-estado option', (o) => o.map((x) => x.value));
   ok(!estT.includes('faturada'), '8: nem a opção «Faturada»', estT);
-  ok((await opcoes(pageT, 'orcamento')).includes(ORC1), '8: mas escolhe o orçamento de uma lista, como os outros');
-  await pageT.fill('#f-orcamento', ORC1);
-  await pageT.fill('#f-dataExecucao', '2020-01-02');
-  await pageT.click('#folhaGuardar');
-  p = await ateQue(async () => { const x = await pedido(id); return x && x.versao >= 4 ? x : null; });
-  ok(p && p.dados.folha.dataExecucao === '2020-01-02' && p.dados.folha.orcamento === ORC1 && p.dados.folha.fatura === `FT 7/${ANO}`,
-    '8: o técnico grava e a fatura que lá estava fica intacta', p && p.dados.folha);
+  // Decisão do dono de 06/12/2026: a folha do técnico é só para ler (não escolhe o orçamento, não muda datas, não grava).
+  const v8 = (await pedido(id)).versao;
+  ok(await pageT.$eval('#f-orcamento', (e) => e.disabled) && await pageT.$eval('#f-dataExecucao', (e) => e.disabled) && await pageT.$eval('#f-estado', (e) => e.disabled),
+    '8: o técnico vê o orçamento, a execução e o estado, mas fechados (só para ler)');
+  ok(await pageT.$eval('#folhaGuardar', (e) => e.hidden) && await pageT.$eval('#folhaImprimir', (e) => e.hidden), '8: e sem «Guardar» nem «Guardar e imprimir»');
+  await espera(500);
+  p = await pedido(id);
+  ok(p.versao === v8 && p.dados.folha.fatura === `FT 7/${ANO}`, '8: abrir a folha não grava nada e a fatura que lá estava fica intacta', p && [p.versao, v8, p.dados.folha.fatura]);
 
   // 9. Guardar sem mudar nada não grava versão nova nem linha no histórico (imprime na mesma); na folha «Para a visita»
   // a linha do histórico não fala em débito, porque nada se debita ao cliente numa folha de visita.
   const id2 = PED(2);
-  await page.click('#btnClose'); // fecha o pedido que ficou aberto (o do técnico mudou-o entretanto)
+  await page.click('#btnClose'); // fecha o pedido que ficou aberto
   await abreFolha(page, id2);
   await page.evaluate(() => { window.__imp = 0; window.print = () => { window.__imp++; }; });
   await page.click('#folhaImprimir');
@@ -172,7 +174,7 @@ try {
   await fechaFolha(page);
   // O que conta é a folha ser de depois da visita (o pedido já em execução), não a vista escolhida no ecrã: na vista
   // «Para a visita», a linha do histórico continua a dizer o que fica a debitar.
-  // (o técnico gravou este pedido na secção 8: recarrega-se para a página ter a versão dele)
+  // (recarrega-se para a página ter a versão mais recente do pedido)
   await page.click('#btnClose');
   await page.reload();
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);

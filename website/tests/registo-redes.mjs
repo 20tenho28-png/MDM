@@ -191,19 +191,20 @@ try {
   await vista(Cedo.page, 'seguimentos');
   const avCedo = await ateQue(async () => { const t = await texto(Cedo.page, '#sgAviso'); return t && /nunca correu/.test(t) ? t : null; });
   ok(!!avCedo, '5: sem nenhuma corrida registada, Seguimentos avisa que a tarefa diária nunca correu', await texto(Cedo.page, '#sgAviso'));
-  ok(/chefe/i.test(avCedo || '') && /Definições/.test(avCedo || ''), '5: e avisa que falta indicar o chefe nas Definições', avCedo);
+  // O papel «chefe» aparece na página como «Admin» (decisão do dono, 06/12/2026).
+  ok(/Falta indicar o Admin/.test(avCedo || '') && /Definições/.test(avCedo || ''), '5: e avisa que falta indicar o Admin nas Definições', avCedo);
   ok(!stub.registo.some((r) => /\/rpc\/seg_correr$/.test(r.caminho)) && (await bd.json(`select 1 as x from config where chave = 'seguimentos_motor'`)).length === 0,
     '5: antes das 07:00 a página não corre a tarefa (o aviso é o que resta)', null);
   const TecCedo = await entrar(CONTAS.tecnico, null, AS_SEIS);
   await vista(TecCedo.page, 'seguimentos');
   const avTec = await ateQue(async () => { const t = await texto(TecCedo.page, '#sgAviso'); return t && /nunca correu/.test(t) ? t : null; });
-  ok(!!avTec && !/chefe/i.test(avTec), '5: o técnico vê o aviso da tarefa, mas não o do chefe (não mexe nas definições)', avTec);
+  ok(!!avTec && !/chefe|Admin/i.test(avTec), '5: o técnico vê o aviso da tarefa, mas não o do Admin (não mexe nas definições)', avTec);
   // Depois das 07:00 a primeira página aberta corre a tarefa e o aviso sai; o do chefe fica.
   const Tarde = await entrar(CONTAS.escritorio, null, AS_DEZ);
   await vista(Tarde.page, 'seguimentos');
   ok(!!(await ateQue(async () => (await bd.json(`select 1 as x from config where chave = 'seguimentos_motor'`)).length === 1)), '5: depois das 07:00 a página corre a tarefa diária', null);
   const avTarde = await ateQue(async () => { const t = await texto(Tarde.page, '#sgAviso'); return t !== null && !/nunca correu/.test(t) ? (t || 'vazio') : null; });
-  ok(!!avTarde && /chefe/i.test(avTarde), '5: o aviso da tarefa sai e o do chefe continua', avTarde);
+  ok(!!avTarde && /Falta indicar o Admin/.test(avTarde) && !/nunca correu/.test(avTarde), '5: o aviso da tarefa sai e o do Admin continua', avTarde);
   await bd.sql(`update config set valor = jsonb_set(valor, '{chefe}', '"Chefe Teste"'), versao = versao + 1 where chave = 'seguimentos'`);
   await recarrega(Tarde.page);
   ok(await ateQue(async () => (await texto(Tarde.page, '#sgAviso')) === ''), '5: com o chefe indicado, o aviso desaparece', await texto(Tarde.page, '#sgAviso'));

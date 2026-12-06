@@ -722,7 +722,7 @@ begin
         'proximaAcao', 'Cobrança em atraso: fatura ' || coalesce(r.dados ->> 'fatura', '') || ' com ' || (hoje - v_ancora) || ' dias',
         'dataProximaAcao', hoje::text, 'cobrancaEscalada', hoje::text,
         'prioridadeAntesCobranca', r.dados -> 'prioridade'),
-      'Cobrança em atraso (' || (hoje - v_ancora) || ' dias): tarefa P1 para ' || coalesce(v_chefe, 'o chefe'), 'motor');
+      'Cobrança em atraso (' || (hoje - v_ancora) || ' dias): tarefa P1 para ' || coalesce(v_chefe, 'o Admin'), 'motor');
     n_esc := n_esc + 1;
   end loop;
 
