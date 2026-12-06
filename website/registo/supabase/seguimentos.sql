@@ -505,8 +505,11 @@ begin
     if nullif(btrim(coalesce(new.dados ->> 'ultimoContacto', '')), '') is not null
        and (new.dados ->> 'ultimoContacto') is distinct from (old.dados ->> 'ultimoContacto') then
       new.dados := jsonb_set(new.dados, '{primeiroContacto}', new.dados -> 'ultimoContacto');
+    -- Uma mensagem que o próprio cliente manda pelo WhatsApp (whatsapp.sql) regista contactoCliente mas não é
+    -- uma resposta da MDM: não conta como primeiro contacto.
     elsif nullif(btrim(coalesce(new.dados ->> 'contactoCliente', '')), '') is not null
-       and (new.dados ->> 'contactoCliente') is distinct from (old.dados ->> 'contactoCliente') then
+       and (new.dados ->> 'contactoCliente') is distinct from (old.dados ->> 'contactoCliente')
+       and coalesce(new.atualizado_por, '') <> 'whatsapp' then
       new.dados := jsonb_set(new.dados, '{primeiroContacto}', new.dados -> 'contactoCliente');
     end if;
   end if;

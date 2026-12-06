@@ -125,6 +125,7 @@ try {
   ok(novas.some((x) => x.canal === 'whatsapp' && /imagem/.test(x.texto) && /Foto inventada da parede/.test(x.texto)), '1: a imagem entra só com o tipo e a legenda', novas);
   ok(!JSON.stringify(k1).includes('media-inventada'), '1: o ficheiro da imagem não é descarregado nem guardado');
   ok(!!k1.contactoCliente, '1: regista o contacto do cliente', k1.contactoCliente);
+  ok(!k1.primeiroContacto, '1: uma mensagem do cliente não conta como primeiro contacto da MDM (a primeira resposta continua por dar)', k1.primeiroContacto);
   ok(await ativos(K) === 0, '1: e os seguimentos ativos fecham: o pedido já não fica perdido por silêncio', await ativos(K));
   ok(k1.proximaAcao === 'Responder no WhatsApp' && k1.dataProximaAcao === HOJE, '1: a próxima ação interna passa a «Responder no WhatsApp», para hoje', [k1.proximaAcao, k1.dataProximaAcao]);
   ok(novas.some((x) => /Ligar ao cliente/.test(x.texto)), '1: a ação que lá estava fica escrita no histórico', novas.map((x) => x.texto));
