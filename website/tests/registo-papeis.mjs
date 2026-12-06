@@ -24,7 +24,7 @@
    - o motor de seguimentos (seg_diario) escreve a cobrança no pedido: o técnico não lê a ação, as notas, o alerta nem o n.º
      da fatura (pedido, lista, Tabela, Quadro, atividade, procura); sem «Perdido» no pedido em pausa que vinha de «Por faturar»;
      Contactos sem as situações de faturação, sem as colunas no CSV nem os mosaicos Faturas e Por cobrar na ficha; um técnico
-     escolhido chefe vê os números do dono em Hoje sem «Faturado no mês» nem «Por pagar +60 dias»;
+     escolhido chefe vê os números do dono em Hoje sem «Previsão em aberto», «Faturado no mês» nem «Por pagar +60 dias»;
    - «Mudar ação» (pedido e tablet) do técnico mostra «Com o escritório» e, mudando só a data, não grava esse texto por cima da
      ação do motor; num pedido faturado não tem os botões dos seguimentos (cobrança ativa ou fechada); num pedido resolvido
      não lê «Pago» nem a data do fecho (cartão, histórico, lista) e não o reabre; o ✕ da lista só fica ativo com «Perdido»;
@@ -307,6 +307,11 @@ try {
   for (const [dias, termo, fase] of [[35, 'Pagamento 1', 'rascunho de cobrança'], [70, 'Cobrança em atraso', 'escalada da cobrança']]) {
     const dados = await motor(dias);
     ok(COBRANCA.test(`${dados.proximaAcao} ${(dados.historico || []).map((x) => x.texto).join(' ')}`), `6: o motor escreveu a cobrança no pedido (${fase})`, dados.proximaAcao);
+    if (dias === 70) {
+      // Sem Admin escolhido em Seguimentos, a nota diz «o Admin» (o papel «chefe» aparece sempre como «Admin»).
+      const esc = (dados.historico || []).map((x) => x.texto).filter((t) => /tarefa P1 para/.test(t));
+      ok(esc.length && esc.every((t) => /tarefa P1 para o Admin$/.test(t)), '6: a nota da escalada da cobrança diz «o Admin», nunca «o chefe»', esc);
+    }
     await recarrega(E5.page, CONTAS.escritorio); await recarrega(T5.page, CONTAS.tecnico);
     const e = await olha(E5.page, termo), t = await olha(T5.page, termo);
     ok(COBRANCA.test(e.painel) && /Épsilon/.test(e.filtro), `6: o escritório lê a cobrança no pedido e encontra-o (${fase})`, e.painel.slice(0, 300));
@@ -377,7 +382,8 @@ try {
     await P.click('#rail-hoje'); await espera(400);
     await P.click('#subnav button:has-text("Hoje")').catch(() => {}); await espera(300);
     const kpis = await P.$eval('#hjDono', (b) => b.hidden ? '' : b.innerText).catch(() => '');
-    ok(tec ? /Previsão em aberto/.test(kpis) && !/Faturado no mês|Por pagar/.test(kpis) : /Faturado no mês/.test(kpis) && /Por pagar/.test(kpis), `9: números do dono em Hoje (${tec ? 'técnico escolhido chefe' : 'escritório escolhido chefe'})`, kpis);
+    // Decisão do dono de 06/12/2026: o técnico não vê nenhum valor em euros, por isso também sem «Previsão em aberto».
+    ok(tec ? /Para decidir/.test(kpis) && !/Previsão em aberto|Faturado no mês|Por pagar|€/.test(kpis) : /Previsão em aberto/.test(kpis) && /Faturado no mês/.test(kpis) && /Por pagar/.test(kpis), `9: números do dono em Hoje (${tec ? 'técnico escolhido chefe' : 'escritório escolhido chefe'})`, kpis);
     await fechaPedido(P);
   }
 

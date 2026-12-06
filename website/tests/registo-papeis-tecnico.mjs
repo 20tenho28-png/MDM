@@ -11,7 +11,13 @@
    - Relatório: o técnico preenche; os valores dos materiais ficam vazios e fechados para ele (sem perder os do escritório).
    - Escritório e Admin: continuam com o orçamento, os valores e a folha editável; o papel «chefe» aparece como «Admin».
    - Base de dados: o técnico não lê a tabela de preços nem as outras chaves do orçamento e das tarifas, e não avança o
-     contador dos números do orçamento (REST e Postgres direto).
+     contador dos números do orçamento (REST e Postgres direto). No Storage («relatorios»), só lê os PDF do RI que ele
+     próprio gravou (sem valores); os que o escritório grava levam os valores dos materiais e ficam-lhe fechados, também
+     no «⋯» do relatório.
+   - Técnico escolhido como Admin dos Seguimentos: os números de Hoje sem «Previsão em aberto» nem outro valor em euros.
+   - Aceite de um orçamento com várias opções: o técnico escolhe a opção sem ver valores, e as ajudas não falam do valor;
+     «Dados do pedido» sem ajudas que o mandem escrever o valor ou mudar o orçamento.
+   - Folha de obra que o escritório ainda não preparou: o técnico vê-a vazia, sem número (nem provisório) e sem linhas.
    Uso: node website/tests/registo-papeis-tecnico.mjs (ou website/tests/registo/correr.sh). */
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, bd, CONTAS, ANO, PED } from './registo/comum.mjs';
 import { SUPABASE_HOST } from './registo/stub-supabase.mjs';
@@ -80,11 +86,23 @@ try {
     guardadaEm: new Date().toISOString(), totalCustos: 155, totalDebito: 200 };
   const notaEur = { em: new Date().toISOString(), texto: `Orçamento ORC0002_${ANO} emitido (rev. 1, 1 opção: 2 500,00 € s/IVA)` };
   const notaFolha = { em: new Date().toISOString(), texto: `Folha de obra 160/${ANO} atualizada (200,00 € a debitar)` };
-  await bd.sql(`update public.pedidos set dados = dados || $j$${JSON.stringify({ folha, ris: [riCheio(`160/${ANO}`)] })}$j$::jsonb
+  const ri4 = riCheio(`160/${ANO}`);
+  const PDF_ESC = `${P4}/relatorio-intervencao-escritorio-teste.pdf`;
+  ri4.pdf = { caminho: PDF_ESC, em: new Date().toISOString(), por: 'Escritório Teste', de: ri4.guardadoEm };
+  await bd.sql(`update public.pedidos set dados = dados || $j$${JSON.stringify({ folha, ris: [ri4] })}$j$::jsonb
     || jsonb_build_object('historico', (dados -> 'historico') || $j$${JSON.stringify([notaEur, notaFolha])}$j$::jsonb) where id = '${P4}'`);
   await bd.sql(`update public.pedidos set dados = dados || jsonb_build_object('historico', (dados -> 'historico') || $j$${JSON.stringify([notaEur])}$j$::jsonb) where id = '${P3}'`);
   await bd.sql(`update public.clientes set dados = dados || '{"equipamentos":[{"id":"eqT1","marca":"Marca Inventada","modelo":"Modelo X1","serie":"SER12345","local":"sala"}]}'::jsonb where id = 'cliente ficticio alfa'`);
   await bd.sql(`update public.pedidos set dados = dados || '{"estado":"visita_marcada","dataVisita":"${HOJE}","horaVisita":"10:00"}'::jsonb where id = '${P1}'`);
+  // Um orçamento enviado ao cliente (PDF da revisão 1) com duas opções, à espera da decisão (valores inventados).
+  const PORC = `PED0090_${ANO}`;
+  const orcC = { num: `ORC0090_${ANO}`, rev: 1, titulo: 'Orçamento de teste', cliente: { nome: 'Cliente Fictício Opções', tipo: 'particular' }, recomendada: 'A', comuns: [], divisoes: [],
+    opcoes: [{ k: 'A', titulo: 'Opção inventada um', marca: '', linhas: [{ desc: 'Aparelho inventado um', qtd: 1, preco: 1950, iva: 23 }] },
+             { k: 'B', titulo: 'Opção inventada dois', marca: '', linhas: [{ desc: 'Aparelho inventado dois', qtd: 1, preco: 2400, iva: 23 }] }] };
+  const orc2 = { ...orcC, emitidoEm: new Date().toISOString(), enviadoRev: 1, ultimoPdf: { rev: 1, conteudo: orcC } };
+  await bd.sql(`insert into public.pedidos (id, dados, versao, atualizado, atualizado_por)
+    select '${PORC}', dados || jsonb_build_object('cliente', 'Cliente Fictício Opções', 'estado', 'espera_cliente', 'esperaMotivo', 'decisao', 'num', '${orcC.num}', 'valor', 1950)
+      || $j$${JSON.stringify({ orcamento: orc2 })}$j$::jsonb, 1, now(), atualizado_por from public.pedidos where id = '${P3}'`);
   const TEC = (await bd.json(`select id from public.tecnicos where nome = 'Técnico Teste'`))[0].id;
   const marca = async (p, tipo, ini, fimM) => Number((await bd.sql(`insert into public.marcacoes (pedido_id, tipo, tecnicos, inicio, fim, estado, origem)
     values ('${p}', '${tipo}', array['${TEC}']::uuid[], ${ini}, ${fimM}, 'marcada', 'escritorio') returning id`)).trim().split('\n')[0]);
@@ -123,13 +141,43 @@ try {
   try { await comoTecnico(`insert into public.config (chave, valor) values ('orcamento_numero_x', '{}')`); } catch (e) { codigo = e.code; }
   ok(codigo === '42501', '1: no Postgres, o técnico não escreve em config (42501)', codigo);
   ok((await comoTecnico(`select count(*) from public.config where chave = 'probabilidades'`)).trim() === '1', '1: o técnico continua a ler as outras chaves');
+  // Storage: o PDF do RI que o escritório grava leva os valores dos materiais; o técnico só lê os que ele gravou.
+  const armazem = (page, caminho, corpo, tipo) => page.evaluate(async ({ caminho, corpo, tipo, host }) => {
+    const k = Object.keys(localStorage).find((x) => /-auth-token$/.test(x));
+    const s = JSON.parse(localStorage.getItem(k));
+    const r = await fetch(`https://${host}${caminho}`, { method: 'POST', body: corpo, headers: { apikey: 'chave-publica', authorization: 'Bearer ' + s.access_token, 'content-type': tipo } });
+    return { status: r.status, corpo: await r.text() };
+  }, { caminho, corpo, tipo, host: SUPABASE_HOST });
+  const PDF_TEC = `${P4}/relatorio-intervencao-tecnico-teste.pdf`;
+  const assina = (page, cam) => armazem(page, `/storage/v1/object/sign/relatorios/${cam}`, JSON.stringify({ expiresIn: 60 }), 'application/json');
+  r = await armazem(E.page, `/storage/v1/object/relatorios/${PDF_ESC}`, '%PDF-1.4 escritorio Val. Unit. 12,50', 'application/pdf');
+  ok(r.status === 200, '1: o escritório grava o PDF do RI', r);
+  r = await assina(T.page, PDF_ESC);
+  ok(r.status === 404 && !/token=/.test(r.corpo), '1: o técnico não consegue o link do PDF que o escritório gravou (com valores)', r);
+  r = await armazem(T.page, `/storage/v1/object/relatorios/${PDF_TEC}`, '%PDF-1.4 tecnico', 'application/pdf');
+  ok(r.status === 200, '1: o técnico continua a gravar o PDF do RI dele', r);
+  r = await assina(T.page, PDF_TEC);
+  ok(r.status === 200 && /token=/.test(r.corpo), '1: e a abrir o PDF que ele gravou', r);
+  r = await assina(E.page, PDF_TEC);
+  ok(r.status === 200 && /token=/.test(r.corpo), '1: o escritório abre o PDF do técnico', r);
+  const subTec = (await bd.sql(`select owner from storage.objects where name = '${PDF_TEC}'`)).trim();
+  const vistos = (await bd.sql(`begin; set local role authenticated; set local request.jwt.claims to '{"role":"authenticated","email":"${CONTAS.tecnico.email}","sub":"${subTec}"}';
+    select string_agg(name, ',') from storage.objects where bucket_id = 'relatorios' and name like '${P4}/%'; commit;`)).trim();
+  ok(subTec && vistos === PDF_TEC, '1: no Postgres, o técnico só vê o PDF que ele gravou', [subTec, vistos]);
 
   // ---------- 2. Técnico: nenhum «€» nas vistas e nenhuma entrada para o orçamento ----------
+  // O escritório escolheu este técnico como Admin dos Seguimentos (recebe a cobrança): Hoje mostra-lhe os números.
+  await bd.sql(`update public.config set valor = jsonb_set(valor, '{chefe}', to_jsonb('${CONTAS.tecnico.nome}'::text)) where chave = 'seguimentos'`);
   await T.page.reload(); await T.page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.tecnico.nome); await T.page.waitForLoadState('networkidle');
   for (const v of ['hoje', 'seguimentos', 'gerir', 'pipeline', 'agenda', 'contactos']) {
     const t = await vista(T.page, v);
     ok(t !== null && !t.includes('€'), `2: sem «€» na vista ${v} do técnico`, t && t.slice(Math.max(0, t.indexOf('€') - 120), t.indexOf('€') + 20));
   }
+  await vista(T.page, 'hoje');
+  const dono2 = await T.page.$eval('#hjDono', (b) => ({ hidden: b.hidden, txt: b.textContent }));
+  ok(!dono2.hidden && /Para decidir/.test(dono2.txt) && !dono2.txt.includes('€') && !/Previsão|Faturado|Por pagar/.test(dono2.txt),
+    '2: o técnico escolhido como Admin dos Seguimentos vê os números de Hoje sem valores em euros', dono2);
+  await bd.sql(`update public.config set valor = jsonb_set(valor, '{chefe}', '""'::jsonb) where chave = 'seguimentos'`);
   await vista(T.page, 'gerir');
   const cols = await T.page.$$eval('#tabela thead th', (xs) => xs.map((x) => x.textContent.replace('⋯', '').trim()));
   ok(cols.includes('Cliente') && !cols.includes('Valor') && !cols.includes('Previsão'), '2: a Tabela do técnico sem «Valor» nem «Previsão»', cols);
@@ -163,6 +211,35 @@ try {
   await T.page.click('#cliTabela button:has-text("Gama")'); await espera(400);
   const ficha = await T.page.$eval('#sheetBody', (b) => b.textContent);
   ok(!ficha.includes('€'), '2: sem «€» na ficha do cliente', ficha.slice(Math.max(0, ficha.indexOf('€') - 120), ficha.indexOf('€') + 20));
+  await fechaPedido(T.page);
+
+  // ---------- 2b. Aceite de um orçamento com duas opções; «Dados do pedido»; o PDF do RI do escritório ----------
+  await abrePedido(T.page, PORC);
+  ok(!(await T.page.$eval('#sheetBody', (b) => b.textContent)).includes('€'), '2b: sem «€» no pedido com o orçamento de duas opções');
+  await T.page.click('#sheetWrap details.dados summary'); await espera(150);
+  const dados2b = await T.page.$eval('#sheetWrap details.dados', (b) => b.textContent);
+  ok(!/escreve-se aqui|mudam-se lá|O número vem do orçamento|não foi enviado nem aceite/.test(dados2b) && !(await T.page.$('#d-num-aux')),
+    '2b: «Dados do pedido» do técnico sem a ajuda do valor e do orçamento', dados2b.slice(0, 400));
+  let btAceitou = await T.page.$('#sheetWrap button:has-text("Aceitou: começar o trabalho")');
+  if (!btAceitou) {
+    await T.page.click('#sheetWrap .passo-bar .mais-b'); await espera(150);
+    btAceitou = await T.page.$('[role=menuitem]:has-text("Aceitou: começar o trabalho")');
+  }
+  ok(!!btAceitou, '2b: o técnico tem «Aceitou: começar o trabalho»');
+  if (btAceitou) {
+    await btAceitou.click();
+    await T.page.waitForSelector('#t-opcao', { timeout: 5000 }).catch(() => {});
+    const op2b = await T.page.$$eval('#t-opcao option', (xs) => xs.map((x) => x.textContent));
+    const form2b = await T.page.$eval('#sheetBody', (b) => b.textContent);
+    ok(op2b.length === 2 && op2b.every((x) => !x.includes('€') && !/\d/.test(x.replace(/^Opção [AB]/, ''))) && /Opção inventada um/.test(op2b[0]),
+      '2b: «Que opção aceitou» sem valores para o técnico', op2b);
+    ok(!form2b.includes('€') && !/o valor do pedido|o valor da opção/i.test(form2b), '2b: o passo do aceite sem «€» e sem falar do valor', form2b.slice(0, 500));
+  }
+  await fechaPedido(T.page);
+  ok(((await pedido(PORC)).dados.estado === 'espera_cliente'), '2b: ver o passo do aceite não grava nada');
+  // O RI de P4 tem o PDF que o escritório gravou: o técnico não tem «Abrir o PDF» (nem «Preparar envio») no «⋯».
+  await abrePedido(T.page, P4);
+  ok((await T.page.$$('#sheetWrap .ri-lst .mais-b')).length === 0, '2b: sem o «⋯» do PDF do RI que o escritório gravou');
   await fechaPedido(T.page);
 
   // ---------- 3. «Pedir orçamento»: histórico e próxima ação para o escritório, com rede e sem rede ----------
@@ -227,6 +304,10 @@ try {
     nota: (document.querySelector('#folhaWrap .f-nota') || {}).textContent || '', txt: document.getElementById('folhaWrap').textContent }));
   ok(f5.editaveis === 0 && !f5.txt.includes('€'), '5: a folha de uma visita, a partir do cartão, abre-se só para ler', f5);
   ok(/Marca Inventada/.test(f5.nota) && /10:00/.test(f5.nota), '5: com a visita marcada e os equipamentos do cliente', f5.nota);
+  const f5b = await T.page.evaluate(() => ({ num: (document.querySelector('#folha input[aria-label="Número da folha"]') || {}).value, prov: !!document.querySelector('#folha .f-prov'),
+    linhas: document.querySelectorAll('#folha tr[data-g]').length, barra: document.getElementById('folhaBarTitulo').textContent, nota: (document.querySelector('#folhaWrap .f-nota') || {}).textContent || '' }));
+  ok(f5b.num === '' && !f5b.prov && !/provisória/.test(f5b.barra) && f5b.linhas === 0, '5: a folha que o escritório ainda não preparou não inventa número nem linhas', f5b);
+  ok(/ainda não foi preparada pelo escritório/.test(f5b.nota), '5: e diz que ainda não foi preparada', f5b.nota);
   await fechaFolha(T.page);
   ok(!(await pedido(P1)).dados.folha, '5: abrir a folha que ainda não existe não a grava');
   const cardP4 = T.page.locator('#hjFila .td-hoje .td-c', { hasText: 'Condomínio Fictício Delta' });
@@ -295,6 +376,10 @@ try {
   ok(!!(await E.page.$('#d-valor')), '8: e o valor em «Dados do pedido»');
   await fechaPedido(E.page);
   await abrePedido(E.page, P4);
+  await E.page.click('#sheetWrap .ri-lst .mais-b').catch(() => {}); await espera(150);
+  const itsE = await E.page.$$eval('[role=menuitem]', (xs) => xs.map((x) => x.textContent.trim()));
+  ok(itsE.includes('Abrir o PDF'), '8: o escritório continua com «Abrir o PDF» do RI', itsE);
+  await E.page.keyboard.press('Escape'); await espera(100);
   await E.page.click('#sheetWrap .acao:has-text("Folha de obra") button');
   await E.page.waitForSelector('#folhaWrap:not([hidden]) #folha');
   const fE = await E.page.evaluate(() => ({ guardar: !document.getElementById('folhaGuardar').hidden, modos: !document.getElementById('folhaModos').hidden,

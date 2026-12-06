@@ -5806,7 +5806,7 @@ if (!Element.prototype.replaceChildren) {
       else if (pdf && orcMudouPdf(orcParaEditar(o))) els.push(h('p',{class:'hint alert'}, 'O orçamento mudou depois do último PDF: abre-o e faz o PDF novo («Guardar e imprimir») antes de o enviar.'));
     }
     if (t.ganho && t.revVista == null) t.revVista = orcTemPdf(r) ? orcRevCliente(r.orcamento) || 0 : 0;
-    if (t.ganho && orcTemPdf(r) && !orcRevCliente(r.orcamento)) els.push(h('p',{class:'hint'}, `O PDF do registo (revisão ${r.orcamento.rev}) não tem envio registado: o valor do pedido fica o que está (muda-se em «Dados do pedido»).`));
+    if (t.ganho && orcTemPdf(r) && !orcRevCliente(r.orcamento) && verValores()) els.push(h('p',{class:'hint'}, `O PDF do registo (revisão ${r.orcamento.rev}) não tem envio registado: o valor do pedido fica o que está (muda-se em «Dados do pedido»).`));
     if (t.ganho && orcTemPdf(r) && orcRevCliente(r.orcamento)) {
       // As opções e os valores são os do PDF que o cliente tem (o enviado), nunca os de um rascunho ou de um PDF por enviar.
       const o = r.orcamento, rc = orcRevCliente(o), c = orcDoCliente(o);
@@ -5818,8 +5818,9 @@ if (!Element.prototype.replaceChildren) {
       // A revisão que este passo mostra: se sair outro PDF entretanto, o «Confirmar» recusa.
       const o = r.orcamento, c = orcDoPdf(o), aceita = orcMaoAceita(r);
       if (t.maoRev == null) t.maoRev = o.rev;
-      els.push(h('p',{class:'hint'}, r.num ? `O PDF da revisão ${o.rev} não tem aceite registado: foi aceite em mão e o valor do pedido passa a ser o da opção aceite.`
-        : aceita ? `O orçamento ${o.num} (PDF da revisão ${o.rev}) foi aceite em mão: o pedido fica com este número e o valor da opção aceite.` : `O pedido fica com o número do orçamento, ${o.num}.`));
+      const vv = verValores();
+      els.push(h('p',{class:'hint'}, r.num ? `O PDF da revisão ${o.rev} não tem aceite registado: foi aceite em mão${vv ? ' e o valor do pedido passa a ser o da opção aceite' : ''}.`
+        : aceita ? `O orçamento ${o.num} (PDF da revisão ${o.rev}) foi aceite em mão: o pedido fica com este número${vv ? ' e o valor da opção aceite' : ''}.` : `O pedido fica com o número do orçamento, ${o.num}.`));
       if (aceita && c.opcoes.length > 1) els.push(orcOpcaoSel(c, c.recomendada, null));
       if (orcMudouPdf(orcParaEditar(o))) els.push(h('p',{class:'hint'}, `O orçamento tem alterações depois do último PDF: conta o PDF da revisão ${o.rev}, o que o cliente viu.`));
     }
@@ -6414,9 +6415,9 @@ if (!Element.prototype.replaceChildren) {
     return max ? `${max + 1}/${ano}` : '';
   }
   // O n.º da folha de obra (o RI leva o mesmo) reserva-se como o do orçamento, com controlo de versão, num contador que
-  // fica na mesma linha de config («orcamento_numero», campo «folha»: é a única chave que um técnico pode avançar,
-  // papeis.sql). O maior entre o contador, o ponto de partida das tarifas (ultimaFolha) e os números definitivos dos
-  // pedidos lidos agora, mais um: dois aparelhos nunca têm o mesmo. Um número escrito à mão (a continuar o Excel) fica,
+  // fica na mesma linha de config («orcamento_numero», campo «folha»). Só o Admin e o escritório o leem e avançam
+  // (papeis.sql, decisão do dono de 06/12/2026): o técnico não reserva números de folha. O maior entre o contador, o
+  // ponto de partida das tarifas (ultimaFolha) e os números definitivos dos pedidos lidos agora, mais um: dois aparelhos nunca têm o mesmo. Um número escrito à mão (a continuar o Excel) fica,
   // se estiver livre. Sem rede, a folha leva um número provisório, marcado, que dá lugar ao definitivo quando a rede volta.
   async function reservarFolha(id, escrito) {
     const ano = new Date().getFullYear();
@@ -6519,6 +6520,9 @@ if (!Element.prototype.replaceChildren) {
   function abrirFolha(id, marc) {
     const r = rows.find(x => x.id === id); if (!r) return;
     folId = id; fol = r.folha ? JSON.parse(JSON.stringify(r.folha)) : folhaNova(r); folSujo = !r.folha;
+    // Só para ler (o técnico) e ainda sem folha: o cabeçalho que vem do pedido, sem número (nem provisório), sem linhas e
+    // sem trabalhos inventados. O número e o resto são do escritório quando a preparar.
+    if (folLeitura() && !r.folha) Object.assign(fol, {num: '', numProv: false, linhas: [], trabalhos: ''});
     if (marc) {
       const a = agDiaDe(marc.inicio), b = agDiaDe(marc.fim), hoje = today(), nomes = riNomesDe(marc);
       if (!r.folha) {
@@ -6632,7 +6636,8 @@ if (!Element.prototype.replaceChildren) {
     const eq = (f.equipamentos || []).map(e => [e.marca, e.modelo].filter(x => String(x || '').trim()).join(' ') + (e.local ? ` (${e.local})` : '')).filter(x => x.trim());
     const m = folMarc || agMarc.find(x => x.pedido_id === r.id && x.estado !== 'cancelada' && x.estado !== 'feita') || null;
     const vis = m ? `${AG_TIPO[m.tipo] || 'Marcação'} a ${ddmm(agDiaDe(m.inicio))} às ${agHora(m.inicio)}` : r.dataVisita ? `Visita a ${ddmm(r.dataVisita)}${r.horaVisita ? ' às ' + r.horaVisita : ''}` : '';
-    return ['Só para ler: a folha de obra é do escritório. O que fizeres escreve-se no relatório de intervenção.', vis ? vis + '.' : '', eq.length ? `Equipamentos do cliente: ${eq.join('; ')}.` : '']
+    return ['Só para ler: a folha de obra é do escritório. O que fizeres escreve-se no relatório de intervenção.', r.folha ? '' : 'Esta folha ainda não foi preparada pelo escritório.',
+      vis ? vis + '.' : '', eq.length ? `Equipamentos do cliente: ${eq.join('; ')}.` : '']
       .filter(Boolean).join(' ');
   }
 
@@ -7745,6 +7750,7 @@ if (!Element.prototype.replaceChildren) {
       const lista = riLista(r).slice(), i = lista.findIndex(x => x.id === e.ri);
       if (i < 0 || lista[i].guardadoEm !== e.de) break;
       const x = lista[i], pgn = riPagina(lista, x), pdf = {caminho: e.caminho, em: e.em, por: e.por, de: e.de};
+      if (e.semValores) pdf.semValores = true;
       const novo = JSON.parse(JSON.stringify(r)); delete novo.id; delete novo.ri;
       lista[i] = Object.assign({}, x, {pdf});
       novo.ris = lista;
@@ -7777,7 +7783,7 @@ if (!Element.prototype.replaceChildren) {
       const sub = await pdfSobe(pdfCaminho(r, g, pgn), u8);
       if (sub.res === 'rede') { toast(PDF_SEM_REDE); return; }
       if (sub.res !== 'ok') { toast(sub.res); return; }
-      await pdfRegista({pedido: r.id, ri: g.id, caminho: sub.caminho, de: g.guardadoEm, em: new Date().toISOString(), por: meuNome()});
+      await pdfRegista({pedido: r.id, ri: g.id, caminho: sub.caminho, de: g.guardadoEm, em: new Date().toISOString(), por: meuNome(), semValores: !verValores()});
     } finally { pdfAFazer = false; bt.disabled = false; }
   }
   // Uma janela em branco aberta já no toque (o Safari bloqueia as que se abrem depois de esperar pela rede); o endereço
@@ -7789,7 +7795,7 @@ if (!Element.prototype.replaceChildren) {
   }
   const pdfFechaJanela = w => { if (w) { try { w.close(); } catch (e) { /* já fechada */ } } };
   async function abrirPdfRI(r, x) {
-    if (!x.pdf) return;
+    if (!pdfVisivel(x)) return;
     if (semRede()) { toast('Sem rede: o PDF abre-se com rede.'); return; }
     const w = pdfJanela();
     const {data, error} = await sb.storage.from('relatorios').createSignedUrl(x.pdf.caminho, 3600);
@@ -7802,6 +7808,7 @@ if (!Element.prototype.replaceChildren) {
     const c = contactosDe(r);
     if (canal === 'email' ? !c.email : !c.tel) { toast(canal === 'email' ? 'Falta o email do cliente no pedido.' : 'Falta o telemóvel do cliente no pedido.'); return; }
     if (!x.pdf) { toast('Guarda primeiro o PDF do relatório.'); return; }
+    if (!pdfVisivel(x)) return;
     if (x.pdf.de !== x.guardadoEm) { toast('O PDF é de antes da última alteração (por exemplo, da assinatura do cliente): abre o relatório e carrega em «Guardar PDF» antes de preparar o envio.'); return; }
     if (semRede()) { toast('Sem rede: o link do relatório só se cria com rede.'); return; }
     const w = canal === 'whatsapp' ? pdfJanela() : null;
@@ -7842,6 +7849,7 @@ if (!Element.prototype.replaceChildren) {
   // O cartão do RI no pedido: a partir da visita marcada; numa reparação ou manutenção (o trabalho pequeno do próprio
   // dia), logo desde o pedido novo.
   const riDisponivel = r => !['novo', 'visita_por_marcar', 'perdido'].includes(r.estado) || (r.estado !== 'perdido' && (r.tipo === 'reparacao' || r.tipo === 'manutencao'));
+  const pdfVisivel = x => !!x.pdf && (verValores() || (x.pdf.semValores === true && x.pdf.por === meuNome()));
   function blocoRI(r) {
     const ris = riLista(r);
     if (!ris.length && !riDisponivel(r)) return null;
@@ -7849,7 +7857,9 @@ if (!Element.prototype.replaceChildren) {
       return h('div',{class:'who ri-lst'}, h('span',null, `${dmaDe(x.dataInicio)}${pg.de > 1 ? ` · pág. ${pg.pag} de ${pg.de}` : ''} · ${x.assCli ? `Assinado pelo cliente${x.assinadoEm ? ' a ' + ddmm(x.assinadoEm.slice(0, 10)) : ''}` : 'Por assinar'}${x.totalMin ? ` · ${hhmmDe(x.totalMin)} h` : ''}${x.pdf ? ` · PDF de ${ddmm(String(x.pdf.em).slice(0, 10))}${x.pdf.de !== x.guardadoEm ? ' (antes da última alteração)' : ''}` : ''}`),
         h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirRI(r.id, i)}, 'Abrir'),
         // Um só botão à vista («Abrir»); o PDF e o envio ficam no «⋯» (AGENTES, secção 8). Quem só lê vê só «Abrir o PDF».
-        x.pdf ? menu([['Abrir o PDF', () => abrirPdfRI(r, x)], canWrite && ['Preparar envio por email', () => prepararEnvioRI(r, x, 'email')], canWrite && ['Preparar envio por WhatsApp', () => prepararEnvioRI(r, x, 'whatsapp')]], 'Mais ações do relatório') : null); };
+        // O técnico só tem o PDF que ele gravou, sem valores: o do Admin e do escritório leva os valores dos materiais, e a
+        // base de dados também lho recusa (relatorios.sql).
+        pdfVisivel(x) ? menu([['Abrir o PDF', () => abrirPdfRI(r, x)], canWrite && ['Preparar envio por email', () => prepararEnvioRI(r, x, 'email')], canWrite && ['Preparar envio por WhatsApp', () => prepararEnvioRI(r, x, 'whatsapp')]], 'Mais ações do relatório') : null); };
     return h('div',{class:'acao', style:'--stripe:var(--accent)'},
       h('div',{style:'min-width:0;flex:1'}, h('div',{class:'what'}, ris.length > 1 ? `Relatórios de intervenção (${ris.length})` : 'Relatório de intervenção'),
         ris.length ? ris.map(linha) : h('div',{class:'who'}, riDisponivel(r) && ['novo', 'visita_por_marcar'].includes(r.estado) ? 'Para o trabalho do próprio dia, antes de marcar a visita' : 'O RI do técnico, para assinar no local')),
@@ -9470,7 +9480,8 @@ if (!Element.prototype.replaceChildren) {
     const unico = !!(op.titulo || op.marca) && c.opcoes.filter(x => orcIdOp(x) === orcIdOp(op)).length === 1;
     return {rev, k: op.k, titulo: op.titulo || '', marca: op.marca || '', base: orcTotOp(c, op).base, unico};
   }
-  const orcOpcaoSel = (c, k, aux) => h('div',{class:'fields'}, campo('t-opcao','Que opção aceitou', sel('t-opcao', c.opcoes.map(op => [op.k, `Opção ${op.k}${op.titulo ? ': ' + op.titulo : ''}${op.marca ? ' (' + op.marca + ')' : ''}, ${orcEur(orcTotOp(c, op).base)} s/IVA`]), k), aux, true));
+  // O técnico escolhe a opção pelo título e a marca, sem o valor (decisão do dono de 06/12/2026: nenhum valor em euros).
+  const orcOpcaoSel = (c, k, aux) => h('div',{class:'fields'}, campo('t-opcao','Que opção aceitou', sel('t-opcao', c.opcoes.map(op => [op.k, `Opção ${op.k}${op.titulo ? ': ' + op.titulo : ''}${op.marca ? ' (' + op.marca + ')' : ''}${verValores() ? `, ${orcEur(orcTotOp(c, op).base)} s/IVA` : ''}`]), k), verValores() ? aux : null, true));
   function orcMensagens(oe) {
     const o = orcParaGuardar(oe), numTxt = orcNumTxt(o.num), hr = new Date().getHours();
     const ola = (hr < 13 ? 'Bom dia' : hr < 20 ? 'Boa tarde' : 'Boa noite') + (o.cliente.nome ? ', ' + o.cliente.nome : '') + '.';
@@ -11921,10 +11932,11 @@ if (!Element.prototype.replaceChildren) {
     const obj = objetivosAtuais(), mensal = obj.mensal || (obj.anual ? obj.anual / 12 : 0);
     const noMes = faturadoMes(today().slice(0, 7)).v, p60 = porPagar60();
     const tile = (l, v, tone, fn) => h('button',{class:'kpi' + (tone ? ' t-' + tone : ''), type:'button', onclick:fn}, h('span',{class:'k-l'}, l), h('span',{class:'k-v'}, String(v)));
-    // O técnico que o escritório escolha como chefe não vê a faturação (AGENTES.md, secção 6): sem «Faturado no mês» nem «Por pagar +60 dias».
-    const semFat = souTecnico();
+    // O técnico que o escritório escolha como Admin dos Seguimentos não vê valores (AGENTES.md, secção 6, e decisão do dono
+    // de 06/12/2026): sem «Previsão em aberto», «Faturado no mês» nem «Por pagar +60 dias».
+    const semFat = !verValores();
     fill(box,
-      tile('Previsão em aberto', kEur(ab.reduce((t, r) => t + previsaoDe(r), 0)), '', () => { tabelaNoTablet = true; setTab('gerir'); tbAgrupar('estado'); }),
+      semFat ? null : tile('Previsão em aberto', kEur(ab.reduce((t, r) => t + previsaoDe(r), 0)), '', () => { tabelaNoTablet = true; setTab('gerir'); tbAgrupar('estado'); }),
       semFat ? null : tile('Faturado no mês', mensal ? `${kEur(noMes)} de ${kEur(mensal)}` : kEur(noMes), '', () => setTab('painel')),
       semFat ? null : tile('Por pagar +60 dias', p60.length, p60.length ? 'warn' : '', () => irPara('faturado')),
       tile('Para decidir', decidir.length, decidir.length ? 'warn' : '', () => { try { localStorage.setItem('registo-fila', 'decidir'); } catch (e) {} renderFila(all); }));
@@ -12022,7 +12034,7 @@ if (!Element.prototype.replaceChildren) {
       campo('d-prio','Prioridade', sel('d-prio', PRIOS.map(p => [p, PRIO_NOME[p]]), r.prioridade || sug.p), `Pelas regras: ${sug.p} (${sug.why}).`, true),
       campo('d-desc','Descrição do trabalho', h('textarea',{id:'d-desc'}, r.descricao || ''), null, true),
       novo ? null : campo('d-num','Nº do orçamento', inp('d-num', r.num, {spellcheck:'false', placeholder: orcTemPdf(r) ? r.orcamento.num : 'ORC0073_2026', readonly: orcTemPdf(r) || souTecnico() ? true : null}),
-        orcManda(r) ? `Vêm do orçamento ${r.orcamento.num} (o número entra no envio): mudam-se lá.` : orcTemPdf(r) ? (r.num && r.dataEnvio ? `O número vem do orçamento ${r.orcamento.num}. O valor escreve-se aqui: o envio foi registado antes do PDF do registo.`
+        souTecnico() ? null : orcManda(r) ? `Vêm do orçamento ${r.orcamento.num} (o número entra no envio): mudam-se lá.` : orcTemPdf(r) ? (r.num && r.dataEnvio ? `O número vem do orçamento ${r.orcamento.num}. O valor escreve-se aqui: o envio foi registado antes do PDF do registo.`
           : `O PDF do registo (${r.orcamento.num}) não foi enviado nem aceite pelo registo: o valor escreve-se aqui.`) : null),
       novo || souTecnico() ? null : campo('d-valor','Valor s/IVA (€)', inp('d-valor', r.valor != null ? String(r.valor).replace('.',',') : '', {inputmode:'decimal', readonly: orcManda(r) ? true : null})),
       campo('d-dped','Data do pedido', inp('d-dped', r.dataPedido || today(), {type:'date'})),

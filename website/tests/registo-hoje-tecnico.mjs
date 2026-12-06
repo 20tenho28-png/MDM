@@ -295,6 +295,15 @@ try {
   await fechaFolha(E.page);
   await espera(300);
   ok(/Continuar/.test(await E.page.$eval('#agDet', (x) => x.innerText)), '9: e o detalhe da instalação passa a dizer «Continuar»');
+  // «Continuar» abre a mesma folha, sem gravar outra nem lhe dar outro número.
+  const ver9 = (await bd.json(`select versao from public.pedidos where id = '${PED(6)}'`))[0].versao;
+  await E.page.click('#agDet .sg-b > button.btn:has-text("Continuar")');
+  await E.page.waitForSelector('#folhaWrap:not([hidden]) #folha input', { timeout: 6000 });
+  const num9 = await E.page.$eval('#folha input[aria-label="Número da folha"]', (x) => x.value);
+  await fechaFolha(E.page);
+  await espera(400);
+  ok(num9 === (f9 && f9.num) && (await bd.json(`select versao from public.pedidos where id = '${PED(6)}'`))[0].versao === ver9 && (await pedido(PED(6))).folha.num === (f9 && f9.num),
+    '9: «Continuar» abre a mesma folha sem gravar outra', [num9, f9 && f9.num]);
   ok((await marcEstado(mAmanha)) === 'marcada' && (await marcEstado(mOutro)) === 'marcada' && (await marcEstado(mOutro2)) === 'marcada' && (await marcEstado(mObraE)) === 'marcada', '9: começar não muda o estado das marcações na base de dados');
   await E.ctx.close();
 
