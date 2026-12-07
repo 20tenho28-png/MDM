@@ -33,7 +33,10 @@ const texto = (page, sel) => page.$eval(sel, (x) => (x.hidden ? '' : x.innerText
 
 async function entrar(conta, opcoes, relogio) {
   const ctx = await aparelho({ antes, ...(opcoes || {}) });
-  if (relogio) await ctx.clock.setFixedTime(new Date(relogio));
+  // Com o relógio do browser parado noutra hora (às 10:00 de hoje, por exemplo), a sessão do stub (1 h a contar da hora real)
+  // já estaria expirada para a página e o tempo real recusava-a («Invalid value for JWT claim "exp"»), conforme a hora a que
+  // a suite corre. Como em registo-poucos-toques, a sessão dura o bastante para isso não contar.
+  if (relogio) { stub.validade = Math.max(stub.validade, 10 * 86400); await ctx.clock.setFixedTime(new Date(relogio)); }
   const page = await abre(ctx);
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
