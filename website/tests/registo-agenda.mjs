@@ -1404,7 +1404,7 @@ try {
     await A.pg.fill('#agData', '2030-01-02');
     ok(await semTxt(A.pg) === 'Semana de 31 de dezembro de 2029 a 4 de janeiro de 2030', `18: ${nome}: por cima do fim do ano o cabeçalho leva os dois anos`, await semTxt(A.pg));
     ok(await A.pg.$eval('#agData', (x) => x.value) === '2030-01-02', `18: ${nome}: e o campo continua com o dia escolhido`);
-    ok(!/[—–]/.test(await semTxt(A.pg)), `18: ${nome}: o cabeçalho não leva travessões`);
+    ok(!/[\u2013\u2014]/.test(await semTxt(A.pg)), `18: ${nome}: o cabeçalho não leva travessões`);
     ok(A.c.erros.length === 0, `18: ${nome}: sem erros de JavaScript`, A.c.erros);
     await A.c.close();
   }
