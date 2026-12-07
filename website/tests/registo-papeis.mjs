@@ -9,13 +9,14 @@
    Base de dados (pedidos feitos de dentro da página, com a sessão de cada um, pelo stub do Supabase):
    - faturação: o escritório lê o mês da semente, o técnico recebe uma lista vazia;
    - config: o técnico não lê «objetivos»; não cria nem muda chaves (insert recusado com 403 e a mensagem da RLS, update
-     sem efeito), mas pode avançar «orcamento_numero», a exceção de papeis.sql;
+     sem efeito), nem o contador «orcamento_numero» (decisão do dono de 06/12/2026: o técnico já não orçamenta;
+     o resto dessa decisão está em registo-papeis-tecnico.mjs);
    - orcamento_calculo (orcamento-calculo.sql): o técnico não lê nem escreve;
    - a mesma recusa diretamente no Postgres, com as claims do técnico e o papel authenticated (sem BYPASSRLS).
    Faturação (AGENTES.md, secção 6: «O técnico não vê custos, margens, faturação nem definições»), com o escritório
    como prova de que o resto fica como estava:
    - Dados do pedido sem n.º, data, valor da fatura nem data do pagamento; o histórico, o cartão da folha e a atividade
-     sem «X € a debitar» (sem preços de venda, esse total é o dos custos); sem «Fatura emitida», «Pagamento recebido»,
+     sem «X € a debitar» (nem com os preços de venda postos); sem «Fatura emitida», «Pagamento recebido»,
      «Lembrei o pagamento» nem «Perdido» num pedido por faturar ou faturado, nem no menu «Passo» da Tabela, nem como
      destino do arrastar no Quadro; a folha faturada aparece-lhe como «Concluída» e ele não a muda;
    - a procura não encontra pelo n.º da fatura; Quadro sem o passo «Faturados» do funil nem os avisos de cobrança;
@@ -23,7 +24,7 @@
    - o motor de seguimentos (seg_diario) escreve a cobrança no pedido: o técnico não lê a ação, as notas, o alerta nem o n.º
      da fatura (pedido, lista, Tabela, Quadro, atividade, procura); sem «Perdido» no pedido em pausa que vinha de «Por faturar»;
      Contactos sem as situações de faturação, sem as colunas no CSV nem os mosaicos Faturas e Por cobrar na ficha; um técnico
-     escolhido chefe vê os números do dono em Hoje sem «Faturado no mês» nem «Por pagar +60 dias»;
+     escolhido chefe vê os números do dono em Hoje sem «Previsão em aberto», «Faturado no mês» nem «Por pagar +60 dias»;
    - «Mudar ação» (pedido e tablet) do técnico mostra «Com o escritório» e, mudando só a data, não grava esse texto por cima da
      ação do motor; num pedido faturado não tem os botões dos seguimentos (cobrança ativa ou fechada); num pedido resolvido
      não lê «Pago» nem a data do fecho (cartão, histórico, lista) e não o reabre; o ✕ da lista só fica ativo com «Perdido»;
@@ -106,7 +107,7 @@ try {
   const prob = await bd.json(`select valor from config where chave = 'probabilidades'`);
   ok(JSON.stringify(prob[0].valor) === '{}', '3: a chave ficou como estava', prob);
   r = await api(T.page, 'POST', '/rest/v1/config', { chave: 'orcamento_numero', valor: { ano: ANO, n: 1 } });
-  ok(r.status === 201, '3: o técnico pode avançar o contador orcamento_numero (exceção de papeis.sql)', r);
+  ok(r.status === 403 && /row-level security/.test((r.corpo && r.corpo.message) || ''), '3: o técnico não cria o contador orcamento_numero (403, RLS)', r);
   r = await api(T.page, 'GET', '/rest/v1/orcamento_calculo?select=pedido_id');
   ok(r.status === 200 && r.corpo.length === 0, '3: orcamento_calculo vazio para o técnico', r);
   r = await api(T.page, 'POST', '/rest/v1/orcamento_calculo', { pedido_id: PED(3), dados: { teste: 1 } });
@@ -248,7 +249,8 @@ try {
     ok(tec ? alvos.length > 0 && !alvos.includes('faturado') : alvos.includes('faturado'), `5: ao arrastar o pedido por faturar, o passo «Faturado» ${tec ? 'não acende' : 'acende'} (${nome})`, alvos);
   }
 
-  // 5.5 Com todos os preços de venda postos, o técnico vê o débito ao cliente (o da folha dele), nunca o total dos custos.
+  // 5.5 Mesmo com todos os preços de venda postos, o técnico não vê o débito ao cliente nem o custo (decisão do dono de
+  // 06/12/2026: nenhum valor em euros para o técnico; antes via o débito).
   folha.linhas[0].venda = 30; folha.linhas[1].venda = 50; folha.totalDebito = 140;
   await bd.sql(`update pedidos set dados = dados || $j$${JSON.stringify({ folha })}$j$::jsonb where id = '${ped4}'`);
   await T5.page.reload();
@@ -256,7 +258,7 @@ try {
   await T5.page.waitForLoadState('networkidle');
   await abrePedido(T5.page, ped4);
   txt = await corpo(T5.page);
-  ok(/140,00\s€ a debitar/.test(txt) && !/ · custo|115,00/.test(txt), '5: com preços de venda, o técnico vê o débito ao cliente e não o custo', txt.slice(0, 600));
+  ok(!/a debitar|140,00|115,00| · custo|€/.test(txt), '5: com preços de venda, o técnico continua sem o débito, sem o custo e sem «€»', txt.slice(0, 600));
   await fechaPedido(T5.page);
 
   // 5.6 A procura (tablet): o n.º da fatura só o escritório encontra.
@@ -305,6 +307,11 @@ try {
   for (const [dias, termo, fase] of [[35, 'Pagamento 1', 'rascunho de cobrança'], [70, 'Cobrança em atraso', 'escalada da cobrança']]) {
     const dados = await motor(dias);
     ok(COBRANCA.test(`${dados.proximaAcao} ${(dados.historico || []).map((x) => x.texto).join(' ')}`), `6: o motor escreveu a cobrança no pedido (${fase})`, dados.proximaAcao);
+    if (dias === 70) {
+      // Sem Admin escolhido em Seguimentos, a nota diz «o Admin» (o papel «chefe» aparece sempre como «Admin»).
+      const esc = (dados.historico || []).map((x) => x.texto).filter((t) => /tarefa P1 para/.test(t));
+      ok(esc.length && esc.every((t) => /tarefa P1 para o Admin$/.test(t)), '6: a nota da escalada da cobrança diz «o Admin», nunca «o chefe»', esc);
+    }
     await recarrega(E5.page, CONTAS.escritorio); await recarrega(T5.page, CONTAS.tecnico);
     const e = await olha(E5.page, termo), t = await olha(T5.page, termo);
     ok(COBRANCA.test(e.painel) && /Épsilon/.test(e.filtro), `6: o escritório lê a cobrança no pedido e encontra-o (${fase})`, e.painel.slice(0, 300));
@@ -375,7 +382,8 @@ try {
     await P.click('#rail-hoje'); await espera(400);
     await P.click('#subnav button:has-text("Hoje")').catch(() => {}); await espera(300);
     const kpis = await P.$eval('#hjDono', (b) => b.hidden ? '' : b.innerText).catch(() => '');
-    ok(tec ? /Previsão em aberto/.test(kpis) && !/Faturado no mês|Por pagar/.test(kpis) : /Faturado no mês/.test(kpis) && /Por pagar/.test(kpis), `9: números do dono em Hoje (${tec ? 'técnico escolhido chefe' : 'escritório escolhido chefe'})`, kpis);
+    // Decisão do dono de 06/12/2026: o técnico não vê nenhum valor em euros, por isso também sem «Previsão em aberto».
+    ok(tec ? /Para decidir/.test(kpis) && !/Previsão em aberto|Faturado no mês|Por pagar|€/.test(kpis) : /Previsão em aberto/.test(kpis) && /Faturado no mês/.test(kpis) && /Por pagar/.test(kpis), `9: números do dono em Hoje (${tec ? 'técnico escolhido chefe' : 'escritório escolhido chefe'})`, kpis);
     await fechaPedido(P);
   }
 

@@ -156,6 +156,26 @@ export async function formularioPronto(page, seletor) {
 }
 export { bd };
 
+/* Contar os passos como uma pessoa (o teste da secretária cansada, 06/12/2026): cada toque e cada tecla contam, e cada
+   diálogo do browser (confirm, alert) fica registado. contaPassos(page) liga a contagem; toca e escreve somam. */
+export function contaPassos(page) {
+  page.__toques = 0; page.__teclas = 0; page.__dialogos = [];
+  page.on('dialog', (d) => { page.__dialogos.push(d.message()); d.accept().catch(() => {}); });
+  return page;
+}
+export function zeraPassos(page) { page.__toques = 0; page.__teclas = 0; page.__dialogos.length = 0; }
+// Um toque: no primeiro elemento visível que o seletor encontra.
+export async function toca(page, sel) {
+  await page.locator(sel).locator('visible=true').first().click();
+  page.__toques = (page.__toques || 0) + 1;
+}
+// Escrever num campo: uma tecla por letra.
+export async function escreve(page, sel, txt) {
+  await page.locator(sel).locator('visible=true').first().fill(txt);
+  page.__teclas = (page.__teclas || 0) + String(txt).length;
+}
+export const semDialogos = (page) => (page.__dialogos || []).length === 0;
+
 // Fecha tudo, escreve o resumo e sai (1 se alguma verificação falhou).
 export async function fim() {
   ok(escapes.length === 0, 'nenhum pedido ao Supabase fugiu ao stub', escapes);
