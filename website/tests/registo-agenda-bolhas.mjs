@@ -318,6 +318,30 @@ try {
   ok(I.ctx.erros.length === 0, '10: iPad sem erros de JavaScript', I.ctx.erros);
   await I.ctx.close();
 
+  // ---------- 11. Da Tabela às bolhas: «Marcar a visita» leva à agenda com o pedido escolhido (pedido do dono, 07/12/2026) ----------
+  // Medição: antes, o menu da Tabela abria a ficha com a agenda lá dentro (pill, item, ficha, vaga, confirmar: 5 toques, e
+  // ficava-se na ficha). Agora: a pill, o item, a vaga e «Marcar»: 4 toques, e o pedido muda de estado sozinho.
+  await bd.sql(`delete from public.marcacoes where pedido_id = '${P3}'`);
+  await poeEstado(P3, 'novo', { esperaDe: null, esperaMotivo: null });
+  await reler(E.page);
+  await E.page.evaluate(() => { location.hash = '#gerir'; });
+  await E.page.waitForSelector(`#tabela .tb-r[data-id="${P3}"] .tb-estado`, { state: 'visible', timeout: 8000 });
+  let toques11 = 0;
+  const toque11 = async (sel) => { await E.page.locator(sel).locator('visible=true').first().click(); toques11++; };
+  await toque11(`#tabela .tb-r[data-id="${P3}"] .tb-estado .tb-pill`);
+  await E.page.waitForSelector('.pop button:has-text("Marcar a visita (agenda)")', { timeout: 4000 });
+  await toque11('.pop button:has-text("Marcar a visita (agenda)")');
+  ok(await E.page.waitForSelector('#agEscolha', { state: 'visible', timeout: 5000 }).then(() => true, () => false), '11: o item leva à agenda, com a faixa da escolha');
+  ok(/A marcar: Cliente Fictício Gama/.test(await E.page.$eval('#agEscolha', (x) => x.innerText)), '11: com o pedido já escolhido');
+  ok(await E.page.$eval('#sheetWrap', (x) => x.hidden), '11: sem abrir a ficha pelo caminho');
+  const vaga11 = await vagaLivre(E.page);
+  ok(!!vaga11, '11: há uma vaga livre');
+  await toque11(vagaSel(vaga11));
+  ok(!!(await confirma(E.page)), '11: a vaga abre a confirmação');
+  await toque11('#agc-ok');
+  ok(await ateQue(async () => (await dadosDe(P3)).estado === 'visita_marcada', 6000), '11: largar na vaga muda o estado para «Visita marcada» sozinho', (await dadosDe(P3)).estado);
+  ok(toques11 === 4, '11: da Tabela à visita marcada: 4 toques (eram 5)', toques11);
+
   const erros = E.ctx.erros, consola = E.ctx.consola.filter((m) => !/net::ERR_(INTERNET_DISCONNECTED|BLOCKED_BY_CLIENT|FAILED)|Failed to load resource/.test(m));
   ok(erros.length === 0, 'sem erros de JavaScript', erros);
   ok(consola.length === 0, 'sem erros na consola além dos que se provocaram', consola);

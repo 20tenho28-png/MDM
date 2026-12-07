@@ -369,6 +369,13 @@ body.app-on .col{background:var(--sunk)}
 .col-b{overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:6px;min-height:40px}
 .kcard{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--u);border-radius:8px;padding:8px 10px;text-align:left;cursor:pointer;font:inherit;color:inherit;display:flex;flex-direction:column;gap:2px;min-width:0}
 @media (hover:hover){.kcard:hover{border-color:var(--accent)}}
+.kwrap{position:relative;display:flex;flex-direction:column;min-width:0}
+.kwrap .kcard{width:100%}
+.k-ja,.tb-ja{border:1px solid var(--line);background:var(--surface);color:var(--accent);border-radius:8px;cursor:pointer;font:inherit;font-weight:700;line-height:1;display:inline-grid;place-items:center;padding:0}
+.k-ja{position:absolute;right:6px;bottom:6px;min-width:36px;min-height:32px}
+.tb-ja{min-width:32px;min-height:28px;margin-left:6px;vertical-align:middle}
+@media (pointer:coarse){.k-ja,.tb-ja{min-width:44px;min-height:44px}}
+@media (hover:hover){.k-ja:hover,.tb-ja:hover{border-color:var(--accent)}}
 .kcard .kn{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kcard .ka{font-size:12.5px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kcard .kt{font-size:12.5px;font-weight:600;color:var(--tone,var(--ink-2))}
@@ -3289,6 +3296,7 @@ if (!Element.prototype.replaceChildren) {
   function tbPasso(td, x) {
     const alvos = kAlvos(x.r);
     const abre = a => () => {
+      if (a.agenda && irParaBolha(x.r.id)) return;
       openSheet(x.r.id);
       if (a.agenda) agAbrir('sheet', x.r.id, x.r.tipo === 'manutencao' || x.r.tipo === 'reparacao' ? x.r.tipo : 'visita', null, 'sug'); else abrirTrans(a);
     };
@@ -3460,7 +3468,7 @@ if (!Element.prototype.replaceChildren) {
             doSite(r) ? h('span',{class:'tag-conf tag-site'}, 'Novo do site') : null];
           // Com «Folha», a célula arruma-se numa linha flexível: só o nome encolhe, o botão fica sempre inteiro e à vista.
           return h('td',{class:'tb-c tb-cli' + (doSite(r) ? ' tb-selo' : '') + (fl ? ' tb-com-folha' : '')}, ...(fl ? [h('span',{class:'tb-cli-in'}, ...dentro)] : dentro)); }
-        case 'estado': return tbTd(tbPill((ESTADOS[r.estado] || {}).l || r.estado, tomEstado(r.estado), 'cheia'), td => tbPasso(td, x), 'tb-estado');
+        case 'estado': return tbTd([tbPill((ESTADOS[r.estado] || {}).l || r.estado, tomEstado(r.estado), 'cheia'), botaoPassoJa(r, 'tb-ja')], td => tbPasso(td, x), 'tb-estado');
         case 'prioridade': return tbTd(tbPill(x.pe.p, TOM_P[x.pe.p], 'cheia'), aberto ? td => tbPrioridade(td, r) : null, 'tb-estado tb-p');
         case 'dono': return tbTd(r.dono ? h('span',{class:'tb-dono'}, h('i',null, iniciais(r.dono)), r.dono) : h('span',{class:'tb-vazio'}, 'Sem dono'),
           td => tbEscolher(Q, td, x, {id:'dono', nome:'Dono'}, donosConhecidos().map(d => [d, d])));
@@ -3515,6 +3523,7 @@ if (!Element.prototype.replaceChildren) {
     largou: (x, k, alvo, linha) => {
       const r = x.r, g = TB_PED.grupo;
       if (g === 'estado') {
+        if (alvo.agenda && irParaBolha(r.id)) return;
         openSheet(r.id);
         if (alvo.agenda) agAbrir('sheet', r.id, r.tipo === 'manutencao' || r.tipo === 'reparacao' ? r.tipo : 'visita', null, 'sug'); else abrirTrans(alvo);
       } else if (g === 'dono') tbGuardar(r, 'dono', k, 'Dono', r.dono || 'vazio', k || 'vazio');
@@ -5198,10 +5207,10 @@ if (!Element.prototype.replaceChildren) {
           h('div',{class:'cr'}, `${titulo}${regraPasso(k) ? ' · ' + regraPasso(k) : ''}${v && verValores() ? ' · ' + eur(v) : ''}`)),
         h('div',{class:'col-b'}, xs.length ? xs.map(({r, rel, sem, pe}) => {
           const falta = k === 'em_execucao' ? obraFalta(r) : null;
-          return h('button',{class:`kcard u-${pe.p}`, type:'button', 'data-id': r.id, style:`--tone:var(--${r.porConfirmar ? 'ink-2' : semTone(sem)})`, onclick:() => { if (!kSoltou) openSheet(r.id); }},
+          return h('div',{class:'kwrap'}, h('button',{class:`kcard u-${pe.p}`, type:'button', 'data-id': r.id, style:`--tone:var(--${r.porConfirmar ? 'ink-2' : semTone(sem)})`, onclick:() => { if (!kSoltou) openSheet(r.id); }},
             h('span',{class:'kn'}, h('span',{class:'kp'}, pe.p), r.cliente || 'Sem nome'),
             h('span',{class:'ka'}, falta ? `Falta: ${falta[1].toLowerCase()}` : `${r.dono || 'Sem dono'} · ${acaoTxt(r.proximaAcao) || 'sem ação'}`),
-            r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : h('span',{class:'kt'}, tempoTxt(r, rel)));
+            r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : h('span',{class:'kt'}, tempoTxt(r, rel))), botaoPassoJa(r, 'k-ja'));
         }) : h('p',{class:'vazio'}, 'Nenhum pedido neste passo.')));
     }));
     // Funil
@@ -5879,6 +5888,7 @@ if (!Element.prototype.replaceChildren) {
       const resto = T.filter(t => principais.indexOf(t) < 0);
       if (T.length || aberto) blocos.push(h('div',{class:'block passo-bar'}, h('h3',null,'Próximo passo'),
         h('div',{class:'trans'}, principais.map((t, i) => h('button',{class:'btn' + (i || marcaNaAgenda ? ' btn-ghost' : ''), type:'button', onclick:() => abrirTrans(t)}, t.label)),
+          botaoPassoJa(r, 'btn btn-ghost btn-sm passo-ja'),
           menu((desfazDe(r) ? [[`Desfazer: voltar a ${desfazDe(r).de}`, () => { const u = desfazDe(r); if (u) desfazerMudanca(r.id, u.antes, u.de, u.versao); }, 'seta']] : [])
             .concat(resto.map(t => [t.label, () => abrirTrans(t), t.fecho ? 'x' : t.pausa ? 'cal' : 'seta', t.fecho && t.para === 'perdido']))
             .concat(fecharPode(r) && !fecharJa(r) ? [['Fechar o trabalho', () => abrirFechar(r.id), 'ok']] : [])
@@ -5941,6 +5951,42 @@ if (!Element.prototype.replaceChildren) {
   }
   function abrirTrans(t) { trans = t; renderSheet(); foca(F('t-acao') || F('t-motivo') || F('t-vis')); }
 
+  // O que o passo propõe sem perguntar: a ação e a data de cada mudança (o formulário mostra-as; «Passar já» usa-as tal e qual).
+  function transPadrao(r, t) {
+    const p = r.prioridade || 'P3', para = t.para;
+    const extra = {decisao: t.decisao, revisao: t.revisao, acumuladoH: t.retoma ? r.acumuladoPausa : 0};
+    return t.soAcao ? {acao: acaoTxt(r.proximaAcao), data: r.dataProximaAcao || today()}
+        : t.seguimento ? {acao: r.estado === 'espera_fornecedor' ? 'Voltar a perguntar ao fornecedor' : 'Fazer o seguimento seguinte', data: iso(new Date(Date.now() + (prazoDe(r.estado, p) || 3) * (r.estado === 'espera_cliente' ? 86400000 : 86400000 * 7 / 5)))}
+        : segLigado() && para === 'espera_cliente' && t.decisao ? (x => ({acao: `Aguardar resposta; a seguir ${x.rotulo} a ${ddmm(x.data)}`, data: x.data}))(segPrimeiro('C', p, today()))
+        : segLigado() && para === 'espera_cliente' && t.pausa ? {acao: 'Enviar ao cliente o pedido do que falta', data: diaEnvio(today())}
+        : segLigado() && para === 'faturado' ? (x => ({acao: `Aguardar o pagamento; a seguir ${x.rotulo} a ${ddmm(x.data)}`, data: x.data}))(segPrimeiro('D', p, today()))
+        : {acao: sugestaoAcao(para, extra), data: dataProposta(para, p, {...extra, dataVisita: null})};
+  }
+  const visitaFutura = r => { const m = marcacaoAtivaDe(r), dv = m ? agDiaDe(m.inicio) : r.dataVisita; return !!dv && dv > today(); };
+  // O passo seguinte mais provável (o primeiro dos «normais» de «Próximo passo») que não pede nada que a página não saiba:
+  // sem data da visita, número ou valor a escrever, sem opção do orçamento, sem motivo da perda. Esse passo faz-se num só
+  // toque («Passar já»), com «Desfazer»; os outros continuam a abrir o formulário já preenchido.
+  function passoUm(r) {
+    if (!canWrite || !r || !ABERTOS.includes(r.estado)) return null;
+    const t = transicoes(r).filter(x => (!x.fecho && !x.pausa && !x.seguimento) || (x.pago && !souTecnico()))[0];
+    if (!t || !t.para || t.soAcao || t.pedeVisita || t.envio || t.fatura || t.ganho || t.reabrir || t.revisao || (t.fecho && !t.motivo) || (t.ri && !riLista(r).length) || orcEmMao(r, t)) return null;
+    if (r.estado === 'visita_marcada' && ['f_orc', 'f_exec', 'f_res'].indexOf(t.id) >= 0 && visitaFutura(r)) return null; // a visita ainda não aconteceu: pergunta no formulário
+    return t;
+  }
+  function passoJa(id) {
+    const r = rows.find(x => x.id === id), t = passoUm(r);
+    if (!r || !t) { toast('Este passo pede dados: abre o pedido.'); return Promise.resolve(false); }
+    const d = transPadrao(r, t), ri = riLista(r).slice(-1)[0] || {};
+    return confirmarTrans({r, t, v: {'t-dono': r.dono || meuNome(), 't-acao': d.acao, 't-data': d.data, 't-ri': ri.dataInicio || today(), 't-ri-n': (r.obra && r.obra.riNum) || ri.num || '',
+      't-pag': today(), 't-motivo': t.motivo || ''}});
+  }
+  // «Passar já»: o botão pequeno do passo seguinte, na ficha, na Tabela e no Quadro. Nunca arrasta nem abre a ficha.
+  function botaoPassoJa(r, cls) {
+    const t = passoUm(r); if (!t) return null;
+    return h('button',{class: cls, type:'button', 'data-ja': r.id, title:`Passar já: ${t.label} (com «Desfazer»)`, 'aria-label':`Passar já: ${t.label}`,
+      onclick: ev => { ev.stopPropagation(); passoJa(r.id); }, onmousedown: ev => ev.stopPropagation(), ontouchstart: ev => ev.stopPropagation()}, cls.indexOf('tb-ja') >= 0 || cls.indexOf('k-ja') >= 0 ? '→' : 'Passar já');
+  }
+
   function formTrans(r) {
     const t = trans;
     const p = r.prioridade || 'P3';
@@ -5949,7 +5995,7 @@ if (!Element.prototype.replaceChildren) {
     const extra = {decisao: t.decisao, revisao: t.revisao, acumuladoH: t.retoma ? r.acumuladoPausa : 0};
     const titulo = t.soAcao ? 'Mudar a próxima ação' : t.seguimento ? t.label : `Passar a ${ESTADOS[para].l}`;
     const els = [h('div',{class:'t-cab'}, h('button',{class:'btn btn-ghost', type:'button', onclick:() => { trans = null; renderSheet(); }}, 'Cancelar'),
-      h('b',null, titulo), h('button',{class:'btn', type:'button', onclick:confirmarTrans}, 'Confirmar')), h('h3',null, titulo)];
+      h('b',null, titulo), h('button',{class:'btn', type:'button', onclick:() => confirmarTrans()}, 'Confirmar')), h('h3',null, titulo)];
     // Dar a visita por feita antes do dia dela: diz-se aqui, no próprio formulário (pedido do dono, 06/12/2026).
     if (r.estado === 'visita_marcada' && ['f_orc', 'f_exec', 'f_res'].includes(t.id)) {
       const m = marcacaoAtivaDe(r), dv = m ? agDiaDe(m.inicio) : r.dataVisita;
@@ -6006,12 +6052,7 @@ if (!Element.prototype.replaceChildren) {
       ? campo('t-motivo','Motivo', sel('t-motivo', MOTIVOS.map(m => [m,m]), t.motivo || '', 'Escolher…'), null, true)
       : campo('t-motivo','Como ficou resolvido', inp('t-motivo', t.motivo || ''), null, true)));
     if (!fecho) {
-      const dflt = t.soAcao ? {acao: acaoTxt(r.proximaAcao), data: r.dataProximaAcao || today()}
-        : t.seguimento ? {acao: r.estado === 'espera_fornecedor' ? 'Voltar a perguntar ao fornecedor' : 'Fazer o seguimento seguinte', data: iso(new Date(Date.now() + (prazoDe(r.estado, p) || 3) * (r.estado === 'espera_cliente' ? 86400000 : 86400000 * 7 / 5)))}
-        : segLigado() && para === 'espera_cliente' && t.decisao ? (x => ({acao: `Aguardar resposta; a seguir ${x.rotulo} a ${ddmm(x.data)}`, data: x.data}))(segPrimeiro('C', p, today()))
-        : segLigado() && para === 'espera_cliente' && t.pausa ? {acao: 'Enviar ao cliente o pedido do que falta', data: diaEnvio(today())}
-        : segLigado() && para === 'faturado' ? (x => ({acao: `Aguardar o pagamento; a seguir ${x.rotulo} a ${ddmm(x.data)}`, data: x.data}))(segPrimeiro('D', p, today()))
-        : {acao: sugestaoAcao(para, extra), data: dataProposta(para, p, {...extra, dataVisita: null})};
+      const dflt = transPadrao(r, t);
       els.push(h('div',{class:'fields'},
         campo('t-dono','Dono', donoInput('t-dono', r.dono || meuNome())),
         campo('t-data','Data da próxima ação', inp('t-data', dflt.data, {type:'date'})),
@@ -6032,12 +6073,13 @@ if (!Element.prototype.replaceChildren) {
     els.push(h('p',{class:'err', id:'t-err', hidden:true}));
     els.push(h('div',{class:'row-end'},
       h('button',{class:'btn btn-ghost', type:'button', onclick:() => { trans = null; renderSheet(); }}, 'Voltar'),
-      h('button',{class:'btn', type:'button', id:'t-ok', onclick:confirmarTrans}, 'Confirmar')));
+      h('button',{class:'btn', type:'button', id:'t-ok', onclick:() => confirmarTrans()}, 'Confirmar')));
     return h('div',{class:'tform'}, els);
   }
 
   function erroT(msg) { const el = F('t-err'); el.textContent = msg; el.hidden = false; }
   const val = id => { const el = F(id); return el ? el.value.trim() : ''; };
+  const valForm = val, erroForm = erroT;
   function parseValor(s) {
     s = String(s || '').replace(/\s|€/g,'');
     if (!s) return null;
@@ -6250,9 +6292,13 @@ if (!Element.prototype.replaceChildren) {
       h('button',{class:'btn', type:'button', id:'btnPedirAss', onclick:() => abrirRI(r.id, k)}, 'Pedir assinatura do cliente'));
   }
 
-  async function confirmarTrans() {
-    const r = cur(); if (!r || !trans || saving) return;
-    const t = trans, agora = new Date(), novo = JSON.parse(JSON.stringify(r));
+  // rap: {r, t, v}: um passo feito sem formulário («Passar já»), com os valores que a página já sabe; os erros vão para um aviso.
+  async function confirmarTrans(rap) {
+    const r = rap ? rap.r : cur(), t = rap ? rap.t : trans;
+    if (!r || !t) return false;
+    if (saving) { if (rap) toast('A guardar a alteração anterior. Tenta outra vez daqui a pouco.'); return false; }
+    const val = id => rap ? String(rap.v[id] == null ? '' : rap.v[id]).trim() : valForm(id), erroT = rap ? (m => { toast(m); return false; }) : erroForm;
+    const agora = new Date(), novo = JSON.parse(JSON.stringify(r));
     delete novo.id;
     const hist = novo.historico = (novo.historico || []).slice(-60);
     const p = r.prioridade || 'P3';
@@ -11969,6 +12015,7 @@ if (!Element.prototype.replaceChildren) {
     if (kPendente) { kPendente = false; renderAll(); }
     if (!largou || !sobre) return;
     const a = alvos[sobre.getAttribute('data-estado')];
+    if (a.agenda && irParaBolha(r.id)) return;
     openSheet(r.id);
     if (a.agenda) agAbrir('sheet', r.id, r.tipo === 'manutencao' || r.tipo === 'reparacao' ? r.tipo : 'visita', null, 'sug');
     else abrirTrans(a);
@@ -12272,6 +12319,13 @@ if (!Element.prototype.replaceChildren) {
     const travou = marcaContacto(r, novo);
     if (travou) { novo.proximaAcao = 'Definir a próxima ação: o cliente respondeu'; novo.dataProximaAcao = today(); }
     await gravar(r.id, novo, travou ? 'Contacto registado: os seguimentos param, falta a próxima ação' : 'Contacto registado');
+  }
+  // Marcar a visita leva às bolhas da agenda, com o pedido escolhido e as vagas acesas: largar a bolha (ou tocar numa vaga)
+  // marca e muda o estado sozinho. Devolve false se a agenda não tem este pedido por marcar (abre-se a ficha, como antes).
+  function irParaBolha(id) {
+    if (!agPodeArrastar() || !agPor.some(x => x.pedido_id === id)) return false;
+    setTab('agenda');
+    return agEscolher('p:' + id, false);
   }
   // «Marcar visita»: a agenda da 4.1 com o pedido já escolhido (arrastar ou tocar numa vaga, com as sugestões); sem
   // técnicos na agenda, o passo «Visita marcada» do pedido, como antes.
