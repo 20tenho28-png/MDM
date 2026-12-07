@@ -217,6 +217,16 @@ try {
   await escreve(E.page, '#q', 'beta');
   await espera(400);
   // Em qualquer letra e largura, o «Folha» de cada linha tem de ficar à vista dentro da célula (a célula corta o que passa).
+  // Com uma letra mais larga (a DejaVu Sans dos servidores Linux, que já tapou o botão nos testes do GitHub), também.
+  const largas = await E.page.addStyleTag({ content: '.tb *{font-family:"DejaVu Sans",sans-serif !important}' });
+  await espera(200);
+  const tapadosLarga = await E.page.evaluate(() => [...document.querySelectorAll('.tb .tb-folha')].filter(b => b.offsetParent).filter(b => {
+    const q = b.getBoundingClientRect(), el = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+    return !(el && b.contains(el)) || q.right > b.closest('td').getBoundingClientRect().right + 0.5;
+  }).length);
+  await largas.evaluate((n) => n.remove());
+  await espera(200);
+  ok(tapadosLarga === 0, 'S3: com uma letra mais larga, o «Folha» da linha continua inteiro e à vista', tapadosLarga);
   const tapados = await E.page.evaluate(() => [...document.querySelectorAll('.tb .tb-folha')].filter(b => b.offsetParent).filter(b => {
     const q = b.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2, el = document.elementFromPoint(x, y);
     const cel = b.closest('td').getBoundingClientRect();

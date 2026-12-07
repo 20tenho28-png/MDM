@@ -813,10 +813,13 @@ table.tb{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13.5
 .tb .tb-cli button{font:inherit;font-weight:600;background:none;border:0;padding:0 0 0 6px;color:var(--ink);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 .tb .tb-cli .tag-conf{margin-left:8px}
 .tb .tb-cli.tb-selo button{max-width:calc(100% - 122px);vertical-align:middle}
-/* Com «Folha» na célula (folhaNaLinha), o nome encolhe para o botão caber sempre: a célula corta o que passa (overflow:hidden). */
-.tb .tb-cli.tb-com-folha>button:not(.tb-folha){max-width:calc(100% - 84px);vertical-align:middle}
-.tb .tb-cli.tb-com-folha.tb-selo>button:not(.tb-folha){max-width:calc(100% - 200px)}
-.tb .tb-cli .tb-folha{margin-left:6px;padding:0 8px;vertical-align:middle;font-weight:600}
+/* Com «Folha» na célula (folhaNaLinha): uma linha flexível em que só o nome encolhe (com reticências), seja qual for a letra;
+   a célula corta o que passa (overflow:hidden), por isso o botão não pode depender da largura do nome. */
+.tb .tb-cli-in{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.tb .tb-cli-in>*{flex:none}
+.tb .tb-cli .tb-cli-in>button:not(.tb-folha){flex:0 1 auto;min-width:0;max-width:none}
+.tb .tb-cli .tb-folha{padding:0 8px;font-weight:600;max-width:none}
+.tb .tb-cli .tb-cli-in .tag-conf{margin-left:0}
 .tb .tb-pega + button{max-width:calc(100% - 24px)}
 .tb .tb-ed{cursor:pointer}
 @media (hover:hover){.tb .tb-ed:hover{outline:1px solid var(--accent);outline-offset:-1px}}
@@ -3360,10 +3363,12 @@ if (!Element.prototype.replaceChildren) {
       const r = x.r, aberto = ABERTOS.includes(r.estado), Q = TB_PED;
       switch (c.id) {
         case 'cliente': { const fl = folhaNaLinha(r);
-          return h('td',{class:'tb-c tb-cli' + (doSite(r) ? ' tb-selo' : '') + (fl ? ' tb-com-folha' : '')}, canWrite && Q.arrastavel() ? h('span',{class:'tb-pega', title:'Arrastar para outro grupo', 'aria-hidden':'true'}, '⠿') : null,
-          h('button',{type:'button', onclick:() => openSheet(r.id)}, r.cliente || 'Sem nome'), fl,
-          r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : null,
-          doSite(r) ? h('span',{class:'tag-conf tag-site'}, 'Novo do site') : null); }
+          const dentro = [canWrite && Q.arrastavel() ? h('span',{class:'tb-pega', title:'Arrastar para outro grupo', 'aria-hidden':'true'}, '⠿') : null,
+            h('button',{type:'button', onclick:() => openSheet(r.id)}, r.cliente || 'Sem nome'), fl,
+            r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : null,
+            doSite(r) ? h('span',{class:'tag-conf tag-site'}, 'Novo do site') : null];
+          // Com «Folha», a célula arruma-se numa linha flexível: só o nome encolhe, o botão fica sempre inteiro e à vista.
+          return h('td',{class:'tb-c tb-cli' + (doSite(r) ? ' tb-selo' : '') + (fl ? ' tb-com-folha' : '')}, ...(fl ? [h('span',{class:'tb-cli-in'}, ...dentro)] : dentro)); }
         case 'estado': return tbTd(tbPill((ESTADOS[r.estado] || {}).l || r.estado, tomEstado(r.estado), 'cheia'), td => tbPasso(td, x), 'tb-estado');
         case 'prioridade': return tbTd(tbPill(x.pe.p, TOM_P[x.pe.p], 'cheia'), aberto ? td => tbPrioridade(td, r) : null, 'tb-estado tb-p');
         case 'dono': return tbTd(r.dono ? h('span',{class:'tb-dono'}, h('i',null, iniciais(r.dono)), r.dono) : h('span',{class:'tb-vazio'}, 'Sem dono'),
