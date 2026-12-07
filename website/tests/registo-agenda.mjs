@@ -714,6 +714,9 @@ try {
   ok(chamadas.length === 3 && chamadas.slice(0, 2).every((x) => x.status === 400 && !('p_confirmar' in x.args)) && chamadas[2].status === 200 && chamadas[2].args.p_confirmar === true,
     '8: as chamadas pedidas por cliques vão sem p_confirmar e só a repetição depois do aviso aceite leva p_confirmar = true', chamadas.map((x) => [x.status, x.args && x.args.p_confirmar]));
   await semanaDe(E.page, DB1);
+  // A grelha volta a ler a agenda depois de gravar: espera-se pelo cartão novo em vez de olhar uma única vez (numa corrida
+  // completa, com a máquina carregada, a grelha ainda podia estar a mostrar a leitura de antes).
+  await ateQue(async () => (await E.page.$$eval('#agSemana .ag-c .ag-w', (xs) => xs.length)) >= 1, 5000);
   ok((await E.page.$$eval('#agSemana .ag-c .ag-w', (xs) => xs.length)) >= 1, '8: o cartão da marcação mostra o «!» de conflito');
   ok(/férias/.test(await E.page.$$eval('#agSemana .ag-c.conf', (xs) => xs.map((x) => x.title).join('|'))), '8: o aviso do conflito diz «férias»');
   // Clicar numa sugestão (sempre livre) nunca abre um aviso.
