@@ -1,21 +1,24 @@
 'use strict';
 /*
- * Visitor statistics for the MDM website: Google Analytics 4 and Microsoft Clarity.
+ * Visitor statistics for the MDM website: Google Tag Manager (GTM-N96C2ZDF, the owner's container, 07/12/2026),
+ * and, if ever filled in, Google Analytics 4 and Microsoft Clarity.
  *
- * Off until the IDs below are filled in. With no IDs, this file does nothing:
- * no banner, no cookies, no requests.
- *
- * When IDs are set, visitors see a consent banner. Nothing loads until they
- * accept (RGPD). Before switching it on, add a paragraph about these cookies
- * to privacidade.html and en/privacidade.html.
+ * With no IDs, this file does nothing: no banner, no cookies, no requests.
+ * With an ID, visitors see a consent banner. Nothing loads until they accept (RGPD). The privacy page
+ * («Cookies e estatísticas», text approved by the owner on 07/12/2026) explains it and has a button to
+ * change the choice (#cookies-mudar).
+ * Google consent mode: statistics granted on accept; advertising storage, ad user data and ad
+ * personalisation stay denied (the banner only asks for statistics).
+ * GTM receives the events below as dataLayer events ({event: name, ...params}).
  *
  * Events sent (both tools): call_click, whatsapp_click, email_click,
  * quote_open, quote_sent, quote_whatsapp, quote_email, calculator_open.
  */
 (function () {
+  const GTM_ID = 'GTM-N96C2ZDF';
   const GA4_ID = '';      // e.g. 'G-XXXXXXXXXX'
   const CLARITY_ID = '';  // e.g. 'abcd1234ef'
-  if (!GA4_ID && !CLARITY_ID) return;
+  if (!GTM_ID && !GA4_ID && !CLARITY_ID) return;
 
   const KEY = 'mdm-consent-v1';
   const en = document.documentElement.lang.startsWith('en');
@@ -25,7 +28,8 @@
   let ready = false;
   function track(name, params) {
     if (!ready) return;
-    if (window.gtag) window.gtag('event', name, params || {});
+    if (GTM_ID) window.dataLayer.push(Object.assign({ event: name }, params || {}));
+    if (GA4_ID && window.gtag) window.gtag('event', name, params || {});
     if (window.clarity) window.clarity('event', name);
   }
   window.mdmTrack = track;
@@ -33,14 +37,23 @@
   function load() {
     if (ready) return;
     ready = true;
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
+    window.gtag('consent', 'default', { analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' });
+    if (GTM_ID) {
+      // etiqueta Google do contentor GTM, como o Gestor de Etiquetas a dá («Instale manualmente»)
+      const g = document.createElement('script');
+      g.async = true;
+      g.src = 'https://www.googletagmanager.com/gtm.js?id=' + encodeURIComponent(GTM_ID);
+      document.head.appendChild(g);
+      window.gtag('js', new Date());
+    }
     if (GA4_ID) {
       const s = document.createElement('script');
       s.async = true;
       s.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(GA4_ID);
       document.head.appendChild(s);
-      window.dataLayer = window.dataLayer || [];
-      window.gtag = function () { window.dataLayer.push(arguments); };
-      window.gtag('js', new Date());
+      if (!GTM_ID) window.gtag('js', new Date());
       window.gtag('config', GA4_ID, { anonymize_ip: true });
     }
     if (CLARITY_ID) {
@@ -89,6 +102,13 @@
     new MutationObserver(() => { if (!result.hidden) track('quote_sent'); })
       .observe(result, { attributes: true, attributeFilter: ['hidden'] });
   }
+
+  // Política de privacidade: «Mudar a escolha» apaga a escolha guardada e volta a perguntar.
+  document.addEventListener('click', e => {
+    if (!e.target.closest('#cookies-mudar')) return;
+    try { localStorage.removeItem(KEY); } catch {}
+    location.reload();
+  });
 
   const choice = get();
   if (choice === 'yes') load();
