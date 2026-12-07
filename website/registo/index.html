@@ -1320,7 +1320,7 @@ html[data-disp=telefone] .hj-dono,html[data-disp=escritorio] .hj-dono{display:no
 .pop.mudar .check input{margin-right:8px}
 .pop.mudar .row-end{margin-top:10px}
 .pop.mudar .row-end .btn + .btn{margin-left:8px}
-/* Escolher vários pedidos na lista (tablet): tocar marca, a barra de baixo muda o dono ou a data de todos. */
+/* Escolher vários pedidos na lista (tablet) ou na Tabela: tocar marca, a barra de baixo muda o dono ou a data de todos, ou apaga-os. */
 html.a-selecionar #lista .t-row *{pointer-events:none}
 html.a-selecionar #lista .t-row .t-btns{visibility:hidden}
 #lista .t-row.sel{background:var(--sunk);box-shadow:inset 4px 0 0 var(--accent)}
@@ -1329,6 +1329,37 @@ html.a-selecionar #lista .t-row .t-btns{visibility:hidden}
 .sel-bar > *{margin:4px 8px 4px 0}
 html[data-disp=estreito] .sel-bar{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
 .lista-sel{margin-left:8px}
+/* Apagar pedidos: o botão do caixote em cada linha da Tabela (sempre à vista, não só ao passar o rato), a caixa da seleção
+   no mesmo sítio e a confirmação na página. No tablet, alvos de 44 px. */
+.tb td.tb-acao{padding:0 4px;text-align:center;width:40px}
+/* A coluna do caixote fica colada à direita da Tabela: à vista sem arrastar a tabela para o lado (revisão de 07/12/2026). */
+.tb td.tb-acao{position:-webkit-sticky;position:sticky;right:0;z-index:1;background:var(--surface);box-shadow:inset 1px 0 0 var(--line)}
+.tb th.tb-mais{right:0;z-index:3;box-shadow:inset 1px 0 0 var(--line)}
+html[data-disp=largo] .toast,html[data-disp=estreito] .toast{padding:6px 8px 6px 16px}
+html[data-disp=largo] .toast button,html[data-disp=estreito] .toast button{min-height:44px;min-width:44px;padding:0 12px;border:1px solid currentColor;border-radius:6px;text-decoration:none;margin-left:10px}
+@media (pointer:coarse){.toast button{min-height:44px;min-width:44px;padding:0 12px;border:1px solid currentColor;border-radius:6px;text-decoration:none;margin-left:10px}}
+html[data-disp=largo] #sheetAcoes .mais-b,html[data-disp=estreito] #sheetAcoes .mais-b{min-width:44px;min-height:44px}
+html[data-disp=largo] .sheet-acoes,html[data-disp=estreito] .sheet-acoes{margin-right:6px}
+.tb-apagar{width:30px;height:28px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--ink-2);cursor:pointer;display:inline-grid;place-items:center;padding:0;vertical-align:middle}
+.tb-apagar svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media (hover:hover){.tb-apagar:hover{color:var(--bad);border-color:var(--bad)}}
+.tb-apagar:focus-visible{color:var(--bad);border-color:var(--bad);outline:2px solid var(--bad);outline-offset:1px}
+.tb-sel{display:inline-grid;place-items:center;width:30px;height:28px;cursor:pointer;vertical-align:middle}
+.tb-sel input{width:18px;height:18px;margin:0;cursor:pointer}
+.tb-r.sel td{background:var(--sunk)}
+html[data-disp=largo] .tb-apagar,html[data-disp=estreito] .tb-apagar,html[data-disp=largo] .tb-sel,html[data-disp=estreito] .tb-sel{width:44px;height:44px}
+html[data-disp=largo] .tb-sel input,html[data-disp=estreito] .tb-sel input{width:24px;height:24px}
+@media (pointer:coarse){.tb-apagar,.tb-sel{min-width:44px;min-height:44px}}
+.sheet-acoes{display:flex;align-items:flex-start;gap:8px;margin-left:auto}
+.sheet-acoes:empty{display:none}
+.pop.apagar{width:340px;white-space:normal;font-size:15px}
+.pop.apagar h4{font-size:16px;margin:0 0 6px}
+.pop.apagar p{margin:0 0 6px;color:var(--ink-2)}
+.pop.apagar ul{margin:4px 0 8px;padding-left:18px;max-height:160px;overflow:auto}
+.pop.apagar .row-end{margin-top:10px}
+.pop.apagar .row-end .btn + .btn{margin-left:8px}
+.pop.apagar .btn{min-height:44px}
+.sel-bar .btn-danger{margin-left:4px}
 /* Técnico: sem Definições na barra e sem a margem da folha de obra. */
 html.tecnico #rail-prazos,html.tecnico #folhaMargem,html.tecnico #folhaModoCustos,html.tecnico #sgPagSec{display:none!important}
 /* Sem rede: o que se vê é a última leitura; as alterações esperam pela rede. */
@@ -2163,6 +2194,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
   <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
     <div class="sheet-h">
       <div style="min-width:0"><h2 id="sheetTitle">Pedido</h2><div class="sub" id="sheetSub"></div></div>
+      <span class="sheet-acoes" id="sheetAcoes"></span>
       <button class="x" type="button" id="btnClose" aria-label="Fechar"><span class="x-x">×</span><span class="x-volta">‹ Voltar</span></button>
     </div>
     <div class="sheet-b" id="sheetBody"></div>
@@ -2174,7 +2206,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="versao-nova" id="versaoNova" role="status" hidden><span>Há uma versão nova do registo</span><button type="button" id="versaoDepois" class="sec">Mais tarde</button><button type="button" id="versaoRecarregar">Recarregar</button></div>
 <div class="procura" id="procura" role="dialog" aria-modal="true" aria-label="Procurar" hidden><div class="procura-c"><div class="procura-h"><input id="procQ" type="search" placeholder="Nome, telefone, PED, ORC, NIF, localidade" aria-label="Procurar" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn btn-ghost" type="button" id="procFechar">Fechar</button></div><div class="procura-r" id="procRes"></div></div></div>
-<div class="sel-bar" id="selBar" role="toolbar" aria-label="Pedidos escolhidos" hidden><b id="selConta"></b><button class="btn btn-ghost btn-sm" type="button" id="selDono">Mudar dono</button><button class="btn btn-ghost btn-sm" type="button" id="selData">Mudar data</button><button class="btn btn-ghost btn-sm" type="button" id="selSair">Cancelar</button></div>
+<div class="sel-bar" id="selBar" role="toolbar" aria-label="Pedidos escolhidos" hidden><b id="selConta"></b><button class="btn btn-ghost btn-sm" type="button" id="selDono">Mudar dono</button><button class="btn btn-ghost btn-sm" type="button" id="selData">Mudar data</button><button class="btn btn-danger btn-sm" type="button" id="selApagar" hidden>Apagar</button><button class="btn btn-ghost btn-sm" type="button" id="selSair">Cancelar</button></div>
 <div class="enviei" id="enviei" role="alertdialog" aria-labelledby="envieiTxt" hidden><span id="envieiTxt"></span><span class="enviei-b"><button class="btn btn-ghost btn-sm" type="button" id="envieiNao">Ainda não</button><button class="btn btn-sm" type="button" id="envieiSim">Sim, enviei</button></span></div>
 
 <script>
@@ -2270,6 +2302,7 @@ if (!Element.prototype.replaceChildren) {
     lapis: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
     seta: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
     x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    lixo: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></svg>',
     ligacao: '<svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
     feito: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.8 2.8 5.4-5.6"/></svg>',
     novo: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v8M8 12h8"/></svg>',
@@ -2281,7 +2314,17 @@ if (!Element.prototype.replaceChildren) {
     doc: '<svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg>',
   };
   const ico = (nome, texto) => { const sp = document.createElement('span'); sp.className = 'ic'; sp.innerHTML = IC[nome] || ''; if (texto) sp.appendChild(document.createTextNode(texto)); return sp; };
-  let popEl = null, popDe = null, popNovo = false;
+  let popEl = null, popDe = null, popNovo = false, popDesde = 0;
+  // O último clique (posição e hora), visto antes de qualquer outro tratamento. Serve à confirmação de apagar: um toque
+  // duplo em «Apagar o pedido» não pode ir parar ao «Apagar» que abriu por baixo do dedo (revisão de 07/12/2026).
+  // Nos primeiros 500 ms depois de ela abrir, um toque a menos de 40 px do anterior não conta, em lado nenhum.
+  let cliqueAnt = null;
+  document.addEventListener('click', ev => {
+    const agora = Date.now(), ant = cliqueAnt;
+    cliqueAnt = {x: ev.clientX, y: ev.clientY, t: agora};
+    if (popEl && popEl.classList.contains('apagar') && agora - popDesde < 500 && ant && agora - ant.t < 500
+      && Math.abs(ev.clientX - ant.x) < 40 && Math.abs(ev.clientY - ant.y) < 40) { ev.preventDefault(); ev.stopPropagation(); }
+  }, true);
   function fechaPop() {
     if (popEl) { popEl.remove(); popEl = null; }
     if (popDe) { popDe.setAttribute('aria-expanded', 'false'); popDe = null; }
@@ -2309,7 +2352,7 @@ if (!Element.prototype.replaceChildren) {
     popEl = h('div', {class: 'pop' + (classe ? ' ' + classe : ''), role: classe === 'menu' ? 'menu' : 'note'}, conteudo);
     document.body.appendChild(popEl);
     popDe = botao; botao.setAttribute('aria-expanded', 'true');
-    popNovo = true; setTimeout(() => { popNovo = false; }, 0);
+    popNovo = true; popDesde = Date.now(); setTimeout(() => { popNovo = false; }, 0);
     posicionaPop();
     const prim = popEl.querySelector('button'); if (prim) prim.focus();
   }
@@ -2420,7 +2463,7 @@ if (!Element.prototype.replaceChildren) {
   let sb = null, sessao = null, eu = null, equipa = [], rows = [], status = 'loading', canWrite = false;
   let cfgPrazos = null, cfgPrazosVersao = 0, ligado = false;
   let dono = '', query = '', fCli = null;
-  let currentId = null, modo = null, trans = null, saving = false, delArmed = null;
+  let currentId = null, modo = null, trans = null, saving = false;
   let sheetSujo = false, dadosAberto = false, prazosSujos = false, novoBase = null, cfgRi = null;
 
   const prazosAtuais = () => (cfgPrazos && cfgPrazos.valores) || PRAZOS_PADRAO;
@@ -2975,10 +3018,12 @@ if (!Element.prototype.replaceChildren) {
         : [h('span',null, `${e.l}${r.dataFecho && !fechoPago(r) ? ' · ' + haDias(diasDesde(r.dataFecho)) : ''}`), podeReabrir && canWrite ? h('button',{class:'lk', type:'button', onclick:() => acaoRapida(r.id, 'reabrir')}, 'Reabrir') : null]);
     const seg = h('div',{class:'seg', role:'group', 'aria-label':'Ações rápidas'},
       h('button',{type:'button', title: seguinte ? seguinte.label : 'Sem passo seguinte', 'aria-label': seguinte ? seguinte.label : 'Avançar', disabled: !(aberto && seguinte && canWrite), onclick:() => acaoRapida(r.id, 'ok')}, svg(ICO.ok)));
-    const col4 = h('div',{class:'t-btns'}, seg, menu([
+    const maisB = menu([
       aberto && canWrite ? ['Mudar a próxima ação', () => acaoRapida(r.id, 'acao'), 'lapis'] : null,
       podePerder && canWrite ? ['Fechar como perdido', () => acaoRapida(r.id, 'perdido'), 'x', true] : null,
-      ['Abrir o pedido', () => openSheet(r.id), 'seta']], 'Mais ações do pedido'));
+      ['Abrir o pedido', () => openSheet(r.id), 'seta'],
+      podeApagar() ? ['Apagar o pedido', () => pedeApagar([r.id], maisB), 'lixo', true] : null], 'Mais ações do pedido');
+    const col4 = h('div',{class:'t-btns'}, seg, maisB);
     return h('div',{class:`t-row u-${pe.p}${aberto ? '' : ' fechado'}${r.id === currentId && !F('sheetWrap').hidden ? ' aberto' : ''}${selecao && selecao.indexOf(r.id) >= 0 ? ' sel' : ''}`, 'data-id':r.id, 'aria-selected': selecao ? String(selecao.indexOf(r.id) >= 0) : null, style: aberto ? '--stripe:var(--u)' : null,
       onclick: ev => { if (selecao) { selToca(r.id, ev.currentTarget); return; } if (tatil() && !ev.target.closest('button,a,input,select,textarea,label')) openSheet(r.id); }}, col1, col2, col3, col4);
   }
@@ -3036,7 +3081,7 @@ if (!Element.prototype.replaceChildren) {
     else if (fOrdem === 'cliente') lista.sort((a, b) => String(a.r.cliente || '').localeCompare(String(b.r.cliente || ''), 'pt'));
     else lista.sort(ordem);
     F('listaCount').textContent = `${lista.length} ${lista.length === 1 ? 'pedido' : 'pedidos'}`;
-    F('btnSelecionar').hidden = !canWrite || !tatil();
+    F('btnSelecionar').hidden = !canWrite;
     const head = h('div',{class:'t-head', role:'row'}, h('span',null,'Cliente'), h('span',null,'O que fazer a seguir'), h('span',null,'Prazo'), h('span',{style:'text-align:right;padding-right:58px'},'Ações'));
     // Nada nos abertos, mas a pesquisa encontra pedidos fechados: diz quais, com «Abrir» (sem ter de mudar o filtro).
     const fechados = !lista.length && q && fEstado === 'abertos' ? all.filter(x => !ABERTOS.includes(x.r.estado) && casa(x)) : [];
@@ -3329,7 +3374,8 @@ if (!Element.prototype.replaceChildren) {
         h('button',{type:'button', class:'tb-gt', 'aria-expanded': String(!fechado), onclick:() => { q.fechados[fk] = !fechado; try { localStorage.setItem(q.ls.fechados, JSON.stringify(q.fechados)); } catch (e) {} renderAll(); }},
           h('span',{class:'tb-chev'}, fechado ? '▸' : '▾'), g.nome), h('span',{class:'tb-gn'}, ` ${g.xs.length} ${g.xs.length === 1 ? q.textos.um : q.textos.varios}${t.resumo}`)));
       if (fechado) return h('tbody',{class:'tb-g', style:`--g:${g.cor}`, 'data-k': k}, cab);
-      const linhas = g.xs.map(x => h('tr',{class:'tb-r' + q.classeLinha(x), 'data-id': q.id(x)}, cols.map(c => { const td = tbCelula(q, x, c); td.classList.add(q.pre + c.id); return td; }), h('td',{class:'tb-c'})));
+      const linhas = g.xs.map(x => h('tr',{class:'tb-r' + q.classeLinha(x), 'data-id': q.id(x)}, cols.map(c => { const td = tbCelula(q, x, c); td.classList.add(q.pre + c.id); return td; }),
+        q.acaoLinha ? h('td',{class:'tb-c tb-acao'}, q.acaoLinha(x)) : h('td',{class:'tb-c'})));
       const add = canWrite && q.podeAdicionar(k) ? h('tr',{class:'tb-add'}, h('td',{colspan: String(cols.length + 1)}, h('button',{type:'button', onclick:() => q.adicionar(k)}, q.textos.add))) : null;
       const tot = h('tr',{class:'tb-tot'}, cols.map(c => h('td',{class: q.pre + c.id + (c.id === prim ? ' tb-cli' : q.num.indexOf(c.id) >= 0 ? ' num' : '')}, t.celula(c))), h('td'));
       return h('tbody',{class:'tb-g', style:`--g:${g.cor}`, 'data-k': k}, cab, linhas, add, tot);
@@ -3355,7 +3401,17 @@ if (!Element.prototype.replaceChildren) {
     validar: (x, c, v) => c.id === 'probabilidade' && (v < 0 || v > 100) ? 'A probabilidade vai de 0 a 100.' : null,
     aviso: (x, c) => c.id === 'probabilidade' ? `Vazio volta ao valor do passo (${Number(((cfgProb || {})[x.r.estado] != null ? cfgProb : PROB_PADRAO)[x.r.estado] || 0)}%).` : null,
     vazio: () => vazioTabela ? vazioTabela() : rows.length ? 'Nenhum pedido com estes filtros.' : 'Ainda não há pedidos.',
-    classeLinha: x => ABERTOS.includes(x.r.estado) ? '' : ' fechado',
+    classeLinha: x => (ABERTOS.includes(x.r.estado) ? '' : ' fechado') + (selecao && selecao.indexOf(x.r.id) >= 0 ? ' sel' : ''),
+    // A última célula: a escolher vários, a caixa da seleção; senão, o caixote de apagar (só Admin e escritório).
+    acaoLinha: x => {
+      const r = x.r;
+      if (selecao) return h('label',{class:'tb-sel', title:'Escolher'}, h('input',{type:'checkbox', 'aria-label': `Escolher o pedido de ${r.cliente || 'Sem nome'} (${numPed(r)})`, checked: selecao.indexOf(r.id) >= 0 ? true : null,
+        onchange: ev => { const tr = ev.target.closest('tr'); selToca(r.id, tr); }}));
+      if (!podeApagar()) return null;
+      const b = h('button',{class:'tb-apagar', type:'button', title:'Apagar o pedido', 'aria-label': `Apagar o pedido de ${r.cliente || 'Sem nome'} (${numPed(r)})`, onclick: ev => { ev.stopPropagation(); pedeApagar([r.id], b); }});
+      b.innerHTML = IC.lixo;
+      return b;
+    },
     grupoDe: x => {
       const r = x.r, g = TB_PED.grupo;
       if (g === 'estado') return {k: r.estado, nome: (ESTADOS[r.estado] || {}).l || r.estado, cor: tomEstado(r.estado), ordem: Object.keys(ESTADOS).indexOf(r.estado)};
@@ -4904,6 +4960,7 @@ if (!Element.prototype.replaceChildren) {
     mostraSheet(true); renderSheet(); setTimeout(() => F('btnClose').focus(), 30);
   }
   function renderFicha() {
+    F('sheetAcoes').replaceChildren(); // o «⋯» do cabeçalho é só do pedido aberto
     const body = F('sheetBody'); sheetSujo = false;
     const todos = clientes();
     let c = fichaKey ? todos.lista.find(x => x.k === fichaKey) : null;
@@ -5726,6 +5783,7 @@ if (!Element.prototype.replaceChildren) {
   function renderSheet() {
     const body = F('sheetBody');
     sheetSujo = false;
+    F('sheetAcoes').replaceChildren();
     if (modo === 'novo') return renderNovo();
     if (modo === 'ficha') return renderFicha();
     if (modo === 'contrato') return renderContratoForm();
@@ -5734,6 +5792,7 @@ if (!Element.prototype.replaceChildren) {
     const e = ESTADOS[r.estado] || ESTADOS.novo;
     const rel = relogio(r); const sem = semaforo(r, rel); const pe = pEfetiva(r, rel);
     F('sheetTitle').textContent = r.cliente || 'Sem nome';
+    if (podeApagar()) { const mb = menu([['Apagar o pedido', () => pedeApagar([r.id], mb), 'lixo', true]], 'Mais ações do pedido'); F('sheetAcoes').replaceChildren(mb); }
     fill(F('sheetSub'), [r.id, r.num && r.num !== r.id ? r.num : null].filter(Boolean).join(' · '), r.cliente ? [' · ', h('button',{class:'lk', type:'button', style:'background:none;border:0;padding:0;font:inherit;color:var(--accent);cursor:pointer', onclick:() => openFicha(chaveCli(r.cliente), r.cliente)}, 'Ficha do cliente')] : null);
     const blocos = []; let folhaJa = false;
     blocos.push(h('div',{class:'status'},
@@ -11496,6 +11555,7 @@ if (!Element.prototype.replaceChildren) {
       : h('p',{class:'hint'}, 'A ficha deste cliente ainda não tem equipamentos: juntam-se na ficha e depois escolhem-se aqui.'));
   }
   function renderContratoForm() {
+    F('sheetAcoes').replaceChildren(); // o «⋯» do cabeçalho é só do pedido aberto
     const e = ctEd; if (!e) { closeSheet(); return; }
     const d = e.d; sheetSujo = false;
     const nomeCli = e.cliente_id ? ((fichas[e.cliente_id] && fichas[e.cliente_id].nome) || ((ctVis.find(v => v.contrato_id === e.id) || {}).cliente) || e.cliente_id) : '';
@@ -12368,7 +12428,7 @@ if (!Element.prototype.replaceChildren) {
       h('fieldset',{id:'fsDados', disabled: !canWrite}, camposDados(r, false)),
       h('p',{class:'err', id:'d-err', hidden:true}),
       canWrite ? h('div',{class:'row-end', style:'margin-top:12px'},
-        h('button',{class:'btn btn-danger', type:'button', id:'btnDel', onclick:apagar}, 'Apagar'),
+        podeApagar() ? h('button',{class:'btn btn-danger', type:'button', id:'btnDel', onclick: ev => pedeApagar([r.id], ev.currentTarget)}, 'Apagar') : null,
         h('button',{class:'btn', type:'button', onclick:guardarDados}, 'Guardar dados')) : null);
     return d;
   }
@@ -12383,22 +12443,115 @@ if (!Element.prototype.replaceChildren) {
     if (r.porConfirmar && doc.porConfirmar === false) doc.historico.push(nota('Dados confirmados; o relógio passa a contar'));
     await gravar(r.id, doc, 'Dados guardados');
   }
-  function disarmDel() { clearTimeout(delArmed); delArmed = null; const b = F('btnDel'); if (b) { b.classList.remove('armed'); b.textContent = 'Apagar'; } }
-  async function apagar() {
-    const r = cur(); if (!r || !sb) return;
-    const b = F('btnDel');
-    if (!delArmed) { b.classList.add('armed'); b.textContent = 'Toca outra vez para apagar'; delArmed = setTimeout(disarmDel, 4000); return; }
-    disarmDel();
-    if (!navigator.onLine) { toast('Sem rede: apagar um pedido só com rede.'); return; }
-    try {
-      const {error} = await sb.rpc('apagar_pedido', {p_id: r.id});
-      if (error) throw error;
-      rows = rows.filter(x => x.id !== r.id); closeSheet(); toast(`${r.id} apagado`);
-    } catch (e) { toast(msgErro(e, 'Sem rede: apagar um pedido só com rede.', 'Não foi possível apagar.')); }
+  /* ---------- Apagar pedidos ----------
+  // Pedido do dono (07/12/2026): apagar sem andar à procura. Entradas: o caixote em cada linha da Tabela, «Apagar o pedido»
+  // no «⋯» da linha da lista (tablet) e no «⋯» do cabeçalho da ficha, o «Apagar» de «Dados do pedido» e, para vários,
+  // «Selecionar» e «Apagar» na barra de baixo. Todas abrem a mesma confirmação na página (nunca window.confirm): diz o
+  // cliente e o número, ou «N pedidos» e quais.
+  // Só o Admin (chefe) e o escritório veem estes controlos; o técnico não. Na base de dados, supabase/apagar.sql (decisão
+  // do dono de 07/12/2026) faz apagar_pedido e a regra de apagar da tabela pedidos pedirem do_escritorio(); onde esse
+  // ficheiro não correu, vale o de migracao.sql, que deixa qualquer colaborador apagar.
+  // «Desfazer»: apagar_pedido apaga a linha a sério e leva em cascata as marcações e as ligações da agenda; voltar a
+  // inserir não devolvia isso. Por isso a página só chama apagar_pedido quando acabam os APAGAR_MS do «Desfazer»: até lá
+  // o pedido sai só do ecrã, e «Desfazer» devolve-o tal e qual (nada mudou na base de dados), na versão da leitura mais
+  // recente (se um colega o mudou entretanto, volta como ele o deixou). O aviso diz «A apagar» durante esse tempo e só diz
+  // «apagado» quando a base de dados apagou. Apagar outro antes do fim junta-o aos que esperam: o tempo recomeça e
+  // «Desfazer» devolve todos. Outro aviso no meio mantém o «Desfazer». Sair da página, recarregá-la,
+  // sair da conta ou a página ir para o histórico do browser antes do fim desses segundos cancela: nada se apaga e o
+  // pedido continua lá na próxima abertura. Sem rede não se apaga nada (diz-se logo); se a rede cair durante o
+  // «Desfazer», o pedido volta ao ecrã e o aviso diz que não foi apagado. */
+  const APAGAR_MS = 8000;
+  var apagarPend = null; // {lista: [pedidos tirados do ecrã], fim: hora a que se apagam, t: temporizador}; var: toast() pode correr antes desta linha
+  const apagarFora = new Set(); // ids que não voltam ao ecrã com uma leitura nova: à espera do «Desfazer» ou a apagar
+  const apagarNovo = new Map(); // id -> a linha da leitura mais recente (null se já não existe), para o «Desfazer»
+  function apagarTxt(lista) { return lista.length === 1 ? `A apagar ${nomePed(lista[0])}` : `A apagar ${lista.length} pedidos`; }
+  function podeApagar() { return canWrite && !souTecnico() && !!eu; }
+  function numPed(r) { return r.num && r.num !== r.id ? `${r.id} · ${r.num}` : r.id; }
+  function nomePed(r) { return `${r.cliente || 'Sem nome'} (${numPed(r)})`; }
+  const SEM_REDE_APAGAR = 'Sem rede: apagar um pedido só com rede. Nada foi apagado.';
+  function pedeApagar(ids, botao) {
+    if (!podeApagar()) return;
+    const lista = ids.map(id => rows.find(x => x.id === id)).filter(Boolean);
+    if (!lista.length) { toast('Escolhe primeiro os pedidos.'); return; }
+    if (semRede()) { fechaPop(); toast(SEM_REDE_APAGAR); return; }
+    const um = lista.length === 1;
+    abrePop(botao, [
+      h('h4',{id:'apagarTit'}, um ? `Apagar ${nomePed(lista[0])}?` : `Apagar ${lista.length} pedidos?`),
+      um ? null : h('ul',null, lista.slice(0, 8).map(r => h('li',null, nomePed(r))), lista.length > 8 ? h('li',null, `e mais ${lista.length - 8}`) : null),
+      h('p',null, `${um ? 'O pedido é apagado' : 'Os pedidos são apagados'} de vez, com as marcações da agenda. Tens ${APAGAR_MS / 1000} segundos para desfazer.`),
+      h('div',{class:'row-end'},
+        h('button',{class:'btn btn-ghost', type:'button', onclick:() => { const de = botao; fechaPop(); if (de && de.isConnected) de.focus(); }}, 'Cancelar'),
+        h('button',{class:'btn btn-danger armed', type:'button', onclick:() => apagaJa(lista)}, 'Apagar'))], 'apagar');
+    if (popEl) { popEl.setAttribute('role', 'alertdialog'); popEl.setAttribute('aria-labelledby', 'apagarTit'); apagarAfasta(); }
+  }
+  // Se a confirmação abriu com um botão por baixo do toque que a abriu (o «Apagar o pedido» do «⋯»), sobe-a (ou desce-a)
+  // para longe desse ponto: o «Apagar» nunca fica onde o dedo acabou de tocar.
+  function apagarAfasta() {
+    const c = cliqueAnt; if (!c || !popEl || Date.now() - c.t > 1000 || (!c.x && !c.y)) return;
+    const perto = el => { const r = el.getBoundingClientRect(); return c.x > r.left - 40 && c.x < r.right + 40 && c.y > r.top - 40 && c.y < r.bottom + 40; };
+    if (!Array.prototype.some.call(popEl.querySelectorAll('button'), perto)) return;
+    const hh = popEl.offsetHeight;
+    let top = c.y - hh - 56;
+    if (top < 12) top = Math.min(c.y + 56, window.innerHeight - hh - 12);
+    popEl.style.top = (top + window.pageYOffset) + 'px';
+  }
+  function apagaJa(lista) {
+    fechaPop();
+    if (!podeApagar()) return;
+    if (semRede()) { toast(SEM_REDE_APAGAR); return; }
+    // Os que já esperavam juntam-se a estes: uma só espera, que recomeça, e «Desfazer» devolve todos.
+    const antes = apagarPend ? apagarPend.lista : [];
+    if (apagarPend) clearTimeout(apagarPend.t);
+    lista = antes.concat(lista.filter(r => !antes.some(x => x.id === r.id)));
+    const ids = lista.map(r => r.id);
+    ids.forEach(id => apagarFora.add(id));
+    if (currentId && ids.indexOf(currentId) >= 0 && !F('sheetWrap').hidden) { sheetSujo = false; closeSheet(); }
+    if (selecao) { selecao = null; selMostra(); }
+    rows = rows.filter(x => !apagarFora.has(x.id));
+    apagarPend = {lista, fim: Date.now() + APAGAR_MS, t: setTimeout(apagarConfirma, APAGAR_MS)};
+    renderAll();
+    toast(`${apagarTxt(lista)}.`, {label: 'Desfazer', fn: apagarDesfaz}, APAGAR_MS);
+  }
+  // Devolve ao ecrã os pedidos tirados, pela ordem dos ids: na versão da leitura mais recente, se houve uma (um colega
+  // pode tê-lo mudado entretanto); um que essa leitura já não trouxe (apagado noutro aparelho) não volta.
+  function apagarRepoe(lista) {
+    const volta = lista.map(r => apagarNovo.has(r.id) ? apagarNovo.get(r.id) : r).filter(Boolean);
+    lista.forEach(r => { apagarFora.delete(r.id); apagarNovo.delete(r.id); });
+    const ja = new Set(rows.map(r => r.id));
+    rows = rows.concat(volta.filter(r => !ja.has(r.id))).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  }
+  function apagarDesfaz() {
+    const p = apagarPend; if (!p) return;
+    clearTimeout(p.t); apagarPend = null;
+    apagarRepoe(p.lista);
+    if (status === 'ok') renderAll();
+    toast(p.lista.length === 1 ? `${nomePed(p.lista[0])} voltou.` : `${p.lista.length} pedidos voltaram.`);
+  }
+  // Sair da página (recarregar, fechar, ir para outra), sair da conta: cancela em silêncio, nada se apaga.
+  function apagarCancela() { const p = apagarPend; if (!p) return; clearTimeout(p.t); apagarPend = null; apagarRepoe(p.lista); }
+  window.addEventListener('pagehide', apagarCancela);
+  async function apagarConfirma() {
+    const p = apagarPend; if (!p) return;
+    clearTimeout(p.t); apagarPend = null;
+    const falhou = [];
+    for (const r of p.lista) {
+      try {
+        if (semRede() || !sb) throw erroRede('Sem rede');
+        const {error} = await sb.rpc('apagar_pedido', {p_id: r.id});
+        if (error) throw error;
+        apagarFora.delete(r.id); apagarNovo.delete(r.id);
+      } catch (e) { falhou.push({r, e}); }
+    }
+    if (!falhou.length) { toast(p.lista.length === 1 ? `${nomePed(p.lista[0])} apagado.` : `${p.lista.length} pedidos apagados.`); return; }
+    apagarRepoe(falhou.map(x => x.r));
+    if (status === 'ok') renderAll();
+    const qual = falhou.length === 1 ? nomePed(falhou[0].r) : `${falhou.length} pedidos`, nao = falhou.length === 1 ? 'não foi apagado' : 'não foram apagados';
+    toast(msgErro(falhou[0].e, `Sem rede: ${qual} ${nao}. Apagar só com rede.`, `Não foi possível apagar: ${qual} ${nao}.`));
   }
 
   /* ---------- Novo pedido ---------- */
   function renderNovo() {
+    F('sheetAcoes').replaceChildren(); // o «⋯» do cabeçalho é só do pedido aberto
     const id = nextPedido();
     F('sheetTitle').textContent = 'Novo pedido'; F('sheetSub').textContent = id;
     // Quase todos os pedidos registados à mão chegam por telefone: a origem vem já escolhida (muda-se na lista).
@@ -12554,11 +12707,13 @@ if (!Element.prototype.replaceChildren) {
     try { if (e.target.value) localStorage.setItem('registo-disp', e.target.value); else localStorage.removeItem('registo-disp'); } catch (er) {}
     registoDisp(); if (status === 'ok') { setTab(tab); renderAll(); }
   });
-  // Vários pedidos de uma vez (tablet, lista de Pedidos): mudar o dono ou a data da próxima ação de todos os escolhidos.
-  // Grava um a um, com versão e nota no histórico, como se fosse à mão.
+  // Vários pedidos de uma vez (lista do tablet ou Tabela, com as caixas da última coluna): mudar o dono ou a data da próxima
+  // ação de todos os escolhidos (grava um a um, com versão e nota no histórico, como se fosse à mão) ou apagá-los (só Admin
+  // e escritório, com a confirmação e o «Desfazer» de pedeApagar).
   var selecao = null; // var: a lista pode desenhar-se antes desta linha correr
   function selMostra() {
     document.documentElement.classList.toggle('a-selecionar', !!selecao);
+    F('selApagar').hidden = !podeApagar();
     F('selBar').hidden = !selecao; F('btnSelecionar').textContent = selecao ? 'Acabar' : 'Selecionar';
     if (selecao) F('selConta').textContent = `${selecao.length} ${selecao.length === 1 ? 'pedido' : 'pedidos'}`;
   }
@@ -12584,6 +12739,7 @@ if (!Element.prototype.replaceChildren) {
   }
   F('btnSelecionar').addEventListener('click', () => { if (selecao) selSai(); else { selecao = []; selMostra(); renderAll(); } });
   F('selSair').addEventListener('click', selSai);
+  F('selApagar').addEventListener('click', ev => { if (!(selecao || []).length) { toast('Escolhe primeiro os pedidos.'); return; } pedeApagar(selecao.slice(), ev.currentTarget); });
   F('selDono').addEventListener('click', ev => abrePop(ev.currentTarget, [h('h4',null,'Novo dono'),
     h('div',{class:'chips'}, donosConhecidos().map(d => h('button',{class:'chip', type:'button', onclick:() => selAplica('dono', d, `Dono: ${d}`)}, d)))], 'mudar'));
   F('selData').addEventListener('click', ev => abrePop(ev.currentTarget, [h('h4',null,'Nova data da próxima ação'),
@@ -12658,11 +12814,19 @@ if (!Element.prototype.replaceChildren) {
   F('fVista').addEventListener('change', e => { fEstado = VISTA_ESTADO[e.target.value] || 'abertos'; setTab('gerir'); renderAll(); });
 
   let toastT = null;
-  // acao: {label, fn}, ou uma lista delas (por exemplo «Avisar o cliente» e «Desfazer»).
-  function toast(msg, acao) {
+  // acao: {label, fn}, ou uma lista delas (por exemplo «Avisar o cliente» e «Desfazer»). ms: quanto tempo fica (opcional).
+  // Com pedidos à espera de se apagarem, qualquer outro aviso mantém o «Desfazer» deles e fica até ao fim dessa espera.
+  function toast(msg, acao, ms) {
     const t = F('toast');
-    fill(t, msg, (Array.isArray(acao) ? acao : acao ? [acao] : []).filter(Boolean).map(a => h('button',{type:'button', onclick:() => { t.hidden = true; a.fn(); }}, a.label)));
-    t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, acao ? 9000 : 3600);
+    let acoes = (Array.isArray(acao) ? acao : acao ? [acao] : []).filter(Boolean);
+    const pend = apagarPend;
+    if (pend && !acoes.some(a => a.fn === apagarDesfaz)) {
+      msg = `${msg} (${apagarTxt(pend.lista)}.)`;
+      acoes = acoes.concat({label: 'Desfazer', fn: apagarDesfaz});
+      ms = Math.max(ms || (acao ? 9000 : 3600), pend.fim - Date.now());
+    }
+    fill(t, msg, acoes.map(a => h('button',{type:'button', onclick:() => { t.hidden = true; a.fn(); }}, a.label)));
+    t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, ms || (acao ? 9000 : 3600));
   }
 
   renderAll();
@@ -13218,6 +13382,11 @@ if (!Element.prototype.replaceChildren) {
       const desdeE = typeof res.e0 === 'number' ? Math.min(e0, res.e0) : e0;
       const locais = new Map(rows.map(r => [r.id, r]));
       rows = comFila(p.data.map(r => { const l = locais.get(r.id); if (l && l._escrita > desdeE && (l._versao || 0) > r.versao) return l; const x = {id: r.id, ...r.dados, _versao: r.versao}; delete x._escrita; delete x._pendente; return x; }));
+      if (apagarFora.size) {
+        const lidos = new Map(rows.map(r => [r.id, r]));
+        apagarFora.forEach(id => apagarNovo.set(id, lidos.get(id) || null));
+        rows = rows.filter(r => !apagarFora.has(r.id));
+      }
       if (!c.error) for (const x of c.data) { if (x.chave === 'prazos') { cfgPrazos = x.valor; cfgPrazosVersao = x.versao; } if (x.chave === 'clientes') cfgClientes = x.valor || {}; if (x.chave === 'tarifas') cfgTarifas = x.valor || null; if (x.chave === 'ri') cfgRi = x.valor || null; if (x.chave === 'seguimentos') { cfgSeg = x.valor || null; cfgSegVersao = x.versao; } if (x.chave === 'seguimentos_motor') segMotor = x.valor || null; if (x.chave === 'agenda') cfgAgenda = x.valor || null; if (x.chave === 'colunas') TB_PED.cfg = x.valor || null; if (x.chave === 'colunas_clientes') TB_CLI.cfg = x.valor || null; if (x.chave === 'probabilidades') cfgProb = x.valor || null; if (x.chave === 'orcamento' && x.versao >= cfgOrcVersao) { cfgOrc = x.valor || null; cfgOrcVersao = x.versao; } if (x.chave === 'orcamento_numero' && x.versao >= cfgOrcNumV) { cfgOrcNum = x.valor || null; cfgOrcNumV = x.versao; } if (x.chave === 'objetivos') cfgObjetivos = x.valor || null; if (x.chave === CTL.chave) { cfgControlo = Array.isArray(x.valor) ? x.valor : []; cfgControloV = x.versao; } }
       if (!c.error) { const mt = c.data.find(x => x.chave === 'orcamento_motor'); cfgMotor = mt ? mt.valor || null : null; cfgMotorV = mt ? mt.versao : 0; }
       if (ft.error) { if (/relation|does not exist|schema cache/i.test(ft.error.message || '')) fatTabela = false; }
@@ -13309,6 +13478,7 @@ if (!Element.prototype.replaceChildren) {
     if (!F('folhaWrap').hidden) fecharFolha(true);
     if (!F('riWrap').hidden) fecharRI(true);
     document.documentElement.classList.remove('tecnico');
+    apagarCancela(); apagarFora.clear(); apagarNovo.clear();
     sessao = null; eu = null; rows = []; siteAvisados.clear(); faturacao = {}; cfgClientes = {}; fichas = {}; pn = null; sg = null; segTabela = null; cfgSeg = null; segMotor = null; sgCorreu = false; sgEdit = null; agTabela = null; cfgAgenda = null; agTec = []; agMarc = []; agAus = []; agAusTabela = null; agAusForm = null; agAusSel = null; agConf = {}; agPor = []; agLinks = {}; agSel = null; agAcao = null; agEsc = null; agArr = null; ctTabela = null; ctLista = []; ctVis = []; ctAberto = {}; ctEd = null; agCfgSujo = false; cfgControlo = null; cfgControloV = 0; imp.por = {}; imp.desm = new Set(); ctl.semana = null; ctl.msg = ''; cfgOrc = null; cfgOrcVersao = 0; cfgOrcNum = null; cfgOrcNumV = 0; ocEd = null; ocSujo = false; canWrite = false; status = 'loading'; ligado = false;
     semRedeDe = null; copiaParcial = null; copiaLenta = false; sessaoN++;
     emailPronto = null; F('toast').hidden = true; // o email preparado não passa para a conta seguinte
