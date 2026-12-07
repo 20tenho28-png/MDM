@@ -216,6 +216,13 @@ try {
   zeraPassos(E.page);
   await escreve(E.page, '#q', 'beta');
   await espera(400);
+  // Em qualquer letra e largura, o «Folha» de cada linha tem de ficar à vista dentro da célula (a célula corta o que passa).
+  const tapados = await E.page.evaluate(() => [...document.querySelectorAll('.tb .tb-folha')].filter(b => b.offsetParent).filter(b => {
+    const q = b.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2, el = document.elementFromPoint(x, y);
+    const cel = b.closest('td').getBoundingClientRect();
+    return !(el && b.contains(el)) || q.right > cel.right + 0.5;
+  }).length);
+  ok(tapados === 0, 'S3: o «Folha» da linha fica à vista na célula do cliente, sem nada por cima', tapados);
   await toca(E.page, '.tb-folha');
   await E.page.waitForSelector('#folhaWrap:not([hidden]) #folha input', { timeout: 6000 });
   const f3 = await E.page.evaluate(() => ({ tit: document.getElementById('folhaBarTitulo').textContent, exec: document.querySelector('#folha input[aria-label="Executante"]').value,

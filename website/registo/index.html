@@ -813,6 +813,10 @@ table.tb{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13.5
 .tb .tb-cli button{font:inherit;font-weight:600;background:none;border:0;padding:0 0 0 6px;color:var(--ink);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
 .tb .tb-cli .tag-conf{margin-left:8px}
 .tb .tb-cli.tb-selo button{max-width:calc(100% - 122px);vertical-align:middle}
+/* Com «Folha» na célula (folhaNaLinha), o nome encolhe para o botão caber sempre: a célula corta o que passa (overflow:hidden). */
+.tb .tb-cli.tb-com-folha>button:not(.tb-folha){max-width:calc(100% - 84px);vertical-align:middle}
+.tb .tb-cli.tb-com-folha.tb-selo>button:not(.tb-folha){max-width:calc(100% - 200px)}
+.tb .tb-cli .tb-folha{margin-left:6px;padding:0 8px;vertical-align:middle;font-weight:600}
 .tb .tb-pega + button{max-width:calc(100% - 24px)}
 .tb .tb-ed{cursor:pointer}
 @media (hover:hover){.tb .tb-ed:hover{outline:1px solid var(--accent);outline-offset:-1px}}
@@ -3005,8 +3009,9 @@ if (!Element.prototype.replaceChildren) {
     const q = norm(query.trim());
     // Um telefone escreve-se de muitas maneiras: com 6 ou mais algarismos, compara-se só os algarismos (sem o 351 da frente).
     const qDig = query.replace(/\D/g, '').replace(/^(00)?351(?=\d{9})/, ''), porDig = qDig.length >= 6 && !/[a-z]/i.test(query);
-    const casa = x => porDig ? procuraDigitos(x.r).includes(qDig) || String(x.r.contacto || '').replace(/\D/g, '').includes(qDig)
-      : norm([x.r.id, x.r.num, x.r.cliente, x.r.localidade, x.r.descricao, x.r.contacto, acaoTxt(x.r.proximaAcao)].join(' ')).includes(q);
+    // A pesquisa de texto vale sempre (um n.º de orçamento como «0042_2026» ou uma data também são algarismos).
+    const casa = x => (porDig && (procuraDigitos(x.r).includes(qDig) || String(x.r.contacto || '').replace(/\D/g, '').includes(qDig)))
+      || norm([x.r.id, x.r.num, x.r.cliente, x.r.localidade, x.r.descricao, x.r.contacto, acaoTxt(x.r.proximaAcao)].join(' ')).includes(q);
     let lista = all.filter(fn)
       .filter(x => vista !== 'mdm' || DA_MDM.includes(x.r.estado))
       .filter(x => vista !== 'fechados' || !ABERTOS.includes(x.r.estado))
@@ -3354,10 +3359,11 @@ if (!Element.prototype.replaceChildren) {
     celula: (x, c) => {
       const r = x.r, aberto = ABERTOS.includes(r.estado), Q = TB_PED;
       switch (c.id) {
-        case 'cliente': return h('td',{class:'tb-c tb-cli' + (doSite(r) ? ' tb-selo' : '')}, canWrite && Q.arrastavel() ? h('span',{class:'tb-pega', title:'Arrastar para outro grupo', 'aria-hidden':'true'}, '⠿') : null,
-          h('button',{type:'button', onclick:() => openSheet(r.id)}, r.cliente || 'Sem nome'), folhaNaLinha(r),
+        case 'cliente': { const fl = folhaNaLinha(r);
+          return h('td',{class:'tb-c tb-cli' + (doSite(r) ? ' tb-selo' : '') + (fl ? ' tb-com-folha' : '')}, canWrite && Q.arrastavel() ? h('span',{class:'tb-pega', title:'Arrastar para outro grupo', 'aria-hidden':'true'}, '⠿') : null,
+          h('button',{type:'button', onclick:() => openSheet(r.id)}, r.cliente || 'Sem nome'), fl,
           r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : null,
-          doSite(r) ? h('span',{class:'tag-conf tag-site'}, 'Novo do site') : null);
+          doSite(r) ? h('span',{class:'tag-conf tag-site'}, 'Novo do site') : null); }
         case 'estado': return tbTd(tbPill((ESTADOS[r.estado] || {}).l || r.estado, tomEstado(r.estado), 'cheia'), td => tbPasso(td, x), 'tb-estado');
         case 'prioridade': return tbTd(tbPill(x.pe.p, TOM_P[x.pe.p], 'cheia'), aberto ? td => tbPrioridade(td, r) : null, 'tb-estado tb-p');
         case 'dono': return tbTd(r.dono ? h('span',{class:'tb-dono'}, h('i',null, iniciais(r.dono)), r.dono) : h('span',{class:'tb-vazio'}, 'Sem dono'),
@@ -5841,8 +5847,9 @@ if (!Element.prototype.replaceChildren) {
     if (t.ri) els.push(h('div',{class:'fields'}, campo('t-ri','Data do RI', inp('t-ri', (riLista(r).slice(-1)[0] || {}).dataInicio || today(), {type:'date'})), campo('t-ri-n','N.º do RI (opcional)', inp('t-ri-n', (r.obra && r.obra.riNum) || (riLista(r).slice(-1)[0] || {}).num || ''))));
     if (t.fatura) els.push(h('div',{class:'fields'}, campo('t-fat-n','N.º da fatura', inp('t-fat-n', r.fatura || '', {placeholder:'FT 2600/000082'})), campo('t-fat-d','Data da fatura', inp('t-fat-d', today(), {type:'date'})),
       // O valor vem da folha de obra (o débito ao cliente), senão da fatura já escrita ou do orçamento; muda-se aqui.
-      campo('t-fat-v','Valor da fatura (€)', inp('t-fat-v', r.folha && r.folha.totalDebito ? String(r.folha.totalDebito).replace('.',',') : r.valorFatura != null ? String(r.valorFatura).replace('.',',') : r.valor != null ? String(r.valor).replace('.',',') : '', {inputmode:'decimal'}),
-        r.folha && r.folha.totalDebito ? `Da folha ${r.folha.num || 'de obra'} (podes mudar).` : null),
+      // Um valor de fatura já escrito pelo escritório fica; a folha só sugere quando ainda não há valor.
+      campo('t-fat-v','Valor da fatura (€)', inp('t-fat-v', r.valorFatura != null ? String(r.valorFatura).replace('.',',') : r.folha && r.folha.totalDebito ? String(r.folha.totalDebito).replace('.',',') : r.valor != null ? String(r.valor).replace('.',',') : '', {inputmode:'decimal'}),
+        r.valorFatura == null && r.folha && r.folha.totalDebito ? `Da folha ${r.folha.num || 'de obra'} (podes mudar).` : null),
       riPorAssinar(r) ? h('p',{class:'hint alert', id:'t-fat-nota'}, `O cliente ainda não assinou o RI de ${ddmm(riPorAssinar(r).dataInicio || today())}. Podes registar a fatura na mesma.`) : null,
       h('div',{class:'f'}, h('span',{class:'lbl'},'Adiantamento'), h('label',{class:'check'}, h('input',{type:'checkbox', id:'t-fat-a', checked: r.adiantamento ? true : null}), 'O cliente pagou um adiantamento'))));
     if (t.pago) els.push(h('div',{class:'fields'}, campo('t-pag','Data do pagamento', inp('t-pag', today(), {type:'date'}), r.fatura ? `Fatura ${r.fatura}${r.dataFatura ? ' de ' + ddmm(r.dataFatura) : ''}${r.valorFatura != null ? ', ' + eur(r.valorFatura) : ''}.` : null)));
