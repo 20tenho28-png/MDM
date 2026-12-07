@@ -26,6 +26,24 @@
    - S6 Faturar: «Preparar a folha» em Hoje abre a folha já preenchida a partir do RI (horas, material, dia, técnico, «Veio
      do RI»), e «Registar fatura» traz o valor da folha e avisa do RI por assinar: 6 toques ou menos, sem abrir o RI.
    - T2 Chegada às 19:49 numa instalação de um dia: «Cheguei», «Começar», «Preencher horas» sem erro: 3 toques.
+   Depois da nova medição (06/12/2026, o que ainda fazia gritar):
+   - F1 A folha a faturar abre em «Débito ao cliente»; guardar com uma linha sem preço avisa na página («1 linha sem
+     preço: …», com o foco no preço) e não grava; «Guardar e imprimir» imprime sempre a versão do cliente.
+   - F2 Com a folha guardada, a linha de Hoje mostra o valor da folha, não o valor antigo do pedido.
+   - F3 Dar a visita por feita antes do dia dela diz-se no formulário; «Desfazer» fica no «⋯» do Próximo passo depois de
+     o aviso desaparecer.
+   - F8/TEC-06 «Fechar o trabalho» só depois de o técnico chegar ou começar (na ficha e no cartão), e com aspeto secundário.
+   - TEC-01 «Fechar o trabalho» com o RI de hoje já assinado só pergunta como ficou e não cria um segundo RI.
+   - TEC-02 O RI assinado com «Obra concluída: Sim» mostra «Entregar ao escritório» (no RI e no cartão): 1 toque.
+   - TEC-03 A avaria do pedido no cartão de O meu dia e no aviso da folha, sem a visita escrita duas vezes.
+   - TEC-04 Sem rede, a barra do RI diz «Guardado neste aparelho», e «Guardado a …» só depois de entrar.
+   - TEC-05 Rede lenta: «Cheguei» e logo «Começar» espera pela primeira gravação e não perde o RI.
+   - R1 Pesquisar um n.º de orçamento só com algarismos («0001_<ano>») encontra o pedido.
+   - R2 «Registar fatura» mantém o valor da fatura já escrito (a folha só sugere quando não há valor).
+   - F4 O pedido novo vem com a origem «Telefone», a ação «Marcar a visita», o pouco usado em «Mais dados» e «Registar
+     pedido» à vista sem deslizar; F6 a ficha nova abre no cimo, com uma só ação principal e sem a folha; F5 em Hoje não
+     aparece como mais uma lead por decidir. F7 O atalho da folha na agenda diz «Folha».
+   - TEC-09 «Fechar o trabalho» tem «Precisa de orçamento» (passa a «Orçamento por fazer»).
    Uso: node website/tests/registo-poucos-toques.mjs (ou website/tests/registo/correr.sh). */
 import { aparelho, stub, BASE, entra, ok, fim, rebentou, espera, ateQue, prepara, bd, CONTAS, PED, ANO, contaPassos, zeraPassos, toca, escreve, semDialogos } from './registo/comum.mjs';
 
@@ -103,6 +121,27 @@ try {
   await bd.sql(`insert into public.pedidos (id, dados, versao, atualizado, atualizado_por)
     select '${P7}', dados || '{"cliente":"Cliente Fictício Eta","contacto":"900 000 007","estado":"visita_por_marcar","tipo":"reparacao","localidade":"Rua Inventada 7, 1000-007 Lisboa"}'::jsonb, 1, now(), atualizado_por
     from public.pedidos where id = '${P2}'`);
+  await poe(P2, { descricao: 'Ar condicionado fictício pinga água\nNa sala' });
+  // Um pedido por faturar com a fatura já registada (corrigida) e uma folha com outro débito (R2).
+  const P8 = `PED0008_${ANO}`;
+  await bd.sql(`insert into public.pedidos (id, dados, versao, atualizado, atualizado_por)
+    select '${P8}', dados || '{"cliente":"Cliente Fictício Teta","contacto":"900 000 018","estado":"por_faturar","valorFatura":80,"fatura":"FT 7/TESTE","folha":{"num":"150/${ANO}","totalDebito":56.25,"totalCustos":40,"linhas":[],"guardadaEm":"2026-01-01T10:00:00Z"}}'::jsonb, 1, now(), atualizado_por
+    from public.pedidos where id = '${P2}'`);
+  // Uma reparação de hoje às 08:00, já feita pelo técnico: o RI de hoje assinado pelo cliente, «Obra concluída: Sim» (TEC-01).
+  const P9 = `PED0009_${ANO}`;
+  await bd.sql(`insert into public.pedidos (id, dados, versao, atualizado, atualizado_por)
+    select '${P9}', dados || '{"cliente":"Cliente Fictício Iota","contacto":"900 000 019","estado":"visita_marcada"}'::jsonb, 1, now(), atualizado_por
+    from public.pedidos where id = '${P2}'`);
+  const mIota = await marca(P9, 'reparacao', HA(DIA, '08:00'), HA(DIA, '09:00'));
+  const riIota = { ...riP1, id: 'riUx9', grupo: 'riUx9', cliente: 'Cliente Fictício Iota', marcacao: mIota, assCli: 'data:image/png;base64,iVBORw0KGgo=', cliNome: 'Cliente Iota',
+    linhas: [{ desc: '', tec: 'Técnico Teste', data: DIA, ini: '08:05', fim: '09:00' }].concat(vazias(9, { desc: '', tec: '', data: '', ini: '', fim: '' })),
+    obs: ['Limpeza fictícia dos filtros', '', '', '', '', ''], guardadoEm: '2026-01-01T09:00:00.000Z' };
+  await poe(P9, { ris: [riIota] });
+  // Uma visita sem marcação na agenda, para fechar como «Precisa de orçamento» (TEC-09).
+  const P10 = `PED0010_${ANO}`;
+  await bd.sql(`insert into public.pedidos (id, dados, versao, atualizado, atualizado_por)
+    select '${P10}', dados || '{"cliente":"Cliente Fictício Lambda","contacto":"900 000 021","estado":"visita_marcada"}'::jsonb, 1, now(), atualizado_por
+    from public.pedidos where id = '${P2}'`);
 
   // ---------- S1 Hoje: a folha de uma visita num toque ----------
   const E = await entrar(CONTAS.escritorio, AS_1005, { largura: 1366, altura: 768 });
@@ -147,6 +186,7 @@ try {
   ok(fb.iFolha > fb.iAcao && fb.entre.every((c) => /contacto-rapido/.test(c)), 'S1: na ficha, a folha vem logo a seguir à próxima ação (só os contactos pelo meio)', fb);
   ok(/Visita hoje às 10:00 · Folha de obra/.test(fb.tit), 'S1: o título da folha diz a visita de hoje', fb.tit);
   ok(fb.fundo <= fb.alto, 'S1: o botão da folha vê-se sem deslizar em 1366x768', fb);
+  ok(!(await visivel(E.page, '#btnFecharT')), 'F8: às 10:05, sem «Cheguei» do técnico, a ficha não tem «Fechar o trabalho» à vista');
   zeraPassos(E.page);
   await toca(E.page, '#sheetBody .folha-bloco button');
   await E.page.waitForSelector('#folhaWrap:not([hidden]) #folha input', { timeout: 6000 });
@@ -167,6 +207,7 @@ try {
   zeraPassos(E.page);
   await toca(E.page, '#rail-agenda');
   await E.page.waitForSelector(`#agSemana .ag-c[data-id="${mRep}"] .ag-folha`, { timeout: 8000 });
+  ok((await E.page.$eval(`#agSemana .ag-c[data-id="${mRep}"] .ag-folha`, (x) => x.innerText)).trim() === 'Folha', 'F7: o atalho da folha no cartão da agenda diz «Folha», não é só um ícone');
   await toca(E.page, `#agSemana .ag-c[data-id="${mRep}"] .ag-folha`);
   await E.page.waitForSelector('#folhaWrap:not([hidden]) #folha input', { timeout: 6000 });
   const f2 = await E.page.evaluate(() => ({ tit: document.getElementById('folhaBarTitulo').textContent, exec: document.querySelector('#folha input[aria-label="Executante"]').value }));
@@ -250,6 +291,9 @@ try {
   ok(await conta() === '1 pedido', 'Pesquisa: «900000002» encontra o pedido do 900 000 002', await conta());
   await escreve(E.page, '#q', '+351900000002'); await espera(400);
   ok(await conta() === '1 pedido', 'Pesquisa: «+351900000002» também', await conta());
+  await escreve(E.page, '#q', `0001_${ANO}`); await espera(400);
+  const r1 = await E.page.$$eval('.tb .tb-cli button:not(.tb-folha):not(.tb-pega)', (xs) => xs.filter((x) => x.offsetParent).map((x) => x.textContent));
+  ok(r1.includes('Cliente Fictício Gama'), 'R1: «0001_<ano>» (o n.º do orçamento sem «ORC») encontra o pedido', [await conta(), r1]);
   await escreve(E.page, '#q', 'zeta'); await espera(400);
   const vz = await E.page.locator('.vazio-fechados').locator('visible=true').first().textContent().catch(() => '');
   ok(/1 pedido fechado/.test(vz) && /Cliente Fictício Zeta/.test(vz), 'Pesquisa: sem pedidos abertos, diz que há um fechado', vz);
@@ -285,12 +329,31 @@ try {
   ok(f6.exec === 'Técnico Teste' && f6.data === DIA, 'S6: o executante e o dia de execução vêm do RI', f6);
   ok(/Trocado o condensador fictício/.test(f6.trab), 'S6: os trabalhos levam o que foi feito', f6.trab);
   ok(/Veio do RI/.test(f6.bar), 'S6: a barra diz que veio do RI', f6.bar);
+  ok(await E.page.$eval('#folhaModoDebito', (x) => x.getAttribute('aria-pressed')) === 'true', 'F1: a folha a faturar abre em «Débito ao cliente»');
+  await E.page.click('#folhaGuardar');
+  await E.page.waitForSelector('#folhaAviso:not([hidden])', { timeout: 4000 }).catch(() => {});
+  const av1 = await E.page.evaluate(() => ({ t: (document.getElementById('folhaAviso') || { hidden: true }).hidden ? '' : document.getElementById('folhaAviso').innerText,
+    foco: document.activeElement && document.activeElement.getAttribute('aria-label'), linha: document.activeElement && document.activeElement.closest('tr') && document.activeElement.closest('tr').dataset.g }));
+  ok(/1 linha sem preço: Condensador fictício/.test(av1.t), 'F1: guardar com uma linha sem preço avisa na própria página', av1);
+  ok(av1.foco === 'Preço unitário' && av1.linha === 'mat', 'F1: e põe o foco no preço dessa linha', av1);
+  await espera(500);
+  ok(!(((await pedido(P1)).folha || {}).guardadaEm), 'F1: o aviso não grava nada');
+  ok(semDialogos(E.page), 'F1: sem diálogos do browser', E.page.__dialogos);
   await escreve(E.page, '#folha tr[data-g="mat"] input[aria-label="Preço unitário"]', '50');
+  ok(await E.page.evaluate(() => !!document.getElementById('folhaAviso') && document.getElementById('folhaAviso').hidden), 'F1: com o preço posto, o aviso sai');
   await toca(E.page, '#folhaGuardar');
   const g6 = await ateQue(async () => { const d = await pedido(P1); return d.folha && d.folha.guardadaEm ? d : null; }, 8000);
   ok(g6 && g6.folha.totalDebito > 0, 'S6: «Guardar» grava a folha com o total', g6 && g6.folha);
+  // «Guardar e imprimir» na vista de custos imprime a versão do cliente.
+  await E.page.evaluate(() => { window.__impr = []; window.print = () => { window.__impr.push(document.getElementById('folhaModoDebito').getAttribute('aria-pressed')); }; });
+  await E.page.click('#folhaModoCustos');
+  await E.page.click('#folhaImprimir');
+  await ateQue(() => E.page.evaluate(() => window.__impr.length > 0), 4000);
+  ok((await E.page.evaluate(() => window.__impr)).join() === 'true', 'F1: «Guardar e imprimir» imprime sempre «Débito ao cliente»', await E.page.evaluate(() => window.__impr));
   await toca(E.page, '#folhaFechar');
   await espera(400);
+  const lf2 = await E.page.locator('#hsFat .hj-l', { hasText: 'Cliente Fictício Alfa' }).innerText();
+  ok(/Folha \d+\/\d{4}: /.test(lf2) && !/100,00/.test(lf2), 'F2: com a folha guardada, Hoje mostra o valor da folha e não o valor antigo', lf2);
   await E.page.waitForSelector('#hsFat .hj-l:has-text("Cliente Fictício Alfa") button:has-text("Registar fatura")', { timeout: 6000 });
   await toca(E.page, '#hsFat .hj-l:has-text("Cliente Fictício Alfa") button:has-text("Registar fatura")');
   await E.page.waitForSelector('#t-fat-v', { timeout: 5000 });
@@ -312,6 +375,8 @@ try {
   await E.page.waitForSelector('#sheetWrap:not([hidden]) .passo-bar .trans > button.btn', { timeout: 6000 });
   await E.page.click('#sheetBody .passo-bar .trans > button.btn >> nth=0');
   await E.page.waitForSelector('#t-ok', { timeout: 5000 });
+  const fut = await E.page.$eval('#t-vis-futura', (x) => x.textContent).catch(() => '');
+  ok(/A visita é só a .* ainda não aconteceu/.test(fut), 'F3: dar a visita de daqui a dois dias por feita diz-se no próprio formulário', fut);
   await E.page.click('#t-ok');
   const d8 = await ateQue(async () => { const d = await pedido(P3); return d.estado !== 'visita_marcada' ? d : null; }, 8000);
   ok(d8, 'S8: a mudança de estado grava', d8 && d8.estado);
@@ -320,7 +385,90 @@ try {
   const d8b = await ateQue(async () => { const d = await pedido(P3); return d.estado === 'visita_marcada' ? d : null; }, 8000);
   ok(d8b && /^Desfeito: voltou a Visita marcada/.test(d8b.historico.slice(-1)[0].texto), 'S8: «Desfazer» volta ao estado anterior, com uma linha no histórico', d8b && d8b.historico.slice(-1)[0]);
   ok(E.page.__toques === 1 && semDialogos(E.page), 'S8: 1 toque, sem diálogos', [E.page.__toques, E.page.__dialogos]);
+  // Depois de o aviso desaparecer, «Desfazer» continua no «⋯» do Próximo passo.
+  await E.page.waitForSelector('#sheetWrap:not([hidden]) .passo-bar .trans > button.btn', { timeout: 6000 });
+  await E.page.click('#sheetBody .passo-bar .trans > button.btn >> nth=0');
+  await E.page.waitForSelector('#t-ok', { timeout: 5000 });
+  await E.page.click('#t-ok');
+  await ateQue(async () => (await pedido(P3)).estado !== 'visita_marcada', 8000);
+  await E.page.evaluate(() => { document.getElementById('toast').hidden = true; });
+  await espera(300);
+  await E.page.click('#sheetBody .passo-bar .mais-b');
+  const it3 = E.page.locator('[role="menuitem"]', { hasText: 'Desfazer: voltar a Visita marcada' });
+  ok(await it3.count() === 1, 'F3: sem o aviso, «Desfazer» está no «⋯» do Próximo passo');
+  if (await it3.count()) await it3.click();
+  const d3 = await ateQue(async () => { const d = await pedido(P3); return d.estado === 'visita_marcada' ? d : null; }, 8000);
+  ok(!!d3, 'F3: e volta ao estado anterior', d3 && d3.estado);
   await fechaFicha(E.page);
+
+  // ---------- R2 «Registar fatura» mantém o valor da fatura já escrito ----------
+  await E.page.evaluate((id) => { location.hash = '#p/' + id; }, P8);
+  await E.page.waitForSelector('#sheetWrap:not([hidden]) .passo-bar .trans > button.btn', { timeout: 6000 });
+  await E.page.click('#sheetBody .passo-bar .trans > button.btn:has-text("Fatura emitida")');
+  await E.page.waitForSelector('#t-fat-v', { timeout: 5000 });
+  ok(await E.page.$eval('#t-fat-v', (x) => x.value) === '80', 'R2: o valor da fatura já registado fica (80), não é trocado pelo débito da folha', await E.page.$eval('#t-fat-v', (x) => x.value));
+  ok(!/Da folha/.test(await E.page.$eval('#sheetBody', (x) => x.innerText)), 'R2: e não diz que veio da folha');
+  await fechaFicha(E.page);
+
+  // ---------- TEC-01 «Fechar o trabalho» com o RI de hoje assinado: só o estado, sem segundo RI ----------
+  await E.page.evaluate((id) => { location.hash = '#p/' + id; }, P9);
+  await E.page.waitForSelector('#sheetWrap:not([hidden]) #btnFecharT', { timeout: 6000 }).catch(() => {});
+  const bF = await E.page.$eval('#btnFecharT', (x) => x.className).catch(() => '');
+  ok(/btn-ghost/.test(bF), 'F8: com o técnico já a trabalhar, «Fechar o trabalho» está à vista, com aspeto secundário', bF);
+  await E.page.click('#btnFecharT');
+  await E.page.waitForSelector('#fcForm', { timeout: 5000 });
+  const fc = await E.page.evaluate(() => ({ ri: !!document.getElementById('fc-ri'), feito: !!document.getElementById('fc-feito'), mats: !!document.getElementById('fc-mats') }));
+  ok(fc.ri && !fc.feito && !fc.mats, 'TEC-01: com o RI de hoje assinado, o formulário só pergunta como ficou', fc);
+  await E.page.check('input[name="fc-estado"][value="concluido"]');
+  await E.page.click('#t-ok');
+  const d9 = await ateQue(async () => { const d = await pedido(P9); return d.estado !== 'visita_marcada' ? d : null; }, 8000);
+  ok(d9 && d9.estado === 'por_faturar' && d9.ris.length === 1 && d9.ris[0].guardadoEm === riIota.guardadoEm && d9.ris[0].assCli, 'TEC-01: passa a «Por faturar» com o mesmo RI, sem criar outro nem mexer no assinado', d9 && [d9.estado, d9.ris.length]);
+  await fechaFicha(E.page);
+
+  // ---------- TEC-09 «Fechar o trabalho» também diz «Precisa de orçamento» ----------
+  await E.page.evaluate((id) => { location.hash = '#p/' + id; }, P10);
+  await E.page.waitForSelector('#sheetWrap:not([hidden]) #btnFecharT', { timeout: 6000 });
+  await E.page.click('#btnFecharT');
+  await E.page.waitForSelector('#fcForm', { timeout: 5000 });
+  ok(await E.page.$('input[name="fc-estado"][value="orcamento"]') !== null, 'TEC-09: «Fechar o trabalho» tem a opção «Precisa de orçamento»');
+  await E.page.fill('#fc-feito', 'Visita fictícia: o aparelho precisa de ser trocado');
+  await E.page.check('input[name="fc-estado"][value="orcamento"]').catch(() => {});
+  await E.page.click('#t-ok');
+  const d10 = await ateQue(async () => { const d = await pedido(P10); return d.estado !== 'visita_marcada' ? d : null; }, 8000);
+  ok(d10 && d10.estado === 'orcamento_por_fazer' && /orçamento/.test(d10.proximaAcao), 'TEC-09: e o pedido passa a «Orçamento por fazer»', d10 && [d10.estado, d10.proximaAcao]);
+  await fechaFicha(E.page);
+
+  // ---------- S4 Um telefonema: o pedido novo com o mínimo à vista e uma só ação principal ----------
+  await hoje(E.page);
+  const ldAntes = await E.page.evaluate(() => { const b = document.getElementById('hjLeads'); return b.hidden ? '' : b.innerText; });
+  await E.page.click('#railNovo');
+  await E.page.waitForSelector('#sheetWrap:not([hidden]) #t-ok', { timeout: 6000 });
+  const n4 = await E.page.evaluate(() => {
+    const b = document.getElementById('t-ok').getBoundingClientRect(), s = document.getElementById('sheet').getBoundingClientRect();
+    return { origem: document.getElementById('d-origem') && document.getElementById('d-origem').value, acao: document.getElementById('n-acao').value,
+      fundo: Math.round(b.bottom), alto: Math.round(Math.min(window.innerHeight, s.bottom)), mais: !!document.querySelector('#sheetBody details.mais-dados') };
+  });
+  ok(n4.origem === 'telefone', 'F4: a origem já vem «Telefone»', n4);
+  ok(n4.fundo <= n4.alto, 'F4: «Registar pedido» vê-se sem deslizar em 1366x768', n4);
+  ok(n4.mais, 'F4: o que se usa pouco fica em «Mais dados», também no computador', n4);
+  ok(n4.acao === 'Marcar a visita', 'F4: depois de um telefonema, a próxima ação por omissão é «Marcar a visita»', n4.acao);
+  await E.page.fill('#d-cliente', 'Cliente Fictício Kapa');
+  await E.page.fill('#d-contacto', '900 000 020');
+  await E.page.click('#t-ok');
+  await E.page.waitForSelector('#sheetWrap:not([hidden]) .passo-bar', { timeout: 8000 });
+  await espera(300);
+  const fn6 = await E.page.evaluate(() => ({ topo: document.getElementById('sheet').scrollTop,
+    // Os botões cheios no primeiro ecrã (sem deslizar).
+    cheios: [...document.querySelectorAll('#sheetBody button.btn')].filter((b) => b.offsetParent && !b.classList.contains('btn-ghost') && !b.classList.contains('btn-sm') && b.getBoundingClientRect().top < window.innerHeight).map((b) => b.textContent.trim()),
+    folha: !!document.querySelector('#sheetBody .folha-bloco') }));
+  ok(fn6.topo === 0, 'F6: a ficha nova abre no cimo', fn6);
+  ok(fn6.cheios.length <= 1, 'F6: num pedido Novo há uma só ação principal à vista', fn6.cheios);
+  ok(!fn6.folha, 'F6: sem a folha de obra num pedido que ainda não tem visita', fn6);
+  await fechaFicha(E.page);
+  await hoje(E.page);
+  const ldDepois = await E.page.evaluate(() => { const b = document.getElementById('hjLeads'); return b.hidden ? '' : b.innerText; });
+  ok(ldDepois === ldAntes, 'F5: o pedido acabado de registar não aparece em Hoje como mais uma lead por decidir', [ldAntes, ldDepois]);
+
   ok(!TRAV.test(await E.page.evaluate(() => document.body.innerText)), 'sem travessões no que se vê');
   ok(E.ctx.erros.length === 0, 'escritório: nenhum erro de JavaScript', E.ctx.erros);
   await E.ctx.close();
@@ -349,6 +497,28 @@ try {
   ok(av && /Só para ler/.test(av.t) && /Montar aparelho inventado/.test(av.t) && /Técnico Teste/.test(av.t), 'T1: com os trabalhos e o executante', av && av.t);
   await toca(T.page, '#folhaFechar');
   ok(T.page.__toques === 2 && semDialogos(T.page), 'T1: abrir e fechar a folha: 2 toques, sem diálogos', [T.page.__toques, T.page.__dialogos]);
+  const cBeta = T.page.locator('#hjFila .td-hoje .td-c', { hasText: 'Cliente Fictício Beta' });
+  const tBeta = await cBeta.innerText();
+  ok(/Ar condicionado fictício pinga água/.test(tBeta), 'TEC-03: o cartão de O meu dia diz o que está avariado', tBeta);
+  ok(!/Fechar o trabalho/.test(tBeta) && /Cheguei/.test(tBeta), 'TEC-06: antes de chegar, o cartão tem «Cheguei» e não «Fechar o trabalho»', tBeta);
+  await cBeta.locator('.td-b button:has-text("Folha de obra")').click();
+  await T.page.waitForSelector('#folhaWrap:not([hidden]) #folha', { timeout: 6000 });
+  const avB = await T.page.$eval('#folhaWrap .f-aviso-topo', (x) => x.innerText).catch(() => '');
+  ok(/O que se passa: Ar condicionado fictício pinga água/.test(avB), 'TEC-03: a folha por preparar diz no aviso o que está avariado', avB);
+  ok(!(/Visita a /.test(avB) && /Reparação a /.test(avB)), 'TEC-03: sem a mesma visita escrita duas vezes', avB);
+  await fechaFolhaJa(T.page);
+  // TEC-05 Rede lenta: «Cheguei» e logo «Começar» não perde o RI.
+  stub.atraso = 2500;
+  await cBeta.locator('.td-b button:has-text("Cheguei")').click();
+  await espera(500);
+  await cBeta.locator('.td-b button:has-text("Começar")').click();
+  const n5 = await ateQue(async () => (await nRis(P2)) === 1, 15000);
+  stub.atraso = 0;
+  ok(n5, 'TEC-05: com a rede lenta, «Cheguei» e logo «Começar» grava o RI na mesma', await nRis(P2));
+  await T.page.waitForSelector('#riWrap:not([hidden])', { timeout: 6000 }).catch(() => {});
+  await ateQue(async () => /Guardado/.test(await T.page.$eval('#riBarEstado', (x) => x.textContent)), 8000);
+  await T.page.evaluate(() => { if (!document.getElementById('riWrap').hidden) document.getElementById('riFechar').click(); });
+  await espera(300);
   ok(T.ctx.erros.length === 0, 'técnico: nenhum erro de JavaScript', T.ctx.erros);
   await T.ctx.close();
 
@@ -370,8 +540,39 @@ try {
   ok(h2.das === '19:45' && h2.as > '19:45', 'T2: «Das» é a chegada (19:45) e «às» fica depois', h2);
   ok(h2.linha[0] === '19:45' && h2.linha[1] > '19:45' && !/antes do início|Escolhe/.test(h2.toast), 'T2: «Preencher horas» preenche sem erro', h2);
   ok(T2.page.__toques === 3, 'T2: Cheguei, Começar, Preencher horas: 3 toques', T2.page.__toques);
+  // TEC-04 Sem rede, a barra do RI diz que está só no aparelho; com rede, «Guardado a …».
+  await T2.ctx.setOffline(true);
+  await T2.page.click('#riGuardar');
+  await espera(500);
+  const bo = await T2.page.$eval('#riBarEstado', (x) => x.textContent);
+  ok(/neste aparelho/.test(bo) && !/^Guardado a/.test(bo), 'TEC-04: sem rede, o RI diz «Guardado neste aparelho»', bo);
+  await T2.ctx.setOffline(false);
+  await T2.page.evaluate(() => window.dispatchEvent(new Event('online')));
+  const bn = await ateQue(async () => { const t = await T2.page.$eval('#riBarEstado', (x) => x.textContent); return /^Guardado a/.test(t) ? t : null; }, 10000);
+  ok(!!bn, 'TEC-04: com rede, passa a «Guardado a …»', await T2.page.$eval('#riBarEstado', (x) => x.textContent));
   ok(T2.ctx.erros.length === 0, 'T2: nenhum erro de JavaScript', T2.ctx.erros);
   await T2.ctx.close();
+
+  // ---------- TEC-02 RI assinado com «Obra concluída: Sim»: «Entregar ao escritório» num toque ----------
+  await ateQue(async () => ((await pedido(P4)).ris || []).length === 1, 8000);
+  await bd.sql(`update public.pedidos set dados = jsonb_set(dados, '{ris,0}', (dados->'ris'->0) || '{"assCli":"data:image/png;base64,iVBORw0KGgo=","cliNome":"Cliente Delta","concluidaSim":true,"concluidaNao":false,"obs":["Montagem fictícia","","","","",""]}'::jsonb)
+    || '{"estado":"em_execucao"}'::jsonb where id = '${P4}'`);
+  const T3 = await entrar(CONTAS.tecnico, await instante(DIA, '19:55'), { largura: 820, altura: 1180, tatil: true });
+  await hoje(T3.page);
+  await T3.page.waitForSelector('#hjFila .td-hoje .td-c', { timeout: 8000 });
+  const c3 = T3.page.locator('#hjFila .td-hoje .td-c', { hasText: 'Condomínio Fictício Delta' });
+  const t3 = await c3.innerText();
+  ok(/Falta entregar ao escritório/.test(t3) && /Entregar ao escritório/.test(t3), 'TEC-02: o cartão diz que falta entregar e tem o botão', t3);
+  await c3.locator('.td-b button:has-text("Continuar")').click();
+  await T3.page.waitForSelector('#riWrap:not([hidden]) #riEntregar', { timeout: 6000 }).catch(() => {});
+  zeraPassos(T3.page);
+  ok(await visivel(T3.page, '#riEntregar'), 'TEC-02: no RI assinado e concluído, «Entregar ao escritório» à vista');
+  await toca(T3.page, '#riEntregar');
+  const d4 = await ateQue(async () => { const d = await pedido(P4); return d.estado === 'por_faturar' ? d : null; }, 8000);
+  ok(d4 && d4.ris.length === 1, 'TEC-02: 1 toque entrega ao escritório («Por faturar»), com o mesmo RI', d4 && [d4.estado, d4.ris.length]);
+  ok(T3.page.__toques === 1 && semDialogos(T3.page), 'TEC-02: 1 toque, sem diálogos', [T3.page.__toques, T3.page.__dialogos]);
+  ok(T3.ctx.erros.length === 0, 'TEC-02: nenhum erro de JavaScript', T3.ctx.erros);
+  await T3.ctx.close();
 
   await fim();
 } catch (e) { await rebentou(e); }

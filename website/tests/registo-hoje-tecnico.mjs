@@ -9,7 +9,7 @@
      abre a folha (cliente, morada, executante, data de execução e a marcação nas observações), gravada ao «Guardar».
    - A segunda vez o botão diz «Continuar» e abre o mesmo documento (não cria outro); a marcação mostra «Em curso».
    - «Cheguei» escreve a hora de chegada no histórico do pedido e a marcação passa a «Em curso».
-   - «Fechar o trabalho» abre o fluxo que já existia e, ao guardar, a marcação fica «Feita».
+   - «Fechar o trabalho» (só no cartão já «Em curso») abre o fluxo que já existia e, ao guardar, a marcação fica «Feita».
    - Sem rede: «Começar» abre o relatório preenchido, fica na fila do aparelho e grava quando a rede volta.
    - Na agenda: o detalhe da marcação e a lista do dia têm «Começar» ou «Continuar» (o técnico); o escritório tem a folha
      de obra como ação principal e começa o relatório de uma visita de outro técnico em «⋯», com esse técnico.
@@ -109,7 +109,13 @@ try {
   ok(/google\.com\/maps/.test(lig.mapa) && /Rua%20Inventada%202/.test(lig.mapa) && /Rua Inventada 2/.test(lig.mapaTxt), '1: a morada é uma ligação para o mapa', lig);
   ok(lig.tel === 'tel:+351900000002' && /900 000 002/.test(lig.telTxt), '1: o telefone é uma ligação para ligar', lig);
   ok(cs.every((c) => c.bts.includes('Começar') && c.bts.includes('Cheguei')), '1: cada cartão tem «Começar» e «Cheguei»', cs.map((c) => c.bts));
-  ok(cs.every((c) => c.bts.includes('Fechar o trabalho')), '1: e «Fechar o trabalho» (pedidos com a visita marcada ou em execução)', cs.map((c) => c.bts));
+  // «Fechar o trabalho» só depois de o técnico chegar ou começar, ou acabada a hora da marcação (a mesma regra da ficha;
+  // pedido do dono, 06/12/2026): num cartão por começar cuja hora ainda não acabou, não aparece; num «Em curso», sim.
+  // O relógio é o real: a hora de fim de cada cartão compara-se com a hora de Lisboa agora.
+  const agoraLx = new Date().toLocaleTimeString('pt-PT', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit', hour12: false });
+  const acabou = (c) => { const m = /até (\d{2}:\d{2})/.exec(c.t); return !!m && m[1] <= agoraLx; };
+  ok(cs.every((c) => (/Em curso/.test(c.est) || acabou(c)) ? c.bts.includes('Fechar o trabalho') : !c.bts.includes('Fechar o trabalho')),
+    '1: e «Fechar o trabalho» só nos cartões já «Em curso» ou com a hora acabada (visita marcada ou em execução)', [agoraLx, cs.map((c) => [c.est, c.t.match(/até \d{2}:\d{2}/), c.bts])]);
   // Amanhã: dobrado.
   const am = await T.page.evaluate(() => { const d = document.querySelector('#hjFila details.td-amanha'); return d ? { aberto: d.open, t: d.innerText.replace(/\s+/g, ' '), n: d.querySelectorAll('.td-c').length } : null; });
   ok(am && !am.aberto && (AMANHA === soma(HOJE, 1) ? /^Amanhã \(1\)/ : /^Próximo dia útil, \S+ \d{2}\/\d{2} \(1\)/).test(am.t) && am.n === 1, '1: amanhã (o dia útil seguinte) numa secção dobrada, com a marcação desse dia', am);

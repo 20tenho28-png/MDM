@@ -570,6 +570,9 @@ try {
 
   // 14b. «Fechar o trabalho» com um texto comprido: o que passa das linhas livres das observações também avisa, ao fechar
   // e antes de imprimir (o técnico).
+  // Os relatórios de hoje já escritos nas secções anteriores passam para outro dia: com um relatório de hoje já preenchido,
+  // «Fechar o trabalho» não pede o texto outra vez (usa esse relatório), e este caso é o do texto escrito ao fechar.
+  await bd.sql(`update pedidos set dados = jsonb_set(dados, '{ris}', (select jsonb_agg(x || '{"dataInicio":"2026-01-02"}'::jsonb) from jsonb_array_elements(dados->'ris') x)) where id = '${PED(4)}'`);
   const W = await entrar(CONTAS.tecnico);
   const dlgW = [];
   W.page.on('dialog', async (d) => { dlgW.push(d.message()); await d.accept(); });
