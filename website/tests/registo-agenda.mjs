@@ -1353,6 +1353,75 @@ try {
   ok(I.erros.length === 0, '17: iPad sem erros de JavaScript', I.erros);
   await I.close();
 
+  // ---------- 18. A agenda diz em que dia se está (pedido do dono, 07/12/2026) ----------
+  // Com o relógio parado numa segunda-feira (6 de março de 2028, sem feriados nas semanas à volta): o cabeçalho diz a
+  // semana com datas por extenso, cada coluna tem o dia da semana e a data com «hoje» destacado, as setas e «Hoje»
+  // mudam a semana, o campo de data salta para a semana certa (também por cima do fim do ano) e, no telemóvel, a vista
+  // de um dia diz o dia por extenso. Em 1366x768 e no iPad (1024x768) nada fica cortado nem tem barra horizontal.
+  const validadeAntes = stub.validade;
+  stub.validade = 800 * 86400; // o relógio do browser fica em 2028: a sessão não pode expirar por isso
+  async function agendaComRelogio(largura, altura, tatil, conta = CONTAS.escritorio) {
+    const c = await aparelho({ largura, altura, tatil, antes: () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) { /* sem armazenamento */ } } });
+    await c.clock.setFixedTime(new Date('2028-03-06T10:00:00Z'));
+    const pg = await abre(c);
+    await entra(pg, conta);
+    await pg.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
+    await pg.waitForLoadState('networkidle');
+    await pg.evaluate(() => { location.hash = '#agenda'; });
+    await pg.waitForSelector(largura > 640 ? '#agSemana .ag-grid' : '#agDia .ag-dnav', { state: 'visible', timeout: 5000 });
+    await espera(300);
+    return { c, pg };
+  }
+  const semTxt = (pg) => pg.$eval('#agSemTxt', (x) => x.textContent.trim());
+  const colsAg = (pg) => pg.$$eval('#agSemana .ag-th[data-dia]', (xs) => xs.map((x) => ({ dia: x.getAttribute('data-dia'), t: x.textContent.replace(/\s+/g, ' ').trim(), hoje: x.classList.contains('hoje'), atual: x.getAttribute('aria-current') })));
+  for (const [largura, altura, tatil, nome] of [[1366, 768, false, '1366x768'], [1024, 768, true, 'iPad 1024x768']]) {
+    const A = await agendaComRelogio(largura, altura, tatil);
+    ok(await semTxt(A.pg) === 'Semana de 6 a 10 de março de 2028', `18: ${nome}: o cabeçalho diz «Semana de 6 a 10 de março de 2028»`, await semTxt(A.pg));
+    const col = await colsAg(A.pg);
+    ok(col.map((x) => x.t.replace(/ ?hoje$/, '')).join('|') === 'seg 06/03|ter 07/03|qua 08/03|qui 09/03|sex 10/03', `18: ${nome}: cada coluna tem o dia da semana e a data`, col);
+    ok(col.filter((x) => x.hoje).length === 1 && col[0].hoje && col[0].atual === 'date' && /hoje/.test(col[0].t), `18: ${nome}: só o dia de hoje está destacado (com «hoje» em texto)`, col);
+    ok(await A.pg.$eval('#agHoje', (x) => x.textContent.trim()) === 'Hoje', `18: ${nome}: o botão diz «Hoje»`);
+    const m = await A.pg.evaluate(() => ({ larg: document.documentElement.scrollWidth, janela: window.innerWidth,
+      cab: (() => { const x = document.getElementById('agSemTxt'); return x.scrollWidth <= x.clientWidth + 1 && x.getBoundingClientRect().right <= window.innerWidth; })(),
+      alvos: ['agPrev', 'agHoje', 'agNext', 'agData'].map((i) => { const b = document.getElementById(i).getBoundingClientRect(); return Math.min(b.width, b.height); }),
+      fonte: parseFloat(getComputedStyle(document.getElementById('agData')).fontSize) }));
+    ok(m.larg <= m.janela && m.cab, `18: ${nome}: o cabeçalho da semana não fica cortado e a página não tem barra horizontal`, m);
+    ok(m.alvos.every((v) => v >= 44) && m.fonte >= 16, `18: ${nome}: as setas, «Hoje» e o campo de data têm 44 px e 16 px`, m);
+    await A.pg.click('#agPrev');
+    ok(await semTxt(A.pg) === 'Semana de 28 de fevereiro a 3 de março de 2028', `18: ${nome}: a seta «semana anterior» passa para 28 de fevereiro a 3 de março`, await semTxt(A.pg));
+    ok(!(await colsAg(A.pg)).some((x) => x.hoje), `18: ${nome}: noutra semana nenhum dia está destacado`);
+    await A.pg.click('#agNext'); await A.pg.click('#agNext');
+    ok(await semTxt(A.pg) === 'Semana de 13 a 17 de março de 2028', `18: ${nome}: duas vezes «semana seguinte» chega a 13 a 17 de março`, await semTxt(A.pg));
+    await A.pg.click('#agHoje');
+    ok(await semTxt(A.pg) === 'Semana de 6 a 10 de março de 2028' && (await colsAg(A.pg))[0].hoje, `18: ${nome}: «Hoje» volta à semana de hoje`, await semTxt(A.pg));
+    await A.pg.fill('#agData', '2028-04-19');
+    ok(await semTxt(A.pg) === 'Semana de 17 a 21 de abril de 2028' && (await colsAg(A.pg))[2].dia === '2028-04-19', `18: ${nome}: o campo de data salta para a semana do dia 19 de abril`, await semTxt(A.pg));
+    await A.pg.fill('#agData', '2030-01-02');
+    ok(await semTxt(A.pg) === 'Semana de 31 de dezembro de 2029 a 4 de janeiro de 2030', `18: ${nome}: por cima do fim do ano o cabeçalho leva os dois anos`, await semTxt(A.pg));
+    ok(await A.pg.$eval('#agData', (x) => x.value) === '2030-01-02', `18: ${nome}: e o campo continua com o dia escolhido`);
+    ok(!/[—–]/.test(await semTxt(A.pg)), `18: ${nome}: o cabeçalho não leva travessões`);
+    ok(A.c.erros.length === 0, `18: ${nome}: sem erros de JavaScript`, A.c.erros);
+    await A.c.close();
+  }
+  {
+    // Telemóvel: a vista de um dia, com a data por extenso no cimo, «Hoje» e o campo de data.
+    const M = await agendaComRelogio(390, 844, true);
+    ok(await M.pg.$eval('#agDia', (x) => x.offsetParent !== null) && await M.pg.$eval('#agSemana', (x) => x.offsetParent === null), '18: telemóvel: vê-se o dia, não a grelha da semana');
+    ok(await M.pg.$eval('#agDiaTxt', (x) => x.textContent.trim()) === 'Hoje, segunda-feira, 6 de março de 2028', '18: telemóvel: o cimo diz «Hoje, segunda-feira, 6 de março de 2028»', await M.pg.$eval('#agDiaTxt', (x) => x.textContent));
+    await M.pg.click('#agDia [aria-label="Dia seguinte"]');
+    ok(await M.pg.$eval('#agDiaTxt', (x) => x.textContent.trim()) === 'terça-feira, 7 de março de 2028', '18: telemóvel: o dia seguinte diz «terça-feira, 7 de março de 2028»');
+    await M.pg.fill('#agDiaData', '2028-03-15');
+    ok(await M.pg.$eval('#agDiaTxt', (x) => x.textContent.trim()) === 'quarta-feira, 15 de março de 2028', '18: telemóvel: o campo de data salta para o dia 15 de março');
+    await M.pg.click('#agDiaHoje');
+    ok(await M.pg.$eval('#agDiaTxt', (x) => x.textContent.trim()) === 'Hoje, segunda-feira, 6 de março de 2028', '18: telemóvel: «Hoje» volta ao dia de hoje');
+    const mm = await M.pg.evaluate(() => ({ larg: document.documentElement.scrollWidth, janela: window.innerWidth,
+      alvos: ['agDiaHoje', 'agDiaData'].map((i) => { const b = document.getElementById(i).getBoundingClientRect(); return Math.min(b.width, b.height); }) }));
+    ok(mm.larg <= mm.janela && mm.alvos.every((v) => v >= 44), '18: telemóvel: sem barra horizontal e com alvos de 44 px', mm);
+    ok(M.c.erros.length === 0, '18: telemóvel: sem erros de JavaScript', M.c.erros);
+    await M.c.close();
+  }
+  stub.validade = validadeAntes;
+
   const erros = E.ctx.erros.concat(T.ctx.erros), consola = E.ctx.consola.concat(T.ctx.consola);
   ok(erros.length === 0, 'sem erros de JavaScript', erros);
   // Os pedidos que caíram de propósito (rede cortada, a tabela em falta) aparecem na consola como falhas de recurso.

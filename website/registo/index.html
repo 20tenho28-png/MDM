@@ -1040,7 +1040,12 @@ button.i:hover,button.i[aria-expanded="true"]{border-color:var(--accent);color:v
 /* Agenda */
 .ag-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
 .ag-bar .ag-semtxt{font-weight:600;font-size:17px;margin-right:auto}
-.ag-bar .btn{min-width:40px}
+.ag-bar .btn{min-width:44px;min-height:44px}
+.ag-data{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2)}
+.ag-data input{font-size:16px;min-height:44px;padding:0 8px}
+.ag-hoje-et{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--accent);margin-left:6px}
+.ag-th.hoje b{color:var(--accent)}
+.ag-th.hoje{box-shadow:inset 0 -3px 0 var(--accent)}
 .ag-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .ag-grid{display:grid;grid-template-columns:104px repeat(var(--n),minmax(112px,1fr));min-width:660px}
 .ag-th{font-size:12.5px;color:var(--ink-2);padding:8px;border-left:1px solid var(--line)}
@@ -1127,6 +1132,8 @@ button.ag-c.ag-aus{cursor:pointer}
 .ag-dnav{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .ag-dnav b{font-size:17px}
 .ag-dnav .btn{min-width:48px;min-height:44px;font-size:20px;line-height:1}
+.ag-dnav2{justify-content:flex-start;flex-wrap:wrap}
+.ag-dnav2 .btn{font-size:15px}
 .ag-l{border-top:1px solid var(--line);border-left:4px solid var(--tom);padding:12px 14px;display:flex;flex-direction:column;gap:6px}
 .ag-l:first-child{border-top:0}
 .ag-lh{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;font-size:13.5px;color:var(--ink-2)}
@@ -1807,8 +1814,9 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
       <section aria-label="Semana" class="ag-semana">
         <div class="ag-bar"><span class="ag-semtxt" id="agSemTxt"></span>
           <button class="btn btn-ghost btn-sm" type="button" id="agPrev" aria-label="Semana anterior">‹</button>
-          <button class="btn btn-ghost btn-sm" type="button" id="agHoje">Esta semana</button>
-          <button class="btn btn-ghost btn-sm" type="button" id="agNext" aria-label="Semana seguinte">›</button></div>
+          <button class="btn btn-ghost btn-sm" type="button" id="agHoje">Hoje</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="agNext" aria-label="Semana seguinte">›</button>
+          <label class="ag-data">Ir para <input type="date" id="agData" aria-label="Ir para a semana de"></label></div>
         <div class="ag-leg" id="agLegenda" role="note" aria-label="Legenda das cores"></div>
         <div class="ag-esc" id="agEscolha" role="status" aria-live="polite" hidden></div>
         <div id="agDet"></div>
@@ -10415,6 +10423,15 @@ if (!Element.prototype.replaceChildren) {
   const agHora = t => hhmm(new Date(t));
   const agDiaSem = s => { const [y,m,d] = s.split('-').map(Number); return AG_DIA[new Date(y, m - 1, d).getDay()]; };
   const agDiaTxt = s => `${agDiaSem(s)} ${ddmm(s)}`;
+  // «Semana de 7 a 11 de dezembro de 2026», «Semana de 28 de dezembro de 2026 a 1 de janeiro de 2027»; e o dia por extenso.
+  const AG_MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  const AG_DIA_LONGO = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  function agSemanaTxt(a, b) {
+    const [y1, m1, d1] = a.split('-').map(Number), [y2, m2, d2] = b.split('-').map(Number);
+    if (y1 !== y2) return `Semana de ${d1} de ${AG_MESES[m1 - 1]} de ${y1} a ${d2} de ${AG_MESES[m2 - 1]} de ${y2}`;
+    return m1 === m2 ? `Semana de ${d1} a ${d2} de ${AG_MESES[m1 - 1]} de ${y1}` : `Semana de ${d1} de ${AG_MESES[m1 - 1]} a ${d2} de ${AG_MESES[m2 - 1]} de ${y1}`;
+  }
+  const agDiaLongo = s => { const [y, m, d] = s.split('-').map(Number); return `${AG_DIA_LONGO[new Date(y, m - 1, d).getDay()]}, ${d} de ${AG_MESES[m - 1]} de ${y}`; };
   const agQuando = m => m.tipo === 'instalacao'
     ? (agDiaDe(m.inicio) === agDiaDe(m.fim) ? agDiaTxt(agDiaDe(m.inicio)) : `${agDiaTxt(agDiaDe(m.inicio))} a ${agDiaTxt(agDiaDe(m.fim))}`)
     : `${agDiaTxt(agDiaDe(m.inicio))}, ${agHora(m.inicio)} a ${agHora(m.fim)}`;
@@ -11246,12 +11263,14 @@ if (!Element.prototype.replaceChildren) {
     if (!av.hidden) av.textContent = 'Ainda não há técnicos: junta-os em «Prazos e exportar», Agenda.';
     if (!agSemana) agSemana = agSeg(today());
     const dias = agDias(), hoje = today();
-    F('agSemTxt').textContent = `${dataCurta(dias[0])} a ${dataCurta(dias[dias.length - 1])}`;
+    F('agSemTxt').textContent = agSemanaTxt(dias[0], dias[dias.length - 1]);
+    if (F('agData') && document.activeElement !== F('agData')) F('agData').value = dias[0];
     const tecs = agTec.filter(t => t.ativo || agMarc.some(m => (m.tecnicos || []).indexOf(t.id) >= 0 && dias.some(d => agDiaDe(m.inicio) <= d && agDiaDe(m.fim) >= d)));
     const linhas = tecs.map(t => ({id: t.id, nome: t.nome, cor: t.cor}));
     if (dias.some(d => agDoDia(d, null).length)) linhas.push({id: null, nome: 'Por atribuir', cor: 'var(--line)'});
     const celulas = [h('div',{class:'ag-th ag-canto'})];
-    dias.forEach(d => celulas.push(h('div',{class:'ag-th' + (d === hoje ? ' hoje' : '') + (!agUtil(d) ? ' fer' : '')}, h('b',null, agDiaSem(d)), ' ', ddmm(d),
+    dias.forEach(d => celulas.push(h('div',{class:'ag-th' + (d === hoje ? ' hoje' : '') + (!agUtil(d) ? ' fer' : ''), 'aria-current': d === hoje ? 'date' : null, 'data-dia': d}, h('b',null, agDiaSem(d)), ' ', ddmm(d),
+      d === hoje ? [' ', h('span',{class:'ag-hoje-et'}, 'hoje')] : null,
       agFeriado(d) ? h('small',null, 'Feriado · ' + agFeriado(d)) : null)));
     linhas.forEach(l => {
       celulas.push(h('div',{class:'ag-tn', style:`--tec:${l.cor}`}, l.nome));
@@ -11291,8 +11310,11 @@ if (!Element.prototype.replaceChildren) {
     fill(box,
       h('div',{class:'ag-dnav'},
         h('button',{class:'btn btn-ghost btn-sm', type:'button', 'aria-label':'Dia anterior', onclick:() => mudaDia(-1)}, '‹'),
-        h('b',null, agDiaVer === today() ? `Hoje, ${ddmm(agDiaVer)}` : agDiaTxt(agDiaVer)),
+        h('b',{id:'agDiaTxt'}, (agDiaVer === today() ? 'Hoje, ' : '') + agDiaLongo(agDiaVer)),
         h('button',{class:'btn btn-ghost btn-sm', type:'button', 'aria-label':'Dia seguinte', onclick:() => mudaDia(1)}, '›')),
+      h('div',{class:'ag-dnav ag-dnav2'},
+        h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'agDiaHoje', onclick:() => { agDiaVer = agUtil(today()) ? today() : agMaisUm(today()); renderAgDia(); }}, 'Hoje'),
+        h('label',{class:'ag-data'}, 'Ir para ', h('input',{type:'date', id:'agDiaData', value: agDiaVer, 'aria-label':'Ir para o dia', onchange: ev => { if (ev.target.value) { agDiaVer = ev.target.value; renderAgDia(); } }}))),
       h('div',{class:'chips', role:'group', 'aria-label':'Técnico'},
         [h('button',{class:'chip', type:'button', 'aria-pressed': String(!agTecVer), onclick:() => { agTecVer = ''; box.dataset.escolhido = '1'; renderAgDia(); }}, 'Todos')]
           .concat(agTec.filter(t => t.ativo).map(t => h('button',{class:'chip', type:'button', 'aria-pressed': String(agTecVer === t.id), onclick:() => { agTecVer = t.id; box.dataset.escolhido = '1'; renderAgDia(); }}, t.nome)))),
@@ -11793,6 +11815,11 @@ if (!Element.prototype.replaceChildren) {
   F('agPrev').addEventListener('click', () => { agSemana = addDays(agSemana || agSeg(today()), -7); agSel = null; agAcao = null; renderAgenda(); agSugEsc(); });
   F('agNext').addEventListener('click', () => { agSemana = addDays(agSemana || agSeg(today()), 7); agSel = null; agAcao = null; renderAgenda(); agSugEsc(); });
   F('agHoje').addEventListener('click', () => { agSemana = agSeg(today()); agSel = null; agAcao = null; renderAgenda(); agSugEsc(); });
+  // Escolher uma data salta para a semana dela (e, no telemóvel, para o dia).
+  F('agData').addEventListener('change', ev => {
+    const d = ev.target.value; if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+    agSemana = agSeg(d); agDiaVer = d; agSel = null; agAcao = null; renderAgenda(); agSugEsc();
+  });
   F('agCfg').addEventListener('input', () => { agCfgSujo = true; });
   F('agCfg').addEventListener('change', () => { agCfgSujo = true; });
 
