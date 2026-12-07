@@ -371,6 +371,10 @@ body.app-on .col{background:var(--sunk)}
 @media (hover:hover){.kcard:hover{border-color:var(--accent)}}
 .kwrap{position:relative;display:flex;flex-direction:column;min-width:0}
 .kwrap .kcard{width:100%}
+.kwrap.tem-ja .kcard{padding-right:48px}
+@media (pointer:coarse){.kwrap.tem-ja .kcard{padding-right:56px}}
+html[data-disp=largo] .kwrap.tem-ja .kcard,html[data-disp=estreito] .kwrap.tem-ja .kcard{padding-right:56px}
+html[data-disp=largo] .k-ja,html[data-disp=estreito] .k-ja,html[data-disp=largo] .tb-ja,html[data-disp=estreito] .tb-ja{min-width:44px;min-height:44px}
 .k-ja,.tb-ja{border:1px solid var(--line);background:var(--surface);color:var(--accent);border-radius:8px;cursor:pointer;font:inherit;font-weight:700;line-height:1;display:inline-grid;place-items:center;padding:0}
 .k-ja{position:absolute;right:6px;bottom:6px;min-width:36px;min-height:32px}
 .tb-ja{min-width:32px;min-height:28px;margin-left:6px;vertical-align:middle}
@@ -1175,6 +1179,8 @@ button.ag-c.ag-aus{cursor:pointer}
 .so-tatil,.rail .r-lab,.rail button.so-tatil{display:none}
 html[data-disp=largo] .so-tatil,html[data-disp=estreito] .so-tatil{display:flex}
 html[data-disp=largo] body,html[data-disp=estreito] body{font-size:16px}
+/* Alvos de toque: o nome do cliente e as ligações pequenas das listas crescem com padding e margem negativa (40 px ou mais, a altura das linhas não muda) */
+html[data-disp=largo] .hj-n,html[data-disp=estreito] .hj-n,html[data-disp=largo] .sg-cli,html[data-disp=estreito] .sg-cli,html[data-disp=largo] .t-nome,html[data-disp=estreito] .t-nome,html[data-disp=largo] .tb-lig,html[data-disp=estreito] .tb-lig,html[data-disp=largo] .dw-ed,html[data-disp=estreito] .dw-ed{padding-top:12px;padding-bottom:12px;margin-top:-12px;margin-bottom:-12px}
 html[data-disp=largo] #railNovo,html[data-disp=estreito] #railNovo,html[data-disp=largo] #rail-prazos,html[data-disp=estreito] #rail-prazos,
 html[data-disp=largo] #btnSair,html[data-disp=estreito] #btnSair{display:none}
 html[data-disp=largo] .rail .r-lab,html[data-disp=estreito] .rail .r-lab{display:block;font-size:12.5px;font-weight:500;margin-top:3px;line-height:1.1}
@@ -3011,6 +3017,8 @@ if (!Element.prototype.replaceChildren) {
   }
   function acaoRapida(id, qual) {
     const r = rows.find(x => x.id === id); if (!r || !canWrite) return;
+    // O ✓ da lista (iPad e telemóvel) passa já o passo que não pede dados; os outros abrem o formulário, como antes.
+    if (qual === 'ok' && passoUm(r)) { passoJa(id); return; }
     openSheet(id);
     let t = null;
     if (qual === 'ok') t = passoSeguinte(r);
@@ -3053,7 +3061,7 @@ if (!Element.prototype.replaceChildren) {
       aberto ? [r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : h('span',{class:'tempo'}, tempoTxt(r, rel)), e.bola !== 'MDM' ? `À espera do ${e.bola}` : null]
         : [h('span',null, `${e.l}${r.dataFecho && !fechoPago(r) ? ' · ' + haDias(diasDesde(r.dataFecho)) : ''}`), podeReabrir && canWrite ? h('button',{class:'lk', type:'button', onclick:() => acaoRapida(r.id, 'reabrir')}, 'Reabrir') : null]);
     const seg = h('div',{class:'seg', role:'group', 'aria-label':'Ações rápidas'},
-      h('button',{type:'button', title: seguinte ? seguinte.label : 'Sem passo seguinte', 'aria-label': seguinte ? seguinte.label : 'Avançar', disabled: !(aberto && seguinte && canWrite), onclick:() => acaoRapida(r.id, 'ok')}, svg(ICO.ok)));
+      h('button',{type:'button', title: seguinte ? (passoUm(r) ? 'Passar já: ' : '') + seguinte.label : 'Sem passo seguinte', 'aria-label': seguinte ? (passoUm(r) ? 'Passar já: ' : '') + seguinte.label : 'Avançar', disabled: !(aberto && seguinte && canWrite), onclick:() => acaoRapida(r.id, 'ok')}, svg(ICO.ok)));
     const maisB = menu([
       aberto && canWrite ? ['Mudar a próxima ação', () => acaoRapida(r.id, 'acao'), 'lapis'] : null,
       podePerder && canWrite ? ['Fechar como perdido', () => acaoRapida(r.id, 'perdido'), 'x', true] : null,
@@ -5207,10 +5215,11 @@ if (!Element.prototype.replaceChildren) {
           h('div',{class:'cr'}, `${titulo}${regraPasso(k) ? ' · ' + regraPasso(k) : ''}${v && verValores() ? ' · ' + eur(v) : ''}`)),
         h('div',{class:'col-b'}, xs.length ? xs.map(({r, rel, sem, pe}) => {
           const falta = k === 'em_execucao' ? obraFalta(r) : null;
-          return h('div',{class:'kwrap'}, h('button',{class:`kcard u-${pe.p}`, type:'button', 'data-id': r.id, style:`--tone:var(--${r.porConfirmar ? 'ink-2' : semTone(sem)})`, onclick:() => { if (!kSoltou) openSheet(r.id); }},
+          const bja = botaoPassoJa(r, 'k-ja');
+          return h('div',{class:'kwrap' + (bja ? ' tem-ja' : '')}, h('button',{class:`kcard u-${pe.p}`, type:'button', 'data-id': r.id, style:`--tone:var(--${r.porConfirmar ? 'ink-2' : semTone(sem)})`, onclick:() => { if (!kSoltou) openSheet(r.id); }},
             h('span',{class:'kn'}, h('span',{class:'kp'}, pe.p), r.cliente || 'Sem nome'),
             h('span',{class:'ka'}, falta ? `Falta: ${falta[1].toLowerCase()}` : `${r.dono || 'Sem dono'} · ${acaoTxt(r.proximaAcao) || 'sem ação'}`),
-            r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : h('span',{class:'kt'}, tempoTxt(r, rel))), botaoPassoJa(r, 'k-ja'));
+            r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : h('span',{class:'kt'}, tempoTxt(r, rel))), bja);
         }) : h('p',{class:'vazio'}, 'Nenhum pedido neste passo.')));
     }));
     // Funil

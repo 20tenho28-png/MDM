@@ -488,5 +488,22 @@ try {
     await T.ctx.close();
   });
 
+  // 14. Nomes de clientes e ligações das listas (pedido do dono, 07/12/2026: varrer os ecrãs à procura de alvos pequenos):
+  // no iPad, o nome do cliente em Hoje, Seguimentos, Tabela e Contactos e «Mudar» nos Números têm 40 px de altura ou mais
+  // (o alvo cresce com margem negativa, sem mexer na altura das linhas).
+  await seccao('14', async () => {
+    for (const [nome, dim] of [['deitado', DEITADO], ['ao alto', ALTO]]) {
+      const E = await entrar(CONTAS.escritorio, dim);
+      const p = E.page;
+      for (const [v, sel] of [['hoje', '.hj-n'], ['seguimentos', '.sg-cli'], ['gerir', '.t-nome'], ['contactos', '.tb-lig'], ['painel', '.dw-ed']]) {
+        await vista(p, v);
+        const r = await p.evaluate((q) => [...document.querySelectorAll(q)].filter((e) => e.offsetParent !== null).map((e) => Math.round(e.getBoundingClientRect().height)), sel);
+        ok(r.length === 0 || r.every((h) => h >= 40), `14: ${v} (${nome}): ${sel} com 40 px de altura ou mais`, r.slice(0, 6));
+      }
+      ok(E.ctx.erros.length === 0, `14: sem erros de JavaScript (${nome})`, E.ctx.erros);
+      await E.ctx.close();
+    }
+  });
+
   await fim();
 } catch (e) { await rebentou(e); }

@@ -689,6 +689,32 @@ try {
   }
   ok(S9.ctx.erros.length === 0, 'S9: nenhum erro de JavaScript', S9.ctx.erros);
   await S9.ctx.close();
+  // A lista do iPad (e do telemóvel): o ✓ de cada linha passa o passo num toque, sem abrir a ficha, com «Desfazer».
+  const lista9 = [await novoS9(60, { estado: 'novo' })];
+  const fat9 = await novoS9(61, { estado: 'faturado', fatura: 'FT 2/TESTE', dataFatura: ONTEM, valorFatura: 90, valor: 90 });
+  const S9i = await entrar(CONTAS.escritorio, AS_1005, { largura: 1024, altura: 768, tatil: true }, false);
+  await S9i.page.evaluate(() => { location.hash = '#gerir'; });
+  await S9i.page.waitForSelector(`#lista .t-row[data-id="${lista9[0]}"]`, { state: 'visible', timeout: 8000 });
+  await espera(400);
+  zeraPassos(S9i.page);
+  const tit9 = await S9i.page.$eval(`#lista .t-row[data-id="${lista9[0]}"] .seg button`, (b) => b.title);
+  ok(/^Passar já: /.test(tit9), 'S9 lista (iPad): o ✓ diz «Passar já» e o passo', tit9);
+  await S9i.page.locator(`#lista .t-row[data-id="${lista9[0]}"] .seg button`).scrollIntoViewIfNeeded();
+  await toca(S9i.page, `#lista .t-row[data-id="${lista9[0]}"] .seg button`);
+  const dl = await ateQue(async () => { const x = await pedido(lista9[0]); return x.estado !== 'novo' ? x : null; }, 8000);
+  ok(dl && dl.estado === 'visita_por_marcar', 'S9 lista (iPad): o ✓ passa a «Visita por marcar»', dl && dl.estado);
+  ok(S9i.page.__toques === 1 && semDialogos(S9i.page), 'S9 lista (iPad): 1 toque (eram 3) e sem diálogos', [S9i.page.__toques, S9i.page.__dialogos]);
+  ok(await S9i.page.$eval('#toast', (x) => !x.hidden && /Desfazer/.test(x.innerText)), 'S9 lista (iPad): o aviso tem «Desfazer»');
+  ok(S9i.ctx.erros.length === 0, 'S9 lista (iPad): nenhum erro de JavaScript', S9i.ctx.erros);
+  await S9i.ctx.close();
+  // O técnico não recebe o «Passar já» do pagamento (não vê faturação), e o do passo normal continua só para quem pode.
+  const S9t = await entrar(CONTAS.tecnico, AS_1005, { largura: 1366, altura: 768 }, false);
+  await S9t.page.evaluate((x) => { location.hash = '#p/' + x; }, fat9);
+  await S9t.page.waitForSelector('#sheetWrap:not([hidden]) #sheetBody', { timeout: 6000 }).catch(() => {});
+  await espera(500);
+  ok(await S9t.page.locator(`[data-ja="${fat9}"]`).count() === 0, 'S9 técnico: sem «Passar já» no pagamento de um pedido faturado');
+  ok(S9t.ctx.erros.length === 0, 'S9 técnico: nenhum erro de JavaScript', S9t.ctx.erros);
+  await S9t.ctx.close();
 
   await fim();
 } catch (e) { await rebentou(e); }
