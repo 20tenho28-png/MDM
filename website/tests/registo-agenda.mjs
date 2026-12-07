@@ -1173,9 +1173,14 @@ try {
   await E.page.waitForSelector('#agPor .sg:has-text("Cliente Fictício Alfa")', { timeout: 6000 });
 
   // O painel ao lado e a legenda.
+  // Mudou a 07/12/2026 (pedido do dono): «Por marcar» já não é um painel ao lado da semana, são bolhas numa faixa por baixo
+  // da grelha (a grelha só tem marcações; ver registo-agenda-bolhas). O que se exige é o novo: faixa por baixo, bolhas
+  // pequenas lado a lado, sem barra horizontal.
   const lay = await E.page.evaluate(() => { const g = document.getElementById('agSemana').getBoundingClientRect(), p = document.getElementById('agPor').getBoundingClientRect();
-    return { gDir: g.right, pEsq: p.left, gTopo: g.top, pTopo: p.top, larg: document.documentElement.scrollWidth, janela: window.innerWidth }; });
-  ok(lay.pEsq >= lay.gDir - 1 && Math.abs(lay.pTopo - lay.gTopo) < 220 && lay.larg <= lay.janela, '17: no computador, «Por marcar» fica num painel ao lado da semana, sem barra horizontal', lay);
+    const bs = [...document.querySelectorAll('#agPor .ag-bolha')].map((x) => x.getBoundingClientRect());
+    return { gFundo: g.bottom, pTopo: p.top, gEsq: g.left, pEsq: p.left, bolhas: bs.length, larg: bs.map((b) => Math.round(b.width)), lado: bs.length > 1 && Math.abs(bs[0].top - bs[1].top) < 4,
+      larg2: document.documentElement.scrollWidth, janela: window.innerWidth }; });
+  ok(lay.pTopo >= lay.gFundo - 1 && lay.bolhas >= 2 && lay.larg.every((w) => w <= 300) && lay.lado && lay.larg2 <= lay.janela, '17: no computador, «Por marcar» é uma faixa de bolhas por baixo da grelha, lado a lado e sem barra horizontal', lay);
   const leg = await E.page.evaluate(() => { const l = document.getElementById('agLegenda'); return l && l.offsetParent !== null ? { t: l.innerText, ic: [...l.querySelectorAll('.ag-leg-i')].map((x) => !!x.querySelector('svg') && x.innerText.trim().length > 0) } : null; });
   ok(leg && ['Marcada', 'Confirmada', 'Feita', 'Cancelada', 'Novo', 'Visita por marcar'].every((s) => leg.t.includes(s)), '17: a legenda está à vista, com os estados da marcação e do pedido', leg);
   ok(leg && leg.ic.length >= 4 && leg.ic.every(Boolean), '17: cada estado da legenda tem ícone e texto (não depende só da cor)', leg);

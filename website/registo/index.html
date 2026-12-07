@@ -1108,11 +1108,27 @@ button.ag-c.ag-aus{cursor:pointer}
 .ag-modal .sg-b .btn{min-height:44px;min-width:96px;font-size:15px}
 #v-agenda{container-type:inline-size}
 @container (min-width:900px){
-  .ag-lado{display:grid;grid-template-columns:minmax(0,1fr) 248px;gap:16px;align-items:start}
   .ag-lado .ag-dia{display:none}
-  .ag-lado .ag-por-sec{margin-top:0!important;position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
-  .ag-lado .ag-por-sec .sg{padding:10px 10px 10px 14px}
 }
+.ag-lado .ag-por-sec,.ag-lado .ag-prov-sec{margin-top:22px}
+.ag-lado .ag-prov-sec[hidden]{display:none}
+/* «Por marcar»: bolhas por baixo da grelha, pequenas, com a cor do estado do pedido */
+.ag-bolhas.sg-list{flex-direction:row;flex-wrap:wrap;align-items:flex-start;gap:8px;padding:10px}
+.ag-bolhas>.sg{flex:0 1 270px;border:1px solid var(--line);border-radius:12px;padding:8px 10px 8px 16px;gap:4px;background:var(--surface);overflow:hidden}
+.ag-bolhas>.sg:first-child{border-top:1px solid var(--line)}
+.ag-bolhas>.sg::before{border-radius:12px 0 0 12px}
+.ag-bolhas>.sg.aberta{flex:1 1 100%}
+.ag-bolhas>.empty,.ag-bolhas>.hint{flex:1 1 100%;margin:0}
+.ag-bolhas .sg-h{gap:4px 6px;align-items:center}
+.ag-bolhas .sg-meta{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ag-bolhas .sg-b .btn,.ag-bolhas .sg-b .mais-b{min-height:44px}
+.ag-bolha-et{display:flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--te,var(--ink-2));line-height:1.3}
+.ag-bolha-et .ic svg{width:13px;height:13px}
+#agPorSec.faixa-alvo .ag-bolhas{outline:2px dashed var(--accent);outline-offset:-2px}
+#agPorSec.faixa-alvo.sobre .ag-bolhas{outline-style:solid;background:var(--sunk)}
+.ag-prov-l .ag-pega{min-width:44px}
+.ag-c.prov{border-style:dashed;background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(127,127,127,.12) 6px 12px)}
+.ag-q{font-style:normal;font-weight:800;color:var(--warn);font-size:13px;line-height:15px;border:1px dashed var(--warn);border-radius:50%;width:16px;text-align:center}
 .ag-ch{font-family:var(--font-mono);font-size:12px;color:var(--ink-2);display:flex;gap:5px;align-items:center}
 .ag-ch i{font-style:normal;font-family:var(--font-body);font-weight:700;font-size:10.5px;line-height:15px;border-radius:4px;padding:0 4px;color:#fff;background:var(--bad)}
 .ag-ch .ag-w{border-radius:50%;width:15px;padding:0;text-align:center}
@@ -1823,10 +1839,15 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
         <div class="panel ag-scroll" id="agSemana"></div>
       </section>
       <section aria-label="O dia" class="ag-dia" id="agDia"></section>
-      <section aria-labelledby="h-ag-por" class="ag-por-sec" style="margin-top:22px">
+      <section aria-labelledby="h-ag-prov" class="ag-prov-sec" id="agProvSec" hidden>
+        <div class="sec-h"><h2 id="h-ag-prov">Por confirmar</h2><span class="count" id="agProvCount"></span></div>
+        <div class="panel sg-list" id="agProv"></div>
+        <p class="note">Datas marcadas como provisórias: ficam na grelha a tracejado, com «?». «Confirmar data» passa-as a firmes; arrastar uma de volta para a faixa «Por marcar» desmarca-a (com «Desfazer»).</p>
+      </section>
+      <section aria-labelledby="h-ag-por" class="ag-por-sec" id="agPorSec">
         <div class="sec-h"><h2 id="h-ag-por">Por marcar</h2><span class="count" id="agPorCount"></span></div>
-        <div class="panel sg-list" id="agPor"></div>
-        <p class="note">Arrasta um pedido pela pega «⠿» para uma vaga de um técnico, ou toca na pega e depois na vaga. Antes de gravar aparece uma confirmação curta. As vagas sugeridas ficam a verde; as de ausências e feriados ficam a cinzento e não aceitam. Uma marcação muda-se da mesma maneira (no iPad, toca primeiro no cartão).</p>
+        <div class="panel sg-list ag-bolhas" id="agPor"></div>
+        <p class="note">Cada bolha é um pedido que precisa de visita ou obra e ainda não tem dia. Arrasta-a pela pega «⠿» para uma vaga de um técnico na grelha, ou toca na bolha e depois na vaga. Antes de gravar aparece uma confirmação curta, onde também podes marcar como provisória (a confirmar com o cliente). As vagas sugeridas ficam a verde; as de ausências e feriados ficam a cinzento e não aceitam. Uma marcação muda-se da mesma maneira (no iPad, toca primeiro no cartão).</p>
       </section>
     </div>
     <section aria-labelledby="h-ag-aus" id="agAusSec" style="margin-top:22px" hidden>
@@ -10522,7 +10543,8 @@ if (!Element.prototype.replaceChildren) {
     agRedesenha();
   }
 
-  async function agMarcar(pedido, tipo, tecs, inicio, fim, notas, id, confirmar) {
+  let agMarcadoId = null; // o id da última marcação criada por agMarcar (o «Desfazer» de desmarcar repõe o estado dela)
+  async function agMarcar(pedido, tipo, tecs, inicio, fim, notas, id, confirmar, prov) {
     if (!sb || agBusy) return false;
     if (!navigator.onLine) { toast(AG_SEM_REDE); return false; }
     agBusy = true;
@@ -10536,24 +10558,34 @@ if (!Element.prototype.replaceChildren) {
         // Cancelar deixa o formulário como está.
         agBusy = false;
         const aviso = String(error.message).replace(/^confirmar:\s*/, '').split('. ').join('\n');
-        if (window.confirm(aviso + '\n\nMarcar mesmo assim?')) return await agMarcar(pedido, tipo, tecs, inicio, fim, notas, id, true);
+        if (window.confirm(aviso + '\n\nMarcar mesmo assim?')) return await agMarcar(pedido, tipo, tecs, inicio, fim, notas, id, true, prov);
         return false;
       }
       if (error) throw error;
       agAcao = null;
+      agMarcadoId = data;
+      // Provisória (data por confirmar com o cliente): a marcação passa a «proposta». Sem agenda-provisoria.sql a base de
+      // dados recusa o estado: a marcação fica firme e diz-se.
+      let provOk = false;
+      if (prov && !id) {
+        const r2 = await sb.rpc('agenda_estado', {p_id: data, p_estado: 'proposta'});
+        provOk = !r2.error;
+        if (r2.error) toast('A marcação ficou firme: a base de dados ainda não aceita datas provisórias.');
+      }
       const nomes = tecs.map(t => (agTecDe(t) || {}).nome).filter(Boolean).join(' e ');
-      const txt = `${id ? 'Mudado' : 'Marcado'}: ${agQuando({tipo, inicio, fim})}${nomes ? ' com ' + nomes : ''}`;
+      const txt = `${id ? 'Mudado' : provOk ? 'Marcado como provisório (por confirmar)' : 'Marcado'}: ${agQuando({tipo, inicio, fim})}${nomes ? ' com ' + nomes : ''}`;
       agBusy = false;
       // Depois de marcar, avisar o cliente fica a um toque: abre a conversa do WhatsApp com o número, sem texto (o texto
       // para clientes é do dono, AGENTES.md secção 9) e sem enviar nada (secção 6).
       const tel = contactosDe(rows.find(x => x.id === pedido) || {}).tel;
-      toast(txt, id ? null : [tel ? {label:'Avisar o cliente', fn: () => abrirLink('https://wa.me/' + tel)} : null, {label:'Desfazer', fn: () => agCancelar(data, true)}]);
+      if (!(prov && !id && !provOk)) toast(txt, id ? null : [tel ? {label:'Avisar o cliente', fn: () => abrirLink('https://wa.me/' + tel)} : null, {label:'Desfazer', fn: () => agCancelar(data, true)}]);
       await carregar();
       agRedesenha();
       return true;
     } catch (e) { agErro(e); return false; } finally { agBusy = false; }
   }
-  async function agCancelar(id, desfazer) {
+  // copia: a marcação como estava (para «Desfazer» de um desmarcar: volta a marcar e repõe o estado dela).
+  async function agCancelar(id, desfazer, msg, copia) {
     if (!sb || agBusy) return;
     if (!navigator.onLine) { toast(AG_SEM_REDE); return; }
     agBusy = true;
@@ -10562,20 +10594,33 @@ if (!Element.prototype.replaceChildren) {
       if (error) throw error;
       if (agSel === id) agSel = null;
       agAcao = null;
-      toast(desfazer ? 'Marcação desfeita' : 'Marcação cancelada');
+      toast(msg || (desfazer ? 'Marcação desfeita' : 'Marcação cancelada'), copia ? {label:'Desfazer', fn: () => agRepor(copia)} : null);
       agBusy = false;
       await carregar();
       agRedesenha();
     } catch (e) { agErro(e); } finally { agBusy = false; }
   }
-  async function agEstado(id, estado, msg) {
+  // «Desmarcar»: a marcação volta a «Por marcar» (o pedido volta ao estado de antes, como em cancelar) e o aviso tem «Desfazer».
+  async function agDesmarcar(m) {
+    if (!m || !canWrite || souTecnico()) return;
+    if (m.estado === 'feita' || agEmCurso(m)) { toast('Esta marcação já está em curso ou feita: muda-a no detalhe.'); return; }
+    await agCancelar(m.id, false, 'Desmarcado: volta a «Por marcar»', {pedido: m.pedido_id, tipo: m.tipo, tecs: (m.tecnicos || []).slice(), inicio: m.inicio, fim: m.fim, notas: m.notas || null, estado: m.estado});
+  }
+  async function agRepor(c) {
+    agMarcadoId = null;
+    if (!await agMarcar(c.pedido, c.tipo, c.tecs, c.inicio, c.fim, c.notas, null, false, c.estado === 'proposta')) return;
+    if (agMarcadoId && c.estado === 'confirmada') await agEstado(agMarcadoId, 'confirmada', 'Marcação reposta');
+  }
+  // «Confirmar data»: a provisória passa a firme (confirmada com o cliente); «Desfazer» volta a por confirmar.
+  const agConfirmarData = m => agEstado(m.id, 'confirmada', 'Data confirmada com o cliente', 'proposta');
+  async function agEstado(id, estado, msg, voltar) {
     if (!sb || agBusy) return;
     if (!navigator.onLine) { toast(AG_SEM_REDE); return; }
     agBusy = true;
     try {
       const {error} = await sb.rpc('agenda_estado', {p_id: id, p_estado: estado});
       if (error) throw error;
-      toast(msg); agBusy = false; await carregar();
+      toast(msg, voltar ? {label:'Desfazer', fn: () => agEstado(id, voltar, 'Voltou a «Por confirmar»')} : null); agBusy = false; await carregar();
     } catch (e) { agErro(e); } finally { agBusy = false; }
   }
 
@@ -10716,12 +10761,12 @@ if (!Element.prototype.replaceChildren) {
     const t = agTecDe((m.tecnicos || [])[0]);
     const est = agEstM(m), arr = agPodeArrastar() && m.estado !== 'feita', aSel = agSel === m.id;
     const emMov = agEsc && agEsc.modo === 'm' && agEsc.id === m.id;
-    return h('div',{class:'ag-c ag-m' + (aSel || emMov ? ' on' : '') + (conf ? ' conf' : '') + (m.estado === 'feita' ? ' feita' : '') + (arr ? ' ag-arr' : ''),
+    return h('div',{class:'ag-c ag-m' + (aSel || emMov ? ' on' : '') + (conf ? ' conf' : '') + (m.estado === 'feita' ? ' feita' : '') + (m.estado === 'proposta' ? ' prov' : '') + (arr ? ' ag-arr' : ''),
         'data-id': String(m.id), 'data-arr': arr ? 'm:' + m.id : null,
         style:`--tom:var(--${est.tom});--te:var(--${est.te});--tec:${(t && t.cor) || 'var(--line)'}`, title: conf ? conf.join('\n') : null},
       h('button',{class:'ag-cb', type:'button', 'aria-label': `${m.cliente || m.pedido_id}, ${agQuando(m)}, ${est.l}${conf ? '. Conflito: ' + conf.join('; ') : ''}`,
           onclick:() => { if (agAcabouDeLargar()) return; if (agEsc) agEsc = null; agSel = agSel === m.id ? null : m.id; agAusSel = null; agAcao = null; renderAgenda(); }},
-        h('span',{class:'ag-ch'}, m.tipo === 'instalacao' ? 'Obra' : agHora(m.inicio), m.prioridade === 'P1' ? h('i',{class:'ag-p1'}, 'P1') : null, conf ? h('i',{class:'ag-w', 'aria-label':'Conflito'}, '!') : null),
+        h('span',{class:'ag-ch'}, m.tipo === 'instalacao' ? 'Obra' : agHora(m.inicio), m.prioridade === 'P1' ? h('i',{class:'ag-p1'}, 'P1') : null, conf ? h('i',{class:'ag-w', 'aria-label':'Conflito'}, '!') : null, m.estado === 'proposta' ? h('i',{class:'ag-q', 'aria-hidden':'true'}, '?') : null),
         h('span',{class:'ag-cn'}, m.cliente || m.pedido_id),
         h('span',{class:'ag-cz'}, [AG_TIPO[m.tipo], m.zona].filter(Boolean).join(' · ')),
         h('span',{class:'ag-ce'}, ico(est.ic), est.l)),
@@ -10867,15 +10912,17 @@ if (!Element.prototype.replaceChildren) {
     // na própria página, porque escreve no pedido e põe a visita «Em curso» (pedido do dono, 06/12/2026).
     const tec = souTecnico(), temPed = !!agPedDe(m);
     const com = tec ? agComecarBt(m) : temPed ? h('button',{class:'btn btn-sm ag-folha', type:'button', onclick:() => abrirFolha(m.pedido_id, m)}, r.folha ? 'Abrir folha' : 'Folha de obra') : null;
-    const bts = [com, h('button',{class:'btn btn-sm' + (com ? ' btn-ghost' : ''), type:'button', onclick:() => openSheet(m.pedido_id)}, 'Abrir pedido'),
-      tec ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirFolha(m.pedido_id, m)}, 'Folha de obra') : null];
     const pode = canWrite && m.estado !== 'feita';
+    const bts = [pode && m.estado === 'proposta' && !tec ? h('button',{class:'btn btn-sm', type:'button', id:'ag-conf-data', onclick:() => agConfirmarData(m)}, 'Confirmar data') : null,
+      com, h('button',{class:'btn btn-sm' + (com || m.estado === 'proposta' ? ' btn-ghost' : ''), type:'button', onclick:() => openSheet(m.pedido_id)}, 'Abrir pedido'),
+      tec ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirFolha(m.pedido_id, m)}, 'Folha de obra') : null];
     if (pode) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agAbrir('agenda', m.pedido_id, m.tipo, m.id, 'sug')}, 'Mudar'));
     const riM = temPed ? riLista(r).findIndex(x => Number(x.marcacao) === Number(m.id)) : -1;
     bts.push(menu([
       !tec && riM >= 0 ? ['Continuar o relatório', () => abrirRI(r.id, riM), 'lapis'] : null,
       !tec && riM < 0 && temPed && canWrite && m.estado !== 'feita' && m.estado !== 'cancelada' ? ['Começar o relatório', () => { agConfRi = m.id; renderAgenda(); }, 'lapis'] : null,
-      pode && (m.estado === 'marcada' || m.estado === 'proposta') ? ['Confirmada com o cliente', () => agEstado(m.id, 'confirmada', 'Confirmada com o cliente'), 'ok'] : null,
+      pode && m.estado === 'marcada' ? ['Confirmada com o cliente', () => agEstado(m.id, 'confirmada', 'Confirmada com o cliente'), 'ok'] : null,
+      pode && !tec && !agEmCurso(m) ? ['Desmarcar (volta a «Por marcar»)', () => agDesmarcar(m), 'seta'] : null,
       pode && new Date(m.inicio) <= new Date() ? ['Feita', () => agFeita(m), 'ok'] : null,
       ['Pôr no Google Calendar', () => abrirLink(agGoogle(m)), 'cal'],
       m.localidade ? ['Ver no mapa', () => abrirLink(agMapa(m)), 'mapa'] : null,
@@ -10897,27 +10944,50 @@ if (!Element.prototype.replaceChildren) {
       agPainel('agenda', 'm' + m.id));
   }
 
-  // Uma linha de «Por marcar», com Sugerir, Escolher e a ligação para o cliente.
+  // Uma bolha de «Por marcar» (pedido do dono, 07/12/2026): cliente, localidade, tipo e prioridade, pequena, com a cor do
+  // estado do pedido (e o estado em texto, com ícone). Pega-se pela «⠿» e larga-se numa vaga da grelha; tocar na bolha e
+  // depois na vaga também marca. «Sugerir», «Escolher à mão» e a ligação para o cliente continuam à mão.
   function agPorMarcar(p) {
     const r = rows.find(x => x.id === p.pedido_id) || {};
     const aceite = agLinkAceite(r);
     const temLink = (!!agLinks[p.pedido_id] && (p.estado === 'novo' || p.estado === 'visita_por_marcar')) || aceite;
     const ep = agPedEstDe(p.estado), arr = agPodeArrastar(), chave = 'p:' + p.pedido_id;
-    return h('div',{class:`sg u-${p.prioridade}` + (arr ? ' ag-arr' : '') + (agEsc && agEsc.chave === chave ? ' on' : ''), style:'--stripe:var(--u)', 'data-arr': arr ? chave : null, 'data-pedido': p.pedido_id},
+    const aberta = !!agAcao && agAcao.onde === 'agenda' && agAcao.chave === 'p' + p.pedido_id;
+    const loc = String(p.localidade || '').split('\n')[0] || 'sem morada';
+    const espera = p.dias_espera > 0 ? `há ${p.dias_espera} ${p.dias_espera === 1 ? 'dia' : 'dias'}` : 'hoje';
+    return h('div',{class:`sg ag-bolha u-${p.prioridade}` + (arr ? ' ag-arr' : '') + (aberta ? ' aberta' : '') + (agEsc && agEsc.chave === chave ? ' on' : ''), style:`--stripe:var(--${ep.te});--te:var(--${ep.te})`,
+        'data-arr': arr ? chave : null, 'data-pedido': p.pedido_id, title: `${p.cliente || p.pedido_id} · ${loc} · ${ep.l} · ${espera}`,
+        onclick: ev => { if (!arr || !canWrite || ev.target.closest('button, a, input, select, .pop') || agAcabouDeLargar()) return; if (agEsc && agEsc.chave === chave) agEscCancela(); else agEscolher(chave, false); }},
       h('div',{class:'sg-h ag-ph'},
         // a pega é a maneira de pegar no pedido (não é uma ação): fica no cimo, a ação da linha continua a ser «Sugerir»
         arr && canWrite ? agPega(chave, `Marcar ${p.cliente || p.pedido_id} na grelha: arrasta para uma vaga ou toca e escolhe a vaga`) : null,
         h('button',{class:'sg-cli', type:'button', onclick:() => openSheet(p.pedido_id)}, p.cliente || p.pedido_id),
         h('span',{class:'pill', style:'--tone:var(--ink-2)'}, AG_TIPO[p.tipo] || p.tipo),
-        h('span',{class:'pill ag-pe', style:`--tone:var(--${ep.te})`}, ico(ep.ic, ep.l)),
-        h('span',{class:'sg-due', style:`--tone:var(--${p.dias_espera > 2 ? 'bad' : 'ink-2'})`}, p.dias_espera > 0 ? `há ${p.dias_espera} ${p.dias_espera === 1 ? 'dia' : 'dias'}` : 'hoje')),
-      h('div',{class:'sg-meta'}, [p.prioridade, p.zona, String(p.localidade || '').split('\n')[0] || 'sem morada', p.dono || r.dono || 'sem dono'].filter(Boolean).join(' · ')),
+        h('span',{class:'pill', style:`--tone:var(--${p.prioridade === 'P1' ? 'bad' : p.prioridade === 'P2' ? 'warn' : 'ink-2'})`}, p.prioridade)),
+      h('div',{class:'sg-meta'}, [loc, p.zona].filter(Boolean).join(' · ')),
+      h('div',{class:'ag-bolha-et'}, ico(ep.ic), h('span',null, ep.l), h('span',{class:'sg-due', style:`--tone:var(--${p.dias_espera > 2 ? 'bad' : 'ink-2'});margin-left:auto`}, espera)),
       canWrite ? h('div',{class:'sg-b'},
         h('button',{class:'btn btn-sm', type:'button', onclick:() => agAbrir('agenda', p.pedido_id, p.tipo, null, 'sug')}, 'Sugerir'),
         menu([['Escolher à mão', () => agAbrir('agenda', p.pedido_id, p.tipo, null, 'form'), 'cal'],
           temLink ? ['Enviar ligação', () => agEnviarLink(p.pedido_id), 'ligacao'] : null,
           ['Abrir o pedido', () => openSheet(p.pedido_id), 'seta']])) : null,
       agPainel('agenda', 'p' + p.pedido_id));
+  }
+
+  // «Por confirmar»: as marcações provisórias (estado «proposta»), com «Confirmar data» a um toque.
+  function agProvLinha(m) {
+    const arr = agPodeArrastar(), chave = 'm:' + m.id;
+    return h('div',{class:'sg ag-prov-l' + (arr ? ' ag-arr' : '') + (agEsc && agEsc.chave === chave ? ' on' : ''), style:'--stripe:var(--warn)', 'data-prov': m.id, 'data-arr': arr ? chave : null},
+      h('div',{class:'sg-h ag-ph'},
+        arr ? agPega(chave, `Mudar ${m.cliente || m.pedido_id} na grelha: arrasta para outra vaga, ou para a faixa «Por marcar» para desmarcar`) : null,
+        h('button',{class:'sg-cli', type:'button', onclick:() => openSheet(m.pedido_id)}, m.cliente || m.pedido_id),
+        h('span',{class:'pill', style:'--tone:var(--ink-2)'}, AG_TIPO[m.tipo] || m.tipo),
+        h('span',{class:'pill', style:'--tone:var(--warn)'}, ico('relogio'), 'Por confirmar')),
+      h('div',{class:'sg-meta'}, [agQuando(m), agNomes(m), String(m.localidade || '').split('\n')[0]].filter(Boolean).join(' · ')),
+      canWrite ? h('div',{class:'sg-b'},
+        h('button',{class:'btn btn-sm', type:'button', onclick:() => agConfirmarData(m)}, 'Confirmar data'),
+        menu([['Mudar', () => { agSel = m.id; agAcao = null; renderAgenda(); agAbrir('agenda', m.pedido_id, m.tipo, m.id, 'sug'); }, 'cal'],
+          ['Desmarcar (volta a «Por marcar»)', () => agDesmarcar(m), 'seta'], ['Abrir o pedido', () => openSheet(m.pedido_id), 'seta']])) : null);
   }
 
   /* ---------- Calendário interativo (tarefa 4.1) ----------
@@ -10931,7 +11001,7 @@ if (!Element.prototype.replaceChildren) {
      diz-se isso e a escolha fica no ecrã. O técnico não arrasta (vê as cores e a legenda). As cores dizem o estado da
      marcação e do pedido, sempre com ícone e texto. */
   const AG_EST = {marcada:{l:'Marcada', ic:'cal', tom:'info', te:'info'}, confirmada:{l:'Confirmada', ic:'ok', tom:'good', te:'good'},
-    feita:{l:'Feita', ic:'feito', tom:'muted', te:'ink-2'}, proposta:{l:'Proposta', ic:'relogio', tom:'warn', te:'warn'}, cancelada:{l:'Cancelada', ic:'x', tom:'bad', te:'bad'},
+    feita:{l:'Feita', ic:'feito', tom:'muted', te:'ink-2'}, proposta:{l:'Por confirmar', ic:'relogio', tom:'warn', te:'warn'}, cancelada:{l:'Cancelada', ic:'x', tom:'bad', te:'bad'},
     // «Em curso» não é um estado da base de dados: vê-se na página quando a marcação já tem documento ou chegada (tarefa 4.2).
     em_curso:{l:'Em curso', ic:'obra', tom:'copper', te:'copper'}};
   const agEstDe = e => AG_EST[e] || AG_EST.marcada;
@@ -11015,6 +11085,9 @@ if (!Element.prototype.replaceChildren) {
   const AG_PED_EST = {novo:{l:'Novo', ic:'novo', te:'warn'}, visita_por_marcar:{l:'Visita por marcar', ic:'relogio', te:'info'}, em_execucao:{l:'Obra por marcar', ic:'obra', te:'copper'}};
   const agPedEstDe = e => AG_PED_EST[e] || {l: (ESTADOS[e] || {}).l || 'Por marcar', ic:'relogio', te:'ink-2'};
   const agPodeArrastar = () => canWrite && !souTecnico() && agPronto();
+  // O técnico vê a grelha e as suas marcações, mas não as provisórias dos outros nem as bolhas por marcar.
+  const agMeu = () => agTec.find(t => eu && t.email && t.email.toLowerCase() === String(eu.email || '').toLowerCase()) || null;
+  const agVe = m => !(souTecnico() && m.estado === 'proposta') || !!(agMeu() && (m.tecnicos || []).indexOf(agMeu().id) >= 0);
   let agSoltouEm = 0; // o clique que o browser dispara ao largar não conta
   const agAcabouDeLargar = () => Date.now() - agSoltouEm < 400;
   function agPega(chave, rotulo, texto) {
@@ -11126,10 +11199,11 @@ if (!Element.prototype.replaceChildren) {
       const fecha = v => { document.removeEventListener('keydown', tecla, true); fundo.remove(); res(v); };
       const tecla = ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); fecha(false); } };
       const sim = h('button',{class:'btn', type:'button', id:'agc-ok', onclick:() => fecha(true)}, o.ok);
+      const prov = o.ok2 ? h('button',{class:'btn btn-ghost', type:'button', id:'agc-prov', onclick:() => fecha('prov')}, o.ok2) : null;
       const fundo = h('div',{class:'ag-modal-fundo', id:'agConfirma', role:'dialog', 'aria-modal':'true', 'aria-labelledby':'agc-t', onclick: ev => { if (ev.target === fundo) fecha(false); }},
         h('div',{class:'ag-modal'}, h('h3',{id:'agc-t'}, o.titulo),
           h('dl',null, o.linhas.filter(l => l && l[1]).flatMap(([k, v]) => [h('dt',null, k), h('dd',null, v)])),
-          h('div',{class:'sg-b'}, sim, h('button',{class:'btn btn-ghost', type:'button', id:'agc-nao', onclick:() => fecha(false)}, 'Cancelar'))));
+          h('div',{class:'sg-b'}, sim, prov, h('button',{class:'btn btn-ghost', type:'button', id:'agc-nao', onclick:() => fecha(false)}, 'Cancelar'))));
       document.body.appendChild(fundo);
       document.addEventListener('keydown', tecla, true);
       setTimeout(() => { try { sim.focus(); } catch (e) { /* já fechou */ } }, 0);
@@ -11148,11 +11222,12 @@ if (!Element.prototype.replaceChildren) {
       titulo: esc.modo === 'm' ? 'Mudar a marcação?' : `Marcar${oque ? ' ' + oque : ''}?`, ok: esc.modo === 'm' ? 'Mudar' : 'Marcar',
       linhas: [['Pedido', `${esc.cliente} · ${esc.pedido}`], ['Técnico', tecs.map(x => (agTecDe(x) || {}).nome).filter(Boolean).join(' e ')],
         ['Dia e hora', inst ? agQuando({tipo: 'instalacao', inicio: ini, fim}) : `${agDiaTxt(agDiaDe(ini))}, ${agHora(ini)} a ${agHora(fim)}`],
-        ['Duração', agDurTxt(esc)], esc.modo === 'm' ? ['Antes', esc.antes] : null]});
+        ['Duração', agDurTxt(esc)], esc.modo === 'm' ? ['Antes', esc.antes] : null],
+      ok2: esc.modo === 'p' ? 'Marcar como provisória (confirmar com o cliente)' : null});
     if (!sim) { if (esc.arrastar && agEsc === esc) agEsc = null; renderAgenda(); return; }
     if (agEsc === esc) agEsc = null;
     renderAgenda();
-    const feito = await agMarcar(esc.pedido, esc.tipo, tecs, ini, fim, null, esc.id);
+    const feito = await agMarcar(esc.pedido, esc.tipo, tecs, ini, fim, null, esc.id, false, sim === 'prov');
     // Sem gravar (sem rede a meio, ou um aviso recusado): com toques, a escolha volta para tentar outra vaga.
     if (!feito && !esc.arrastar && !agEsc && agEscDe(esc.chave)) { agEsc = esc; renderAgenda(); }
   }
@@ -11175,6 +11250,9 @@ if (!Element.prototype.replaceChildren) {
     const el = document.elementFromPoint(x, y), v = el && el.closest ? el.closest('.ag-vaga') : null, alvo = v && !v.classList.contains('indisp') ? v : null;
     if (agArr.sobre && agArr.sobre !== alvo) agArr.sobre.classList.remove('sobre');
     agArr.sobre = alvo; if (alvo) alvo.classList.add('sobre');
+    // uma marcação arrastada de volta para a faixa «Por marcar» desmarca-se
+    const fx = el && el.closest ? el.closest('#agPorSec') : null, ps = F('agPorSec');
+    if (ps) ps.classList.toggle('sobre', !!fx && !!agEsc && agEsc.modo === 'm');
     // perto da beira, a página e a grelha andam sozinhas
     if (y < 60) window.scrollBy(0, -16); else if (y > window.innerHeight - 60) window.scrollBy(0, 16);
     const g = F('agSemana'), b = g.getBoundingClientRect();
@@ -11186,6 +11264,7 @@ if (!Element.prototype.replaceChildren) {
       if (Math.abs(ev.clientX - agArr.x) + Math.abs(ev.clientY - agArr.y) < 8) return;
       if (!agEscolher(agArr.chave, true)) { agArr = null; return; }
       agArr.ativo = true;
+      if (agEsc.modo === 'm' && F('agPorSec')) F('agPorSec').classList.add('faixa-alvo');
       try { document.documentElement.setPointerCapture(ev.pointerId); } catch (e) { /* segue sem captura */ }
       agArr.fant = h('div',{class:'tb-fant'}, agEsc.cliente);
       document.body.appendChild(agArr.fant);
@@ -11200,9 +11279,13 @@ if (!Element.prototype.replaceChildren) {
     if (!a.ativo) return;
     try { document.documentElement.releasePointerCapture(ev.pointerId); } catch (e) { /* já solto */ }
     a.fant.remove(); document.body.classList.remove('a-arrastar');
+    if (F('agPorSec')) F('agPorSec').classList.remove('faixa-alvo', 'sobre');
     agSoltouEm = Date.now();
     const el = largou ? document.elementFromPoint(ev.clientX, ev.clientY) : null, v = el && el.closest ? el.closest('.ag-vaga') : null;
     if (v && !v.classList.contains('indisp') && v.getAttribute('data-ini')) { agLargar(v); return; }
+    if (largou && el && el.closest && el.closest('#agPorSec') && agEsc && agEsc.modo === 'm') {
+      const m = agMarc.find(x => x.id === agEsc.id); agEscCancela(); agDesmarcar(m); return;
+    }
     if (agEsc && agEsc.arrastar) agEscCancela();
   }
   F('v-agenda').addEventListener('pointerdown', agArrDown);
@@ -11218,6 +11301,7 @@ if (!Element.prototype.replaceChildren) {
     b.hidden = false;
     fill(b, h('span',null, h('b',null, e.modo === 'm' ? 'A mudar: ' : 'A marcar: '), [e.cliente, AG_TIPO[e.tipo], agDurTxt(e)].filter(Boolean).join(' · '), '. ',
         e.arrastar ? 'Larga numa vaga.' : 'Toca numa vaga (as sugeridas estão a verde).', semRede() ? ' Sem rede: a agenda só se muda com rede.' : ''),
+      e.modo === 'm' ? h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'agEscDesmarca', onclick:() => { const m = agMarc.find(x => x.id === e.id); agEscCancela(); agDesmarcar(m); }}, 'Desmarcar') : null,
       h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: agEscCancela}, 'Cancelar'));
   }
   // A legenda das cores: o estado da marcação e do pedido (e, com uma escolha feita, das vagas), cada um com ícone e texto.
@@ -11225,7 +11309,7 @@ if (!Element.prototype.replaceChildren) {
     const l = F('agLegenda'); if (!l) return;
     const item = (o, texto) => h('span',{class:'ag-leg-i', style:`--tom:var(--${o.tom || o.te});--te:var(--${o.te})`}, ico(o.ic), texto || o.l);
     const grupos = [
-      h('span',{class:'ag-leg-g'}, h('b',null, 'Marcação:'), item(AG_EST.marcada), item(AG_EST.confirmada), item(AG_EST.em_curso), item(AG_EST.feita), item(AG_EST.cancelada, 'Cancelada (sai da grelha)')),
+      h('span',{class:'ag-leg-g'}, h('b',null, 'Marcação:'), item(AG_EST.marcada), item(AG_EST.confirmada), item(AG_EST.proposta, 'Por confirmar (tracejada, «?»)'), item(AG_EST.em_curso), item(AG_EST.feita), item(AG_EST.cancelada, 'Cancelada (sai da grelha)')),
       h('span',{class:'ag-leg-g'}, h('b',null, 'Pedido:'), item(AG_PED_EST.novo), item(AG_PED_EST.visita_por_marcar), item(AG_PED_EST.em_execucao), item({l:'Visita marcada', ic:'cal', te:'info'}))];
     if (agEsc) grupos.push(h('span',{class:'ag-leg-g'}, h('b',null, 'Vagas:'), item({l:'Sugerida', ic:'estrela', te:'good'}), item({l:'Livre (traço)', ic:'', te:'accent'}),
       item({l:'Ocupada (pergunta)', ic:'pessoa', te:'ink-2', tom:'line'}), item({l:'Indisponível', ic:'bloqueio', te:'ink-2', tom:'muted'})));
@@ -11244,7 +11328,7 @@ if (!Element.prototype.replaceChildren) {
   function agDoDia(dia, tec) {
     return agMarc.filter(m => {
       const di = agDiaDe(m.inicio), df = agDiaDe(m.fim);
-      if (dia < di || dia > df) return false;
+      if (dia < di || dia > df || !agVe(m)) return false;
       const ts = m.tecnicos || [];
       return tec ? ts.indexOf(tec) >= 0 : !ts.some(t => agTecDe(t));
     }).sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
@@ -11256,7 +11340,7 @@ if (!Element.prototype.replaceChildren) {
     const av = F('agAviso');
     if (agTabela === false) {
       av.hidden = false; av.textContent = 'A agenda ainda não está instalada (supabase/agenda.sql). Até lá, a data da visita escreve-se no pedido.';
-      ['agSemana','agDia','agPor','agDet','agLegenda'].forEach(k => fill(F(k))); agEsc = null; F('agEscolha').hidden = true; F('agBadge').textContent = ''; F('agPorCount').textContent = ''; F('agSemTxt').textContent = ''; F('agAusSec').hidden = true; return;
+      ['agSemana','agDia','agPor','agProv','agDet','agLegenda'].forEach(k => fill(F(k))); F('agProvSec').hidden = true; agEsc = null; F('agEscolha').hidden = true; F('agBadge').textContent = ''; F('agPorCount').textContent = ''; F('agSemTxt').textContent = ''; F('agAusSec').hidden = true; return;
     }
     if (agTabela === null) { av.hidden = true; fill(box, h('p',{class:'empty'}, 'A carregar a agenda…')); return; }
     av.hidden = agTec.some(t => t.ativo);
@@ -11292,6 +11376,12 @@ if (!Element.prototype.replaceChildren) {
     const nBadge = agPor.length + (dias[0] === segHoje ? ctPor : ctPorMarcarSemana(segHoje, addDays(segHoje, 6))).length;
     F('agBadge').textContent = nBadge ? String(nBadge) : '';
     F('agPorCount').textContent = agPor.length + ctPor.length ? String(agPor.length + ctPor.length) : '';
+    // O técnico não vê as bolhas nem as provisórias (decisão do pedido de 07/12/2026): só a grelha e as marcações dele.
+    const tec = souTecnico(), prov = agMarc.filter(x => x.estado === 'proposta').sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
+    F('agPorSec').hidden = tec;
+    F('agProvSec').hidden = tec || !prov.length;
+    F('agProvCount').textContent = prov.length ? String(prov.length) : '';
+    fill(F('agProv'), prov.map(agProvLinha));
     fill(F('agPor'), agPor.length + ctPor.length ? agPor.map(agPorMarcar).concat(ctPor.map(ctPorMarcarLinha)) : h('p',{class:'empty'}, 'Nada por marcar.'));
     renderAgDia();
   }
@@ -11303,7 +11393,7 @@ if (!Element.prototype.replaceChildren) {
     if (agTecVer && !agTecDe(agTecVer)) agTecVer = '';
     const meu = agTec.find(t => eu && t.email && t.email.toLowerCase() === String(eu.email || '').toLowerCase());
     if (agTecVer === '' && meu && !box.dataset.escolhido) agTecVer = meu.id;
-    const lista = agMarc.filter(m => agDiaDe(m.inicio) <= agDiaVer && agDiaDe(m.fim) >= agDiaVer && (!agTecVer || (m.tecnicos || []).indexOf(agTecVer) >= 0))
+    const lista = agMarc.filter(m => agVe(m) && agDiaDe(m.inicio) <= agDiaVer && agDiaDe(m.fim) >= agDiaVer && (!agTecVer || (m.tecnicos || []).indexOf(agTecVer) >= 0))
       .sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
     const mudaDia = n => { let d = agDiaVer; for (let i = 0; i < 15; i++) { d = addDays(d, n); if (agUtil(d)) break; } agDiaVer = d; renderAgDia(); };
     const fer = agFeriado(agDiaVer), auss = agAusDoDia(agDiaVer, agTecVer || null);
