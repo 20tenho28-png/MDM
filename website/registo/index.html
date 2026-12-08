@@ -1172,8 +1172,54 @@ button.ag-c.ag-aus{cursor:pointer}
 .agt-g{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
 .agt-g .sub{font-size:12.5px;color:var(--ink-2);flex-basis:100%}
 .agt input[type=color]{padding:2px;height:40px}
-@media (prefers-color-scheme:dark){.ag-th.hoje,.ag-td.hoje{background:rgba(93,184,221,.09)}}
+@media (prefers-color-scheme:dark){.ag-th.hoje,.ag-td.hoje,.ag-md.hoje{background:rgba(93,184,221,.09)}}
 @media (max-width:640px){.ag-semana{display:none}.ag-dia{display:flex}}
+/* Vista de mês (pedido do dono, 08/12/2026): seletor Semana | Mês (Dia | Mês no telemóvel), calendário de segunda a domingo,
+   etiquetas curtas com a cor e o ícone do estado, tocar no dia abre a semana. Alvos de 40 px ou mais. */
+.ag-vista{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.ag-vista button{font:inherit;font-size:15px;min-height:44px;min-width:64px;padding:0 14px;border:0;background:transparent;color:var(--ink);cursor:pointer}
+.ag-vista button+button{border-left:1px solid var(--line)}
+.ag-vista button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);font-weight:600}
+.ag-vista .ag-v-d{display:none}
+.ag-lado.vista-mes .ag-semana,.ag-lado.vista-mes .ag-dia{display:none!important}
+.ag-mes-sec[hidden]{display:none}
+.ag-mes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));overflow:hidden}
+.ag-mth{font-size:12.5px;font-weight:600;color:var(--ink-2);padding:8px 4px;text-align:center;text-transform:capitalize}
+.ag-md{border-top:1px solid var(--line);border-left:1px solid var(--line);padding:4px;min-height:116px;min-width:0;display:flex;flex-direction:column;gap:4px;cursor:pointer;background:var(--surface)}
+.ag-md:nth-child(7n+1){border-left:0}
+.ag-md.fds{background:var(--bg)}
+.ag-md.fer{background:var(--sunk)}
+.ag-md.hoje{background:rgba(13,103,136,.07)}
+.ag-md.fora{opacity:.5}
+.ag-mtop{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-width:0}
+.ag-mdn{min-width:40px;min-height:40px;padding:0 6px;border:0;border-radius:20px;background:transparent;font:inherit;font-weight:600;color:var(--ink);cursor:pointer}
+.ag-md.hoje .ag-mdn{background:var(--accent);color:var(--on-accent)}
+.ag-mt{display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:600;color:var(--ink-2);min-width:0;max-width:100%;overflow:hidden;white-space:nowrap}
+.ag-mt .txt{overflow:hidden;text-overflow:ellipsis}
+.ag-mt .ic svg{width:12px;height:12px;flex:none}
+.ag-mc{display:flex;flex-direction:column;justify-content:center;text-align:left;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--tom);border-radius:7px;padding:3px 6px;min-height:40px;width:100%;min-width:0;cursor:pointer}
+@media (hover:hover){.ag-mc:hover{background:var(--sunk)}}
+.ag-mc.on{outline:2px solid var(--accent);outline-offset:1px}
+.ag-mc.feita{background:var(--sunk)}
+.ag-mc.prov{border-style:dashed;background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(127,127,127,.12) 6px 12px)}
+.ag-mch{display:flex;align-items:center;gap:4px;font-family:var(--font-mono);font-size:12px;font-weight:600;color:var(--te,var(--ink-2));line-height:1.3;white-space:nowrap}
+.ag-mch .ic svg{width:13px;height:13px;flex:none}
+.ag-mcn{font-size:12.5px;font-weight:600;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag-mmais{min-height:40px;font:inherit;font-size:13px;font-weight:700;color:var(--accent);background:none;border:1px dashed var(--line);border-radius:7px;cursor:pointer}
+@media (max-width:640px){
+  .ag-md{min-height:72px;padding:2px;gap:2px}
+  .ag-mdn{min-width:40px;padding:0}
+  .ag-mt .txt,.ag-mcn{display:none}
+  .ag-mc{min-height:0;padding:1px 2px;pointer-events:none;border-left-width:3px}
+  .ag-mch{display:grid;grid-template-columns:auto auto 1fr;justify-items:start;align-items:center;font-size:10.5px;gap:0 2px}
+  .ag-mch .ic{grid-column:1;grid-row:1}
+  .ag-mch .ag-q{grid-column:2;grid-row:1;width:12px;font-size:10px;line-height:11px}
+  .ag-mch .ag-mh{grid-column:1/-1;grid-row:2}
+  .ag-mch .ic svg{width:10px;height:10px}
+  .ag-mmais{min-height:0;border:0;padding:0;pointer-events:none;font-size:11px}
+  .ag-vista .ag-v-w{display:none}
+  .ag-vista .ag-v-d{display:inline-block}
+}
 /* ===== Tablet (passo 1 do plano): html[data-disp=largo] deitado e html[data-disp=estreito] ao alto. O escritório e o
    telefone ficam como estavam. Espaços com margens (nada de gap nos flex novos), alvos de 44 px ou mais. ===== */
 .so-tatil,.rail .r-lab,.rail button.so-tatil{display:none}
@@ -1845,13 +1891,26 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
           <button class="btn btn-ghost btn-sm" type="button" id="agPrev" aria-label="Semana anterior">‹</button>
           <button class="btn btn-ghost btn-sm" type="button" id="agHoje">Hoje</button>
           <button class="btn btn-ghost btn-sm" type="button" id="agNext" aria-label="Semana seguinte">›</button>
-          <label class="ag-data">Ir para <input type="date" id="agData" aria-label="Ir para a semana de"></label></div>
+          <label class="ag-data">Ir para <input type="date" id="agData" aria-label="Ir para a semana de"></label>
+          <span class="ag-vista" role="group" aria-label="Vista da agenda"><button type="button" id="agVSem" data-vista="semana" aria-pressed="true">Semana</button><button type="button" id="agVMes" data-vista="mes" aria-pressed="false">Mês</button></span></div>
         <div class="ag-leg" id="agLegenda" role="note" aria-label="Legenda das cores"></div>
         <div class="ag-esc" id="agEscolha" role="status" aria-live="polite" hidden></div>
         <div id="agDet"></div>
         <div class="panel ag-scroll" id="agSemana"></div>
       </section>
       <section aria-label="O dia" class="ag-dia" id="agDia"></section>
+      <section aria-label="Mês" class="ag-mes-sec" id="agMesSec" hidden>
+        <div class="ag-bar"><span class="ag-semtxt" id="agMesTxt"></span>
+          <button class="btn btn-ghost btn-sm" type="button" id="agMesPrev" aria-label="Mês anterior">‹</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="agMesHoje">Hoje</button>
+          <button class="btn btn-ghost btn-sm" type="button" id="agMesNext" aria-label="Mês seguinte">›</button>
+          <label class="ag-data">Ir para <input type="date" id="agMesData" aria-label="Ir para o mês de"></label>
+          <span class="ag-vista" role="group" aria-label="Vista da agenda"><button type="button" class="ag-v-w" id="agMVSem" data-vista="semana" aria-pressed="false">Semana</button><button type="button" class="ag-v-d" id="agMVDia" data-vista="semana" aria-pressed="false">Dia</button><button type="button" id="agMVMes" data-vista="mes" aria-pressed="true">Mês</button></span></div>
+        <div class="ag-leg" id="agMesLeg" role="note" aria-label="Legenda das cores"></div>
+        <div class="ag-esc" id="agEscolhaMes" role="status" aria-live="polite" hidden></div>
+        <div id="agDetMes"></div>
+        <div class="panel ag-mes" id="agMes"></div>
+      </section>
       <section aria-labelledby="h-ag-prov" class="ag-prov-sec" id="agProvSec" hidden>
         <div class="sec-h"><h2 id="h-ag-prov">Por confirmar</h2><span class="count" id="agProvCount"></span></div>
         <div class="panel sg-list" id="agProv"></div>
@@ -10450,6 +10509,9 @@ if (!Element.prototype.replaceChildren) {
   const AG_PADRAO = {duracoes:{visita:60, reparacao:90, manutencaoUnidade:45, manutencaoMin:60, instalacaoDiasPorUnidade:1, instalacaoMaxDias:2}, sabado:false, feriados:{santoAntonio:true, carnaval:false}};
   let agTabela = null, cfgAgenda = null, agTec = [], agMarc = [], agConf = {}, agPor = [], agLinks = {}, agSemana = null, agSel = null, agAcao = null, agBusy = false;
   let agDiaVer = null, agTecVer = '';
+  // Vista de mês: a vista escolhida ('semana' ou 'mes', guardada neste aparelho por conta), o mês à vista ('AAAA-MM'), o dia
+  // escolhido em «Ir para» e os intervalos de marcações já lidos (a leitura normal cobre as semanas à volta de hoje).
+  let agVista = null, agVistaDe = null, agMes = null, agMesSel = null, agJanelas = [];
   let agEsc = null, agArr = null; // calendário interativo: o pedido ou a marcação escolhidos para pôr numa vaga, e o arrastar em curso
   let agAus = [], agAusTabela = null, agAusForm = null, agAusSel = null;
   const agLigado = () => agTabela === true;
@@ -10534,7 +10596,7 @@ if (!Element.prototype.replaceChildren) {
         return;
       }
       agTabela = true;
-      agTec = res[0].data || []; agMarc = res[1].data || [];
+      agTec = res[0].data || []; agMarc = res[1].data || []; agJanelas = [[desde, ate]];
       agConf = {}; (res[2].data || []).forEach(c => { const l = (agConf[c.marcacao_id] = agConf[c.marcacao_id] || []); if (l.indexOf(c.texto) < 0) l.push(c.texto); });
       const P = {P1:0, P2:1, P3:2};
       agPor = (res[3].data || []).slice().sort((a, b) => (P[a.prioridade] - P[b.prioridade]) || (b.dias_espera - a.dias_espera));
@@ -10558,6 +10620,7 @@ if (!Element.prototype.replaceChildren) {
         }
       }
       renderAgenda(); renderAgCfg(); renderSeg(); renderInicio(enriquecidos());
+      if (agEmMes()) agMesCarrega();
       if (currentId && !F('sheetWrap').hidden && !modo && !trans && !sheetSujo) renderSheet();
     } catch (e) { /* sem rede: fica a última leitura */ }
   }
@@ -11350,25 +11413,32 @@ if (!Element.prototype.replaceChildren) {
   document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && agEsc && !F('agConfirma') && !F('v-agenda').hidden) agEscCancela(); });
   // A faixa da escolha: o que se está a marcar, a duração, o que fazer e «Cancelar».
   function renderAgEscolha() {
-    const b = F('agEscolha'); if (!b) return;
-    if (!agEsc) { b.hidden = true; fill(b); return; }
-    const e = agEsc;
-    b.hidden = false;
-    fill(b, h('span',null, h('b',null, e.modo === 'm' ? 'A mudar: ' : 'A marcar: '), [e.cliente, AG_TIPO[e.tipo], agDurTxt(e)].filter(Boolean).join(' · '), '. ',
-        e.arrastar ? 'Larga numa vaga.' : 'Toca numa vaga (as sugeridas estão a verde).', semRede() ? ' Sem rede: a agenda só se muda com rede.' : ''),
-      e.modo === 'm' ? h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'agEscDesmarca', onclick:() => { const m = agMarc.find(x => x.id === e.id); agEscCancela(); agDesmarcar(m); }}, 'Desmarcar') : null,
-      h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: agEscCancela}, 'Cancelar'));
+    // Na vista de mês a faixa fica dentro do mês (sem ids repetidos) e manda tocar num dia: abre a semana com as vagas acesas.
+    [['agEscolha', false], ['agEscolhaMes', true]].forEach(([id, mes]) => {
+      const b = F(id); if (!b) return;
+      if (!agEsc || mes !== agEmMes()) { b.hidden = true; fill(b); return; }
+      const e = agEsc;
+      b.hidden = false;
+      fill(b, h('span',null, h('b',null, e.modo === 'm' ? 'A mudar: ' : 'A marcar: '), [e.cliente, AG_TIPO[e.tipo], agDurTxt(e)].filter(Boolean).join(' · '), '. ',
+          mes ? 'Toca num dia para ver as vagas.' : e.arrastar ? 'Larga numa vaga.' : 'Toca numa vaga (as sugeridas estão a verde).', semRede() ? ' Sem rede: a agenda só se muda com rede.' : ''),
+        e.modo === 'm' && !mes ? h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'agEscDesmarca', onclick:() => { const m = agMarc.find(x => x.id === e.id); agEscCancela(); agDesmarcar(m); }}, 'Desmarcar') : null,
+        h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: agEscCancela}, 'Cancelar'));
+    });
   }
   // A legenda das cores: o estado da marcação e do pedido (e, com uma escolha feita, das vagas), cada um com ícone e texto.
   function renderAgLegenda() {
     const l = F('agLegenda'); if (!l) return;
+    fill(l, agLegendaGrupos());
+    if (F('agMesLeg')) fill(F('agMesLeg'), agLegendaGrupos());
+  }
+  function agLegendaGrupos() {
     const item = (o, texto) => h('span',{class:'ag-leg-i', style:`--tom:var(--${o.tom || o.te});--te:var(--${o.te})`}, ico(o.ic), texto || o.l);
     const grupos = [
       h('span',{class:'ag-leg-g'}, h('b',null, 'Marcação:'), item(AG_EST.marcada), item(AG_EST.confirmada), item(AG_EST.proposta, 'Por confirmar (tracejada, «?»)'), item(AG_EST.em_curso), item(AG_EST.feita), item(AG_EST.cancelada, 'Cancelada (sai da grelha)')),
       h('span',{class:'ag-leg-g'}, h('b',null, 'Pedido:'), item(AG_PED_EST.novo), item(AG_PED_EST.visita_por_marcar), item(AG_PED_EST.em_execucao), item({l:'Visita marcada', ic:'cal', te:'info'}))];
     if (agEsc) grupos.push(h('span',{class:'ag-leg-g'}, h('b',null, 'Vagas:'), item({l:'Sugerida', ic:'estrela', te:'good'}), item({l:'Livre (traço)', ic:'', te:'accent'}),
       item({l:'Ocupada (pergunta)', ic:'pessoa', te:'ink-2', tom:'line'}), item({l:'Indisponível', ic:'bloqueio', te:'ink-2', tom:'muted'})));
-    fill(l, grupos);
+    return grupos;
   }
 
   // Os dias úteis da semana, mais o sábado e o domingo quando hoje é um deles ou quando têm marcações (pedido do dono,
@@ -11395,12 +11465,15 @@ if (!Element.prototype.replaceChildren) {
     const av = F('agAviso');
     if (agTabela === false) {
       av.hidden = false; av.textContent = 'A agenda ainda não está instalada (supabase/agenda.sql). Até lá, a data da visita escreve-se no pedido.';
-      ['agSemana','agDia','agPor','agProv','agDet','agLegenda'].forEach(k => fill(F(k))); F('agProvSec').hidden = true; agEsc = null; F('agEscolha').hidden = true; F('agBadge').textContent = ''; F('agPorCount').textContent = ''; F('agSemTxt').textContent = ''; F('agAusSec').hidden = true; return;
+      ['agSemana','agDia','agPor','agProv','agDet','agLegenda','agMes','agMesLeg','agDetMes'].forEach(k => fill(F(k))); F('agMesSec').hidden = true; F('agLado').classList.remove('vista-mes'); F('agEscolhaMes').hidden = true; F('agProvSec').hidden = true; agEsc = null; F('agEscolha').hidden = true; F('agBadge').textContent = ''; F('agPorCount').textContent = ''; F('agSemTxt').textContent = ''; F('agAusSec').hidden = true; return;
     }
     if (agTabela === null) { av.hidden = true; fill(box, h('p',{class:'empty'}, 'A carregar a agenda…')); return; }
     av.hidden = agTec.some(t => t.ativo);
     if (!av.hidden) av.textContent = 'Ainda não há técnicos: junta-os em «Prazos e exportar», Agenda.';
     if (!agSemana) agSemana = agSeg(today());
+    const vm = agEmMes();
+    F('agLado').classList.toggle('vista-mes', vm); F('agMesSec').hidden = !vm;
+    document.querySelectorAll('#v-agenda [data-vista]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.vista === (vm ? 'mes' : 'semana'))));
     const dias = agDias(), hoje = today();
     F('agSemTxt').textContent = agSemanaTxt(dias[0], dias[dias.length - 1]);
     if (F('agData') && document.activeElement !== F('agData')) F('agData').value = dias[0];
@@ -11424,7 +11497,8 @@ if (!Element.prototype.replaceChildren) {
     if (agSel && !m) agSel = null;
     const au = !m && agAusSel ? agAus.find(x => x.id === agAusSel) : null;
     if (agAusSel && !au) agAusSel = null;
-    fill(F('agDet'), m ? agDetalhe(m) : au ? agAusDetalhe(au) : null);
+    const det = m ? agDetalhe(m) : au ? agAusDetalhe(au) : null;
+    fill(F('agDet'), vm ? null : det); fill(F('agDetMes'), vm ? det : null);   // um só painel de detalhe com ids (o do mês quando o mês está à vista)
     renderAgAus();
     const ctPor = ctPorMarcarSemana(dias[0], addDays(dias[0], 6)), segHoje = agSeg(today());
     // O número no separador conta a semana corrente (também com outra semana à vista), com as visitas dos contratos.
@@ -11439,6 +11513,105 @@ if (!Element.prototype.replaceChildren) {
     fill(F('agProv'), prov.map(agProvLinha));
     fill(F('agPor'), agPor.length + ctPor.length ? agPor.map(agPorMarcar).concat(ctPor.map(ctPorMarcarLinha)) : h('p',{class:'empty'}, 'Nada por marcar.'));
     renderAgDia();
+    renderAgMes();
+    if (vm && det && agSel) { const c = F('agDetMes'); if (c && c.scrollIntoView) c.scrollIntoView({block:'nearest'}); }
+  }
+
+  /* ---------- Vista de mês (pedido do dono, 08/12/2026) ----------
+     Um calendário de segunda a domingo com as marcações do dia em etiquetas curtas (hora e cliente, com a cor e o ícone do
+     estado; a provisória tracejada com «?»; a cancelada não aparece), até três por dia e «+N» para o resto. Usa os mesmos
+     dados da grelha (agMarc, agAus, feriados). Tocar no dia abre a semana (no telemóvel, o dia) com as vagas acesas se
+     houver uma bolha escolhida; tocar numa etiqueta abre o detalhe da marcação. O técnico vê só as dele. */
+  const agEmMes = () => agTabela === true && agVistaAtual() === 'mes';
+  function agVistaAtual() {
+    const quem = (eu && eu.email) || '';
+    if (agVista === null || agVistaDe !== quem) { agVista = localLe('agvista', 'semana') === 'mes' ? 'mes' : 'semana'; agVistaDe = quem; }
+    return agVista;
+  }
+  const agMesDe = d => d.slice(0, 7);
+  const agMesTxt = m => { const [y, mo] = m.split('-').map(Number); return `${AG_MESES[mo - 1]} de ${y}`; };
+  const agMesMais = (m, n) => { const [y, mo] = m.split('-').map(Number); return iso(new Date(y, mo - 1 + n, 1)).slice(0, 7); };
+  // Os dias da grelha do mês: da segunda-feira da semana do dia 1 ao domingo da semana do último dia.
+  function agMesDias(m) {
+    const [y, mo] = m.split('-').map(Number), ult = iso(new Date(y, mo, 0)), out = [];
+    for (let d = agSeg(m + '-01'), fim = addDays(agSeg(ult), 6); d <= fim; d = addDays(d, 1)) out.push(d);
+    return out;
+  }
+  function agVistaPara(v, guardar) {
+    if (v !== 'mes') v = 'semana';
+    const antes = agVistaAtual();
+    if (v !== antes) {
+      if (v === 'mes') agMes = agMesDe(!agSemana || agSemana === agSeg(today()) ? today() : addDays(agSemana, 3));
+      else { const d = agMes === agMesDe(today()) ? today() : (agMes || agMesDe(today())) + '-01'; agSemana = agSeg(d); agDiaVer = d; }
+      agVista = v; agSel = null; agAusSel = null; agAcao = null;
+    }
+    if (guardar) localGuarda('agvista', v);
+    renderAgenda();
+    if (v === 'mes') agMesCarrega(); else agSugEsc();
+  }
+  // As marcações de um dia no mês (as instalações em todos os dias da obra). O técnico só as dele.
+  function agMesMarcs(dia) {
+    const meu = souTecnico() ? agMeu() : null;
+    return agMarc.filter(m => dia >= agDiaDe(m.inicio) && dia <= agDiaDe(m.fim) && m.estado !== 'cancelada' && agVe(m)
+      && (!souTecnico() || (meu && (m.tecnicos || []).indexOf(meu.id) >= 0)))
+      .sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
+  }
+  function agMesAus(dia) {
+    const meu = souTecnico() ? agMeu() : null;
+    return souTecnico() && !meu ? [] : agAusDoDia(dia, meu ? meu.id : null);
+  }
+  function agMesChip(m) {
+    const est = agEstM(m), prov = m.estado === 'proposta';
+    return h('button',{class:'ag-mc' + (prov ? ' prov' : '') + (m.estado === 'feita' ? ' feita' : '') + (agSel === m.id ? ' on' : ''), type:'button', 'data-id': String(m.id), title: est.l,
+        style:`--tom:var(--${est.tom});--te:var(--${est.te})`, 'aria-label': `${m.cliente || m.pedido_id}, ${agQuando(m)}, ${est.l}`,
+        onclick: ev => { ev.stopPropagation(); if (agEsc) agEsc = null; agSel = agSel === m.id ? null : m.id; agAusSel = null; agAcao = null; renderAgenda(); }},
+      h('span',{class:'ag-mch'}, ico(est.ic), h('span',{class:'ag-mh'}, m.tipo === 'instalacao' ? 'Obra' : agHora(m.inicio)), prov ? h('i',{class:'ag-q', 'aria-hidden':'true'}, '?') : null),
+      h('span',{class:'ag-mcn'}, m.cliente || m.pedido_id));
+  }
+  // Tocar no dia (ou em «+N») abre a semana dele, ou o dia no telemóvel; a escolha do mês continua guardada.
+  function agMesAbre(d) {
+    agVista = 'semana'; agSemana = agSeg(d); agDiaVer = d; agSel = null; agAusSel = null; agAcao = null;
+    renderAgenda(); agSugEsc();
+  }
+  function renderAgMes() {
+    const box = F('agMes'); if (!box || !agEmMes()) { if (box) fill(box); return; }
+    if (!agMes) agMes = agMesDe(today());
+    const hoje = today(), dias = agMesDias(agMes);
+    F('agMesTxt').textContent = agMesTxt(agMes);
+    if (document.activeElement !== F('agMesData')) F('agMesData').value = agMesSel && agMesDe(agMesSel) === agMes ? agMesSel : agMes + '-01';
+    const cab = ['seg','ter','qua','qui','sex','sáb','dom'].map(n => h('div',{class:'ag-mth'}, n));
+    const cel = dias.map(d => {
+      const n = Number(d.slice(8)), wd = (new Date(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, n).getDay() + 6) % 7;
+      const lista = agMesMarcs(d), fer = agFeriado(d), aus = agMesAus(d);
+      const ausTxt = aus.length === 1 ? AG_AUS[aus[0].tipo] || 'Ausente' : `${aus.length} ausências`;
+      const ausTit = aus.map(a => `${(agTecDe(a.tecnico) || {}).nome || 'Técnico'}: ${agAusTxt(a)}`).join('\n');
+      return h('div',{class:'ag-md' + (agMesDe(d) !== agMes ? ' fora' : '') + (d === hoje ? ' hoje' : '') + (fer ? ' fer' : '') + (wd >= 5 ? ' fds' : ''), 'data-dia': d,
+          onclick: ev => { if (!ev.target.closest('.ag-mc, .ag-mmais')) agMesAbre(d); }},
+        h('div',{class:'ag-mtop'},
+          h('button',{class:'ag-mdn', type:'button', 'aria-current': d === hoje ? 'date' : null,
+            'aria-label': `${agDiaLongo(d)}${d === hoje ? ', hoje' : ''}${fer ? ', feriado: ' + fer : ''}${aus.length ? ', ' + ausTxt : ''}, ${lista.length ? lista.length + (lista.length === 1 ? ' marcação' : ' marcações') : 'sem marcações'}`,
+            onclick: ev => { ev.stopPropagation(); agMesAbre(d); }}, String(n)),
+          fer ? h('span',{class:'ag-mt fer', title: 'Feriado: ' + fer}, ico('cal'), h('span',{class:'txt'}, fer)) : null,
+          aus.length ? h('span',{class:'ag-mt aus', title: ausTit}, ico('bloqueio'), h('span',{class:'txt'}, ausTxt)) : null),
+        lista.slice(0, 3).map(agMesChip),
+        lista.length > 3 ? h('button',{class:'ag-mmais', type:'button', 'aria-label': `Mais ${lista.length - 3} em ${agDiaLongo(d)}`, onclick: ev => { ev.stopPropagation(); agMesAbre(d); }}, '+' + (lista.length - 3)) : null);
+    });
+    fill(box, cab.concat(cel));
+  }
+  // Fora das semanas já lidas (a leitura normal vai de 5 semanas atrás a 120 dias à frente), o mês pede o seu intervalo à
+  // mesma vista da grelha (v_agenda); sem rede fica o que já havia.
+  async function agMesCarrega() {
+    if (!sb || semRede() || !agMes) return;
+    const dias = agMesDias(agMes), desde = dias[0], ate = addDays(dias[dias.length - 1], 1), mes = agMes;
+    if (agJanelas.some(j => j[0] <= desde && j[1] >= ate)) return;
+    try {
+      const r = await sb.from('v_agenda').select('*').gte('fim', desde).lt('inicio', ate).order('inicio');
+      if (!sessao || !r || r.error) return;
+      const tem = new Set(agMarc.map(m => m.id));
+      agMarc = agMarc.concat((r.data || []).filter(m => !tem.has(m.id)));
+      agJanelas.push([desde, ate]);
+      if (agMes === mes) renderAgenda();
+    } catch (e) { /* sem rede: fica o que já havia */ }
   }
 
   // Telemóvel: o dia de um técnico, por ordem, com mapa, telefone e folha de obra.
@@ -11459,7 +11632,10 @@ if (!Element.prototype.replaceChildren) {
         h('button',{class:'btn btn-ghost btn-sm', type:'button', 'aria-label':'Dia seguinte', onclick:() => mudaDia(1)}, '›')),
       h('div',{class:'ag-dnav ag-dnav2'},
         h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'agDiaHoje', onclick:() => { agDiaVer = agUtil(today()) ? today() : agMaisUm(today()); renderAgDia(); }}, 'Hoje'),
-        h('label',{class:'ag-data'}, 'Ir para ', h('input',{type:'date', id:'agDiaData', value: agDiaVer, 'aria-label':'Ir para o dia', onchange: ev => { if (ev.target.value) { agDiaVer = ev.target.value; renderAgDia(); } }}))),
+        h('label',{class:'ag-data'}, 'Ir para ', h('input',{type:'date', id:'agDiaData', value: agDiaVer, 'aria-label':'Ir para o dia', onchange: ev => { if (ev.target.value) { agDiaVer = ev.target.value; renderAgDia(); } }})),
+        h('span',{class:'ag-vista', role:'group', 'aria-label':'Vista da agenda'},
+          h('button',{type:'button', id:'agVDia', 'data-vista':'semana', 'aria-pressed':'true'}, 'Dia'),
+          h('button',{type:'button', id:'agVMesM', 'data-vista':'mes', 'aria-pressed':'false'}, 'Mês'))),
       h('div',{class:'chips', role:'group', 'aria-label':'Técnico'},
         [h('button',{class:'chip', type:'button', 'aria-pressed': String(!agTecVer), onclick:() => { agTecVer = ''; box.dataset.escolhido = '1'; renderAgDia(); }}, 'Todos')]
           .concat(agTec.filter(t => t.ativo).map(t => h('button',{class:'chip', type:'button', 'aria-pressed': String(agTecVer === t.id), onclick:() => { agTecVer = t.id; box.dataset.escolhido = '1'; renderAgDia(); }}, t.nome)))),
@@ -11964,6 +12140,16 @@ if (!Element.prototype.replaceChildren) {
   F('agData').addEventListener('change', ev => {
     const d = ev.target.value; if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
     agSemana = agSeg(d); agDiaVer = d; agSel = null; agAcao = null; renderAgenda(); agSugEsc();
+  });
+  // Vista de mês: o seletor «Semana | Mês» (no telemóvel «Dia | Mês»), as setas, «Hoje» e «Ir para».
+  F('v-agenda').addEventListener('click', ev => { const b = ev.target.closest('[data-vista]'); if (b) agVistaPara(b.dataset.vista, true); });
+  const agMesVai = m => { agMes = m; agMesSel = null; agSel = null; agAusSel = null; agAcao = null; renderAgenda(); agMesCarrega(); };
+  F('agMesPrev').addEventListener('click', () => agMesVai(agMesMais(agMes || agMesDe(today()), -1)));
+  F('agMesNext').addEventListener('click', () => agMesVai(agMesMais(agMes || agMesDe(today()), 1)));
+  F('agMesHoje').addEventListener('click', () => agMesVai(agMesDe(today())));
+  F('agMesData').addEventListener('change', ev => {
+    const d = ev.target.value; if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+    agMesVai(agMesDe(d)); agMesSel = d; renderAgenda();
   });
   F('agCfg').addEventListener('input', () => { agCfgSujo = true; });
   F('agCfg').addEventListener('change', () => { agCfgSujo = true; });
