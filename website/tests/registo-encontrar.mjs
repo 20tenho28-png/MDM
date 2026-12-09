@@ -16,6 +16,13 @@
       que o filtro esconde são anunciados, com atalho, também quando há abertos na lista.
    6. Clicar no cabeçalho ordena (outra vez inverte), com seta e aria-sort; o menu da coluna mantém-se; a ordem fica
       guardada por conta.
+   R. Achados da revisão do bloco (as verificações «R:»): escrever um telefone aos poucos não esvazia a lista (vale
+      também o texto inteiro dentro de um campo, como antes; um número curto só é «número inteiro» ao lado de outras
+      palavras); Ctrl+K e «/» não abrem nada por trás da confirmação da agenda nem da folha de obra, fecham menus e
+      editores, e com o diálogo aberto ficam na página; a linha realçada fica sempre à vista e a página não desliza;
+      Enter abre o único resultado com o grupo fechado; o foco volta ao atalho dos fechados e ao cartão do Hoje; ordenar
+      pelo teclado mantém o foco e só um cabeçalho é paragem do Tab; o motivo mostra o bocado do campo que acertou;
+      escolher um cliente no «Procurar» com a ficha por guardar pergunta primeiro; as setas chegam a «Ver todos».
    Uso: node website/tests/registo-encontrar.mjs (ou website/tests/registo/correr.sh). */
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
 
@@ -292,7 +299,240 @@ try {
   const pqTl = await TL.page.$$eval('#lista .t-row .tb-porque', (xs) => xs.filter((x) => x.offsetParent).map((x) => x.textContent));
   ok(pqTl.length === 1 && /Telefone.*900 000 003/.test(pqTl[0]), 'telemóvel: a linha diz porque foi encontrada', pqTl);
 
-  const erros = [C, T, TB, TL].flatMap((x) => x.ctx.erros), consola = [C, T, TB, TL].flatMap((x) => x.ctx.consola);
+  // ---------- Achados da revisão do Bloco 1 (dados inventados acrescentados só aqui) ----------
+  // Um pedido com o telefone guardado sem espaços e com a morada e a descrição compridas; 60 pedidos com o mesmo nome.
+  const OMI = 'Cliente Inventado Ómicron', P50 = `PED0050_${ANO}`;
+  await bd.sql(`insert into public.pedidos (id, dados, versao, atualizado, atualizado_por)
+    select '${P50}', dados || jsonb_build_object('cliente', '${OMI}', 'contacto', '912345678', 'contactoNome', '',
+      'localidade', 'Urbanizacao Imaginada das Quintas do Sol Nascente, Lote 14, Bloco B, 5.o Esquerdo, 2000-456 Santarém',
+      'descricao', 'Quer trocar a unidade exterior da sala, que faz barulho desde o inverno passado; a entrada da garagem fica nas traseiras do predio e convem falar com o porteiro Zeferino'),
+      1, now(), atualizado_por from public.pedidos where id = '${PED(1)}'`);
+  await bd.sql(`insert into public.pedidos (id, dados, versao, atualizado, atualizado_por)
+    select 'PED' || lpad((100 + n)::text, 4, '0') || '_${ANO}', dados || jsonb_build_object('cliente', 'Muitos Inventado ' || n, 'contacto', '', 'contactoNome', '',
+      'localidade', 'Avenida Imaginada', 'descricao', 'Linha imaginada'), 1, now(), atualizado_por from public.pedidos, generate_series(1, 60) n where id = '${PED(2)}'`);
+  const K = await entrar(CONTAS.chefe, {}, '#gerir');
+  const Q = K.page;
+  await Q.waitForSelector(`#tabela tr[data-id="${P50}"]`);
+  const dialogos = []; let aceitar = false;
+  Q.on('dialog', (d) => { dialogos.push(d.message()); (aceitar ? d.accept() : d.dismiss()).catch(() => {}); });
+  const soOmi = (xs) => xs.length === 1 && xs[0] === OMI;
+  // Entre blocos: fecha o que tiver ficado aberto, para uma falha num bloco não esconder as dos seguintes.
+  const arruma = async () => {
+    for (let i = 0; i < 4; i++) {
+      const ab = await Q.evaluate(() => ({ proc: !document.getElementById('procura').hidden, pop: !!document.querySelector('.pop'), ficha: !document.getElementById('sheetWrap').hidden, folha: !document.getElementById('folhaWrap').hidden }));
+      if (!ab.proc && !ab.pop && !ab.ficha && !ab.folha) break;
+      aceitar = true; await Q.keyboard.press('Escape'); await espera(250); aceitar = false;
+    }
+    dialogos.length = 0;
+  };
+
+  // Números: escrever um telefone aos poucos não esvazia a lista, e o que a pesquisa antiga encontrava continua a encontrar-se.
+  for (const t of ['900', '900 0', '900 00', '900 000', '900 000 0']) {
+    r = await pesquisa(Q, t);
+    ok(r.length === 5 && r.includes(GAMA), `R: «${t}» (um telefone a meio) mostra os 5 pedidos em aberto com esse telefone`, r);
+  }
+  for (const t of ['9', '91', '912', '9123', '912 3', '912 34', '912 345', '912345678']) {
+    r = await pesquisa(Q, t);
+    ok(r.includes(OMI) && (t.length < 3 || soOmi(r)), `R: «${t}» encontra o telefone guardado sem espaços`, r.slice(0, 8));
+  }
+  ok(/Telefone.*912345678/.test(await porque(Q, P50) || ''), 'R: e a linha diz o telefone', await porque(Q, P50));
+  r = await pesquisa(Q, '100');
+  ok(r.filter((n) => /Fict/.test(n)).length === 5, 'R: «100» continua a encontrar os códigos postais 1000-00N', r.slice(0, 8));
+  r = await pesquisa(Q, String(ANO).slice(0, 3));
+  ok(r.length >= 6, 'R: parte do ano do n.º do pedido continua a encontrar', r.length);
+  r = await pesquisa(Q, 'inventada 3');
+  ok(so(r), 'R: com outras palavras, um número curto é o número inteiro («inventada 3» é só a Rua Inventada 3)', r);
+  r = await pesquisa(Q, 'gama 3');
+  ok(so(r), 'R: «gama 3» encontra o Gama', r);
+  r = await pesquisa(Q, 'alfa 3');
+  ok(r.length === 0, 'R: «alfa 3» não encontra o Alfa por um 3 no meio de outro número', r);
+  await Q.fill('#q', ''); await espera(300);
+  await Q.keyboard.press('Control+k'); await espera(200);
+  tx = await resProcura(Q, '912');
+  ok(tx.includes(OMI), 'R: o diálogo encontra «912» no telefone sem espaços', tx.slice(0, 200));
+  tx = await resProcura(Q, '900 0');
+  ok(/Pedidos \(6\)/i.test(tx), 'R: o diálogo não fica vazio a meio do telefone («900 0»)', tx.slice(0, 120));
+
+  // Ctrl+K com o diálogo já aberto fica na página (o navegador não o recebe) e não apaga o que se escreveu.
+  await Q.fill('#procQ', 'gama'); await espera(380);
+  await Q.evaluate(() => { window.__ck = null; window.addEventListener('keydown', (e) => { if (e.key === 'k' || e.key === 'K') window.__ck = e.defaultPrevented; }); });
+  await Q.keyboard.press('Control+k'); await espera(150);
+  ok(await Q.evaluate(() => window.__ck) === true && await procuraAberta(Q) && await Q.$eval('#procQ', (x) => x.value) === 'gama', 'R: Ctrl+K com o diálogo aberto é intercetado e o texto fica', await Q.evaluate(() => window.__ck));
+
+  // As setas chegam a «Ver todos (N)».
+  await resProcura(Q, 'muitos');
+  for (let i = 0; i < 9; i++) await Q.keyboard.press('ArrowDown');
+  const selMais = await Q.$$eval('#procRes .pr-sel', (xs) => xs.map((x) => x.textContent));
+  ok(selMais.length === 1 && /Ver todos \(60\)/.test(selMais[0]), 'R: a seta para baixo depois do 8.º pedido realça «Ver todos (60)»', selMais);
+  await Q.keyboard.press('Enter'); await espera(400);
+  ok(!(await procuraAberta(Q)) && await Q.$eval('#q', (x) => x.value) === 'muitos' && (await nomes(Q)).length === 60, 'R: e Enter abre a lista com todos', (await nomes(Q)).length);
+
+  // Setas na lista comprida: a linha realçada fica sempre à vista (nem por baixo do cabeçalho da tabela nem fora do ecrã).
+  if (await procuraAberta(Q)) { await Q.keyboard.press('Escape'); await espera(150); }
+  if (await fichaAberta(Q) !== null) await fechaFicha(Q);
+  await vai(Q, 'gerir');
+  await Q.selectOption('#fEstado', 'abertos'); await espera(300); // «Ver todos» põe o filtro em «Todos»
+  await Q.selectOption('#tbAgrupar', 'nenhum'); await espera(300);
+  // «a» encontra os 66 abertos e o fechado: com o aviso dos fechados por cima, a caixa da tabela tem de caber no ecrã.
+  r = await pesquisa(Q, 'a');
+  ok(r.length === 66 && await Q.locator('#qMais .vazio-fechados').isVisible(), 'R: (preparação) lista comprida com o aviso dos fechados por cima', r.length);
+  await Q.focus('#q');
+  const realcada = () => Q.evaluate(() => { const l = document.querySelector('#tabela tr.q-sel'); if (!l) return null; const q = l.getBoundingClientRect(), th = document.querySelector('#tabela thead th').getBoundingClientRect(),
+    m = document.elementFromPoint(q.left + 80, q.top + q.height / 2), tb = document.querySelector('.topbar').getBoundingClientRect(), c = document.getElementById('q').getBoundingClientRect();
+    return { id: l.getAttribute('data-id'), top: Math.round(q.top), bottom: Math.round(q.bottom), cab: Math.round(th.bottom), naLinha: !!(m && l.contains(m)), barra: Math.round(tb.bottom), q: Math.round(c.top), alt: window.innerHeight, y: Math.round(window.scrollY) }; });
+  for (let i = 0; i < 70; i++) await Q.keyboard.press('ArrowDown');
+  await espera(150);
+  let rl = await realcada();
+  ok(rl && rl.naLinha && rl.bottom <= rl.alt && rl.top >= rl.cab, 'R: no fim da lista, a linha realçada está à vista', rl);
+  ok(rl && rl.q >= rl.barra && rl.y === 0, 'R: andar com as setas não desliza a página nem põe a pesquisa por baixo da barra de cima', rl);
+  for (let i = 0; i < 25; i++) await Q.keyboard.press('ArrowUp');
+  await espera(150);
+  rl = await realcada();
+  ok(rl && rl.naLinha && rl.top >= rl.cab, 'R: a subir, a linha realçada não fica por baixo do cabeçalho da tabela', rl);
+  for (let i = 0; i < 70; i++) await Q.keyboard.press('ArrowUp');
+  await espera(150);
+  rl = await realcada();
+  ok(rl && rl.naLinha && rl.top >= rl.cab, 'R: e a primeira linha também não', rl);
+  await Q.fill('#q', ''); await espera(300);
+  await Q.evaluate(() => window.scrollTo(0, 0));
+
+  // Um menu ou um editor de célula aberto fecha-se quando o «Procurar» abre.
+  await Q.click('#tabela th[data-col="dono"] .tb-hm'); await espera(200);
+  await Q.keyboard.press('Control+k'); await espera(200);
+  ok(await procuraAberta(Q) && !(await Q.$('.pop')), 'R: Ctrl+K fecha o menu da coluna ao abrir o «Procurar»');
+  await Q.keyboard.press('Escape'); await espera(150);
+  ok(!(await procuraAberta(Q)), 'R: e um só Esc fecha o diálogo');
+  await arruma();
+  await Q.click(`#tabela tr[data-id="${PED(1)}"] td.k-proximaAcao`); await espera(250);
+  await Q.keyboard.press('Control+k'); await espera(200);
+  ok(await procuraAberta(Q) && !(await Q.$('.pop')), 'R: Ctrl+K fecha o editor da célula ao abrir o «Procurar»');
+  await arruma();
+
+  // Com a folha de obra aberta (ecrã inteiro), os atalhos não abrem o «Procurar» por cima nem pedidos por baixo.
+  await Q.click(`#tabela tr[data-id="${PED(4)}"] .tb-folha`);
+  await Q.waitForSelector('#folhaWrap', { state: 'visible' }); await espera(300);
+  await Q.keyboard.press('Control+k'); await espera(200);
+  ok(!(await procuraAberta(Q)), 'R: com a folha de obra aberta, Ctrl+K não abre o «Procurar»');
+  await Q.evaluate(() => { if (document.activeElement) document.activeElement.blur(); });
+  await Q.keyboard.press('/'); await espera(200);
+  ok(!(await procuraAberta(Q)) && await Q.evaluate(() => !document.getElementById('folhaWrap').hidden), 'R: nem «/»; a folha continua aberta');
+  await arruma();
+  ok(await Q.evaluate(() => document.getElementById('folhaWrap').hidden), 'R: (arrumação) a folha fechou');
+
+  // Com a ficha com alterações por guardar, escolher um cliente ou «+ Novo pedido» no «Procurar» pergunta primeiro.
+  await Q.click(`#tabela tr[data-id="${PED(1)}"] .tb-nome`); await espera(300);
+  await Q.locator('#sheetBody button', { hasText: 'Mudar ação' }).first().click();
+  await Q.waitForSelector('#t-acao', { state: 'visible' }); await espera(150);
+  await Q.fill('#t-acao', 'TEXTO POR GUARDAR');
+  // «+ Novo pedido para este número» já perguntava (abrirNovo); fica verificado.
+  await Q.keyboard.press('Control+k'); await espera(200);
+  await resProcura(Q, '961 111 222');
+  await Q.locator('#procRes .pr-novo').click(); await espera(300);
+  let suja = await Q.evaluate(() => ({ acao: (document.getElementById('t-acao') || {}).value || null, hash: location.hash }));
+  ok(dialogos.length === 1 && suja.acao === 'TEXTO POR GUARDAR' && suja.hash === '#p/' + PED(1), 'R: «+ Novo pedido para este número» com a ficha por guardar pergunta antes', [dialogos, suja]);
+  dialogos.length = 0;
+  if (await procuraAberta(Q)) { await Q.keyboard.press('Escape'); await espera(150); }
+  await Q.keyboard.press('Control+k'); await espera(200);
+  await resProcura(Q, 'Gama');
+  await Q.locator('#procRes .pr-l:not([data-ped])').first().click(); await espera(300);
+  suja = await Q.evaluate(() => ({ acao: (document.getElementById('t-acao') || {}).value || null, hash: location.hash, tit: document.getElementById('sheetTitle').textContent }));
+  ok(dialogos.length === 1 && /alterações por guardar/.test(dialogos[0]) && suja.acao === 'TEXTO POR GUARDAR' && suja.hash === '#p/' + PED(1), 'R: escolher um cliente no «Procurar» com a ficha por guardar pergunta antes e, dizendo que não, nada se perde', [dialogos, suja]);
+  await arruma();
+  ok(await fichaAberta(Q) === null, 'R: (arrumação) a ficha fechou');
+
+  // Enter abre o único resultado mesmo quando o grupo dele está fechado.
+  await Q.selectOption('#tbAgrupar', 'estado'); await espera(300);
+  await Q.evaluate((id) => document.querySelector(`#tabela tr[data-id="${id}"]`).closest('tbody').querySelector('.tb-gt').click(), PED(3)); await espera(300);
+  await Q.focus('#q'); await Q.keyboard.type('gama'); await espera(380);
+  ok((await nomes(Q)).length === 0 && /^1 pedido/.test(await Q.$eval('#listaCount', (x) => x.textContent)), 'R: (preparação) um resultado, dentro de um grupo fechado');
+  await Q.keyboard.press('Enter'); await espera(300);
+  ok(await fichaAberta(Q) === PED(3), 'R: Enter abre o único resultado mesmo com o grupo fechado', await fichaAberta(Q));
+  await arruma();
+  await Q.evaluate(() => { const b = document.querySelector('#tabela .tb-gt[aria-expanded="false"]'); if (b) b.click(); }); await espera(300);
+
+  // Esc duas vezes seguidas fecha a ficha e não apaga a pesquisa.
+  await pesquisa(Q, 'fict');
+  await Q.focus('#q'); await Q.keyboard.press('ArrowDown'); await Q.keyboard.press('Enter'); await espera(300);
+  await Q.keyboard.press('Escape'); await espera(120); await Q.keyboard.press('Escape'); await espera(400);
+  ok(await fichaAberta(Q) === null && await Q.$eval('#q', (x) => x.value) === 'fict', 'R: dois Esc seguidos fecham a ficha e a pesquisa fica', await Q.$eval('#q', (x) => x.value));
+  await pesquisa(Q, 'fict');
+
+  // O foco volta ao atalho dos fechados e ao nome do cartão do Hoje.
+  await Q.locator('.vazio-fechados').locator('visible=true').first().click(); await espera(300);
+  ok(await fichaAberta(Q) === PED(6), 'R: (preparação) o atalho dos fechados abriu o pedido');
+  await fechaFicha(Q); await espera(100);
+  let fa = await Q.evaluate(() => { const a = document.activeElement; return { tag: a.tagName, cls: a.className, id: a.id }; });
+  ok(/vazio-fechados/.test(fa.cls) || fa.id === 'q', 'R: ao fechar a ficha aberta pelo atalho dos fechados, o foco volta ao atalho', fa);
+  await Q.fill('#q', ''); await espera(300);
+  await vai(Q, 'hoje');
+  const hjN = await Q.locator('.hj-n').locator('visible=true').first();
+  const hjTxt = await hjN.textContent();
+  await hjN.click(); await espera(300);
+  const abriuHj = await Q.evaluate(() => !document.getElementById('sheetWrap').hidden);
+  await fechaFicha(Q); await espera(100);
+  fa = await Q.evaluate(() => { const a = document.activeElement; return { tag: a.tagName, cls: a.className, txt: a.textContent.slice(0, 60) }; });
+  ok(abriuHj && /hj-n/.test(fa.cls) && fa.txt === hjTxt, 'R: ao fechar a ficha aberta por um cartão do Hoje, o foco volta ao nome desse cartão', [abriuHj, fa, hjTxt]);
+
+  // Fechar a ficha com o rato: vê-se a que linha o foco voltou.
+  await vai(Q, 'gerir');
+  const c1 = await Q.evaluate((id) => { const q = document.querySelector(`#tabela tr[data-id="${id}"] td.tb-cli`).getBoundingClientRect(); return { x: q.right - 6, y: q.top + q.height / 2 }; }, PED(1));
+  await Q.mouse.click(c1.x, c1.y); await espera(300);
+  await Q.click('#btnClose'); await espera(250);
+  fa = await Q.evaluate(() => { const a = document.activeElement, l = a.closest ? a.closest('tr') : null, s = getComputedStyle(a), sl = l ? getComputedStyle(l) : null;
+    return { cls: a.className, linha: l ? l.getAttribute('data-id') : null, marca: s.outlineStyle !== 'none' || s.boxShadow !== 'none' || (!!sl && sl.outlineStyle !== 'none') }; });
+  ok(fa.linha === PED(1) && fa.marca, 'R: fechada com o rato, a linha para onde o foco voltou fica marcada', fa);
+
+  // Ordenar pelo teclado: o foco fica no cabeçalho e a tecla seguinte inverte; só um cabeçalho é paragem do Tab.
+  await Q.selectOption('#tbAgrupar', 'nenhum'); await espera(300);
+  await Q.focus('#tabela th[data-col="valor"] .tb-ord');
+  const focoCab = () => Q.evaluate(() => { const a = document.activeElement, t = a && a.closest ? a.closest('th') : null; return t ? t.getAttribute('data-col') + ':' + (t.getAttribute('aria-sort') || '') : (a ? a.tagName : ''); });
+  await Q.keyboard.press('Enter'); await espera(250);
+  ok(await focoCab() === 'valor:ascending', 'R: Enter no cabeçalho ordena e o foco fica nele', await focoCab());
+  await Q.keyboard.press('Space'); await espera(250);
+  ok(await focoCab() === 'valor:descending', 'R: espaço a seguir inverte', await focoCab());
+  await Q.keyboard.press('Enter'); await espera(250);
+  ok(await focoCab() === 'valor:', 'R: e a terceira tecla volta à ordem normal, com o foco no mesmo cabeçalho', await focoCab());
+  await Q.keyboard.press('ArrowLeft'); await espera(100);
+  const viz = await focoCab();
+  ok(/^\w+:$/.test(viz) && viz !== 'valor:', 'R: as setas para os lados andam de cabeçalho em cabeçalho', viz);
+  await Q.selectOption('#tbAgrupar', 'estado'); await espera(300);
+  await Q.focus('#q'); await Q.keyboard.type('Gama'); await espera(380);
+  let tabs = 0;
+  for (; tabs < 40; tabs++) { await Q.keyboard.press('Tab'); if ((await foco(Q)).linha === PED(3)) { tabs++; break; } }
+  ok(tabs <= 16, 'R: da pesquisa ao nome do pedido com Tab não passa por todos os cabeçalhos (até 16 paragens)', tabs);
+  await Q.fill('#q', ''); await espera(300);
+
+  // O motivo mostra o texto que acertou, também num campo comprido.
+  const acerto = (page, id, t) => page.evaluate(([i, t2]) => { const e = document.querySelector(`#tabela tr[data-id="${i}"] .tb-porque`); if (!e || !e.firstChild) return null; const k = e.textContent.indexOf(t2);
+    if (k < 0) return { txt: e.textContent }; const g = document.createRange(); g.setStart(e.firstChild, k); g.setEnd(e.firstChild, k + t2.length);
+    return { txt: e.textContent, dentro: g.getBoundingClientRect().right <= e.getBoundingClientRect().right + 0.5, title: e.title }; }, [id, t]);
+  for (const [t, v] of [['Zeferino', 'Zeferino'], ['Esquerdo', 'Esquerdo'], ['2000456', '2000-456'], ['garagem traseiras', 'garagem']]) {
+    await pesquisa(Q, t);
+    const a = await acerto(Q, P50, v);
+    ok(a && a.dentro === true && a.title.includes(v), `R: com «${t}», a linha mostra «${v}» à vista (e o campo inteiro ao passar o rato)`, a);
+  }
+  await Q.fill('#q', ''); await espera(300);
+  await Q.keyboard.press('Control+k'); await espera(200);
+  tx = await resProcura(Q, 'Zeferino');
+  ok(/Descrição:.*Zeferino/.test(tx), 'R: o diálogo também mostra a palavra que acertou', tx.slice(0, 300));
+  await Q.keyboard.press('Escape'); await espera(150);
+
+  // A confirmação da agenda fica por cima de tudo: com ela aberta, os atalhos não abrem o «Procurar» por trás.
+  await vai(Q, 'agenda');
+  await Q.waitForSelector('#agPor .ag-bolha:has-text("Cliente Fictício Alfa")', { timeout: 6000 });
+  await Q.click('#agPor .ag-bolha:has-text("Cliente Fictício Alfa") .sg-meta');
+  await Q.waitForSelector('#agSemana .ag-vaga:not(.indisp):not(.ocupada)', { timeout: 6000 });
+  await Q.locator('#agSemana .ag-vaga:not(.indisp):not(.ocupada)').first().click();
+  await Q.waitForSelector('#agConfirma', { state: 'visible', timeout: 4000 }); await espera(200);
+  await Q.keyboard.press('/'); await espera(200);
+  const comConf = await procuraAberta(Q);
+  await Q.keyboard.press('Control+k'); await espera(200);
+  ok(!comConf && !(await procuraAberta(Q)) && !!(await Q.$('#agConfirma')), 'R: com «Marcar a visita?» aberta, «/» e Ctrl+K não abrem o «Procurar» por trás', comConf);
+  await Q.evaluate(() => { document.getElementById('procura').hidden = true; if (!document.getElementById('sheetWrap').hidden) document.getElementById('btnClose').click(); });
+  await Q.click('#agc-nao'); await espera(200);
+  ok(dialogos.length === 0, 'R: sem perguntas do navegador fora das esperadas', dialogos);
+
+  const erros = [C, T, TB, TL, K].flatMap((x) => x.ctx.erros), consola = [C, T, TB, TL, K].flatMap((x) => x.ctx.consola);
   ok(erros.length === 0, 'sem erros de JavaScript', erros);
   ok(consola.length === 0, 'sem erros na consola', consola);
   await fim();
