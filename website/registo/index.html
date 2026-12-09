@@ -846,6 +846,11 @@ table.tb{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13.5
 .tb-dono i{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--on-accent);font-style:normal;font-size:10.5px;font-weight:700}
 .tb-vazio,.tb-padrao{color:var(--ink-2)}
 .tb-late{color:var(--bad);font-weight:600}
+/* Porque é que a pesquisa encontrou esta linha (telefone, morada, n.º...): pequeno, por baixo do nome. */
+.tb-porque{display:block;font-size:11.5px;line-height:14px;font-weight:400;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tb .tb-cli .tb-porque{padding-left:6px}
+.pr-l .tb-porque{font-size:13px;line-height:1.4;color:var(--accent)}
+.q-mais{margin:0 0 8px}
 .tb-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:6px}
 .tb-prazo{color:var(--ink-2);font-size:12.5px}
 .tb-caixa{display:inline-grid;place-items:center;width:20px;height:20px;border:1.5px solid var(--line);border-radius:4px;font-size:13px}
@@ -1246,6 +1251,18 @@ html[data-disp=largo] #btnNovoTop,html[data-disp=estreito] #btnNovoTop{display:n
 .t-acoes{align-items:center;margin-left:auto;margin-right:12px}
 .t-acoes .btn{min-height:44px;margin-left:8px}
 .t-acoes svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;margin-right:6px}
+/* «Procurar» também no computador e no telemóvel (o «+ Novo» da barra de cima continua a ser só do tablet). No computador
+   parece um campo de pesquisa, com o atalho escrito. */
+html[data-disp=escritorio] .t-acoes.so-tatil,html[data-disp=telefone] .t-acoes.so-tatil{display:flex}
+html[data-disp=escritorio] #btnNovoTab,html[data-disp=telefone] #btnNovoTab{display:none}
+html[data-disp=escritorio] .topbar{position:-webkit-sticky;position:sticky;top:0;z-index:20}
+@media print{html[data-disp=escritorio] .topbar{position:static}}
+.t-atalho{display:none}
+html[data-disp=escritorio] .t-acoes .btn{min-height:36px;margin-left:0}
+html[data-disp=escritorio] #btnProcurar{display:inline-flex;align-items:center;min-width:230px;justify-content:flex-start;color:var(--ink-2);font-weight:500}
+html[data-disp=escritorio] #btnProcurar .t-atalho{display:inline-block;margin-left:auto;padding-left:14px;font:500 12px/1 var(--font-mono);color:var(--ink-2)}
+html[data-disp=telefone] .t-acoes{margin-right:0}
+html[data-disp=telefone] .t-acoes .btn{margin-left:0;padding-left:12px;padding-right:12px}
 html[data-disp=largo] .chip,html[data-disp=estreito] .chip{min-height:44px;font-size:15px}
 html[data-disp=largo] .btn,html[data-disp=estreito] .btn{min-height:44px}
 html[data-disp=largo] .btn-sm,html[data-disp=estreito] .btn-sm{min-height:44px;font-size:15px}
@@ -1660,7 +1677,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
 <div class="principal" style="min-width:0">
 <header class="topbar">
   <div class="logo">MDM<small>Registo de pedidos</small></div>
-  <div class="t-acoes so-tatil"><button class="btn btn-ghost" type="button" id="btnProcurar" aria-label="Procurar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Procurar</button><button class="btn" type="button" id="btnNovoTab">+ Novo</button></div>
+  <div class="t-acoes so-tatil"><button class="btn btn-ghost" type="button" id="btnProcurar" aria-label="Procurar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Procurar<span class="t-atalho" aria-hidden="true">Ctrl K</span></button><button class="btn" type="button" id="btnNovoTab">+ Novo</button></div>
   <div class="user">
     <b id="nextNum" hidden></b>
     <span><span id="liveDot" class="live" aria-hidden="true"></span><span id="userTxt"></span></span>
@@ -1954,6 +1971,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
       <div class="fbox pesq"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input id="q" type="search" placeholder="Pesquisar" aria-label="Pesquisar cliente, localidade, nº ORC" autocomplete="off"></div>
     </div>
     <p id="fCliBox" style="margin:0 0 8px" hidden><button class="f-cli-chip" type="button" id="fCliChip" aria-label="Tirar o filtro do cliente"></button></p>
+    <p class="q-mais" id="qMais" hidden></p>
     <p class="t-conta"><span id="listaCount"></span><button class="btn btn-ghost btn-sm lista-sel" type="button" id="btnSelecionar" hidden>Selecionar</button></p>
     <div class="tb-wrap"><div id="tabela"></div></div>
     <div class="tabela" id="lista"></div>
@@ -2306,7 +2324,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
 
 <div class="toast" id="toast" role="status" hidden></div>
 <div class="versao-nova" id="versaoNova" role="status" hidden><span>Há uma versão nova do registo</span><button type="button" id="versaoDepois" class="sec">Mais tarde</button><button type="button" id="versaoRecarregar">Recarregar</button></div>
-<div class="procura" id="procura" role="dialog" aria-modal="true" aria-label="Procurar" hidden><div class="procura-c"><div class="procura-h"><input id="procQ" type="search" placeholder="Nome, telefone, PED, ORC, NIF, localidade" aria-label="Procurar" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn btn-ghost" type="button" id="procFechar">Fechar</button></div><div class="procura-r" id="procRes"></div></div></div>
+<div class="procura" id="procura" role="dialog" aria-modal="true" aria-label="Procurar" hidden><div class="procura-c"><div class="procura-h"><input id="procQ" type="search" placeholder="Nome, telefone, morada, PED, ORC, NIF" aria-label="Procurar" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn btn-ghost" type="button" id="procFechar">Fechar</button></div><div class="procura-r" id="procRes"></div></div></div>
 <div class="sel-bar" id="selBar" role="toolbar" aria-label="Pedidos escolhidos" hidden><b id="selConta"></b><button class="btn btn-ghost btn-sm" type="button" id="selDono">Mudar dono</button><button class="btn btn-ghost btn-sm" type="button" id="selData">Mudar data</button><button class="btn btn-danger btn-sm" type="button" id="selApagar" hidden>Apagar</button><button class="btn btn-ghost btn-sm" type="button" id="selSair">Cancelar</button></div>
 <div class="enviei" id="enviei" role="alertdialog" aria-labelledby="envieiTxt" hidden><span id="envieiTxt"></span><span class="enviei-b"><button class="btn btn-ghost btn-sm" type="button" id="envieiNao">Ainda não</button><button class="btn btn-sm" type="button" id="envieiSim">Sim, enviei</button></span></div>
 
@@ -3090,6 +3108,8 @@ if (!Element.prototype.replaceChildren) {
   // «Folha» na linha do pedido (Tabela e lista), quando há visita ou obra: abre a folha de obra sem abrir a ficha (pedido
   // do dono, 06/12/2026). Não aparece ao técnico (a folha dele é só para ler e abre-se no cartão do dia).
   let vazioTabela = null; // com a pesquisa sem abertos mas com fechados: o botão que os abre (renderLista)
+  let procPorque = {}, qFechados = []; // por pedido, o campo por onde a pesquisa o encontrou; os fechados que o filtro esconde
+  const porqueNaLinha = (r, tabela) => { const p = procPorque[r.id]; return p && (p.tabela || !tabela) ? h('span',{class:'tb-porque'}, procuraMotivoTxt(p.m)) : null; };
   function folhaNaLinha(r) {
     if (souTecnico() || !(marcacaoAtivaDe(r) || ['visita_marcada', 'em_execucao', 'por_faturar'].includes(r.estado))) return null;
     return h('button',{class:'btn btn-ghost btn-sm tb-folha', type:'button', title:'Abrir a folha de obra deste pedido', 'aria-label':`Folha de obra de ${r.cliente || r.id}`,
@@ -3111,7 +3131,7 @@ if (!Element.prototype.replaceChildren) {
       h('div',{class:'t-sub'},
         h('span',{class:'tl'}, h('span',{class:`prio p-${pe.p}`}, pe.p), h('span',null, e.l)),
         doSite(r) ? h('span',{class:'tag-conf tag-site'}, 'Novo do site') : null,
-        meta ? h('span',{class:'muted'}, meta) : null));
+        meta ? h('span',{class:'muted'}, meta) : null, porqueNaLinha(r, false)));
     const col2 = h('div',{class:'t-acao'}, aberto
       ? (r.proximaAcao ? [acaoTxt(r.proximaAcao), r.dataProximaAcao ? h('span',{class:'quando' + (acaoAtrasada ? ' late' : '')}, `${r.dono || 'Sem dono'} · ${acaoAtrasada ? 'atrasada desde ' + dataCurta(r.dataProximaAcao) : r.dataProximaAcao === today() ? 'hoje' : 'até ' + dataCurta(r.dataProximaAcao)}`) : null]
         : h('span',{class:'over'}, 'Falta dono, próxima ação e data'))
@@ -3163,12 +3183,11 @@ if (!Element.prototype.replaceChildren) {
     F('fOrdem').value = fOrdem; F('fPrio').value = fPrio;
     const fn = filtros.find(f => f[0] === fEstado)[2];
     const vista = F('fVista').value;
-    const q = norm(query.trim());
-    // Um telefone escreve-se de muitas maneiras: com 6 ou mais algarismos, compara-se só os algarismos (sem o 351 da frente).
-    const qDig = query.replace(/\D/g, '').replace(/^(00)?351(?=\d{9})/, ''), porDig = qDig.length >= 6 && !/[a-z]/i.test(query);
-    // A pesquisa de texto vale sempre (um n.º de orçamento como «0042_2026» ou uma data também são algarismos).
-    const casa = x => (porDig && (procuraDigitos(x.r).includes(qDig) || String(x.r.contacto || '').replace(/\D/g, '').includes(qDig)))
-      || norm([x.r.id, x.r.num, x.r.cliente, x.r.localidade, x.r.descricao, x.r.contacto, acaoTxt(x.r.proximaAcao)].join(' ')).includes(q);
+    // A pesquisa é a mesma do diálogo «Procurar» (procuraBate): por palavras, com o motivo guardado para a linha o dizer.
+    const pal = procuraPalavras(query), q = pal.length;
+    const acaoAVista = tbColunas(TB_PED).some(c => c.id === 'proximaAcao' && !c.oculta);
+    procPorque = {};
+    const casa = x => { const b = procuraBate(procuraCampos(x.r), pal); if (b && b.motivo) procPorque[x.r.id] = {m: b.motivo, tabela: !(acaoAVista && b.motivo[0] === 'acao')}; return !!b; };
     let lista = all.filter(fn)
       .filter(x => vista !== 'mdm' || DA_MDM.includes(x.r.estado))
       .filter(x => vista !== 'fechados' || !ABERTOS.includes(x.r.estado))
@@ -3186,12 +3205,16 @@ if (!Element.prototype.replaceChildren) {
     F('listaCount').textContent = `${lista.length} ${lista.length === 1 ? 'pedido' : 'pedidos'}`;
     F('btnSelecionar').hidden = !canWrite;
     const head = h('div',{class:'t-head', role:'row'}, h('span',null,'Cliente'), h('span',null,'O que fazer a seguir'), h('span',null,'Prazo'), h('span',{style:'text-align:right;padding-right:58px'},'Ações'));
-    // Nada nos abertos, mas a pesquisa encontra pedidos fechados: diz quais, com «Abrir» (sem ter de mudar o filtro).
-    const fechados = !lista.length && q && fEstado === 'abertos' ? all.filter(x => !ABERTOS.includes(x.r.estado) && casa(x)) : [];
+    // A pesquisa encontra pedidos fechados que o filtro esconde: diz quais, com «Abrir» (sem ter de mudar o filtro). Com
+    // a lista vazia o aviso fica no lugar dela; com abertos na lista, numa linha por cima.
+    const fechados = q && fEstado === 'abertos' ? all.filter(x => !ABERTOS.includes(x.r.estado) && lista.indexOf(x) < 0 && casa(x)) : [];
+    const mais = lista.length ? 'Também ' : '';
     const vazioFechados = () => fechados.length === 1
-      ? h('button',{class:'btn btn-ghost vazio-fechados', type:'button', onclick:() => openSheet(fechados[0].r.id)}, `1 pedido fechado: ${fechados[0].r.cliente || fechados[0].r.id} · Abrir`)
-      : h('button',{class:'btn btn-ghost vazio-fechados', type:'button', onclick:() => { F('fVista').value = 'fechados'; fEstado = VISTA_ESTADO.fechados || 'abertos'; renderAll(); }}, `${fechados.length} pedidos fechados · Ver`);
-    vazioTabela = fechados.length ? vazioFechados : null;
+      ? h('button',{class:'btn btn-ghost vazio-fechados', type:'button', onclick:() => openSheet(fechados[0].r.id)}, `${mais ? 'Também 1' : '1'} pedido fechado: ${fechados[0].r.cliente || fechados[0].r.id} · Abrir`)
+      : h('button',{class:'btn btn-ghost vazio-fechados', type:'button', onclick:() => { F('fVista').value = 'fechados'; fEstado = VISTA_ESTADO.fechados || 'abertos'; renderAll(); }}, `${mais}${fechados.length} pedidos fechados · Ver`);
+    vazioTabela = fechados.length && !lista.length ? vazioFechados : null;
+    qFechados = fechados.map(x => x.r.id);
+    F('qMais').hidden = !(fechados.length && lista.length); fill(F('qMais'), fechados.length && lista.length ? vazioFechados() : null);
     renderTabela(lista);
     if (!lista.length) { box.replaceChildren(head, fechados.length ? h('p',{class:'t-vazio'}, vazioFechados()) : h('p',{class:'t-vazio'}, rows.length ? 'Nenhum pedido com estes filtros.' : 'Ainda não há pedidos. Usa «Adicionar pedido» quando chegar o primeiro.')); return; }
     box.replaceChildren(head, ...lista.map(linha));
@@ -3534,7 +3557,7 @@ if (!Element.prototype.replaceChildren) {
             r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : null,
             doSite(r) ? h('span',{class:'tag-conf tag-site'}, 'Novo do site') : null];
           // Com «Folha», a célula arruma-se numa linha flexível: só o nome encolhe, o botão fica sempre inteiro e à vista.
-          return h('td',{class:'tb-c tb-cli' + (doSite(r) ? ' tb-selo' : '') + (fl ? ' tb-com-folha' : '')}, ...(fl ? [h('span',{class:'tb-cli-in'}, ...dentro)] : dentro)); }
+          return h('td',{class:'tb-c tb-cli' + (doSite(r) ? ' tb-selo' : '') + (fl ? ' tb-com-folha' : '')}, ...(fl ? [h('span',{class:'tb-cli-in'}, ...dentro)] : dentro), porqueNaLinha(r, true)); }
         case 'estado': return tbTd([tbPill((ESTADOS[r.estado] || {}).l || r.estado, tomEstado(r.estado), 'cheia'), botaoPassoJa(r, 'tb-ja')], td => tbPasso(td, x), 'tb-estado');
         case 'prioridade': return tbTd(tbPill(x.pe.p, TOM_P[x.pe.p], 'cheia'), aberto ? td => tbPrioridade(td, r) : null, 'tb-estado tb-p');
         case 'dono': return tbTd(r.dono ? h('span',{class:'tb-dono'}, h('i',null, iniciais(r.dono)), r.dono) : h('span',{class:'tb-vazio'}, 'Sem dono'),
@@ -13112,17 +13135,79 @@ if (!Element.prototype.replaceChildren) {
     h('div',{class:'chips'}, [['Hoje', today()], ['Amanhã', addDays(today(), 1)], ['+2 úteis', addUteis(today(), 2)], ['+5 úteis', addUteis(today(), 5)]]
       .map(([l, d]) => h('button',{class:'chip', type:'button', onclick:() => selAplica('dataProximaAcao', d, `Data da próxima ação: ${ddmm(d)}`)}, l))),
     inp('sel-d', '', {type:'date', onchange: e => { if (e.target.value) selAplica('dataProximaAcao', e.target.value, `Data da próxima ação: ${ddmm(e.target.value)}`); }})], 'mudar'));
-  // Procurar (tablet): pedidos e clientes de uma vez. Sem acentos nem maiúsculas; o telefone compara só os dígitos.
-  function procuraTexto(r) {
+  /* Procurar: uma só regra para a lista de Pedidos (#q) e para o diálogo «Procurar» (pedidos e clientes de uma vez).
+     O texto parte-se em palavras e TODAS têm de aparecer, por qualquer ordem, cada uma em algum campo. Sem acentos nem
+     maiúsculas. Um telefone, um NIF ou um código postal comparam só os algarismos (com ou sem espaços, traço ou +351).
+     «PED3», «ped 0003» ou «ORC1» são o n.º do pedido ou do orçamento, com os zeros e o ano opcionais.
+     Campos de um pedido: [chave, rótulo, valor, tipo]. A ordem conta: o primeiro campo que acerta é o motivo que a linha
+     mostra quando não é o nome. O técnico não procura pela fatura. */
+  function procuraCampos(r) {
     const f = fichas[chaveCli(r.cliente || '')] || {};
-    return norm([r.id, r.num, r.orcamento && r.orcamento.num, r.cliente, r.localidade, r.contacto, acaoTxt(r.proximaAcao), souTecnico() ? '' : r.fatura, f.nif, f.email, f.telefone, f.morada].join(' '));
+    return [['cliente', 'Cliente', r.cliente], ['id', 'N.º do pedido', r.id, 'cod'], ['num', 'N.º do orçamento', r.num, 'cod'], ['num', 'N.º do orçamento', r.orcamento && r.orcamento.num, 'cod'],
+      ['telefone', 'Telefone', r.contacto, 'alg'], ['morada', 'Morada', r.localidade, 'mor'], ['acao', 'Próxima ação', acaoTxt(r.proximaAcao)], ['contacto', 'Contacto', r.contactoNome],
+      ['descricao', 'Descrição', r.descricao], ['fatura', 'Fatura', souTecnico() ? '' : r.fatura]].concat(procuraCamposFicha(f, true));
   }
-  function procuraDigitos(r) { const f = fichas[chaveCli(r.cliente || '')] || {}; return [r.contacto, f.telefone, f.nif].join(' ').replace(/\D/g, ''); }
-  function linhaProcura(titulo, sub, fn) { return h('button',{class:'pr-l', type:'button', onclick:fn}, h('b',null, titulo), sub ? h('span',null, sub) : null); }
-  function linhaPedidoProcura(r) {
+  function procuraCamposFicha(f, semNome) {
+    return (semNome ? [] : [['cliente', 'Cliente', f.nome]]).concat([['nif', 'NIF', f.nif, 'alg'], ['email', 'Email', f.email], ['telefone', 'Telefone', f.telefone, 'alg'], ['morada', 'Morada', f.morada, 'mor']]);
+  }
+  function procuraPalavras(txt) {
+    const bruto = String(txt || '').trim().split(/\s+/).filter(Boolean), out = [];
+    const alg = w => /^[+\d().-]+$/.test(w) && /\d/.test(w);
+    for (let i = 0; i < bruto.length; i++) {
+      let w = bruto[i];
+      // «PED 3», «orc 0001»: o prefixo e o número escritos separados são um só número.
+      if (/^(ped|orc)$/i.test(w) && i + 1 < bruto.length && /^\d+(_\d{1,4})?$/.test(bruto[i + 1])) w += bruto[++i];
+      if (alg(w)) {
+        // Algarismos seguidos (um telefone ou um código postal escritos com espaços) contam juntos.
+        const partes = [w]; while (i + 1 < bruto.length && alg(bruto[i + 1])) partes.push(bruto[++i]);
+        out.push({partes: partes.map(norm), dig: partes.join('').replace(/\D/g, '').replace(/^(00)?351(?=\d{9}$)/, '')});
+        continue;
+      }
+      const n = norm(w), m = /^(ped|orc)0*(\d+)(?:_(\d{1,4}))?$/.exec(n);
+      out.push({partes: [n], cod: m && Number(m[2]) > 0 ? {pre: m[1], n: Number(m[2]), ano: m[3] || ''} : null});
+    }
+    return out;
+  }
+  function procuraNoCampo(p, c) {
+    const v = String(c[2]);
+    if (p.cod && c[3] === 'cod') { const m = /^(ped|orc)0*(\d+)_(\d{4})$/i.exec(v.trim()); if (m && m[1].toLowerCase() === p.cod.pre && Number(m[2]) === p.cod.n && m[3].indexOf(p.cod.ano) === 0) return true; }
+    if (p.dig && p.dig.length >= 6) {
+      if (c[3] === 'alg' && v.replace(/\D/g, '').indexOf(p.dig) >= 0) return true;
+      if (c[3] === 'mor' && (v.match(/\d{4}[\s-]?\d{3}(?!\d)/g) || []).some(cp => cp.replace(/\D/g, '').indexOf(p.dig) >= 0)) return true;
+    }
+    // Um número curto («3») é o número inteiro, não um algarismo no meio de outro: «Rua Inventada 3» não é o n.º 13 nem
+    // um telefone com um 3. No n.º do pedido ou do orçamento os zeros à esquerda não contam («3» é o PED0003).
+    const n = norm(v);
+    return p.partes.every(x => !/^\d{1,3}$/.test(x) ? n.indexOf(x) >= 0
+      : (n.match(/\d+/g) || []).some(d => d === x || (c[3] === 'cod' && d.length <= 6 && Number(d) === Number(x))));
+  }
+  // Devolve null se alguma palavra não aparece; senão {motivo}: o primeiro campo, fora o nome, que acertou numa palavra.
+  function procuraBate(campos, palavras) {
+    campos = campos.filter(c => c[2] != null && String(c[2]).trim() !== '');
+    let motivo = null;
+    for (let i = 0; i < palavras.length; i++) {
+      let achou = null;
+      for (let j = 0; j < campos.length && !achou; j++) if (procuraNoCampo(palavras[i], campos[j])) achou = campos[j];
+      if (!achou) return null;
+      if (!motivo && achou[0] !== 'cliente') motivo = achou;
+    }
+    return {motivo};
+  }
+  // «Telefone: 900 000 003». O técnico não vê orçamentos nem valores: o n.º do orçamento não lhe é dito e o texto perde os euros.
+  function procuraMotivoTxt(m) {
+    if (!m || (souTecnico() && (m[0] === 'num' || m[0] === 'fatura'))) return '';
+    let v = String(m[2]).replace(/\s*\n\s*/g, ', ').trim();
+    if (souTecnico()) v = semValores(v);
+    return `${m[1]}: ${v.length > 70 ? v.slice(0, 68) + '…' : v}`;
+  }
+  function linhaProcura(titulo, sub, fn, porque) { return h('button',{class:'pr-l', type:'button', onclick:fn}, h('b',null, titulo), sub ? h('span',null, sub) : null, porque ? h('span',{class:'tb-porque'}, porque) : null); }
+  function linhaPedidoProcura(r, motivo) {
     const e = ESTADOS[r.estado] || ESTADOS.novo;
-    return linhaProcura(r.cliente || 'Sem nome', [r.num && r.num !== r.id ? r.num : r.id, e.l, String(r.localidade || '').split('\n')[0]].filter(Boolean).join(' · '),
-      () => { fechaProcura(); openSheet(r.id); });
+    // O n.º do orçamento não aparece ao técnico (vê o n.º do pedido).
+    // O motivo só se acrescenta quando a linha ainda não o mostra (o n.º e a primeira linha da morada já lá estão).
+    const cod = r.num && r.num !== r.id && !souTecnico() ? r.num : r.id, local = String(r.localidade || '').split('\n')[0];
+    return linhaProcura(r.cliente || 'Sem nome', [cod, e.l, local].filter(Boolean).join(' · '),
+      () => { fechaProcura(); openSheet(r.id); }, motivo && String(motivo[2]) !== cod && !(motivo[0] === 'morada' && String(motivo[2]) === local) ? procuraMotivoTxt(motivo) : '');
   }
   let procT = null;
   function desenhaProcura() {
@@ -13130,19 +13215,20 @@ if (!Element.prototype.replaceChildren) {
     const box = F('procRes');
     if (!q) {
       const rec = recentes().map(id => rows.find(r => r.id === id)).filter(Boolean);
-      fill(box, ...(rec.length ? [h('h4',null,'Abertos há pouco'), rec.map(linhaPedidoProcura)] : [h('p',{class:'empty'}, 'Escreve um nome, um telefone, um PED, um ORC ou um NIF.')]));
+      fill(box, ...(rec.length ? [h('h4',null,'Abertos há pouco'), rec.map(r => linhaPedidoProcura(r))] : [h('p',{class:'empty'}, 'Escreve um nome, um telefone, um PED, um ORC ou um NIF.')]));
       return;
     }
     const telefone = dig.length >= 6 && dig.length >= qq.replace(/[\s+().-]/g, '').length - 1;
-    const bate = r => procuraTexto(r).indexOf(q) >= 0 || (dig.length >= 6 && procuraDigitos(r).indexOf(dig) >= 0);
+    const pal = procuraPalavras(qq), motivos = {};
+    const bate = r => { const b = procuraBate(procuraCampos(r), pal); if (b) motivos[r.id] = b.motivo; return !!b; };
     const peds = rows.filter(bate).sort((a, b) => (ABERTOS.includes(b.estado) - ABERTOS.includes(a.estado)) || String(b.id).localeCompare(String(a.id)));
     const cli = {};
-    rows.forEach(r => { const k = chaveCli(r.cliente || ''); if (k && bate(r)) cli[k] = cli[k] || r.cliente; });
-    Object.keys(fichas).forEach(k => { const f = fichas[k]; if (f && f.nome && !cli[k] && (norm([f.nome, f.nif, f.email, f.telefone, f.morada].join(' ')).indexOf(q) >= 0 || (dig.length >= 6 && String([f.telefone, f.nif].join(' ')).replace(/\D/g, '').indexOf(dig) >= 0))) cli[k] = f.nome; });
+    peds.forEach(r => { const k = chaveCli(r.cliente || ''); if (k) cli[k] = cli[k] || r.cliente; });
+    Object.keys(fichas).forEach(k => { const f = fichas[k]; if (f && f.nome && !cli[k] && procuraBate(procuraCamposFicha(f), pal)) cli[k] = f.nome; });
     const clis = Object.keys(cli).sort((a, b) => String(cli[a]).localeCompare(String(cli[b]), 'pt'));
     const out = [];
     if (peds.length) {
-      out.push(h('h4',null, `Pedidos (${peds.length})`), peds.slice(0, 8).map(linhaPedidoProcura));
+      out.push(h('h4',null, `Pedidos (${peds.length})`), peds.slice(0, 8).map(r => linhaPedidoProcura(r, motivos[r.id])));
       if (peds.length > 8) out.push(h('button',{class:'btn btn-ghost btn-sm pr-mais', type:'button', onclick:() => { fechaProcura(); query = qq; F('q').value = qq; fEstado = 'todos'; fCli = null; tabelaNoTablet = false; setTab('gerir'); renderAll(); }}, `Ver todos (${peds.length})`));
     }
     if (clis.length) out.push(h('h4',null, `Clientes (${clis.length})`), clis.slice(0, 8).map(k => {
@@ -13162,12 +13248,14 @@ if (!Element.prototype.replaceChildren) {
   F('procFechar').addEventListener('click', fechaProcura);
   F('procura').addEventListener('click', e => { if (e.target === F('procura')) fechaProcura(); });
   F('procQ').addEventListener('input', () => { clearTimeout(procT); procT = setTimeout(desenhaProcura, 200); });
-  // «/» ou Cmd+F só no tablet (no computador o Cmd+F continua a ser o do navegador); Esc fecha a procura primeiro.
+  // «/» (fora de um campo) e Ctrl+K ou Cmd+K abrem a procura em todos os ecrãs; Cmd+F só no tablet (no computador o
+  // Cmd+F continua a ser o do navegador); Esc fecha a procura primeiro.
   document.addEventListener('keydown', e => {
     if (!F('procura').hidden) { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); fechaProcura(); } return; }
-    if (!tatil() || !sessao) return;
+    if (!sessao) return;
     const aEscreverAgora = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') || (document.activeElement && document.activeElement.isContentEditable);
-    if ((e.key === '/' && !aEscreverAgora) || ((e.metaKey || e.ctrlKey) && (e.key === 'f' || e.key === 'F'))) { e.preventDefault(); abreProcura(); }
+    const comando = e.metaKey || e.ctrlKey;
+    if ((e.key === '/' && !aEscreverAgora && !comando && !e.altKey) || (comando && !e.altKey && (e.key === 'k' || e.key === 'K')) || (tatil() && comando && (e.key === 'f' || e.key === 'F'))) { e.preventDefault(); abreProcura(); }
   }, true);
   // A procura espera que se pare de escrever (no iPad antigo cada tecla redesenhava a lista inteira).
   let qEspera = null;
