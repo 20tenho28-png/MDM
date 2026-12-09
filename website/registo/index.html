@@ -851,6 +851,12 @@ table.tb{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13.5
 .tb .tb-cli .tb-porque{padding-left:6px}
 .pr-l .tb-porque{font-size:13px;line-height:1.4;color:var(--accent)}
 .q-mais{margin:0 0 8px}
+/* A linha realçada com as setas a partir da pesquisa (Enter abre-a), e o resultado realçado do diálogo «Procurar». */
+.tb tr.q-sel td,.tb tr.q-sel td.tb-cli{background:var(--sunk)}
+.tb tr.q-sel,.t-row.q-sel{outline:2px solid var(--accent);outline-offset:-2px}
+.pr-l.pr-sel{background:var(--sunk);box-shadow:inset 3px 0 0 var(--accent)}
+/* A célula do cliente abre a ficha em qualquer sítio. */
+.tb td.tb-cli{cursor:pointer}
 .tb-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--c);margin-right:6px}
 .tb-prazo{color:var(--ink-2);font-size:12.5px}
 .tb-caixa{display:inline-grid;place-items:center;width:20px;height:20px;border:1.5px solid var(--line);border-radius:4px;font-size:13px}
@@ -1968,7 +1974,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
       <div class="fbox dono"><select id="fDono" aria-label="Dono"></select></div>
       <div class="fbox agrupar"><select id="tbAgrupar" aria-label="Agrupar por"></select></div>
       <div class="fbox fprio" hidden><select id="fPrio" aria-label="Prioridade"><option value="">Prioridade</option><option value="P1">P1 · Urgente</option><option value="P2">P2 · Alta</option><option value="P3">P3 · Normal</option></select></div>
-      <div class="fbox pesq"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input id="q" type="search" placeholder="Pesquisar" aria-label="Pesquisar cliente, localidade, nº ORC" autocomplete="off"></div>
+      <div class="fbox pesq"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input id="q" type="search" placeholder="Nome, telefone, morada ou n.º" aria-label="Pesquisar pedidos: nome, telefone, morada ou n.º do pedido ou do orçamento" autocomplete="off"></div>
     </div>
     <p id="fCliBox" style="margin:0 0 8px" hidden><button class="f-cli-chip" type="button" id="fCliChip" aria-label="Tirar o filtro do cliente"></button></p>
     <p class="q-mais" id="qMais" hidden></p>
@@ -2579,6 +2585,7 @@ if (!Element.prototype.replaceChildren) {
   }
 
   /* ---------- Estado da página ---------- */
+  let focoInicialFeito = false;
   let sb = null, sessao = null, eu = null, equipa = [], rows = [], status = 'loading', canWrite = false;
   let cfgPrazos = null, cfgPrazosVersao = 0, ligado = false;
   let dono = '', query = '', fCli = null;
@@ -3109,6 +3116,21 @@ if (!Element.prototype.replaceChildren) {
   // do dono, 06/12/2026). Não aparece ao técnico (a folha dele é só para ler e abre-se no cartão do dia).
   let vazioTabela = null; // com a pesquisa sem abertos mas com fechados: o botão que os abre (renderLista)
   let procPorque = {}, qFechados = []; // por pedido, o campo por onde a pesquisa o encontrou; os fechados que o filtro esconde
+  // A linha realçada com as setas a partir da pesquisa: as linhas à vista (a tabela, ou a lista no telemóvel), pela ordem do ecrã.
+  let qSel = null;
+  function qLinhas() {
+    const vis = sel => Array.prototype.slice.call(document.querySelectorAll(sel)).filter(e => e.offsetParent);
+    const t = vis('#tabela tr.tb-r');
+    return t.length ? t : vis('#lista .t-row');
+  }
+  function qRealca() {
+    Array.prototype.slice.call(document.querySelectorAll('.q-sel')).forEach(e => e.classList.remove('q-sel'));
+    if (!qSel) return;
+    const l = qLinhas().find(e => e.getAttribute('data-id') === qSel);
+    if (!l) { qSel = null; return; }
+    l.classList.add('q-sel');
+    try { l.scrollIntoView({block: 'nearest'}); } catch (e) {}
+  }
   const porqueNaLinha = (r, tabela) => { const p = procPorque[r.id]; return p && (p.tabela || !tabela) ? h('span',{class:'tb-porque'}, procuraMotivoTxt(p.m)) : null; };
   function folhaNaLinha(r) {
     if (souTecnico() || !(marcacaoAtivaDe(r) || ['visita_marcada', 'em_execucao', 'por_faturar'].includes(r.estado))) return null;
@@ -3170,7 +3192,8 @@ if (!Element.prototype.replaceChildren) {
     }));
   }
 
-  function renderLista(all) {
+  function renderLista(all) { renderListaJa(all); qRealca(); }
+  function renderListaJa(all) {
     const box = F('lista');
     if (status !== 'ok') { box.replaceChildren(stateMsg()); F('listaCount').textContent = ''; return; }
     const filtros = ESTADO_FILTROS();
@@ -3553,11 +3576,14 @@ if (!Element.prototype.replaceChildren) {
       switch (c.id) {
         case 'cliente': { const fl = folhaNaLinha(r);
           const dentro = [canWrite && Q.arrastavel() ? h('span',{class:'tb-pega', title:'Arrastar para outro grupo', 'aria-hidden':'true'}, '⠿') : null,
-            h('button',{type:'button', onclick:() => openSheet(r.id)}, r.cliente || 'Sem nome'), fl,
+            h('button',{type:'button', class:'tb-nome', onclick:() => openSheet(r.id)}, r.cliente || 'Sem nome'), fl,
             r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : null,
             doSite(r) ? h('span',{class:'tag-conf tag-site'}, 'Novo do site') : null];
           // Com «Folha», a célula arruma-se numa linha flexível: só o nome encolhe, o botão fica sempre inteiro e à vista.
-          return h('td',{class:'tb-c tb-cli' + (doSite(r) ? ' tb-selo' : '') + (fl ? ' tb-com-folha' : '')}, ...(fl ? [h('span',{class:'tb-cli-in'}, ...dentro)] : dentro), porqueNaLinha(r, true)); }
+          // Clicar em qualquer sítio da célula abre a ficha (o foco passa pelo nome, para voltar à linha ao fechar).
+          return h('td',{class:'tb-c tb-cli' + (doSite(r) ? ' tb-selo' : '') + (fl ? ' tb-com-folha' : ''),
+            onclick: ev => { if (selecao || ev.target.closest('button,a,input,label,.tb-pega')) return; const b = ev.currentTarget.querySelector('.tb-nome'); if (b && !tatil()) b.focus(); openSheet(r.id); }},
+            ...(fl ? [h('span',{class:'tb-cli-in'}, ...dentro)] : dentro), porqueNaLinha(r, true)); }
         case 'estado': return tbTd([tbPill((ESTADOS[r.estado] || {}).l || r.estado, tomEstado(r.estado), 'cheia'), botaoPassoJa(r, 'tb-ja')], td => tbPasso(td, x), 'tb-estado');
         case 'prioridade': return tbTd(tbPill(x.pe.p, TOM_P[x.pe.p], 'cheia'), aberto ? td => tbPrioridade(td, r) : null, 'tb-estado tb-p');
         case 'dono': return tbTd(r.dono ? h('span',{class:'tb-dono'}, h('i',null, iniciais(r.dono)), r.dono) : h('span',{class:'tb-vazio'}, 'Sem dono'),
@@ -5769,7 +5795,29 @@ if (!Element.prototype.replaceChildren) {
   });
   // No tablet deitado o pedido abre ao lado da lista: tocar noutro pedido troca o que está aberto, e nunca perde o que
   // se escreveu sem perguntar.
+  // Onde estava o foco antes de a ficha abrir (a pesquisa, uma linha, o «Procurar»): ao fechar, volta para lá.
+  let focoAntes = null;
+  function focoDescreve(el) {
+    if (!el || el === document.body || !el.closest) return null;
+    if (el.id) return {id: el.id};
+    const l = el.closest('[data-id]'), caixa = l && l.closest('[id]');
+    return l ? {linha: l.getAttribute('data-id'), caixa: caixa ? caixa.id : ''} : null;
+  }
+  function focoRepoe(d) {
+    if (!d) return;
+    let el = d.id ? F(d.id) : null;
+    if (d.linha) {
+      const ls = Array.prototype.slice.call(document.querySelectorAll('[data-id="' + d.linha + '"]')).filter(e => e.offsetParent);
+      const l = ls.find(e => { const c = e.closest('[id]'); return c && c.id === d.caixa; }) || ls[0];
+      el = l ? (l.matches('button,a') ? l : l.querySelector('.tb-nome, .t-nome, button')) : null;
+    }
+    if (!el || !el.offsetParent) return;
+    // No tablet e no telemóvel, pôr o foco num campo abria o teclado sem ninguém pedir.
+    if (document.documentElement.getAttribute('data-disp') !== 'escritorio' && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+    try { el.focus(); } catch (e) {}
+  }
   function mostraSheet(sim) {
+    if (sim && F('sheetWrap').hidden) focoAntes = focoDescreve(document.activeElement);
     F('sheetWrap').hidden = !sim; document.body.style.overflow = sim ? 'hidden' : '';
     document.documentElement.classList.toggle('com-pedido', sim);
     marcaAberto();
@@ -5787,7 +5835,12 @@ if (!Element.prototype.replaceChildren) {
     enderecoPara('#p/' + id, true); currentId = id; modo = null; trans = null; dadosAberto = false; sheetSujo = false; mostraSheet(true); renderSheet(); lembraRecente(id);
     F('sheet').scrollTop = 0; setTimeout(() => F('btnClose').focus(), 30); return true;
   }
-  function closeSheet() { enderecoPara('#' + tab); mostraSheet(false); currentId = null; modo = null; trans = null; fechoFeito = null; fichaKey = null; sheetSujo = false; sgRespondeu = null; sgEdit = null; if (agAcao && agAcao.onde === 'sheet') agAcao = null; if (status === 'ok') renderAll(); }
+  function closeSheet() {
+    const volta = focoAntes; focoAntes = null;
+    enderecoPara('#' + tab); mostraSheet(false); currentId = null; modo = null; trans = null; fechoFeito = null; fichaKey = null; sheetSujo = false; sgRespondeu = null; sgEdit = null; if (agAcao && agAcao.onde === 'sheet') agAcao = null; if (status === 'ok') renderAll();
+    // Depois de a lista se redesenhar; se entretanto abriu outra coisa (a folha, outro pedido), não mexe no foco.
+    if (volta) setTimeout(() => { if (F('sheetWrap').hidden && F('procura').hidden && (!document.activeElement || document.activeElement === document.body)) focoRepoe(volta); }, 40);
+  }
   // Fechar a folha com o × , um toque ao lado ou Esc nunca perde o que se escreveu sem perguntar.
   function fecharSheetPedido() { if (sheetSujo && canWrite && !confirm('Há alterações por guardar. Fechar mesmo assim?')) return; closeSheet(); }
   F('btnClose').addEventListener('click', fecharSheetPedido);
@@ -13200,17 +13253,18 @@ if (!Element.prototype.replaceChildren) {
     if (souTecnico()) v = semValores(v);
     return `${m[1]}: ${v.length > 70 ? v.slice(0, 68) + '…' : v}`;
   }
-  function linhaProcura(titulo, sub, fn, porque) { return h('button',{class:'pr-l', type:'button', onclick:fn}, h('b',null, titulo), sub ? h('span',null, sub) : null, porque ? h('span',{class:'tb-porque'}, porque) : null); }
+  function linhaProcura(titulo, sub, fn, porque, ped) { return h('button',{class:'pr-l', type:'button', 'data-ped': ped || null, onclick:fn}, h('b',null, titulo), sub ? h('span',null, sub) : null, porque ? h('span',{class:'tb-porque'}, porque) : null); }
   function linhaPedidoProcura(r, motivo) {
     const e = ESTADOS[r.estado] || ESTADOS.novo;
     // O n.º do orçamento não aparece ao técnico (vê o n.º do pedido).
     // O motivo só se acrescenta quando a linha ainda não o mostra (o n.º e a primeira linha da morada já lá estão).
     const cod = r.num && r.num !== r.id && !souTecnico() ? r.num : r.id, local = String(r.localidade || '').split('\n')[0];
     return linhaProcura(r.cliente || 'Sem nome', [cod, e.l, local].filter(Boolean).join(' · '),
-      () => { fechaProcura(); openSheet(r.id); }, motivo && String(motivo[2]) !== cod && !(motivo[0] === 'morada' && String(motivo[2]) === local) ? procuraMotivoTxt(motivo) : '');
+      () => { fechaProcura(); openSheet(r.id); }, motivo && String(motivo[2]) !== cod && !(motivo[0] === 'morada' && String(motivo[2]) === local) ? procuraMotivoTxt(motivo) : '', r.id);
   }
-  let procT = null;
+  let procT = null, procVolta = null;
   function desenhaProcura() {
+    clearTimeout(procT); procT = null;
     const qq = F('procQ').value.trim(), q = norm(qq), dig = qq.replace(/\D/g, '');
     const box = F('procRes');
     if (!q) {
@@ -13241,13 +13295,33 @@ if (!Element.prototype.replaceChildren) {
   }
   function abreProcura() {
     if (status !== 'ok') return;
+    if (F('procura').hidden) procVolta = focoDescreve(document.activeElement) || {id: 'btnProcurar'};
     F('procura').hidden = false; F('procQ').value = ''; desenhaProcura(); foca(F('procQ'));
   }
-  function fechaProcura() { F('procura').hidden = true; }
+  // Ao fechar, o foco volta para onde estava (no computador; no tablet só se não for um campo, para não abrir o teclado).
+  function fechaProcura() { if (F('procura').hidden) return; F('procura').hidden = true; try { F('procQ').blur(); } catch (e) {} focoRepoe(procVolta); }
   F('btnProcurar').addEventListener('click', abreProcura);
   F('procFechar').addEventListener('click', fechaProcura);
   F('procura').addEventListener('click', e => { if (e.target === F('procura')) fechaProcura(); });
   F('procQ').addEventListener('input', () => { clearTimeout(procT); procT = setTimeout(desenhaProcura, 200); });
+  // Teclado no diálogo: as setas andam nos resultados; Enter abre o realçado, ou o único pedido (ou cliente) encontrado.
+  F('procQ').addEventListener('keydown', e => {
+    if ((e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.isComposing) return;
+    e.preventDefault();
+    if (procT) desenhaProcura();
+    const ls = Array.prototype.slice.call(F('procRes').querySelectorAll('.pr-l')), i = ls.findIndex(b => b.classList.contains('pr-sel'));
+    if (!ls.length) return;
+    let j;
+    if (e.key === 'Enter') {
+      const peds = ls.filter(b => b.getAttribute('data-ped'));
+      if (i >= 0) { ls[i].click(); return; }
+      if (peds.length === 1) { peds[0].click(); return; }
+      if (!peds.length && ls.length === 1) { ls[0].click(); return; }
+      j = 0;
+    } else j = e.key === 'ArrowDown' ? Math.min(ls.length - 1, i + 1) : Math.max(0, i - 1);
+    ls.forEach((b, k) => b.classList.toggle('pr-sel', k === j));
+    try { ls[j].scrollIntoView({block: 'nearest'}); } catch (err) {}
+  });
   // «/» (fora de um campo) e Ctrl+K ou Cmd+K abrem a procura em todos os ecrãs; Cmd+F só no tablet (no computador o
   // Cmd+F continua a ser o do navegador); Esc fecha a procura primeiro.
   document.addEventListener('keydown', e => {
@@ -13259,7 +13333,28 @@ if (!Element.prototype.replaceChildren) {
   }, true);
   // A procura espera que se pare de escrever (no iPad antigo cada tecla redesenhava a lista inteira).
   let qEspera = null;
-  F('q').addEventListener('input', e => { query = e.target.value; clearTimeout(qEspera); qEspera = setTimeout(() => renderLista(status === 'ok' ? enriquecidos() : []), 200); });
+  const qJa = () => { clearTimeout(qEspera); qEspera = null; renderLista(status === 'ok' ? enriquecidos() : []); };
+  F('q').addEventListener('input', e => { query = e.target.value; qSel = null; clearTimeout(qEspera); qEspera = setTimeout(qJa, 200); });
+  // Teclado na pesquisa: Enter abre o único resultado ou a linha realçada; as setas andam nas linhas (o foco fica no
+  // campo, para continuar a escrever); Esc limpa.
+  F('q').addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    if (e.key === 'Escape') { if (e.target.value) { e.preventDefault(); e.stopPropagation(); e.target.value = ''; query = ''; qSel = null; qJa(); } return; }
+    if (e.key !== 'Enter' && e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    if (qEspera) qJa();
+    const ids = qLinhas().map(l => l.getAttribute('data-id')), i = ids.indexOf(qSel);
+    if (e.key === 'Enter') {
+      if (i >= 0) openSheet(qSel);
+      else if (ids.length === 1) openSheet(ids[0]);
+      else if (!ids.length && qFechados.length === 1) openSheet(qFechados[0]);
+      else if (ids.length) { qSel = ids[0]; qRealca(); }
+      return;
+    }
+    if (!ids.length) return;
+    qSel = ids[e.key === 'ArrowDown' ? Math.min(ids.length - 1, i + 1) : Math.max(0, i - 1)];
+    qRealca();
+  });
   F('fCliChip').addEventListener('click', () => { fCli = null; renderAll(); });
   F('fDono').addEventListener('change', e => { dono = e.target.value; renderAll(); });
   F('fEstado').addEventListener('change', e => { fEstado = e.target.value; renderAll(); });
@@ -13850,6 +13945,9 @@ if (!Element.prototype.replaceChildren) {
       cliComFila();
       if (!q.error) { equipa = q.data; const m = equipa.find(x => x.email === (eu && eu.email)); if (m && m.nome) eu.nome = m.nome; }
       status = 'ok'; renderAll(); abreDoEndereco(); renderOff(); renderRiCfg(); renderMotCfg();
+      // No computador, abrir a página já na lista de Pedidos deixa logo escrever na pesquisa (uma vez, e só se o foco não
+      // estiver noutro sítio nem houver uma ficha aberta).
+      if (!focoInicialFeito) { focoInicialFeito = true; if (tab === 'gerir' && document.documentElement.getAttribute('data-disp') === 'escritorio' && F('sheetWrap').hidden && (!document.activeElement || document.activeElement === document.body)) F('q').focus(); }
       avisaSite();
       if (!semRedeDe) { enviaFilas(); folhasFinaliza(); }
       carregarPainel();
