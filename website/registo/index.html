@@ -850,6 +850,7 @@ table.tb{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13.5
 .tb-porque{display:block;font-size:11.5px;line-height:14px;font-weight:400;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tb .tb-cli .tb-porque{padding-left:6px}
 .pr-l .tb-porque{font-size:13px;line-height:1.4;color:var(--accent)}
+.t-sub .tb-porque{font-size:13px;line-height:1.4;white-space:normal}
 .q-mais{margin:0 0 8px}
 /* A linha realçada com as setas a partir da pesquisa (Enter abre-a), e o resultado realçado do diálogo «Procurar». */
 .tb tr.q-sel td,.tb tr.q-sel td.tb-cli{background:var(--sunk)}
@@ -862,6 +863,10 @@ table.tb{border-collapse:separate;border-spacing:0;min-width:100%;font-size:13.5
 .tb-caixa{display:inline-grid;place-items:center;width:20px;height:20px;border:1.5px solid var(--line);border-radius:4px;font-size:13px}
 .tb-caixa.on{background:var(--good);border-color:var(--good);color:var(--surface)}
 .tb-notas{max-width:280px}
+/* Ordenar pelo cabeçalho: o nome da coluna clica-se; a seta diz a ordem. */
+.tb th .tb-ord{cursor:pointer}
+.tb th .tb-ord:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+.tb-seta{margin-left:5px;font-size:10px;color:var(--accent)}
 .tb-hm{border:0;background:none;color:var(--ink-2);cursor:pointer;margin-left:6px;font-size:15px;padding:0 2px}
 .tb th.tb-mais{width:40px;text-align:center}
 .tb-mais button{width:28px;height:26px;border-radius:6px;border:1px dashed var(--ink-2);background:none;cursor:pointer;font-size:17px;line-height:1;color:var(--ink-2)}
@@ -1257,18 +1262,16 @@ html[data-disp=largo] #btnNovoTop,html[data-disp=estreito] #btnNovoTop{display:n
 .t-acoes{align-items:center;margin-left:auto;margin-right:12px}
 .t-acoes .btn{min-height:44px;margin-left:8px}
 .t-acoes svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;margin-right:6px}
-/* «Procurar» também no computador e no telemóvel (o «+ Novo» da barra de cima continua a ser só do tablet). No computador
-   parece um campo de pesquisa, com o atalho escrito. */
-html[data-disp=escritorio] .t-acoes.so-tatil,html[data-disp=telefone] .t-acoes.so-tatil{display:flex}
-html[data-disp=escritorio] #btnNovoTab,html[data-disp=telefone] #btnNovoTab{display:none}
+/* «Procurar» também no computador (o «+ Novo» da barra de cima continua a ser só do tablet), onde parece um campo de
+   pesquisa com o atalho escrito. No telemóvel a barra de cima fica como estava (não há largura para mais um botão). */
+html[data-disp=escritorio] .t-acoes.so-tatil{display:flex}
+html[data-disp=escritorio] #btnNovoTab{display:none}
 html[data-disp=escritorio] .topbar{position:-webkit-sticky;position:sticky;top:0;z-index:20}
 @media print{html[data-disp=escritorio] .topbar{position:static}}
 .t-atalho{display:none}
 html[data-disp=escritorio] .t-acoes .btn{min-height:36px;margin-left:0}
 html[data-disp=escritorio] #btnProcurar{display:inline-flex;align-items:center;min-width:230px;justify-content:flex-start;color:var(--ink-2);font-weight:500}
 html[data-disp=escritorio] #btnProcurar .t-atalho{display:inline-block;margin-left:auto;padding-left:14px;font:500 12px/1 var(--font-mono);color:var(--ink-2)}
-html[data-disp=telefone] .t-acoes{margin-right:0}
-html[data-disp=telefone] .t-acoes .btn{margin-left:0;padding-left:12px;padding-right:12px}
 html[data-disp=largo] .chip,html[data-disp=estreito] .chip{min-height:44px;font-size:15px}
 html[data-disp=largo] .btn,html[data-disp=estreito] .btn{min-height:44px}
 html[data-disp=largo] .btn-sm,html[data-disp=estreito] .btn-sm{min-height:44px;font-size:15px}
@@ -3493,7 +3496,26 @@ if (!Element.prototype.replaceChildren) {
       itens.push(['Apagar a coluna', () => { if (window.confirm(`Apagar a coluna «${c.nome}»? ${q.textos.apagar}`)) tbGuardarCfg(q, cf => ({extra: cf.extra.filter(z => z.id !== c.id)}), `Coluna «${c.nome}» apagada`); }, 'x']);
     }
     if (c.tipo === 'estado' || c.tipo === 'lista' || q.agrupaveis.indexOf(c.id) >= 0) itens.unshift(['Agrupar por esta coluna', () => tbAgruparEm(q, c.extra ? 'x:' + c.id : c.id), 'seta']);
+    if (q.valorOrdem && (tbOrdemLe(q) || {}).col === c.id) itens.unshift(['Tirar a ordenação', () => { localTira(q.ls.ordem); renderAll(); }, 'x']);
     abrePop(th.closest('th') || th, itens.map(([l, fn, ic]) => { const b = h('button',{type:'button', role:'menuitem', class: l === 'Apagar a coluna' ? 'perigo' : null, onclick:() => { fechaPop(); fn(); }}); b.innerHTML = IC[ic] || ''; b.appendChild(document.createTextNode(l)); return b; }), 'menu');
+  }
+  /* Ordenar pelo cabeçalho: um clique no nome da coluna ordena por ela (A a Z, do menor para o maior), outro inverte e o
+     terceiro volta à ordem normal. Com grupos, a ordem vale dentro de cada grupo. Os vazios ficam sempre no fim. A
+     escolha fica guardada neste aparelho para a conta que está dentro (localGuarda leva o email na chave). */
+  function tbOrdemLe(q) { const o = q.valorOrdem ? localLe(q.ls.ordem, null) : null; return o && o.col && (o.dir === 1 || o.dir === -1) ? o : null; }
+  function tbOrdenarPor(q, id) {
+    const o = tbOrdemLe(q), novo = !o || o.col !== id ? {col: id, dir: 1} : o.dir === 1 ? {col: id, dir: -1} : null;
+    if (novo) localGuarda(q.ls.ordem, novo); else localTira(q.ls.ordem);
+    renderAll();
+  }
+  function tbOrdena(q, xs, c, dir) {
+    const vazio = v => v == null || v === '' || (typeof v === 'number' && isNaN(v));
+    return xs.map((x, i) => ({x, i, v: q.valorOrdem(x, c)})).sort((a, b) => {
+      const va = vazio(a.v), vb = vazio(b.v);
+      if (va || vb) return va && vb ? a.i - b.i : va ? 1 : -1;
+      const d = typeof a.v === 'number' && typeof b.v === 'number' ? a.v - b.v : String(a.v).localeCompare(String(b.v), 'pt', {numeric: true});
+      return d * dir || a.i - b.i;
+    }).map(z => z.x);
   }
   function tbAgruparEm(q, g) { q.grupo = g; try { localStorage.setItem(q.ls.grupo, g); } catch (e) {} renderAll(); }
   function tbAgrupar(g) { tbAgruparEm(TB_PED, g); }
@@ -3509,11 +3531,18 @@ if (!Element.prototype.replaceChildren) {
     const grupos = {}, ordemG = [];
     lista.forEach(x => { const g = tbGrupoDe(q, x); if (!grupos[g.k]) { grupos[g.k] = Object.assign(g, {xs: []}); ordemG.push(g.k); } grupos[g.k].xs.push(x); });
     ordemG.sort((a, b) => { const A = grupos[a], B = grupos[b]; return A.desc ? String(B.ordem).localeCompare(String(A.ordem)) : (A.ordem - B.ordem) || String(A.nome).localeCompare(String(B.nome), 'pt'); });
+    // A ordem escolhida no cabeçalho (só se a coluna estiver à vista: sem seta no ecrã, ninguém perceberia a ordem).
+    const ord = tbOrdemLe(q), cOrd = ord ? cols.find(c => c.id === ord.col) : null;
+    if (cOrd) ordemG.forEach(k => { grupos[k].xs = tbOrdena(q, grupos[k].xs, cOrd, ord.dir); });
     if ((tbArr && tbArr.q === q) || (tbCol && tbCol.q === q)) { q.pendente = true; return; }
     tbAplicaLarguras(q);
     q.mapa = {}; lista.forEach(x => { q.mapa[q.id(x)] = x; });
-    const thead = h('thead',null, h('tr',null, cols.map(c => h('th',{class: q.pre + c.id + (c.id === prim ? ' tb-cli' : '') + (q.num.indexOf(c.id) >= 0 || c.tipo === 'numero' ? ' num' : '') + (c.fixa || !canWrite ? '' : ' tb-mov'), 'data-col': c.id},
-      h('span',null, c.nome), c.fixa || !canWrite ? null : h('button',{class:'tb-hm', type:'button', 'aria-label':'Opções da coluna ' + c.nome, onclick: ev => { ev.stopPropagation(); tbMenuCabecalho(q, ev.currentTarget, c); }}, '⋯'),
+    const ordenar = (c, ev) => { if (ev.type === 'keydown') { if (ev.key !== 'Enter' && ev.key !== ' ') return; ev.preventDefault(); } else if (ev.target.closest('button,.tb-rz')) return; tbOrdenarPor(q, c.id); };
+    const thead = h('thead',null, h('tr',null, cols.map(c => h('th',{class: q.pre + c.id + (c.id === prim ? ' tb-cli' : '') + (q.num.indexOf(c.id) >= 0 || c.tipo === 'numero' ? ' num' : '') + (c.fixa || !canWrite ? '' : ' tb-mov'), 'data-col': c.id,
+        'aria-sort': cOrd === c ? (ord.dir === 1 ? 'ascending' : 'descending') : null, onclick: q.valorOrdem ? ev => ordenar(c, ev) : null},
+      q.valorOrdem ? h('span',{class:'tb-ord', role:'button', tabindex:'0', title: cOrd === c ? (ord.dir === 1 ? 'Ordenado de A a Z ou do menor para o maior: clica para inverter' : 'Ordenado ao contrário: clica para voltar à ordem normal') : 'Ordenar por esta coluna',
+        onkeydown: ev => ordenar(c, ev)}, c.nome) : h('span',null, c.nome),
+      cOrd === c ? h('span',{class:'tb-seta', 'aria-hidden':'true'}, ord.dir === 1 ? '▲' : '▼') : null, c.fixa || !canWrite ? null : h('button',{class:'tb-hm', type:'button', 'aria-label':'Opções da coluna ' + c.nome, onclick: ev => { ev.stopPropagation(); tbMenuCabecalho(q, ev.currentTarget, c); }}, '⋯'),
       h('span',{class:'tb-rz', 'aria-hidden':'true', title:'Arrastar para mudar a largura'}))),
       h('th',{class:'tb-mais'}, canWrite ? h('button',{type:'button', 'aria-label':'Juntar ou esconder colunas', title:'Colunas', onclick: ev => tbMenuColunas(q, ev.currentTarget)}, '+') : null)));
     const corpos = ordemG.map(k => {
@@ -3536,7 +3565,7 @@ if (!Element.prototype.replaceChildren) {
   // O quadro dos Pedidos: uma linha por pedido (x = {r, rel, sem, pe} da lista).
   const TB_PED = tbQuadro({
     box: 'tabela', agrupar: 'tbAgrupar', estilo: 'tbLarg', pre: 'k-', chaveCfg: 'colunas',
-    ls: {larg: 'registo-larguras', grupo: 'registo-agrupar', fechados: 'registo-grupos-fechados'},
+    ls: {larg: 'registo-larguras', grupo: 'registo-agrupar', fechados: 'registo-grupos-fechados', ordem: 'ordenar-pedidos'},
     base: TB_BASE, ocultasPadrao: TB_OCULTAS_PADRAO, grupoPadrao: 'estado',
     agrupadoresBase: [['estado','Passo'], ['dono','Dono'], ['prioridade','Prioridade'], ['tipo','Tipo'], ['trimestre','Trimestre'], ['nenhum','Sem grupos']],
     agrupaveis: ['dono','prioridade','tipo','estado'], num: ['valor','prob','previsao'], dinheiro: ['valor'],
@@ -3561,6 +3590,30 @@ if (!Element.prototype.replaceChildren) {
       const b = h('button',{class:'tb-apagar', type:'button', title:'Apagar o pedido', 'aria-label': `Apagar o pedido de ${r.cliente || 'Sem nome'} (${numPed(r)})`, onclick: ev => { ev.stopPropagation(); pedeApagar([r.id], b); }});
       b.innerHTML = IC.lixo;
       return b;
+    },
+    // O valor por que cada coluna se ordena (texto sem acentos, número ou data); vazio fica no fim.
+    valorOrdem: (x, c) => {
+      const r = x.r;
+      if (c.extra) { const v = (r.extra || {})[c.id]; return c.tipo === 'numero' ? (v == null || v === '' ? null : Number(v)) : c.tipo === 'caixa' ? (v ? 0 : 1) : norm(v); }
+      switch (c.id) {
+        case 'cliente': return norm(r.cliente);
+        case 'estado': return Object.keys(ESTADOS).indexOf(r.estado);
+        case 'prioridade': return PRIOS.indexOf(x.pe.p);
+        case 'dono': return norm(r.dono);
+        case 'proximaAcao': return norm(acaoTxt(r.proximaAcao));
+        case 'dataProximaAcao': return r.dataProximaAcao || '';
+        case 'prazo': return ABERTOS.includes(r.estado) && !r.porConfirmar ? x.urg : null;
+        case 'valor': return r.valor ? valorN(r) : null;
+        case 'prob': return probDe(r);
+        case 'previsao': return valorN(r) ? previsaoDe(r) : null;
+        case 'dataFechoPrevista': return r.dataFechoPrevista || '';
+        case 'tipo': return norm(TIPOS[r.tipo]);
+        case 'origem': return norm(ORIGENS[r.origem]);
+        case 'localidade': return norm(String(r.localidade || '').split('\n')[0]);
+        case 'contacto': return norm(r.contacto);
+        case 'notas': return norm(r.notas);
+      }
+      return '';
     },
     grupoDe: x => {
       const r = x.r, g = TB_PED.grupo;

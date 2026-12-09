@@ -282,7 +282,8 @@ try {
   await TB.page.keyboard.press('Escape'); await espera(150);
   ok(await semSaltoHorizontal(TB.page), 'tablet: sem deslocamento horizontal da página');
   const TL = await entrar(CONTAS.chefe, { largura: 390, altura: 800, tatil: true }, '#gerir');
-  const tl = await TL.page.evaluate(() => ({ disp: document.documentElement.getAttribute('data-disp'), novoDesk: !!document.getElementById('btnNovoTab').offsetParent }));
+  const tl = await TL.page.evaluate(() => ({ disp: document.documentElement.getAttribute('data-disp'), procurar: !!document.getElementById('btnProcurar').offsetParent, barra: document.querySelector('.topbar').getBoundingClientRect().height }));
+  ok(!tl.procurar && tl.barra < 70, 'telemóvel: a barra de cima fica como estava, numa só linha (sem mais um botão)', tl);
   ok(tl.disp === 'telefone' && await semSaltoHorizontal(TL.page), 'telemóvel: sem deslocamento horizontal da página', tl);
   await TL.page.fill('#q', 'Gama Cliente'); await espera(400);
   const cart = await TL.page.$$eval('#lista .t-row', (xs) => xs.filter((x) => x.offsetParent).map((x) => x.querySelector('.t-nome').textContent));
