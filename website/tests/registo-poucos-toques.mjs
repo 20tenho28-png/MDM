@@ -574,5 +574,147 @@ try {
   ok(T3.ctx.erros.length === 0, 'TEC-02: nenhum erro de JavaScript', T3.ctx.erros);
   await T3.ctx.close();
 
+  // ---------- S9 Menos toques entre estados (pedido do dono, 07/12/2026) ----------
+  // Cada mudança de estado que não pede nada que a página não saiba faz-se num toque («Passar já», com «Desfazer») a partir da
+  // Tabela, do cartão do Quadro e da ficha. A medição «antes» é a do caminho que já existia (abrir o pedido, o botão do passo,
+  // «Confirmar») e fica aqui escrita; o limite «depois» falha se alguma vez voltar a subir. Toques por transição:
+  //   transição                       antes (ficha)   Tabela/Quadro antes   depois (Tabela / Quadro / ficha)
+  //   Novo -> Visita por marcar            3                  4                   1 / 1 / 2
+  //   Visita marcada -> Orçamento por fazer 3                  4                   1 / 1 / 2
+  //   Em execução -> Por faturar           3                  4                   1 / 1 / 2   (com o RI do técnico já assinado)
+  //   Faturado -> Resolvido                3                  4                   1 / 1 / 2
+  const LIMITE_DEPOIS = { tabela: 1, quadro: 1, ficha: 2 }, MEDIDO_ANTES = { ficha: 3, tabela: 4 };
+  const novoS9 = async (n, extra) => {
+    const id = `PED${String(90 + n).padStart(4, '0')}_${ANO}`;
+    await bd.sql(`insert into public.pedidos (id, dados, versao, atualizado, atualizado_por)
+      select '${id}', dados || $j$${JSON.stringify({ cliente: `Cliente Fictício S9-${n}`, contacto: `900 000 9${n}${n}`, tipo: 'reparacao', localidade: `Rua Inventada 9${n}, 1000-09${n} Lisboa`, prioridade: 'P3',
+        dono: CONTAS.escritorio.nome, proximaAcao: 'Seguir o pedido', dataProximaAcao: DIA, historico: [], ...extra })}$j$::jsonb, 1, now(), atualizado_por
+      from public.pedidos where id = '${P2}'`);
+    return id;
+  };
+  const ONTEM = soma(DIA, -3);
+  const casos9 = [
+    ['novo', 'visita_por_marcar', { estado: 'novo' }],
+    ['visita_marcada', 'orcamento_por_fazer', { estado: 'visita_marcada', dataVisita: ONTEM, horaVisita: '10:00' }],
+    ['em_execucao', 'por_faturar', { estado: 'em_execucao', ris: [{ ...riP1, id: 'riS9', grupo: 'riS9' }] }],
+    ['faturado', 'resolvido', { estado: 'faturado', fatura: 'FT 1/TESTE', dataFatura: ONTEM, valorFatura: 90, valor: 90 }],
+  ];
+  const ids9 = [];
+  for (let i = 0; i < casos9.length; i++) ids9.push(await novoS9(i + 1, casos9[i][2]));
+  // Três pedidos de cada, um por via (ficha, Tabela, Quadro), para medir cada uma sem mexer nas outras.
+  const via9 = { ficha: [], tabela: [], quadro: [] };
+  for (const v of Object.keys(via9)) for (let i = 0; i < casos9.length; i++) via9[v].push(await novoS9(10 * (['ficha', 'tabela', 'quadro'].indexOf(v) + 1) + i + 1 + 3, casos9[i][2]));
+  const semJa = [await novoS9(50, { estado: 'visita_por_marcar' }), await novoS9(51, { estado: 'orcamento_por_fazer' }), await novoS9(52, { estado: 'por_faturar' }),
+    await novoS9(53, { estado: 'visita_marcada', dataVisita: FUT, horaVisita: '10:00' }), await novoS9(54, { estado: 'em_execucao', ris: [] })];
+  const S9 = await entrar(CONTAS.escritorio, AS_1005, { largura: 1366, altura: 768 }, false);
+  // Ficha, caminho antigo: abrir o pedido (1), o botão do passo (2), «Confirmar» (3).
+  for (let i = 0; i < casos9.length; i++) {
+    const id = via9.ficha[i], [de, para] = casos9[i];
+    await S9.page.evaluate((x) => { location.hash = '#p/' + x; }, id);
+    await S9.page.waitForSelector('#sheetWrap:not([hidden]) .passo-bar .trans', { timeout: 6000 });
+    await espera(250);
+    zeraPassos(S9.page);
+    S9.page.__toques = 1; // abrir o pedido na lista conta como um toque
+    await toca(S9.page, '#sheetBody .passo-bar .trans > button.btn >> nth=0');
+    await S9.page.waitForSelector('#t-ok', { timeout: 5000 });
+    await toca(S9.page, '#t-ok');
+    const d = await ateQue(async () => { const x = await pedido(id); return x.estado !== de ? x : null; }, 8000);
+    ok(d, `S9 antes (${de}): o caminho antigo grava`, d && d.estado);
+    ok(S9.page.__toques <= MEDIDO_ANTES.ficha, `S9 antes (${de}): abrir, o passo, Confirmar: ${MEDIDO_ANTES.ficha} toques`, S9.page.__toques);
+    await fechaFicha(S9.page);
+  }
+  // Ficha, depois: abrir (1) e «Passar já» (2), com «Desfazer».
+  for (let i = 0; i < casos9.length; i++) {
+    const id = ids9[i], [de, para] = casos9[i];
+    await S9.page.evaluate(() => { document.getElementById('toast').hidden = true; });
+    await S9.page.evaluate((x) => { location.hash = '#p/' + x; }, id);
+    await S9.page.waitForSelector(`#sheetWrap:not([hidden]) .passo-bar [data-ja="${id}"]`, { timeout: 6000 });
+    await espera(250);
+    zeraPassos(S9.page);
+    S9.page.__toques = 1;
+    await toca(S9.page, `#sheetBody .passo-bar [data-ja="${id}"]`);
+    const d = await ateQue(async () => { const x = await pedido(id); return x.estado !== de ? x : null; }, 8000);
+    ok(d && d.estado === para, `S9 ficha (${de}): «Passar já» passa a ${para}`, d && d.estado);
+    ok(S9.page.__toques <= LIMITE_DEPOIS.ficha && semDialogos(S9.page), `S9 ficha (${de}): ${LIMITE_DEPOIS.ficha} toques ou menos e sem diálogos`, [S9.page.__toques, S9.page.__dialogos]);
+    ok(d && /^[^→]+ → /.test(d.historico.slice(-1)[0].texto) && (para === 'resolvido' || (d.dono && d.proximaAcao && d.dataProximaAcao)), `S9 ficha (${de}): com dono, ação e data propostos pela página`, d && [d.dono, d.proximaAcao, d.dataProximaAcao]);
+    if (de === 'novo') {
+      zeraPassos(S9.page);
+      await toca(S9.page, '#toast button:has-text("Desfazer")');
+      const u = await ateQue(async () => { const x = await pedido(id); return x.estado === de ? x : null; }, 8000);
+      ok(u && S9.page.__toques === 1, 'S9 ficha: «Desfazer» repõe o estado num toque', u && [u.estado, S9.page.__toques]);
+      await S9.page.evaluate(() => { document.getElementById('toast').hidden = true; });
+      await espera(300);
+      await S9.page.waitForSelector(`#sheetWrap:not([hidden]) .passo-bar [data-ja="${id}"]`, { timeout: 6000 });
+      await toca(S9.page, `#sheetBody .passo-bar [data-ja="${id}"]`);
+      await ateQue(async () => (await pedido(id)).estado !== de, 8000);
+    }
+    await fechaFicha(S9.page);
+  }
+  // O passo que precisa de dados continua a pedi-los: sem «Passar já» onde falta a data da visita, o número ou o valor.
+  await S9.page.evaluate(() => { location.hash = '#hoje'; });
+  for (const id of semJa) {
+    await S9.page.evaluate((x) => { location.hash = '#p/' + x; }, id);
+    await S9.page.waitForSelector('#sheetWrap:not([hidden]) .passo-bar .trans', { timeout: 6000 });
+    await espera(200);
+    ok(await S9.page.locator(`#sheetBody [data-ja="${id}"]`).count() === 0, `S9: sem «Passar já» onde o passo pede dados (${id})`);
+    await fechaFicha(S9.page);
+  }
+  // Tabela e Quadro: 1 toque.
+  await S9.page.evaluate(() => { location.hash = '#gerir'; });
+  await S9.page.waitForSelector('#tabela .tb-r', { state: 'visible', timeout: 8000 });
+  await espera(400);
+  for (let i = 0; i < casos9.length; i++) {
+    const id = via9.tabela[i], [de, para] = casos9[i];
+    await S9.page.evaluate(() => { document.getElementById('toast').hidden = true; });
+    zeraPassos(S9.page);
+    await S9.page.locator(`#tabela .tb-r[data-id="${id}"] [data-ja]`).scrollIntoViewIfNeeded();
+    await toca(S9.page, `#tabela .tb-r[data-id="${id}"] [data-ja]`);
+    const d = await ateQue(async () => { const x = await pedido(id); return x.estado !== de ? x : null; }, 8000);
+    ok(d && d.estado === para, `S9 Tabela (${de}): «Passar já» passa a ${para}`, d && d.estado);
+    ok(S9.page.__toques <= LIMITE_DEPOIS.tabela && semDialogos(S9.page), `S9 Tabela (${de}): ${LIMITE_DEPOIS.tabela} toque e sem diálogos`, [S9.page.__toques, S9.page.__dialogos]);
+    ok(!(await visivel(S9.page, '#sheetWrap:not([hidden]) #sheetBody')), `S9 Tabela (${de}): não abriu a ficha`);
+  }
+  await S9.page.evaluate(() => { location.hash = '#pipeline'; });
+  await S9.page.waitForSelector('#board .kcard', { state: 'visible', timeout: 8000 });
+  await espera(400);
+  for (let i = 0; i < casos9.length; i++) {
+    const id = via9.quadro[i], [de, para] = casos9[i];
+    await S9.page.evaluate(() => { document.getElementById('toast').hidden = true; });
+    zeraPassos(S9.page);
+    await S9.page.locator(`#board .kwrap:has(.kcard[data-id="${id}"]) [data-ja]`).scrollIntoViewIfNeeded();
+    await toca(S9.page, `#board .kwrap:has(.kcard[data-id="${id}"]) [data-ja]`);
+    const d = await ateQue(async () => { const x = await pedido(id); return x.estado !== de ? x : null; }, 8000);
+    ok(d && d.estado === para, `S9 Quadro (${de}): «Passar já» passa a ${para}`, d && d.estado);
+    ok(S9.page.__toques <= LIMITE_DEPOIS.quadro && semDialogos(S9.page), `S9 Quadro (${de}): ${LIMITE_DEPOIS.quadro} toque e sem diálogos`, [S9.page.__toques, S9.page.__dialogos]);
+  }
+  ok(S9.ctx.erros.length === 0, 'S9: nenhum erro de JavaScript', S9.ctx.erros);
+  await S9.ctx.close();
+  // A lista do iPad (e do telemóvel): o ✓ de cada linha passa o passo num toque, sem abrir a ficha, com «Desfazer».
+  const lista9 = [await novoS9(60, { estado: 'novo' })];
+  const fat9 = await novoS9(61, { estado: 'faturado', fatura: 'FT 2/TESTE', dataFatura: ONTEM, valorFatura: 90, valor: 90 });
+  const S9i = await entrar(CONTAS.escritorio, AS_1005, { largura: 1024, altura: 768, tatil: true }, false);
+  await S9i.page.evaluate(() => { location.hash = '#gerir'; });
+  await S9i.page.waitForSelector(`#lista .t-row[data-id="${lista9[0]}"]`, { state: 'visible', timeout: 8000 });
+  await espera(400);
+  zeraPassos(S9i.page);
+  const tit9 = await S9i.page.$eval(`#lista .t-row[data-id="${lista9[0]}"] .seg button`, (b) => b.title);
+  ok(/^Passar já: /.test(tit9), 'S9 lista (iPad): o ✓ diz «Passar já» e o passo', tit9);
+  await S9i.page.locator(`#lista .t-row[data-id="${lista9[0]}"] .seg button`).scrollIntoViewIfNeeded();
+  await toca(S9i.page, `#lista .t-row[data-id="${lista9[0]}"] .seg button`);
+  const dl = await ateQue(async () => { const x = await pedido(lista9[0]); return x.estado !== 'novo' ? x : null; }, 8000);
+  ok(dl && dl.estado === 'visita_por_marcar', 'S9 lista (iPad): o ✓ passa a «Visita por marcar»', dl && dl.estado);
+  ok(S9i.page.__toques === 1 && semDialogos(S9i.page), 'S9 lista (iPad): 1 toque (eram 3) e sem diálogos', [S9i.page.__toques, S9i.page.__dialogos]);
+  ok(await S9i.page.$eval('#toast', (x) => !x.hidden && /Desfazer/.test(x.innerText)), 'S9 lista (iPad): o aviso tem «Desfazer»');
+  ok(S9i.ctx.erros.length === 0, 'S9 lista (iPad): nenhum erro de JavaScript', S9i.ctx.erros);
+  await S9i.ctx.close();
+  // O técnico não recebe o «Passar já» do pagamento (não vê faturação), e o do passo normal continua só para quem pode.
+  const S9t = await entrar(CONTAS.tecnico, AS_1005, { largura: 1366, altura: 768 }, false);
+  await S9t.page.evaluate((x) => { location.hash = '#p/' + x; }, fat9);
+  await S9t.page.waitForSelector('#sheetWrap:not([hidden]) #sheetBody', { timeout: 6000 }).catch(() => {});
+  await espera(500);
+  ok(await S9t.page.locator(`[data-ja="${fat9}"]`).count() === 0, 'S9 técnico: sem «Passar já» no pagamento de um pedido faturado');
+  ok(S9t.ctx.erros.length === 0, 'S9 técnico: nenhum erro de JavaScript', S9t.ctx.erros);
+  await S9t.ctx.close();
+
   await fim();
 } catch (e) { await rebentou(e); }

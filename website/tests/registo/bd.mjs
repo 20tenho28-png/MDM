@@ -29,7 +29,7 @@ const LOG = path.join(PG_DIR, 'servidor.log');
 
 // Os SQL de produção, pela ordem dos cabeçalhos de cada um (agenda.sql precisa de seguimentos.sql; contratos.sql precisa
 // de papeis.sql, seguimentos.sql e agenda.sql; orcamento-calculo.sql precisa de papeis.sql; whatsapp.sql precisa de site.sql).
-export const SQL_PRODUCAO = ['migracao.sql', 'papeis.sql', 'painel.sql', 'seguimentos.sql', 'agenda.sql', 'contratos.sql', 'orcamento-calculo.sql', 'relatorios.sql', 'faturacao.sql', 'site.sql', 'whatsapp.sql', 'apagar.sql']
+export const SQL_PRODUCAO = ['migracao.sql', 'papeis.sql', 'painel.sql', 'seguimentos.sql', 'agenda.sql', 'agenda-provisoria.sql', 'contratos.sql', 'orcamento-calculo.sql', 'relatorios.sql', 'faturacao.sql', 'site.sql', 'whatsapp.sql', 'apagar.sql']
   .map((f) => path.join(W, 'registo/supabase', f));
 
 function pgBin() {
