@@ -1380,6 +1380,7 @@ html[data-disp=largo]:not(.ver-tabela) #lista,html[data-disp=estreito]:not(.ver-
 .sug-cli{border:1px solid var(--line);border-radius:10px;margin-top:6px;overflow:hidden;background:var(--surface)}
 .sug-cli[hidden]{display:none}
 .sug-cli .pr-l{min-height:48px}
+.novo-mais{display:flex;flex-direction:column;gap:2px}
 .ja-aberto{margin:6px 0 0}
 .ja-aberto .btn{margin-left:8px}
 details.mais-dados > summary{cursor:pointer;font-weight:600;min-height:44px;line-height:44px}
@@ -13127,6 +13128,7 @@ if (!Element.prototype.replaceChildren) {
       const s = sugerirP({tipo: val('d-tipo'), dataImposta: F('d-dimp').checked, unidades: val('d-unid')});
       F('d-prio').value = s.p; F('d-prio-aux').textContent = `Pelas regras: ${s.p} (${s.why}).`;
       F('n-data').value = dataProposta('novo', s.p);
+      novoResumo();
     };
     ['d-tipo','d-unid','d-dimp'].forEach(k => F(k).addEventListener(k === 'd-unid' ? 'input' : 'change', atualizarP));
     // O canal preferido segue a origem (WhatsApp, telefone, email) até alguém o mudar à mão.
@@ -13166,14 +13168,30 @@ if (!Element.prototype.replaceChildren) {
     fill(aviso, ab.length ? h('p',{class:'hint alert'}, `Já tem ${ab[0].r.id} aberto (${(ESTADOS[ab[0].r.estado] || ESTADOS.novo).l})${ab[0].por === 'nome' ? '' : `, com o mesmo ${ab[0].por}`}.`,
       h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { sheetSujo = false; openSheet(ab[0].r.id); }}, 'Abrir')) : null);
   }
+  // O que vai ser gravado sem abrir «Mais dados»: origem, prioridade, dono e a próxima ação com a data.
+  function novoResumo() {
+    const el = F('novoResumo'); if (!el || !F('n-data')) return;
+    const dt = val('n-data'), sem = /^\d{4}-\d{2}-\d{2}$/.test(dt) ? ['dom','seg','ter','qua','qui','sex','sáb'][new Date(dt + 'T12:00:00').getDay()] : '';
+    const u = val('d-unid');
+    el.textContent = 'Vai ser gravado: ' + [ORIGENS[val('d-origem')] || 'sem origem', val('d-prio') || 'P3', /^\d+$/.test(u) ? `${u} ${u === '1' ? 'unidade' : 'unidades'}` : null,
+      F('d-dimp').checked ? 'data imposta pelo cliente' : null, val('n-dono') || 'sem dono',
+      `${val('n-acao') || 'sem próxima ação'}${dt ? ` até ${sem} ${ddmm(dt)}` : ', sem data'}`].filter(Boolean).join(' · ');
+  }
   // No tablet: o cliente primeiro, com sugestões dos clientes e pedidos que já existem; escolher um preenche o
   // contacto, a localidade, o canal e o nome nas mensagens, e avisa se já tem um pedido aberto (avisa, de renderNovo).
   // O que se usa pouco fica em «Mais dados».
   function novoCurto(avisa) {
     const campoDe = id => F(id) && F(id).closest('.f');
-    const raros = ['d-canal','d-cnome','d-dimp','d-dped','d-pasta','d-notas'].map(campoDe).filter(Boolean);
+    // À vista ficam só o cliente, o contacto, a morada, o tipo e a descrição: o que já vem preenchido (origem, P, dono,
+    // data e próxima ação) e o que se usa pouco vai para «Mais dados», e a linha de resumo diz o que vai ser gravado.
+    const donos = F('n-dono').closest('.fields');
+    const raros = ['d-origem','d-unid','d-prio','n-dono','n-data','n-acao','d-dimp','d-canal','d-cnome','d-dped','d-pasta','d-notas'].map(campoDe).filter(Boolean);
     const det = h('details',{class:'mais-dados'}, h('summary',null, `Mais dados (${raros.length})`), h('div',{class:'fields'}, raros));
-    const fs = F('d-cliente').closest('.fields'); fs.parentNode.insertBefore(det, fs.nextSibling);
+    const fs = F('d-cliente').closest('.fields');
+    fs.parentNode.insertBefore(h('div',{class:'novo-mais'}, h('p',{class:'hint', id:'novoResumo'}), det), fs.nextSibling);
+    donos.remove();
+    F('sheetBody').querySelectorAll('input, select, textarea').forEach(e => { e.addEventListener('input', novoResumo); e.addEventListener('change', novoResumo); });
+    novoResumo();
     const sug = h('div',{class:'sug-cli', hidden:true});
     const fc = campoDe('d-cliente'); fc.appendChild(sug);
     const ultimoDe = k => rows.filter(r => chaveCli(r.cliente || '') === k).sort((a, b) => String(b.id).localeCompare(String(a.id)))[0] || null;

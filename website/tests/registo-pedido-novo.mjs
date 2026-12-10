@@ -53,6 +53,7 @@ const novo = async (page) => {
 };
 // Escrever como uma pessoa, tecla a tecla, e esperar pela lista de sugestões (200 ms na página).
 const tecla = async (page, sel, txt) => { await page.click(sel); await page.keyboard.type(txt); await espera(380); };
+// (aVista usa checkVisibility: o que está dentro de um «details» fechado não conta como à vista.)
 // As sugestões à vista junto a um campo: os textos e qual está realçada.
 const sugs = (page, id) => page.evaluate((i) => {
   const c = document.getElementById(i).closest('.f'), l = c && c.querySelector('.sug-cli');
@@ -62,7 +63,7 @@ const sugs = (page, id) => page.evaluate((i) => {
   return { n: bs.length, t: bs.map((b) => b.innerText.replace(/\s+/g, ' ').trim()), sel: bs.findIndex((b) => b.classList.contains('pr-sel')), pos: getComputedStyle(l).position, topo: q.top, fundo: q.bottom };
 }, id);
 const aviso = (page) => page.evaluate(() => { const a = document.querySelector('.ja-aberto'); if (!a || !a.offsetParent || !a.innerText.trim()) return null; const q = a.getBoundingClientRect(); return { txt: a.innerText.replace(/\s+/g, ' ').trim(), bts: Array.prototype.slice.call(a.querySelectorAll('button')).filter((b) => b.offsetParent).map((b) => b.textContent.trim()), dentro: q.top >= 0 && q.bottom <= window.innerHeight }; });
-const aVista = (page) => page.evaluate(() => Array.prototype.slice.call(document.querySelectorAll('#sheetBody input, #sheetBody select, #sheetBody textarea')).filter((e) => e.offsetParent && e.getBoundingClientRect().height > 0).map((e) => e.id));
+const aVista = (page) => page.evaluate(() => Array.prototype.slice.call(document.querySelectorAll('#sheetBody input, #sheetBody select, #sheetBody textarea')).filter((e) => e.checkVisibility() && e.getBoundingClientRect().height > 0).map((e) => e.id));
 const erro = (page) => page.evaluate(() => {
   const e = document.getElementById('d-err'); if (!e || e.hidden || !e.offsetParent) return null;
   const q = e.getBoundingClientRect(), b = document.querySelector('.novo-fim').getBoundingClientRect(), s = document.getElementById('sheet').getBoundingClientRect();
