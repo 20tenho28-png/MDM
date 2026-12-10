@@ -1381,6 +1381,8 @@ html[data-disp=largo]:not(.ver-tabela) #lista,html[data-disp=estreito]:not(.ver-
 .sug-cli{position:absolute;left:0;right:0;z-index:5;max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 10px 28px rgba(0,0,0,.22)}
 .sug-cli[hidden]{display:none}
 .sug-cli .pr-l{min-height:48px}
+.tipo-sug{font-size:13.5px;color:var(--ink-2);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tipo-sug[hidden]{display:none}
 .novo-mais{display:flex;flex-direction:column;gap:2px}
 .ja-aberto{margin:6px 0 0}
 .ja-aberto .btn{margin-left:8px}
@@ -13109,6 +13111,14 @@ if (!Element.prototype.replaceChildren) {
   }
 
   /* ---------- Novo pedido ---------- */
+  // O tipo que as palavras óbvias da descrição sugerem (chaves de TIPOS), ou null. A avaria ganha às outras («avaria no
+  // aparelho novo» é uma reparação) e a manutenção à instalação.
+  const TIPO_PARECE = {reparacao:'uma reparação', manutencao:'uma manutenção', instalacao:'uma instalação'};
+  const TIPO_PALAVRAS = [['reparacao', /\bavaria|nao arrefece|nao liga|\bpinga|barulho/], ['manutencao', /manutencao|limpeza|revisao/], ['instalacao', /\binstal(ar|acao)|\bmont(ar|agem)|\bnov[oa]s?\b/]];
+  function tipoPelaDescricao(txt) {
+    const t = norm(txt), x = TIPO_PALAVRAS.find(([k, re]) => TIPOS[k] && re.test(t));
+    return x ? x[0] : null;
+  }
   function renderNovo() {
     F('sheetAcoes').replaceChildren(); // o «⋯» do cabeçalho é só do pedido aberto
     const id = nextPedido();
@@ -13125,10 +13135,14 @@ if (!Element.prototype.replaceChildren) {
         campo('n-acao','Próxima ação', inp('n-acao', base.origem === 'telefone' ? 'Marcar a visita' : 'Responder ao cliente'), null, true)),
       h('p',{class:'err', id:'d-err', hidden:true}),
       h('div',{class:'row-end novo-fim'}, h('button',{class:'btn btn-ghost', type:'button', onclick:closeSheet}, 'Cancelar'), h('button',{class:'btn', type:'button', id:'t-ok', onclick:() => criar(id)}, 'Registar pedido')));
+    // O tipo não é obrigatório (não trava a chamada), mas é dele que sai a prioridade: o formulário di-lo junto ao campo.
+    const tipoAux = h('span',{class:'aux', id:'d-tipo-aux'});
+    F('d-tipo').closest('.f').appendChild(tipoAux);
     const atualizarP = () => {
       const s = sugerirP({tipo: val('d-tipo'), dataImposta: F('d-dimp').checked, unidades: val('d-unid')});
       F('d-prio').value = s.p; F('d-prio-aux').textContent = `Pelas regras: ${s.p} (${s.why}).`;
       F('n-data').value = dataProposta('novo', s.p);
+      tipoAux.textContent = `Opcional, mas a prioridade depende do tipo (agora ${s.p}).`;
       novoResumo();
     };
     ['d-tipo','d-unid','d-dimp'].forEach(k => F(k).addEventListener(k === 'd-unid' ? 'input' : 'change', atualizarP));
@@ -13140,6 +13154,18 @@ if (!Element.prototype.replaceChildren) {
     // A ação por omissão acompanha a origem enquanto ninguém a escrever à mão.
     F('d-origem').addEventListener('change', () => { const a = F('n-acao'); if (['Marcar a visita', 'Responder ao cliente'].includes(a.value)) a.value = val('d-origem') === 'telefone' ? 'Marcar a visita' : 'Responder ao cliente'; });
     atualizarP();
+    // Sem tipo escolhido, as palavras óbvias da descrição propõem-no («Parece uma reparação: usar»). Só propõe: quem
+    // põe o tipo é a pessoa, com um toque.
+    const tipoSug = h('div',{class:'tipo-sug', id:'tipoSug', hidden:true});
+    F('d-desc').closest('.f').appendChild(tipoSug);
+    const proporTipo = () => {
+      const k = val('d-tipo') ? null : tipoPelaDescricao(val('d-desc'));
+      tipoSug.hidden = !k;
+      fill(tipoSug, k ? [h('span',null, `Parece ${TIPO_PARECE[k]}: `), h('button',{class:'btn btn-ghost btn-sm', type:'button', 'aria-label':`Usar o tipo ${TIPOS[k]}`, onclick:() => {
+        F('d-tipo').value = k; F('d-tipo').dispatchEvent(new Event('change', {bubbles: true})); foca(F('d-desc'));
+      }}, 'usar')] : null);
+    };
+    F('d-desc').addEventListener('input', proporTipo); F('d-tipo').addEventListener('change', proporTipo);
     // «Já tem PEDxxxx aberto»: em todos os aparelhos, pelo nome, pelo telefone ou pelo email (entrega 7).
     const aviso = h('div',{class:'ja-aberto'});
     F('d-contacto').closest('.f').appendChild(aviso);
