@@ -18,7 +18,7 @@
    Depois, as correções da revisão do Bloco 2 (letras A a N): mudar de cliente não deixa dados do anterior; Enter sem
    sugestão realçada grava o que está escrito; dois clientes com o mesmo nome não se misturam; e as outras.
    Uso: node website/tests/registo-pedido-novo.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, bd, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, bd, CONTAS, PED, maisDaFicha } from './registo/comum.mjs';
 
 const TRAV = /[\u2013\u2014]/;
 const BETA = 'Cliente Fictício Beta', ZETA = 'Cliente Fictício Zeta', OMEGA = 'Cliente Fictício Ómega';
@@ -388,7 +388,7 @@ try {
 
   // ---------- 9. Partir da ficha do cliente ----------
   await vai(P, 'p/' + PED(2)); await espera(300);
-  await P.click('#sheetSub button:has-text("Ficha do cliente")'); await espera(350);
+  await maisDaFicha(P, 'Ficha do cliente'); await espera(350);
   P.dialogos.length = 0;
   await P.click('#sheetBody button:has-text("Novo pedido")'); await espera(400);
   ok(await modoNovo(P) && (await v(P, 'd-cliente')) === BETA, '9: «Novo pedido» na ficha do cliente abre o formulário com o nome', await v(P, 'd-cliente'));
@@ -442,7 +442,7 @@ try {
   ok(cs.cliente === ZETA && cs.morada === 'Morada escrita à mão, 9' && cs.contacto === '900 000 006', 'A: o que a pessoa escreveu à mão (a morada) fica, o resto troca', cs);
   await fechaTudo(Q);
   await vai(Q, 'p/' + PED(2)); await espera(300);
-  await Q.click('#sheetSub button:has-text("Ficha do cliente")'); await espera(350);
+  await maisDaFicha(Q, 'Ficha do cliente'); await espera(350);
   await Q.click('#sheetBody button:has-text("Novo pedido")'); await espera(400);
   cs = await campos(Q);
   ok(cs.cliente === BETA && cs.contacto === '900 000 002' && cs.canal === 'whatsapp', 'A: (preparação) a partir da ficha do cliente vem tudo preenchido', cs);
@@ -499,7 +499,7 @@ try {
   ok(cs.contacto === '900 000 003' && cs.morada === 'Rua Inventada 3, 1000-003 Lisboa', 'C: escolher uma delas preenche os dados dessa', cs);
   await fechaTudo(Q);
   await vai(Q, 'p/' + PED(3)); await espera(300);
-  await Q.click('#sheetSub button:has-text("Ficha do cliente")'); await espera(350);
+  await maisDaFicha(Q, 'Ficha do cliente'); await espera(350);
   await Q.click('#sheetBody button:has-text("Novo pedido")'); await espera(600);
   cs = await campos(Q);
   s = await sugs(Q, 'd-cliente');
@@ -593,10 +593,10 @@ try {
   await Q.click('#d-contacto'); await Q.keyboard.type('915 000 222'); await Q.keyboard.press('Enter');
   await ateQue(async () => (await quantos()) === nB + 1);
   await espera(400);
-  const noPasso = () => Q.evaluate(() => ({ passo: !!document.getElementById('t-acao'), foco: (document.activeElement.closest('.passo-bar') ? 'passo' : document.activeElement.id || document.activeElement.tagName) }));
+  const noPasso = () => Q.evaluate(() => ({ passo: !!document.getElementById('t-acao') || !!document.querySelector('#sheetBody .bloco-agenda .ag-acao'), foco: (document.activeElement.closest('.passo-bar') ? 'passo' : document.activeElement.id || document.activeElement.tagName) }));
   const antesL = await noPasso();
   await Q.keyboard.press('Enter'); await espera(300);
-  ok(!antesL.passo && antesL.foco === 'passo' && !(await noPasso()).passo, 'L: um segundo Enter 0,4 s depois de gravar não abre «Passar a Visita por marcar»', [antesL, await noPasso()]);
+  ok(!antesL.passo && antesL.foco === 'passo' && !(await noPasso()).passo, 'L: um segundo Enter 0,4 s depois de gravar não abre o passo seguinte (o formulário ou as horas livres de «Marcar a visita»)', [antesL, await noPasso()]);
   await espera(900);
   await Q.keyboard.press('Enter'); await espera(350);
   ok((await noPasso()).passo, 'L: passado um instante, o Enter no botão do passo seguinte volta a valer', await noPasso());

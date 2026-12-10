@@ -191,7 +191,7 @@ try {
     if (id !== PED(6)) ok(bts.includes('Pedir orçamento'), `2: o pedido ${id} do técnico tem «Pedir orçamento»`, bts);
     await T.page.click('#sheetWrap details.dados summary'); await espera(150);
     ok(!(await T.page.$('#d-valor')), `2: «Dados do pedido» ${id} sem o valor`);
-    await T.page.click('#sheetWrap .passo-bar .mais-b').catch(() => {}); await espera(150);
+    await T.page.click('#sheetAcoes .mais-b'); await espera(150);
     const its = await T.page.$$eval('[role=menuitem]', (xs) => xs.map((x) => x.textContent.trim()));
     ok(!its.some((x) => ORC_ENTRADA.test(x)), `2: o «⋯» do passo do pedido ${id} sem orçamento`, its);
     await T.page.keyboard.press('Escape'); await espera(100);
@@ -222,7 +222,7 @@ try {
     '2b: «Dados do pedido» do técnico sem a ajuda do valor e do orçamento', dados2b.slice(0, 400));
   let btAceitou = await T.page.$('#sheetWrap button:has-text("Aceitou: começar o trabalho")');
   if (!btAceitou) {
-    await T.page.click('#sheetWrap .passo-bar .mais-b'); await espera(150);
+    await T.page.click('#sheetAcoes .mais-b'); await espera(150);
     btAceitou = await T.page.$('[role=menuitem]:has-text("Aceitou: começar o trabalho")');
   }
   ok(!!btAceitou, '2b: o técnico tem «Aceitou: começar o trabalho»');

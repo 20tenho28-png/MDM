@@ -195,6 +195,46 @@ td.n input{width:72px;text-align:right;font-family:var(--font-mono);font-size:15
 .sheet-h .sub{font-family:var(--font-mono);font-size:12.5px;color:var(--ink-2)}
 .x{background:none;border:1px solid var(--line);border-radius:8px;width:36px;height:36px;cursor:pointer;font-size:18px;line-height:1;flex:none}
 .sheet-b{padding:14px 16px 18px;display:flex;flex-direction:column;gap:18px}
+/* A ficha do pedido com um só passo seguinte (Bloco 3): cabeçalho que não desliza, com a barra de estados, a linha do
+   que falta e o botão principal. Só o botão principal é cheio; os outros botões da ficha ficam com contorno. */
+.ficha-topo{position:-webkit-sticky;position:sticky;top:var(--cab,62px);z-index:1;background:var(--surface);margin:-14px -16px 0;padding:8px 16px 10px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.ficha-cima{display:contents}
+.est-barra{flex:1 1 100%;min-width:0}
+.est-barra ol{list-style:none;margin:0;padding:0;display:flex;gap:3px}
+.est-barra li{flex:1 1 0;min-width:0;display:flex}
+.est-barra li:nth-child(8){flex-grow:1.45}
+.est-p{flex:1 1 auto;min-width:0;display:flex;align-items:center;justify-content:center;text-align:center;box-sizing:border-box;margin:0;padding:5px 3px;border:0;border-top:3px solid var(--line);border-radius:0 0 6px 6px;background:transparent;color:var(--ink-2);font:inherit;font-size:11.5px;line-height:1.2;overflow-wrap:anywhere;hyphens:auto;-webkit-hyphens:auto}
+button.est-p{cursor:pointer;color:var(--ink);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:2px}
+@media (hover:hover){button.est-p:hover{background:var(--sunk)}}
+.est-p.feito{border-top-color:var(--good)}
+.est-p.atual{border-top-color:var(--accent);background:var(--sunk);background:color-mix(in srgb,var(--accent) 12%,var(--surface));color:var(--ink);font-weight:700}
+.est-p.atual.pausa{border-top-style:dashed}
+.est-p.est-fim{font-style:italic}
+.est-p.est-fim.atual{border-top-color:var(--good);font-style:normal}
+.est-p.est-fim.atual.mau{border-top-color:var(--bad)}
+.est-curta{display:none;font-size:14.5px;align-items:center;flex-wrap:wrap;gap:0 4px}
+.est-traco{display:flex;gap:3px;flex:1 1 100%;margin-top:5px}
+.est-traco i{flex:1 1 0;height:4px;border-radius:2px;background:var(--line)}
+.est-traco i.feito{background:var(--good)}
+.est-traco i.atual{background:var(--accent)}
+html[data-disp=telefone] .est-barra ol,html[data-disp=largo] .est-barra ol{display:none}
+html[data-disp=telefone] .est-curta,html[data-disp=largo] .est-curta{display:flex}
+.acao.falta{flex:1 1 220px;min-width:0;border:0;border-left:4px solid var(--stripe,var(--line));border-radius:0;padding:1px 0 1px 10px;display:block}
+.acao.falta .what{overflow-wrap:anywhere}
+.acao.falta .bola-de{font-weight:600;color:var(--ink)}
+.ficha-topo .passo-bar{flex:0 1 auto;margin:0;padding:0;border:0;background:none}
+.ficha-topo .passo-bar .trans{display:flex;flex-wrap:wrap;align-items:center;gap:8px;justify-content:flex-end}
+.sheet-b.pedido > :not(.tform):not(.ficha-topo) .btn:not(.btn-ghost):not(.btn-danger),.sheet-b.pedido > .ficha-topo ~ .po-form .btn:not(.btn-ghost){background:transparent;color:var(--accent)}
+.mais-b.mais-txt{width:auto;padding:0 10px 0 6px;gap:4px;display:inline-flex;align-items:center;font:inherit;font-size:13.5px;font-weight:600}
+kbd.tecla{display:inline-block;margin-left:8px;padding:0 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;font:600 12px/18px var(--font-mono);color:var(--ink-2);vertical-align:2px}
+html[data-disp=telefone] kbd.tecla,html[data-disp=largo] kbd.tecla,html[data-disp=estreito] kbd.tecla{display:none}
+html[data-disp=largo] .ficha-topo,html[data-disp=estreito] .ficha-topo{display:contents}
+html[data-disp=largo] .ficha-cima,html[data-disp=estreito] .ficha-cima{display:flex;flex-direction:column;gap:8px;position:-webkit-sticky;position:sticky;top:var(--cab,62px);z-index:1;background:var(--surface);margin:-14px -16px 0;padding:8px 16px 10px;border-bottom:1px solid var(--line)}
+html[data-disp=largo] .acao.falta,html[data-disp=estreito] .acao.falta{flex:0 0 auto}
+html[data-disp=telefone] .ficha-topo .btn,html[data-disp=telefone] #sheetAcoes .mais-b{min-height:44px}
+html[data-disp=telefone] .ficha-topo .passo-bar{flex:1 1 100%}
+html[data-disp=telefone] .ficha-topo .passo-bar .trans{justify-content:flex-start}
+html[data-disp=telefone] #btnPrincipal{flex:1 1 auto}
 .block{display:flex;flex-direction:column;gap:8px}
 .block h3{font-size:17px;font-weight:600}
 .status{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:14px}
@@ -5975,7 +6015,13 @@ if (!Element.prototype.replaceChildren) {
     if (!F('sheetWrap').hidden && id !== currentId && sheetSujo && canWrite && !confirm('Há alterações por guardar. Abrir outro pedido mesmo assim?')) return false;
     if (fechoFeito && fechoFeito.id !== id) fechoFeito = null;
     enderecoPara('#p/' + id, true); currentId = id; modo = null; trans = null; dadosAberto = false; sheetSujo = false; mostraSheet(true); renderSheet(); lembraRecente(id);
-    F('sheet').scrollTop = 0; setTimeout(() => F('btnClose').focus(), 30); return true;
+    F('sheet').scrollTop = 0; setTimeout(() => { if (currentId === id && !modo) focaPrincipal(); }, 30); return true;
+  }
+  // O foco da ficha: o botão do passo seguinte; sem ele, o primeiro botão do passo, o menu «Mais» e por fim o «Fechar».
+  function focaPrincipal() {
+    const vis = x => x && x.offsetParent !== null;
+    const alvo = [F('btnPrincipal'), F('sheetBody').querySelector('.passo-bar button'), F('sheetAcoes').querySelector('.mais-b'), F('btnClose')].find(vis);
+    if (alvo) try { alvo.focus({preventScroll: true}); } catch (e) {}
   }
   function closeSheet() {
     const volta = focoAntes; focoAntes = null; fichaFechouEm = Date.now();
@@ -5989,7 +6035,12 @@ if (!Element.prototype.replaceChildren) {
   F('sheetBody').addEventListener('input', () => { sheetSujo = true; });
   F('sheetBody').addEventListener('change', () => { sheetSujo = true; });
   F('sheetWrap').addEventListener('click', e => { if (e.target === F('sheetWrap')) fecharSheetPedido(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !F('sheetWrap').hidden) fecharSheetPedido(); });
+  // Esc fecha primeiro o formulário de mudança ou de fecho que estiver aberto (como «Voltar»); à segunda fecha a ficha.
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || F('sheetWrap').hidden) return;
+    if (!modo && trans) { trans = null; renderSheet(); focaPrincipal(); return; }
+    fecharSheetPedido();
+  });
 
   function sugestaoAcao(para, extra) {
     return {
@@ -6013,17 +6064,19 @@ if (!Element.prototype.replaceChildren) {
     return iso(somarHorasUteis(agora, base));
   }
 
-  function transicoes(r) {
-    const T = [];
+  // comoEscritorio: as mudanças que o escritório tem neste estado, mesmo quando quem pergunta é o técnico (a ficha usa-o
+  // para saber se o passo seguinte é do escritório e dizer «Com o escritório»; nunca para oferecer o passo).
+  function transicoes(r, comoEscritorio) {
+    const T = [], tec = !comoEscritorio && souTecnico();
     // Com técnicos na agenda, a visita marca-se no bloco «Agenda» (sugestões, à mão ou pelo cliente), não com uma data escrita.
     const pelaAgenda = agPronto(), marcada = pelaAgenda && agMarc.some(m => m.pedido_id === r.id && m.tipo !== 'instalacao' && m.estado !== 'feita' && new Date(m.fim) > new Date());
     // O técnico não regista faturas nem pagamentos (nem lembra a cobrança, nem dá o pedido faturado por perdido), nem faz ou
     // regista o envio do orçamento: pede-o com «Pedir orçamento» (decisão do dono, 06/12/2026). Os outros
     // seguimentos (perguntar ao fornecedor, numa pausa vinda de «Por faturar») ficam-lhe: não são faturação. Com o cliente,
     // à espera do pagamento (faturado, ou em pausa com o cliente vinda de «Faturado»), o seguimento é lembrar o pagamento.
-    const semFat = souTecnico() && [r.estado, r.estado === 'espera_cliente' || r.estado === 'espera_fornecedor' ? r.esperaDe : null].some(e => e === 'por_faturar' || e === 'faturado');
+    const semFat = tec && [r.estado, r.estado === 'espera_cliente' || r.estado === 'espera_fornecedor' ? r.esperaDe : null].some(e => e === 'por_faturar' || e === 'faturado');
     const segCobr = r.estado === 'faturado' || (r.estado === 'espera_cliente' && r.esperaDe === 'faturado');
-    const add = (id, label, para, o) => { if (souTecnico() && (id === 'orc' || id === 'enviado')) return; if (o && o.pedeVisita && pelaAgenda && (!o.remarcar || marcada)) return; if (semFat && (o && (o.fatura || o.pago || (o.seguimento && segCobr)) || id === 'perd')) return; if (fechoPago(r) && o && o.reabrir) return; T.push({id, label, para, ...(o || {})}); };
+    const add = (id, label, para, o) => { if (tec && (id === 'orc' || id === 'enviado')) return; if (o && o.pedeVisita && pelaAgenda && (!o.remarcar || marcada)) return; if (semFat && (o && (o.fatura || o.pago || (o.seguimento && segCobr)) || id === 'perd')) return; if (fechoPago(r) && o && o.reabrir) return; T.push({id, label, para, ...(o || {})}); };
     const origem = ESTADOS[r.esperaDe] ? ESTADOS[r.esperaDe].l : null;
     switch (r.estado) {
       case 'novo':
@@ -6108,6 +6161,7 @@ if (!Element.prototype.replaceChildren) {
     const body = F('sheetBody');
     sheetSujo = false;
     F('sheetAcoes').replaceChildren();
+    body.classList.toggle('pedido', !modo);
     if (modo === 'novo') return renderNovo();
     if (modo === 'ficha') return renderFicha();
     if (modo === 'contrato') return renderContratoForm();
@@ -6116,9 +6170,15 @@ if (!Element.prototype.replaceChildren) {
     const e = ESTADOS[r.estado] || ESTADOS.novo;
     const rel = relogio(r); const sem = semaforo(r, rel); const pe = pEfetiva(r, rel);
     F('sheetTitle').textContent = r.cliente || 'Sem nome';
-    if (podeApagar()) { const mb = menu([['Apagar o pedido', () => pedeApagar([r.id], mb), 'lixo', true]], 'Mais ações do pedido'); F('sheetAcoes').replaceChildren(mb); }
-    fill(F('sheetSub'), [r.id, r.num && r.num !== r.id ? r.num : null].filter(Boolean).join(' · '), r.cliente ? [' · ', h('button',{class:'lk', type:'button', style:'background:none;border:0;padding:0;font:inherit;color:var(--accent);cursor:pointer', onclick:() => openFicha(chaveCli(r.cliente), r.cliente)}, 'Ficha do cliente')] : null);
+    fill(F('sheetSub'), [r.id, r.num && r.num !== r.id ? r.num : null].filter(Boolean).join(' · '));
     const blocos = []; let folhaJa = false;
+    // O cabeçalho da ficha (não desliza): a barra de estados, a linha do que falta e o passo seguinte. O menu «Mais», ao
+    // lado do «Fechar», leva tudo o que é raro.
+    const fp = fichaPasso(r);
+    const mb = menu(fichaMais(r, fp, () => mb), 'Mais');
+    if (mb) { mb.classList.add('mais-txt'); mb.appendChild(h('span',null,'Mais')); F('sheetAcoes').replaceChildren(mb); }
+    blocos.push(fichaTopo(r, fp));
+    if (trans) blocos.push(trans.fechar ? formFechar(r) : formTrans(r));
     blocos.push(h('div',{class:'status'},
       h('span',{class:`prio p-${pe.p}`}, pe.p), pe.de ? h('span',{class:'esc'}, `Sobe de ${pe.de} na próxima mudança`) : null,
       h('span',{class:`pill t-${e.t}`}, e.l), e.bola ? h('span',{class:'bola'}, e.bola !== 'MDM' ? `bola com o ${e.bola}, o relógio da MDM pausa` : rel && rel.parado ? 'bola com a MDM' : 'bola com a MDM, o relógio conta') : null,
@@ -6134,11 +6194,6 @@ if (!Element.prototype.replaceChildren) {
         h('span',{class:'small', style:'text-align:right'}, rel && rel.vence && rel.atrasoH === 0 ? `vence ${quando(rel.vence)}` : ''),
         h('span',{class:'small'}, `${prazoTxt}.${desde}`),
         h('span',{class:'small', style:'text-align:right'}, r.seguimentos ? `${r.seguimentos} seguimento${r.seguimentos > 1 ? 's' : ''}` : '')));
-      const acaoAtrasada = r.dataProximaAcao && r.dataProximaAcao < today();
-      blocos.push(h('div',{class:`acao s-${sem}`},
-        h('div',{style:'min-width:0'}, h('div',{class:'what'}, acaoTxt(r.proximaAcao) || 'Sem próxima ação'),
-          h('div',{class:'who'}, `${r.dono || 'Sem dono'} · ${r.dataProximaAcao ? (acaoAtrasada ? 'devia ser a ' : 'até ') + ddmm(r.dataProximaAcao) : 'sem data'}`)),
-        canWrite ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirTrans({id:'acao', label:'Mudar a próxima ação', para:null, soAcao:true})}, 'Mudar ação') : null));
       blocos.push(contactoRapido(r));
       // Com visita marcada (hoje ou mais à frente), obra em execução ou trabalho por faturar, a folha de obra vem logo a
       // seguir à próxima ação, à vista sem deslizar (pedido do dono, 06/12/2026).
@@ -6168,32 +6223,132 @@ if (!Element.prototype.replaceChildren) {
     const bo = blocoOrc(r); if (bo) blocos.push(bo);
     if (!folhaJa && r.estado !== 'novo') blocos.push(blocoFolha(r)); // num pedido Novo ainda não há visita para a folha
     const bri = blocoRI(r); if (bri) blocos.push(bri);
-    if (trans) blocos.push(trans.fechar ? formFechar(r) : formTrans(r));
-    else if (canWrite) {
-      const T = transicoes(r), aberto = ABERTOS.includes(r.estado);
-      // Os caminhos normais à vista (no máximo três, o primeiro cheio); pausas, fechos e o contacto no «⋯». Em Faturado o
-      // único passo em frente é «Pagamento recebido» (um fecho): fica à vista para quem vê a faturação (o técnico não).
-      // Num pedido Novo com a agenda pronta, a ação principal é «Marcar a visita» (no bloco da agenda): «Precisa de visita»
-      // e os outros passos ficam com aspeto secundário (uma só ação principal à vista).
-      const marcaNaAgenda = r.estado === 'novo' && agLigado() && agPronto() && !r.porConfirmar && !marcacaoAtivaDe(r);
-      const principais = T.filter(t => (!t.fecho && !t.pausa && !t.seguimento) || (t.pago && !souTecnico())).slice(0, 3);
-      const resto = T.filter(t => principais.indexOf(t) < 0);
-      if (T.length || aberto) blocos.push(h('div',{class:'block passo-bar'}, h('h3',null,'Próximo passo'),
-        h('div',{class:'trans'}, principais.map((t, i) => h('button',{class:'btn' + (i || marcaNaAgenda ? ' btn-ghost' : ''), type:'button', onclick:() => abrirTrans(t)}, t.label)),
-          botaoPassoJa(r, 'btn btn-ghost btn-sm passo-ja'),
-          menu((desfazDe(r) ? [[`Desfazer: voltar a ${desfazDe(r).de}`, () => { const u = desfazDe(r); if (u) desfazerMudanca(r.id, u.antes, u.de, u.versao); }, 'seta']] : [])
-            .concat(resto.map(t => [t.label, () => abrirTrans(t), t.fecho ? 'x' : t.pausa ? 'cal' : 'seta', t.fecho && t.para === 'perdido']))
-            .concat(fecharPode(r) && !fecharJa(r) ? [['Fechar o trabalho', () => abrirFechar(r.id), 'ok']] : [])
-            .concat(aberto ? [['Registar contacto com o cliente', registarContacto, 'telefone']] : []), 'Outras mudanças'))));
-    }
     if (r.estado === 'em_execucao' || (r.estado === 'espera_fornecedor' && r.esperaDe === 'em_execucao')) blocos.push(formObra(r));
     blocos.push(formDados(r));
     const hist = histVisivel(r.historico).slice().reverse();
     // As mensagens recebidas pelo WhatsApp (whatsapp.sql, tarefa 4.4) levam canal «whatsapp»: aparecem com o ícone.
     const waIco = () => { const i = ico('whatsapp'); i.setAttribute('role', 'img'); i.setAttribute('aria-label', 'WhatsApp'); return i; };
     if (hist.length) blocos.push(h('div',{class:'block'}, h('h3',null,'Histórico'), h('ul',{class:'hist'}, hist.map(x => h('li',x.canal === 'whatsapp' ? {class:'hist-wa'} : null, h('span',{class:'when'}, x.em ? quando(new Date(x.em)) : ''), h('span',null, x.canal === 'whatsapp' ? waIco() : null, histTexto(x.texto)))))));
-    body.replaceChildren(...blocos);
+    body.replaceChildren(...blocos.filter(Boolean));
+    fichaCab();
   }
+  // A altura do cabeçalho com o nome (muda com o nome e a largura): a barra de estados cola-se logo por baixo.
+  function fichaCab() { const c = F('sheet').querySelector('.sheet-h'); if (c) F('sheet').style.setProperty('--cab', c.offsetHeight + 'px'); }
+  window.addEventListener('resize', () => { if (!F('sheetWrap').hidden) fichaCab(); });
+
+  /* ---------- A ficha do pedido com um só passo seguinte (Bloco 3, 10/12/2026) ---------- */
+  // O percurso normal, pela ordem do Quadro (PASSOS). A espera do fornecedor é um desvio: só entra na barra quando o
+  // pedido lá está sem se saber de onde veio.
+  const fichaPercurso = r => PASSOS.map(p => p[0]).filter(k => k !== 'espera_fornecedor' || (r.estado === k && !ESTADOS[r.esperaDe]));
+  // Em pausa (à espera do que falta do cliente ou do fornecedor), o pedido continua no passo de onde veio.
+  const fichaEmPausa = r => (r.estado === 'espera_fornecedor' || (r.estado === 'espera_cliente' && r.esperaMotivo === 'pausa')) && !!ESTADOS[r.esperaDe] && r.esperaDe !== r.estado;
+  // A visita ou a obra que falta marcar pela agenda (o que o bloco «Agenda» oferece): devolve o tipo, ou null.
+  function agFalta(r) {
+    if (!canWrite || !agLigado() || !agPronto() || r.porConfirmar) return null;
+    if (!(r.estado === 'novo' || r.estado === 'visita_por_marcar' || (r.estado === 'em_execucao' && !(r.obra && r.obra.dataInstalacao)))) return null;
+    const agora = new Date();
+    if (agMarc.some(m => m.pedido_id === r.id && m.estado !== 'feita' && new Date(m.fim) > agora)) return null;
+    return r.estado === 'em_execucao' ? 'instalacao' : r.tipo === 'manutencao' || r.tipo === 'reparacao' ? r.tipo : 'visita';
+  }
+  function agendaAVista() { setTimeout(() => { const b = F('sheetBody').querySelector('.bloco-agenda'); if (b) try { b.scrollIntoView({block: 'center'}); } catch (e) {} }, 60); }
+  // Abre as horas livres na própria ficha e, quando chegam, leva o foco para a primeira (o Enter do botão principal não
+  // deixa o teclado no vazio); não rouba o foco a quem entretanto já foi para outro lado.
+  function marcarPelaAgenda(r, tipo) {
+    agAbrir('sheet', r.id, tipo, null, 'sug').then(() => {
+      const b = F('sheetBody').querySelector('.bloco-agenda .ag-acao button');
+      if (b && !F('sheetWrap').hidden && (!document.activeElement || document.activeElement === document.body)) try { b.focus({preventScroll: true}); } catch (e) {}
+    });
+    agendaAVista();
+  }
+  // O passo seguinte da ficha. Devolve {t} (a mudança do botão cheio), {agenda} (marca-se pela agenda), ou {espera} (o
+  // passo não é de quem está a ver: diz-se de quem se espera, sem botão cheio; {sec} é a resposta mais provável, discreta).
+  function fichaPasso(r) {
+    if (!ABERTOS.includes(r.estado)) return {};
+    const normal = t => (!t.fecho && !t.pausa && !t.seguimento) || t.pago;
+    const T = canWrite ? transicoes(r) : [], normais = T.filter(normal);
+    const bola = (ESTADOS[r.estado] || {}).bola;
+    const doEsc = souTecnico() && (r.estado === 'faturado' || (x => !!x && !T.some(t => t.id === x.id))(transicoes(r, true).filter(normal)[0]));
+    if (doEsc) return {espera: 'Com o escritório'};
+    if (bola && bola !== 'MDM') return {espera: bola === 'cliente' ? 'À espera do cliente' : 'À espera do fornecedor', sec: normais[0] || null};
+    const ag = (r.estado === 'novo' || r.estado === 'visita_por_marcar') ? agFalta(r) : null;
+    if (ag) return {agenda: ag};
+    return {t: normais[0] || null};
+  }
+  // Para onde se pode ir a partir daqui carregando num estado da barra: a mesma mudança de sempre (o formulário), ou a
+  // agenda quando é por ela que a visita se marca.
+  function fichaIr(r, k) {
+    const c = (canWrite ? transicoes(r) : []).filter(t => t.para === k && !t.soAcao && !t.remarcar);
+    const t = c.find(x => !x.pausa && !x.fecho) || c[0];
+    if (t) return {rotulo: t.label, fn: () => abrirTrans(t)};
+    const ag = k === 'visita_marcada' && (r.estado === 'novo' || r.estado === 'visita_por_marcar') ? agFalta(r) : null;
+    if (ag) return {rotulo: 'Marcar a visita', fn: () => marcarPelaAgenda(r, ag)};
+    return null;
+  }
+  function fichaBarra(r) {
+    const ks = fichaPercurso(r), aberto = ABERTOS.includes(r.estado), pausa = fichaEmPausa(r);
+    const kAtual = pausa ? r.esperaDe : r.estado, i = aberto ? ks.indexOf(kAtual) : -1;
+    const nome = ESTADOS[kAtual] ? ESTADOS[kAtual].l : '';
+    const passo = (k, j) => {
+      const atual = j === i, feito = aberto ? j < i : r.estado === 'resolvido', l = ESTADOS[k].l + (atual && pausa ? ' (em pausa)' : '');
+      const ir = aberto && !trans && (!atual || pausa) ? fichaIr(r, k) : null;
+      const base = {class:'est-p' + (atual ? ' atual' : '') + (feito ? ' feito' : '') + (atual && pausa ? ' pausa' : ''), 'data-estado': k, 'aria-current': atual ? 'step' : null};
+      if (ir) return h('li',null, h('button', Object.assign(base, {type:'button', title:`${ir.rotulo}: passar a «${ESTADOS[k].l}»`, onclick: ir.fn}), l));
+      const porque = atual ? null : !aberto ? 'O pedido está fechado: reabre-se no menu «Mais».' : !canWrite ? 'Só de leitura: não se muda o estado daqui.'
+        : trans ? 'Há um formulário aberto: confirma-o ou volta atrás primeiro.'
+        : j < i ? 'Já passou por aqui: para voltar atrás usa «Desfazer» ou o menu «Mais».'
+        : souTecnico() && transicoes(r, true).some(t => t.para === k) ? 'Com o escritório: este passo não é do técnico.'
+        : `De «${ESTADOS[r.estado].l}» não se passa diretamente a «${ESTADOS[k].l}».`;
+      return h('li',null, h('span', Object.assign(base, atual ? {} : {'aria-disabled':'true', title: porque}), l));
+    };
+    const fimK = r.estado === 'perdido' ? 'perdido' : 'resolvido';
+    const fimEl = h('li',null, h('span',{class:'est-p est-fim' + (!aberto ? ' atual' : '') + (fimK === 'perdido' ? ' mau' : ''), 'data-estado': fimK, 'aria-current': !aberto ? 'step' : null,
+      'aria-disabled': aberto ? 'true' : null, title: aberto ? 'O fim do percurso: fica resolvido quando o pagamento é recebido.' : null}, ESTADOS[fimK].l));
+    return h('nav',{class:'est-barra', 'aria-label':'Estados do pedido'},
+      h('ol',null, ks.map(passo), fimEl),
+      h('div',{class:'est-curta'}, h('b',null, aberto ? nome + (pausa ? ' (em pausa)' : '') : ESTADOS[fimK].l), aberto && i >= 0 ? ` · passo ${i + 1} de ${ks.length}` : null,
+        aberto && i >= 0 ? h('span',{class:'est-traco', 'aria-hidden':'true'}, ks.map((k, j) => h('i',{class: j < i ? 'feito' : j === i ? 'atual' : null}))) : null));
+  }
+  // «O que falta»: de quem é a bola, a próxima ação, o dono e a data (o cartão da ação de antes, numa linha).
+  function fichaFalta(r, fp) {
+    if (!ABERTOS.includes(r.estado)) return null;
+    const rel = relogio(r), sem = semaforo(r, rel), atrasada = r.dataProximaAcao && r.dataProximaAcao < today();
+    const bola = fp.espera || 'Bola com a MDM';
+    return h('div',{class:`acao falta s-${sem}`, id:'fichaFalta'},
+      h('div',{class:'what'}, acaoTxt(r.proximaAcao) || 'Sem próxima ação'),
+      h('div',{class:'who'}, h('b',{class:'bola-de'}, bola), ` · ${r.dono || 'Sem dono'} · ${r.dataProximaAcao ? (atrasada ? 'devia ser a ' : 'até ') + ddmm(r.dataProximaAcao) : 'sem data'}`));
+  }
+  function fichaTopo(r, fp) {
+    const bts = [];
+    if (canWrite && !trans) {
+      if (fp.agenda) bts.push(h('button',{class:'btn btn-pri', type:'button', id:'btnPrincipal', onclick:() => marcarPelaAgenda(r, fp.agenda)}, 'Marcar a visita'));
+      else if (fp.t) bts.push(h('button',{class:'btn btn-pri', type:'button', id:'btnPrincipal', onclick:() => abrirTrans(fp.t)}, fp.t.label));
+      else if (fp.sec) bts.push(h('button',{class:'btn btn-ghost', type:'button', id:'btnPassoSec', onclick:() => abrirTrans(fp.sec)}, fp.sec.label));
+      const ja = botaoPassoJa(r, 'btn btn-ghost btn-sm passo-ja');
+      // Com a agenda no botão principal, o toque único que resta é outro passo: diz qual, em vez de «Passar já».
+      if (ja && fp.agenda) { const t = passoUm(r); ja.textContent = t.para === 'visita_por_marcar' ? 'Fica por marcar' : t.label; }
+      bts.push(ja);
+    }
+    return h('div',{class:'ficha-topo'},
+      h('div',{class:'ficha-cima'}, fichaBarra(r), fichaFalta(r, fp)),
+      bts.filter(Boolean).length ? h('div',{class:'block passo-bar'}, h('div',{class:'trans'}, bts)) : null);
+  }
+  // O menu «Mais»: os outros caminhos, as pausas e os fechos, e o que é raro (nada se perde, sai só da vista).
+  function fichaMais(r, fp, botao) {
+    const aberto = ABERTOS.includes(r.estado), T = canWrite ? transicoes(r) : [], its = [];
+    const u = canWrite ? desfazDe(r) : null;
+    if (u) its.push([`Desfazer: voltar a ${u.de}`, () => { const x = desfazDe(r); if (x) desfazerMudanca(r.id, x.antes, x.de, x.versao); }, 'seta']);
+    T.filter(t => !(fp.t && t.id === fp.t.id) && !(fp.sec && t.id === fp.sec.id)).forEach(t => its.push([t.label, () => abrirTrans(t), t.fecho ? 'x' : t.pausa ? 'cal' : 'seta', t.fecho && t.para === 'perdido']));
+    const ag = agFalta(r);
+    if (ag) its.push(['Escolher dia e técnico', () => { agAbrir('sheet', r.id, ag, null, 'form'); agendaAVista(); }, 'cal']);
+    if (canWrite && fecharPode(r) && !fecharJa(r)) its.push(['Fechar o trabalho', () => abrirFechar(r.id), 'ok']);
+    if (canWrite && aberto) its.push(['Mudar a próxima ação', () => abrirTrans({id:'acao', label:'Mudar a próxima ação', para:null, soAcao:true}), 'cal']);
+    if (canWrite && aberto) its.push(['Registar contacto com o cliente', registarContacto, 'telefone']);
+    if (r.cliente) its.push(['Ficha do cliente', () => openFicha(chaveCli(r.cliente), r.cliente)]);
+    if (!tatil() && !ehTelefone()) contactoCopias(r).forEach(x => its.push(x));
+    if (podeApagar()) its.push(['Apagar o pedido', () => pedeApagar([r.id], botao()), 'lixo', true]);
+    return its;
+  }
+  const ehTelefone = () => document.documentElement.getAttribute('data-disp') === 'telefone';
 
   // Ligar, WhatsApp e mapa do pedido num toque, com o número e a morada à vista para copiar: o «tel:» do iPad só
   // liga com um iPhone emparelhado, e o WhatsApp pode não estar instalado.
@@ -6230,18 +6385,35 @@ if (!Element.prototype.replaceChildren) {
           : 'Pronta a imprimir para a visita')),
       h('button',{class:'btn btn-sm' + (r.folha ? ' btn-ghost' : ''), type:'button', onclick:() => abrirFolha(r.id, m)}, r.folha ? 'Abrir' : 'Folha de obra'));
   }
+  // No computador ficam à vista «Ligar» e «WhatsApp»; o mapa e as cópias vão para o menu «Mais» da ficha. No tablet e no
+  // telemóvel (o técnico a caminho do cliente) continua tudo à mão, na própria linha.
+  function contactoCopias(r) {
+    const ct = contactosDe(r), f = fichas[chaveCli(r.cliente || '')] || {}, morada = String(f.morada || r.localidade || '').split('\n')[0];
+    return [morada ? ['Mapa', () => abrirLink(agMapa({localidade: morada}))] : null, ct.telTxt ? ['Copiar o número', () => copiar(ct.telTxt, 'Número copiado')] : null,
+      ct.email ? ['Copiar o email', () => copiar(ct.email, 'Email copiado')] : null, morada ? ['Copiar a morada', () => copiar(morada, 'Morada copiada')] : null].filter(Boolean);
+  }
   function contactoRapido(r) {
     const ct = contactosDe(r), f = fichas[chaveCli(r.cliente || '')] || {}, morada = String(f.morada || r.localidade || '').split('\n')[0];
     if (!ct.telTxt && !ct.email && !morada) return null;
     const bt = (rot, fn, cls) => h('button',{class:'btn btn-ghost btn-sm' + (cls ? ' ' + cls : ''), type:'button', onclick:fn}, rot);
+    const naLinha = tatil() || ehTelefone();
+    if (!naLinha && !ct.telTxt && !ct.tel) return null;
     return h('div',{class:'contacto-rapido'},
       ct.telTxt ? h('a',{class:'btn btn-ghost btn-sm', href:'tel:+' + (ct.tel || ct.telTxt.replace(/\D/g, ''))}, 'Ligar ' + ct.telTxt) : null,
       ct.tel ? bt('WhatsApp', () => abrirLink('https://wa.me/' + ct.tel)) : null,
-      morada ? bt('Mapa', () => abrirLink(agMapa({localidade: morada}))) : null,
-      menu([ct.telTxt ? ['Copiar o número', () => copiar(ct.telTxt, 'Número copiado')] : null, ct.email ? ['Copiar o email', () => copiar(ct.email, 'Email copiado')] : null,
-        morada ? ['Copiar a morada', () => copiar(morada, 'Morada copiada')] : null], 'Copiar'));
+      naLinha && morada ? bt('Mapa', () => abrirLink(agMapa({localidade: morada}))) : null,
+      naLinha ? menu(contactoCopias(r).filter(x => x[0] !== 'Mapa'), 'Copiar') : null);
   }
-  function abrirTrans(t) { trans = t; renderSheet(); foca(F('t-acao') || F('t-motivo') || F('t-vis')); }
+  function abrirTrans(t) { trans = t; renderSheet(); focaForm(); }
+  // O foco de um formulário de mudança ou de fecho: o primeiro campo obrigatório que ainda está vazio; com todos
+  // preenchidos, o «Confirmar» (um Enter chega). No tablet o «Confirmar» é o do cabeçalho do formulário.
+  const T_OBRIG = ['fc-feito', 't-ri', 't-fat-n', 't-fat-d', 't-pag', 't-vis', 't-num', 't-valor', 't-denv', 't-epor', 't-motivo', 't-dono', 't-data', 't-acao'];
+  function focaForm() {
+    const form = F('sheetBody').querySelector('.tform'); if (!form) return;
+    const vazio = T_OBRIG.map(F).find(x => x && form.contains(x) && !x.readOnly && !x.disabled && !String(x.value || '').trim());
+    const ok = [F('t-ok')].concat(Array.prototype.slice.call(form.querySelectorAll('.t-cab .btn:not(.btn-ghost)'))).find(x => x && x.offsetParent !== null);
+    foca(vazio || ok);
+  }
 
   // O que o passo propõe sem perguntar: a ação e a data de cada mudança (o formulário mostra-as; «Passar já» usa-as tal e qual).
   function transPadrao(r, t) {
@@ -8854,8 +9026,7 @@ if (!Element.prototype.replaceChildren) {
     if (modoSimples() && !o) {
       const tEnv = canWrite && r.estado === 'orcamento_por_fazer' ? transicoes(r).find(t => t.id === 'enviado') : null;
       return h('div',{class:'acao', style:'--stripe:var(--accent)'},
-        h('div',{style:'min-width:0'}, h('div',{class:'what'}, 'Orçamento'), h('div',{class:'who'}, tEnv && !r.num ? 'Feito fora do registo: regista o número, o valor e a data do envio' : linha)),
-        tEnv ? h('button',{class:'btn btn-sm', type:'button', id:'btnOrcEnviado', onclick:() => abrirTrans(tEnv)}, 'Registar orçamento enviado') : null,
+        h('div',{style:'min-width:0'}, h('div',{class:'what'}, 'Orçamento'), h('div',{class:'who'}, tEnv && !r.num ? 'Feito fora do registo: o botão «Orçamento enviado» regista o número, o valor e a data do envio' : linha)),
         h('button',{class:'lk-sec', type:'button', onclick:() => abrirOrc(r.id)}, 'Fazer no registo'));
     }
     return h('div',{class:'acao', style:'--stripe:var(--accent)'},
@@ -10408,7 +10579,7 @@ if (!Element.prototype.replaceChildren) {
     const falta = !url ? (x.canal === 'email' ? 'sem email no pedido' : 'sem telemóvel no pedido') : '';
     const editar = !!sgEdit && sgEdit.id === x.id && sgEdit.onde === onde;
     const head = h('div',{class:'sg-h'},
-      h('button',{class:'sg-cli', type:'button', onclick:() => openSheet(x.pedido_id)}, r.cliente || x.cliente || x.pedido_id),
+      onde === 'sheet' ? h('b',{class:'sg-cli'}, r.cliente || x.cliente || x.pedido_id) : h('button',{class:'sg-cli', type:'button', onclick:() => openSheet(x.pedido_id)}, r.cliente || x.cliente || x.pedido_id),
       h('span',{class:'pill', style:'--tone:var(--info)'}, x.passo),
       h('span',{class:'pill', style:'--tone:var(--muted)'}, ico(x.canal, CANAIS[x.canal] || x.canal)),
       atraso > 0 ? h('span',{class:'dias-b', title:`atrasado ${atraso} ${atraso === 1 ? 'dia' : 'dias'}`, 'aria-label':`atrasado ${atraso} ${atraso === 1 ? 'dia' : 'dias'}`}, `${atraso}d`)
@@ -10881,7 +11052,7 @@ if (!Element.prototype.replaceChildren) {
     const {data, error} = !navigator.onLine ? {data: null, error: {message: 'Sem rede', code: 'REDE'}} : await sb.rpc('agenda_sugerir', {p_pedido: pedido, p_n: 4, p_tipo: tipo, p_ignorar: id || null, p_desde: desde || null});
     if (!agAcao || agAcao.chave !== chave) return;
     agAcao.lista = error ? [] : (data || []);
-    agAcao.erro = error ? (eRede(error) ? 'Sem rede: as sugestões de horas precisam de rede. Uma data combinada com o cliente fica já na próxima ação do pedido («Mudar ação»).' : 'Não foi possível calcular as sugestões.') : null;
+    agAcao.erro = error ? (eRede(error) ? 'Sem rede: as sugestões de horas precisam de rede. Uma data combinada com o cliente fica já na próxima ação do pedido (menu «Mais», «Mudar a próxima ação»).' : 'Não foi possível calcular as sugestões.') : null;
     agRedesenha();
   }
 
@@ -12235,14 +12406,18 @@ if (!Element.prototype.replaceChildren) {
     if (falta && canWrite) {
       if (!agPronto()) els.push(h('p',{class:'hint'}, 'Para marcar pela agenda, junta os técnicos em «Prazos e exportar».'));
       else {
-        els.push(h('div',{class:'trans'},
-          h('button',{class:'btn', type:'button', onclick:() => agAbrir('sheet', r.id, tipo, null, 'sug')}, tipo === 'instalacao' ? 'Marcar a instalação' : 'Marcar a visita'),
-          agLinks[r.id] || agLinkAceite(r) ? h('button',{class:'btn btn-ghost', type:'button', title: agLinkAceite(r) ? AG_LINK_ACEITE : null, onclick:() => agEnviarLink(r.id)}, ico('ligacao', 'Enviar ligação')) : null,
-          menu([['Escolher dia e técnico', () => agAbrir('sheet', r.id, tipo, null, 'form'), 'cal']])));
-        const pa = agPainel('sheet', 'p' + r.id); if (pa) els.push(pa);
+        // «Marcar a visita» é o botão principal da ficha (lá em cima): aqui não se repete. A obra por marcar continua com
+        // o seu botão. «Escolher dia e técnico» está no menu «Mais» e, com as sugestões abertas, em «Escolher à mão».
+        const noTopo = tipo !== 'instalacao';
+        const lig = agLinks[r.id] || agLinkAceite(r) ? h('button',{class:'btn btn-ghost', type:'button', title: agLinkAceite(r) ? AG_LINK_ACEITE : null, onclick:() => agEnviarLink(r.id)}, ico('ligacao', 'Enviar ligação')) : null;
+        const pa = agPainel('sheet', 'p' + r.id);
+        if (noTopo && !lig && !pa) els.push(h('p',{class:'hint'}, 'Por marcar: o botão «Marcar a visita» propõe as primeiras horas livres.'));
+        if (!noTopo || lig) els.push(h('div',{class:'trans'},
+          noTopo ? null : h('button',{class:'btn', type:'button', onclick:() => agAbrir('sheet', r.id, tipo, null, 'sug')}, 'Marcar a instalação'), lig));
+        if (pa) els.push(pa);
       }
     }
-    return h('div',{class:'block'}, els);
+    return h('div',{class:'block bloco-agenda'}, els);
   }
 
   // Configuração: técnicos (tabela tecnicos) e durações (config, chave «agenda»).
@@ -13014,7 +13189,7 @@ if (!Element.prototype.replaceChildren) {
     });
   }
   function formDados(r) {
-    const d = h('details',{class:'dados', open: dadosAberto ? true : null, ontoggle: ev => { dadosAberto = ev.currentTarget.open; }}, h('summary',null,'Dados do pedido'),
+    const d = h('details',{class:'dados', open: dadosAberto ? true : null, ontoggle: ev => { dadosAberto = ev.currentTarget.open; }}, h('summary',{title:'Abrir os dados do pedido (tecla E)', 'aria-keyshortcuts':'e'}, 'Dados do pedido', h('kbd',{class:'tecla', 'aria-hidden':'true'}, 'E')),
       h('fieldset',{id:'fsDados', disabled: !canWrite}, camposDados(r, false)),
       h('p',{class:'err', id:'d-err', hidden:true}),
       canWrite ? h('div',{class:'row-end', style:'margin-top:12px'},
@@ -13501,9 +13676,14 @@ if (!Element.prototype.replaceChildren) {
   // Gravar pelo teclado: Enter nos campos de uma linha e Ctrl+Enter (ou Cmd+Enter) em qualquer sítio do formulário,
   // descrição incluída. Um Enter que escolheu uma sugestão de cliente já vem tratado (defaultPrevented) e o campo do dono
   // fica de fora do Enter simples: nele o Enter escolhe um nome da lista do navegador.
+  // O mesmo vale nos formulários de mudança de estado e de fecho da ficha (Bloco 3). A tecla segurada (repetição) nunca
+  // conta, nem num botão: abrir a ficha com Enter e deixar o dedo na tecla não chega ao passo nem ao «Confirmar».
   F('sheetBody').addEventListener('keydown', e => {
-    if (modo !== 'novo' || e.key !== 'Enter' || e.isComposing || e.defaultPrevented || e.repeat || e.altKey || e.shiftKey || !F('t-ok')) return;
-    const el = e.target, linha = el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file)$/.test(el.type) && !el.getAttribute('list');
+    if (e.key !== 'Enter') return;
+    const el = e.target, noForm = modo === 'novo' || (!modo && trans && el.closest && el.closest('.tform'));
+    if (e.repeat && !modo && el.tagName === 'BUTTON') { e.preventDefault(); return; }
+    if (!noForm || e.isComposing || e.defaultPrevented || e.repeat || e.altKey || e.shiftKey || !F('t-ok')) return;
+    const linha = el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file)$/.test(el.type) && !el.getAttribute('list');
     if (!(e.ctrlKey || e.metaKey) && !linha) return;
     e.preventDefault(); F('t-ok').click();
   });
@@ -13826,6 +14006,16 @@ if (!Element.prototype.replaceChildren) {
       if (document.querySelector('.ag-modal-fundo') || !F('folhaWrap').hidden || !F('riWrap').hidden || !F('orcWrap').hidden || !F('sheetWrap').hidden) return;
       if (!canWrite || status !== 'ok' || e.repeat) return;
       e.preventDefault(); fechaPop(); abrirNovo();
+      return;
+    }
+    // «e» (fora de um campo), com a ficha de um pedido aberta e nada por cima: abre «Dados do pedido» e põe o foco no
+    // primeiro campo. Não muda nada sozinho; com um formulário de mudança aberto não faz nada.
+    if ((e.key === 'e' || e.key === 'E') && !aEscreverAgora && !comando && !e.altKey) {
+      if (F('sheetWrap').hidden || modo || trans || popEl || e.repeat || document.querySelector('.ag-modal-fundo') || !F('folhaWrap').hidden || !F('riWrap').hidden || !F('orcWrap').hidden) return;
+      const d = F('sheetBody').querySelector('details.dados'); if (!d) return;
+      e.preventDefault(); d.open = true; dadosAberto = true;
+      try { d.scrollIntoView({block: 'start'}); } catch (err) {}
+      foca(d.querySelector('#fsDados:not([disabled]) input, #fsDados:not([disabled]) select, #fsDados:not([disabled]) textarea') || d.querySelector('summary'));
       return;
     }
     if (!((e.key === '/' && !aEscreverAgora && !comando && !e.altKey) || ck || (tatil() && comando && (e.key === 'f' || e.key === 'F')))) return;

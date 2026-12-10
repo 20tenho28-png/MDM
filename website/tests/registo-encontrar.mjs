@@ -24,7 +24,7 @@
       pelo teclado mantém o foco e só um cabeçalho é paragem do Tab; o motivo mostra o bocado do campo que acertou;
       escolher um cliente no «Procurar» com a ficha por guardar pergunta primeiro; as setas chegam a «Ver todos».
    Uso: node website/tests/registo-encontrar.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, bd, CONTAS, PED, ANO, maisDaFicha } from './registo/comum.mjs';
 
 const TRAV = /[\u2013\u2014]/;
 const GAMA = 'Cliente Fictício Gama';
@@ -421,7 +421,7 @@ try {
 
   // Com a ficha com alterações por guardar, escolher um cliente ou «+ Novo pedido» no «Procurar» pergunta primeiro.
   await Q.click(`#tabela tr[data-id="${PED(1)}"] .tb-nome`); await espera(300);
-  await Q.locator('#sheetBody button', { hasText: 'Mudar ação' }).first().click();
+  await maisDaFicha(Q, 'Mudar a próxima ação');
   await Q.waitForSelector('#t-acao', { state: 'visible' }); await espera(150);
   await Q.fill('#t-acao', 'TEXTO POR GUARDAR');
   // «+ Novo pedido para este número» já perguntava (abrirNovo); fica verificado.

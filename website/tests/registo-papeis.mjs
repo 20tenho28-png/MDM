@@ -32,7 +32,7 @@
      sem recarregar, o escritório que entra depois do técnico tem outra vez todas as situações do filtro de Contactos.
    Uso: node website/tests/registo-papeis.mjs (ou website/tests/registo/correr.sh). */
 import { readFileSync } from 'node:fs';
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, stub, bd, CONTAS, ANO, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, stub, bd, CONTAS, ANO, PED, maisDaFicha } from './registo/comum.mjs';
 import { SUPABASE_HOST } from './registo/stub-supabase.mjs';
 
 // Um pedido REST feito de dentro da página, com a sessão que o supabase-js guardou (passa pelo stub, como a app).
@@ -170,7 +170,7 @@ try {
   ok(!/a debitar|115,00|FT 9\//.test(txt), '5: o técnico não lê «a debitar» nem o total dos custos no pedido (cartão da folha e histórico)', txt.slice(0, 600));
   ok(/Folha de obra 160\/\d+ atualizada/.test(txt), '5: o histórico continua a dizer que a folha foi atualizada', txt.slice(-300));
   ok(!(await T5.page.$('#sheetWrap .passo-bar button:has-text("Fatura emitida")')), '5: o técnico não tem o passo «Fatura emitida»');
-  await T5.page.click('#sheetWrap .passo-bar .mais-b'); await espera(150);
+  await T5.page.click('#sheetAcoes .mais-b'); await espera(150);
   let itens = await menuItens(T5.page);
   ok(itens.length > 0 && !itens.some((x) => PROIBIDO.test(x)), '5: o menu «⋯» do técnico, por faturar, sem fatura nem «Perdido»', itens);
   await T5.page.keyboard.press('Escape'); await espera(100);
@@ -206,7 +206,7 @@ try {
   await T5.page.click('#sheetWrap details.dados summary'); await espera(150);
   ok(!(await T5.page.$('#d-fat-n')) && !(await T5.page.$('#d-pag')) && !/FT 1\//.test(await T5.page.$eval('#sheetBody', (b) => Array.from(b.querySelectorAll('input')).map((i) => i.value).join('|'))),
     '5: nenhum campo do pedido faturado leva o n.º da fatura');
-  await T5.page.click('#sheetWrap .passo-bar .mais-b'); await espera(150);
+  await T5.page.click('#sheetAcoes .mais-b'); await espera(150);
   itens = await menuItens(T5.page);
   ok(!itens.some((x) => PROIBIDO.test(x)), '5: o menu «⋯» do técnico, faturado, sem pagamento nem «Perdido»', itens);
   await T5.page.keyboard.press('Escape'); await fechaPedido(T5.page);
@@ -352,7 +352,7 @@ try {
   await recarrega(E5.page, CONTAS.escritorio); await recarrega(T5.page, CONTAS.tecnico);
   for (const [P, tec] of [[E5.page, false], [T5.page, true]]) {
     await abrePedido(P, ped4);
-    await P.click('#sheetWrap .passo-bar .mais-b'); await espera(150);
+    await P.click('#sheetAcoes .mais-b'); await espera(150);
     const its = await menuItens(P);
     ok(tec ? !its.includes('Perdido') : its.includes('Perdido'), `7: «Perdido» no pedido em pausa que vinha de «Por faturar» (${tec ? 'técnico' : 'escritório'})`, its);
     await P.keyboard.press('Escape'); await fechaPedido(P);
@@ -396,9 +396,9 @@ try {
     const acaoMotor = (await pedido(ped5)).dados.proximaAcao;
     ok(COBRANCA.test(acaoMotor), '10: o motor deixou a cobrança na próxima ação do pedido faturado', acaoMotor);
     await abrePedido(T5.page, ped5);
-    await T5.page.click('#sheetBody button:has-text("Mudar ação")'); await T5.page.waitForSelector('#t-acao');
+    await maisDaFicha(T5.page, 'Mudar a próxima ação'); await T5.page.waitForSelector('#t-acao');
     const pre = await T5.page.$eval('#t-acao', (x) => x.value);
-    ok(pre === 'Com o escritório', '10: «Mudar ação» do técnico mostra «Com o escritório», não a cobrança', pre);
+    ok(pre === 'Com o escritório', '10: «Mudar a próxima ação» do técnico mostra «Com o escritório», não a cobrança', pre);
     await T5.page.fill('#t-data', new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10));
     await T5.page.click('#t-ok'); await espera(1500);
     let dados = (await pedido(ped5)).dados;
@@ -455,7 +455,15 @@ try {
     await bd.sql(`update pedidos set dados = dados || $j$${JSON.stringify({ dataFecho: d5, dataPagamento: d5, motivo: 'Pago',
       historico: [{ em: new Date(Date.now() - 6 * 86400000).toISOString(), texto: 'Faturado, à espera do pagamento → Resolvido (Pago)' }] })}$j$::jsonb where id = '${ped6}'`);
     await recarrega(E5.page, CONTAS.escritorio); await recarrega(T5.page, CONTAS.tecnico);
-    const reabrir = async (P) => P.$$eval('#sheetWrap button', (xs) => xs.map((x) => x.textContent.trim()).filter((t) => /Reabrir/.test(t)));
+    // «Reabrir» está no menu «Mais» da ficha: conta-se o que está à vista e o que está no menu.
+    const reabrir = async (P) => {
+      const aVista = await P.$$eval('#sheetWrap button', (xs) => xs.map((x) => x.textContent.trim()).filter((t) => /Reabrir/.test(t)));
+      if (!(await P.$('#sheetAcoes .mais-b'))) return aVista;
+      await P.click('#sheetAcoes .mais-b'); await espera(150);
+      const noMenu = await P.$$eval('[role=menuitem]', (xs) => xs.map((x) => x.textContent.trim()).filter((t) => /Reabrir/.test(t)));
+      await P.keyboard.press('Escape'); await espera(100);
+      return aVista.concat(noMenu);
+    };
     await abrePedido(E5.page, ped6);
     txt = await corpo(E5.page);
     ok(txt.includes(`Resolvido: Pago (${dd})`) && /\(Pago\)/.test(txt), '10: o escritório lê «Resolvido: Pago» com a data e o histórico inteiro', txt.slice(0, 300));
@@ -497,7 +505,7 @@ try {
     await recarrega(E5.page, CONTAS.escritorio); await recarrega(T5.page, CONTAS.tecnico);
     for (const [P, tec] of [[E5.page, false], [T5.page, true]]) {
       await abrePedido(P, ped4);
-      await P.click('#sheetWrap .passo-bar .mais-b'); await espera(150);
+      await P.click('#sheetAcoes .mais-b'); await espera(150);
       const its = await menuItens(P);
       ok(its.includes('Perguntei ao fornecedor') && (tec ? !its.includes('Perdido') : its.includes('Perdido')),
         `10: «Perguntei ao fornecedor» no pedido à espera do fornecedor vindo de «Por faturar» (${tec ? 'técnico' : 'escritório'})`, its);

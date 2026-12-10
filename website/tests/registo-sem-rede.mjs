@@ -1,7 +1,7 @@
 /* Registo sem rede: a mudança fica na fila do aparelho e grava-se quando a rede volta (LEIA-ME, «Sem rede»).
    Chromium com o Supabase simulado por um Postgres local (website/tests/registo/), dados inventados.
    1. Sem rede nenhuma (context.setOffline do Playwright: navigator.onLine passa a falso e todos os pedidos falham):
-      no PED0001, «Precisa de visita» e depois «Mudar ação». A página diz «Sem rede: fica guardado neste aparelho»,
+      no PED0001, «Precisa de visita» e depois «Mudar a próxima ação» (as duas no menu «Mais»). A página diz «Sem rede: fica guardado neste aparelho»,
       mostra o pedido já mudado, a barra de cima conta a alteração guardada, a fila do aparelho tem o pedido (uma entrada,
       duas mudanças) e nada chega à base de dados (versão 1, nenhum pedido ao stub).
       Com a rede de volta (evento «online»), a fila envia-se sozinha: versão 2, estado «Visita por marcar», a próxima ação
@@ -11,7 +11,7 @@
       a página volta ao primeiro plano (visibilitychange: relê), a primeira resposta boa envia a fila: a mudança fica
       gravada e a fila vazia.
    Uso: node website/tests/registo-sem-rede.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED, maisDaFicha } from './registo/comum.mjs';
 
 const pedido = async (id) => (await bd.json(`select versao, atualizado_por, dados from pedidos where id = '${id}'`))[0];
 const eventos = async (id) => bd.json(`select texto, por from eventos where pedido_id = '${id}' order by id`);
@@ -22,7 +22,7 @@ const fila = (page) => page.evaluate(() => {
 const barra = (page) => page.$eval('#offBar', (x) => (x.hidden ? '' : x.innerText));
 
 async function mudarAcao(page, texto) {
-  await page.click('#sheetWrap button:has-text("Mudar ação")');
+  await maisDaFicha(page, 'Mudar a próxima ação');
   await formularioPronto(page, '#t-acao');
   await page.fill('#t-acao', texto);
   await page.click('#t-ok');
@@ -41,7 +41,7 @@ try {
   const page = await abre(ctx, '#p/' + PED(1));
   await entra(page, CONTAS.escritorio);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
-  await page.waitForSelector('#sheetWrap button:has-text("Precisa de visita")');
+  await page.waitForSelector('#sheetWrap #fichaFalta');
   await page.waitForLoadState('networkidle');
 
   // 1. Sem rede nenhuma.
@@ -49,7 +49,7 @@ try {
   await espera(200);
   ok(await page.evaluate(() => navigator.onLine === false), '1: o browser está sem rede');
   stub.limpa();
-  await page.click('#sheetWrap button:has-text("Precisa de visita")');
+  await maisDaFicha(page, 'Precisa de visita');
   await formularioPronto(page, '#t-acao');
   await page.click('#t-ok');
   await page.waitForFunction(() => /Sem rede: fica guardado neste aparelho/.test(document.body.innerText), null, { timeout: 5000 }).catch(() => {});
@@ -83,7 +83,7 @@ try {
 
   // 2. Rede fraca: navigator.onLine verdadeiro, mas os pedidos ao Supabase caem.
   await page.goto(page.url().replace(/#.*$/, '') + '#p/' + PED(2));
-  await page.waitForSelector('#sheetWrap button:has-text("Mudar ação")');
+  await page.waitForSelector('#sheetWrap #fichaFalta');
   await page.waitForLoadState('networkidle');
   stub.cortado = true;
   stub.limpa();

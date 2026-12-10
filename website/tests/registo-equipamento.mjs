@@ -17,7 +17,7 @@
    9. O técnico também o faz (e fica o email dele como quem gravou).
    Sem erros de JavaScript.
    Uso: node website/tests/registo-equipamento.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED, maisDaFicha } from './registo/comum.mjs';
 
 const CLI = 'cliente ficticio beta';
 const ficha = async () => (await bd.json(`select versao, atualizado_por, dados from clientes where id = '${CLI}'`))[0] || null;
@@ -31,7 +31,7 @@ const toast = (page) => page.$eval('#toast', (x) => (x.hidden ? '' : x.innerText
 // Abre o RI do PED0002 (o botão «Relatório» do cartão) e espera pelo painel dos equipamentos.
 async function abreRI(page, novo) {
   await page.goto(page.url().replace(/#.*$/, '') + '#p/' + PED(2));
-  await page.waitForSelector('#sheetWrap button:has-text("Mudar ação")');
+  await page.waitForSelector('#sheetWrap #fichaFalta');
   await page.click(novo ? '#sheetWrap button:text-is("Novo relatório")' : '#sheetWrap button:text-is("Relatório")');
   await page.waitForSelector('#riEquip:not([hidden])');
 }
@@ -61,7 +61,7 @@ try {
   const page = await abre(ctx, '#p/' + PED(2));
   await entra(page, CONTAS.escritorio);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
-  await page.waitForSelector('#sheetWrap button:has-text("Mudar ação")');
+  await page.waitForSelector('#sheetWrap #fichaFalta');
   await page.waitForLoadState('networkidle');
   page.on('dialog', (d) => d.accept());
 
@@ -126,7 +126,7 @@ try {
   await guardaEFecha(page);
 
   // 5. A ficha do cliente lista-os.
-  await page.click('#sheetWrap #sheetSub button.lk');
+  await maisDaFicha(page, 'Ficha do cliente');
   await page.waitForSelector('#sheetWrap h3:has-text("Equipamentos instalados")');
   const tabela = await page.$eval('#sheetWrap .block:has(h3:text-is("Equipamentos instalados")) table', (t) => t.innerText);
   ok(/Daikin FTXM25R-2/.test(tabela) && /SN-0001-AB/.test(tabela) && /R32/.test(tabela), '5: a ficha lista marca e modelo, série e gás', tabela);
