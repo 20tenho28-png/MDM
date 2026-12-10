@@ -1278,6 +1278,15 @@ html[data-disp=escritorio] .topbar{position:-webkit-sticky;position:sticky;top:0
 html[data-disp=escritorio] .t-acoes .btn{min-height:36px;margin-left:0}
 html[data-disp=escritorio] #btnProcurar{display:inline-flex;align-items:center;min-width:230px;justify-content:flex-start;color:var(--ink-2);font-weight:500}
 html[data-disp=escritorio] #btnProcurar .t-atalho{display:inline-block;margin-left:auto;padding-left:14px;font:500 12px/1 var(--font-mono);color:var(--ink-2)}
+/* Numa janela estreita do computador (meia janela, por exemplo) a barra de cima não pode passar a duas linhas: o botão volta a «+ Novo» e «Procurar» encolhe, sem os atalhos escritos (as teclas continuam a funcionar). */
+@media (max-width:850px){
+html[data-disp=escritorio] .nv-t{display:inline}
+html[data-disp=escritorio] .nv-e{display:none}
+html[data-disp=escritorio] #btnProcurar{min-width:0}
+html[data-disp=escritorio] #btnProcurar .t-atalho{display:none}
+html[data-disp=escritorio] .t-acoes{margin-right:0}
+html[data-disp=escritorio] .t-acoes .btn{white-space:nowrap}
+}
 html[data-disp=largo] .chip,html[data-disp=estreito] .chip{min-height:44px;font-size:15px}
 html[data-disp=largo] .btn,html[data-disp=estreito] .btn{min-height:44px}
 html[data-disp=largo] .btn-sm,html[data-disp=estreito] .btn-sm{min-height:44px;font-size:15px}
@@ -2606,7 +2615,7 @@ if (!Element.prototype.replaceChildren) {
   let cfgPrazos = null, cfgPrazosVersao = 0, ligado = false;
   let dono = '', query = '', fCli = null;
   let currentId = null, modo = null, trans = null, saving = false;
-  let sheetSujo = false, dadosAberto = false, prazosSujos = false, novoBase = null, cfgRi = null;
+  let sheetSujo = false, dadosAberto = false, prazosSujos = false, novoBase = null, novoAuto = null, novoEscolher = false, cfgRi = null;
 
   const prazosAtuais = () => (cfgPrazos && cfgPrazos.valores) || PRAZOS_PADRAO;
   const limiteDono = () => (cfgPrazos && Number(cfgPrazos.limiteDono)) || LIMITE_PADRAO;
@@ -4978,9 +4987,15 @@ if (!Element.prototype.replaceChildren) {
     }
   }
   // A partir de um cliente: o pedido novo já traz o que o registo sabe dele (contacto, morada, canal, nome nas mensagens).
+  // O que vem assim preenchido fica anotado (novoAuto): se a pessoa trocar o nome por outro cliente, sai outra vez.
+  // Um nome com mais de uma pessoa por trás (telefones diferentes) traz só o nome, e o formulário mostra-as para escolher.
   const abrirNovoPara = nome => {
-    const d = dadosDoCliente(chaveCli(nome || ''));
+    const k = chaveCli(nome || '');
+    if (pessoasDe(k).length > 1) { novoBase = {cliente: nome}; novoAuto = null; novoEscolher = true; abrirNovo(); return; }
+    const d = dadosDoCliente(k);
     novoBase = Object.assign({cliente: nome}, d.contacto ? {contacto: d.contacto} : null, d.localidade ? {localidade: d.localidade} : null, d.canal ? {canal: d.canal} : null, d.contactoNome ? {contactoNome: d.contactoNome} : null);
+    novoAuto = {k, nome, 'd-contacto': d.contacto, 'd-localidade': d.localidade, 'd-cnome': d.contactoNome};
+    novoEscolher = false;
     abrirNovo();
   };
 
@@ -13128,9 +13143,11 @@ if (!Element.prototype.replaceChildren) {
   // O tipo que as palavras óbvias da descrição sugerem (chaves de TIPOS), ou null. A avaria ganha às outras («avaria no
   // aparelho novo» é uma reparação) e a manutenção à instalação.
   const TIPO_PARECE = {reparacao:'uma reparação', manutencao:'uma manutenção', instalacao:'uma instalação'};
-  const TIPO_PALAVRAS = [['reparacao', /\bavaria|nao arrefece|nao liga|\bpinga|barulho/], ['manutencao', /manutencao|limpeza|revisao/], ['instalacao', /\binstal(ar|acao)|\bmont(ar|agem)|\bnov[oa]s?\b/]];
+  const TIPO_PALAVRAS = [['reparacao', /\bavaria|\bnao\s+(esta\s+a\s+)?arrefec|\bnao\s+(esta\s+a\s+)?liga|\bpinga|barulho/], ['manutencao', /manutencao|limpeza|revisao/], ['instalacao', /\binstal(ar|acao)|\bmont(ar|agem)|\bnov[oa]s?\b/]];
+  // «de novo», «cliente novo» e «instalação elétrica» não são um aparelho novo nem uma instalação por fazer: saem antes.
+  const TIPO_ENGANA = /\bde\s+novo\b|\bclientes?\s+nov[oa]s?\b|\binstalac(ao|oes)\s+eletricas?\b/g;
   function tipoPelaDescricao(txt) {
-    const t = norm(txt), x = TIPO_PALAVRAS.find(([k, re]) => TIPOS[k] && re.test(t));
+    const t = norm(txt).replace(TIPO_ENGANA, ' '), x = TIPO_PALAVRAS.find(([k, re]) => TIPOS[k] && re.test(t));
     return x ? x[0] : null;
   }
   function renderNovo() {
@@ -13152,11 +13169,18 @@ if (!Element.prototype.replaceChildren) {
     // O tipo não é obrigatório (não trava a chamada), mas é dele que sai a prioridade: o formulário di-lo junto ao campo.
     const tipoAux = h('span',{class:'aux', id:'d-tipo-aux'});
     F('d-tipo').closest('.f').appendChild(tipoAux);
+    // A prioridade e a data que a pessoa mudou à mão em «Mais dados» ficam como ela as pôs: trocar o tipo (ou aceitar
+    // a proposta «usar») só mexe no que ainda vem das regras.
+    let prioMao = false, dataMao = false;
+    F('d-prio').addEventListener('change', () => { prioMao = true; });
+    ['input','change'].forEach(ev => F('n-data').addEventListener(ev, () => { dataMao = true; }));
     const atualizarP = () => {
       const s = sugerirP({tipo: val('d-tipo'), dataImposta: F('d-dimp').checked, unidades: val('d-unid')});
-      F('d-prio').value = s.p; F('d-prio-aux').textContent = `Pelas regras: ${s.p} (${s.why}).`;
-      F('n-data').value = dataProposta('novo', s.p);
-      tipoAux.textContent = `Opcional, mas a prioridade depende do tipo (agora ${s.p}).`;
+      if (!prioMao) F('d-prio').value = s.p;
+      F('d-prio-aux').textContent = `Pelas regras: ${s.p} (${s.why}).`;
+      const p = val('d-prio') || s.p;
+      if (!dataMao) F('n-data').value = dataProposta('novo', p);
+      tipoAux.textContent = p === s.p ? `Opcional, mas a prioridade depende do tipo (agora ${s.p}).` : `Opcional. A prioridade fica ${p}, escolhida à mão (pelas regras seria ${s.p}).`;
       novoResumo();
     };
     ['d-tipo','d-unid','d-dimp'].forEach(k => F(k).addEventListener(k === 'd-unid' ? 'input' : 'change', atualizarP));
@@ -13173,24 +13197,38 @@ if (!Element.prototype.replaceChildren) {
     const tipoSug = h('div',{class:'tipo-sug', id:'tipoSug', hidden:true});
     F('d-desc').closest('.f').appendChild(tipoSug);
     const proporTipo = () => {
-      const k = val('d-tipo') ? null : tipoPelaDescricao(val('d-desc'));
+      const k = val('d-tipo') ? null : tipoPelaDescricao(val('d-desc')), estava = !tipoSug.hidden;
       tipoSug.hidden = !k;
       fill(tipoSug, k ? [h('span',null, `Parece ${TIPO_PARECE[k]}: `), h('button',{class:'btn btn-ghost btn-sm', type:'button', 'aria-label':`Usar o tipo ${TIPOS[k]}`, onclick:() => {
         F('d-tipo').value = k; F('d-tipo').dispatchEvent(new Event('change', {bubbles: true})); foca(F('d-desc'));
       }}, 'usar')] : null);
+      // Ao aparecer, fica à vista: no telemóvel a barra «Cancelar / Registar pedido» tapava-lhe o botão.
+      if (k && !estava) novoAVista(tipoSug);
     };
     F('d-desc').addEventListener('input', proporTipo); F('d-tipo').addEventListener('change', proporTipo);
     // «Já tem PEDxxxx aberto»: em todos os aparelhos, pelo nome, pelo telefone ou pelo email (entrega 7).
     // Uma caixa a toda a largura, por baixo do contacto e da morada, com as duas saídas escritas (Bloco 2, ponto 8).
-    const aviso = h('div',{class:'ja-aberto', role:'status', hidden:true}), avisoSt = {outro: null};
+    const aviso = h('div',{class:'ja-aberto', role:'status', hidden:true}), avisoSt = {outro: null, mexidos: new Set(), inicio: {}};
     const depoisDaMorada = F('d-localidade').closest('.f'); depoisDaMorada.parentNode.insertBefore(aviso, depoisDaMorada.nextSibling);
     const avisa = () => avisoJaAberto(aviso, avisoSt);
     F('d-cliente').addEventListener('input', avisa); F('d-contacto').addEventListener('input', avisa);
-    novoCurto(avisa); // o que se usa pouco em «Mais dados», também no computador
+    const curto = novoCurto(avisa); // o que se usa pouco em «Mais dados», também no computador
+    // O que a pessoa escreveu ou mudou à mão (para «Abrir esse pedido» perguntar antes de o deitar fora): o que o
+    // formulário preenche sozinho não passa por estes eventos.
+    F('sheetBody').querySelectorAll('input, select, textarea').forEach(e => {
+      if (!e.id) return;
+      avisoSt.inicio[e.id] = novoValor(e);
+      const mexe = () => { avisoSt.mexidos.add(e.id); };
+      e.addEventListener('input', mexe); e.addEventListener('change', mexe);
+    });
     // Aberto a partir de um cliente (o nome já vem escrito): avisa logo e o foco começa no primeiro campo por preencher.
     avisa();
+    // Um nome com mais de uma pessoa por trás (telefones diferentes): não se adivinha, a lista mostra-as para escolher.
+    const escolher = novoEscolher; novoEscolher = false;
+    if (escolher && val('d-cliente')) { foca(F('d-cliente')); curto.sugere(); return; }
     foca(!val('d-cliente') ? F('d-cliente') : !val('d-tipo') ? F('d-tipo') : F('d-desc'));
   }
+  const novoValor = e => e.type === 'checkbox' ? (e.checked ? '1' : '') : String(e.value || '').trim();
   // O telefone só com os dígitos, sem 00351 nem 351 à frente; o email em minúsculas. Como tel_norm e email_norm (site.sql).
   function telNorm(t) {
     let d = String(t || '').replace(/[^0-9]/g, '');
@@ -13198,20 +13236,33 @@ if (!Element.prototype.replaceChildren) {
     return d.length >= 9 ? d : '';
   }
   function emailNorm(t) { const m = /[^\s<>,;()]+@[^\s<>,;()]+/.exec(String(t || '')); return m ? m[0].toLowerCase() : ''; }
-  // O que se está a escrever no Contacto, só os algarismos e sem o indicativo (+351, 00351): '' se tiver letras (é um
-  // email ou um nome), para comparar com os telefones que o registo já conhece.
+  // O que se está a escrever no Contacto, só os algarismos, sem o 00 da marcação internacional nem o indicativo de
+  // Portugal (+351, 00351): '' se for um email. Uma palavra a seguir ao número («900 000 001 esposa») não o estraga.
+  // Serve para comparar com os telefones que o registo já conhece.
   function telEscrito(t) {
     t = String(t || '');
-    if (/[a-z@]/i.test(t)) return '';
+    if (t.indexOf('@') >= 0) return '';
     let d = t.replace(/[^0-9]/g, '');
-    if (/^\s*(\+|00)\s*351/.test(t)) d = d.replace(/^(00)?351/, ''); else if (d.startsWith('351') && d.length > 9) d = d.slice(3);
+    const fora = /^\s*(\+|00)/.test(t);
+    if (/^\s*00/.test(t)) d = d.slice(2);
+    if (d.startsWith('351') && (fora || d.length > 9)) d = d.slice(3);
     return d;
   }
   // O último pedido de um cliente (pela chave das fichas) e o que o registo já sabe dele para um pedido novo.
   const ultimoPedidoDe = k => rows.filter(r => chaveCli(r.cliente || '') === k).sort((a, b) => String(b.id).localeCompare(String(a.id)))[0] || null;
-  function dadosDoCliente(k) {
-    const r = ultimoPedidoDe(k), f = fichas[k] || {};
+  // Com um pedido escolhido (r0: o do telefone que coincidiu, ou a pessoa escolhida na lista), os dados são os desse
+  // pedido, e a ficha só entra se for da mesma pessoa (o mesmo telefone, ou sem telefone). soFicha: só o que a ficha diz.
+  function dadosDoCliente(k, r0, soFicha) {
+    const f0 = fichas[k] || {}, r = soFicha ? null : r0 || ultimoPedidoDe(k);
+    const f = r0 && telNorm(f0.telefone) && telNorm(f0.telefone) !== telNorm(r0.contacto) ? {} : f0;
     return {contacto: f.telefone || f.email || (r && r.contacto) || '', localidade: f.morada || (r && r.localidade) || '', canal: (r && r.canal) || '', contactoNome: (r && r.contactoNome) || ''};
+  }
+  // As pessoas por trás de um nome de cliente: o pedido mais recente de cada telefone diferente. Mais de uma quer dizer
+  // que o nome sozinho não chega para saber de quem se fala (dois clientes com o mesmo nome, ou dois contactos).
+  function pessoasDe(k) {
+    const m = {};
+    rows.forEach(r => { if (chaveCli(r.cliente || '') !== k) return; const t = telNorm(r.contacto); if (t && (!m[t] || String(r.id) > String(m[t].id))) m[t] = r; });
+    return Object.keys(m).map(t => m[t]).sort((a, b) => String(b.id).localeCompare(String(a.id)));
   }
   // Os pedidos abertos do mesmo cliente: o mesmo nome, o mesmo telefone ou o mesmo email. Só avisa; nada se junta.
   function jaAbertos(nome, contacto) {
@@ -13226,19 +13277,39 @@ if (!Element.prototype.replaceChildren) {
   // dizer que é outro trabalho (st.outro), e aí o formulário segue e a ficha nova mostra a ligação para o outro pedido.
   function avisoJaAberto(aviso, st) {
     const ab = jaAbertos(val('d-cliente'), val('d-contacto'));
+    // Sem mudança no que há para dizer, o aviso não se redesenha: trocar os botões a meio de um clique (o campo que
+    // perde o foco chama isto) fazia o clique cair num botão que já lá não estava.
+    const sinal = ab.map(x => `${x.r.id}:${x.r.estado}:${x.por}`).join('|') + '#' + st.outro;
+    if (st.sinal === sinal) return;
+    st.sinal = sinal;
     aviso.hidden = !ab.length;
     if (!ab.length) { fill(aviso, null); return; }
-    const r = ab[0].r, mais = ab.length > 1 ? ` (e mais ${ab.length - 1})` : '';
-    const txt = `Já tem ${r.id} aberto (${(ESTADOS[r.estado] || ESTADOS.novo).l})${ab[0].por === 'nome' ? '' : `, com o mesmo ${ab[0].por}`}${mais}.`;
-    const abrir = () => {
-      const escrito = ['d-desc','d-notas','d-pasta'].some(id => val(id));
-      if (escrito && !confirm(`Abrir o ${r.id} deita fora o que já escreveste neste pedido novo. Abrir mesmo assim?`)) return;
-      sheetSujo = false; openSheet(r.id);
+    const r = ab[0].r, est = x => (ESTADOS[x.estado] || ESTADOS.novo).l, outros = ab.slice(1, 4);
+    const mais = !outros.length ? '' : `, e mais ${ab.length - 1}: ${outros.map(x => `${x.r.id} (${est(x.r)})`).join(', ')}${ab.length > 4 ? ' e outros' : ''}`;
+    const txt = `Já tem ${r.id} aberto (${est(r)})${ab[0].por === 'nome' ? '' : `, com o mesmo ${ab[0].por}`}${mais}.`;
+    const abrir = x => {
+      if (novoEscrito(st, x) && !confirm(`Abrir o ${x.id} deita fora o que já escreveste neste pedido novo. Abrir mesmo assim?`)) return;
+      sheetSujo = false; openSheet(x.id);
     };
-    const btAbrir = h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: abrir}, 'Abrir esse pedido');
-    if (st.outro === r.id) { fill(aviso, h('p',{class:'hint alert'}, txt + ' Este fica registado como um pedido novo, à parte.'), h('div',{class:'ja-bts'}, btAbrir)); return; }
-    fill(aviso, h('p',{class:'hint alert'}, txt + ' É o mesmo trabalho?'), h('div',{class:'ja-bts'}, btAbrir,
+    // Um só pedido aberto: «Abrir esse pedido». Vários: um botão para cada um (até quatro), com o número.
+    const bts = outros.length ? [ab[0]].concat(outros).map(x => h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrir(x.r)}, `Abrir ${x.r.id}`))
+      : [h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrir(r)}, 'Abrir esse pedido')];
+    if (st.outro === r.id) { fill(aviso, h('p',{class:'hint alert'}, txt + ' Este fica registado como um pedido novo, à parte.'), h('div',{class:'ja-bts'}, bts)); return; }
+    fill(aviso, h('p',{class:'hint alert'}, txt + ' É o mesmo trabalho?'), h('div',{class:'ja-bts'}, bts,
       h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { st.outro = r.id; avisoJaAberto(aviso, st); foca(val('d-tipo') ? F('d-desc') : F('d-tipo')); }}, 'É outro trabalho: registar novo')));
+  }
+  // Há alguma coisa escrita ou mudada à mão neste pedido novo que se perdia ao abrir o pedido r? O nome, o contacto e a
+  // morada que são os do próprio pedido r não contam (não se perdem), nem o que voltou ao valor com que o formulário abriu.
+  function novoEscrito(st, r) {
+    const mesmo = {
+      'd-cliente': v => chaveCli(v) === chaveCli(r.cliente || ''),
+      'd-contacto': v => !!(telNorm(v) && telNorm(v) === telNorm(r.contacto)) || !!(emailNorm(v) && [emailNorm(r.contacto), emailNorm(r.email)].includes(emailNorm(v))),
+      'd-localidade': v => norm(v).trim() === norm(r.localidade).trim()};
+    return Array.from(st.mexidos || []).some(id => {
+      const e = F(id); if (!e) return false;
+      const v = novoValor(e);
+      return v !== (st.inicio[id] || '') && (e.type === 'checkbox' || v !== '') && !(mesmo[id] && mesmo[id](v));
+    });
   }
   // O que vai ser gravado sem abrir «Mais dados»: origem, prioridade, dono e a próxima ação com a data.
   function novoResumo() {
@@ -13267,30 +13338,40 @@ if (!Element.prototype.replaceChildren) {
     // Sugestões de clientes que já existem, pelo nome (no Cliente) ou pelo telefone (no Contacto). A lista flutua por
     // baixo do campo (não empurra os outros); as setas andam nela, Enter ou Tab escolhem a realçada, Esc fecha-a sem
     // fechar o formulário. O foco fica sempre no campo: a lista não é paragem do Tab.
-    let auto = null;
+    // auto: o que o formulário preencheu sozinho (por uma sugestão, pelo nome inteiro ou ao abrir a partir de um cliente)
+    // e de que cliente. Ao mudar de cliente, o que foi assim preenchido e ninguém mexeu sai (desfazAuto) antes de entrar
+    // o do cliente novo: a morada e o contacto de um nunca ficam no pedido de outro.
+    let auto = novoAuto; novoAuto = null;
     const fechar = [];
-    const escolhe = (k, nome, telTxt) => {
-      const d = dadosDoCliente(k);
-      F('d-cliente').value = nome;
+    const desfazAuto = () => {
+      if (!auto) return;
+      ['d-contacto','d-localidade','d-cnome'].forEach(id => { if (auto[id] && F(id).value === auto[id]) F(id).value = ''; });
+      if (auto.canal && F('d-canal').value === auto.canal) F('d-canal').value = auto.canalAntes;
+      auto = null;
+    };
+    const escolhe = x => {
+      desfazAuto();
+      const d = dadosDoCliente(x.k, x.r, x.soFicha), a = {k: x.k, nome: x.nome};
+      const poe = (id, v) => { if (v && !val(id)) { F(id).value = v; a[id] = v; } };
+      F('d-cliente').value = x.nome;
       // Pelo telefone, o número que a pessoa escreveu inteiro fica como está; um número a meio fica o do registo.
-      if (telTxt ? telEscrito(val('d-contacto')).length < 9 : !val('d-contacto')) F('d-contacto').value = telTxt || d.contacto;
-      if (!val('d-localidade')) F('d-localidade').value = d.localidade;
-      if (d.canal) F('d-canal').value = d.canal;
-      if (d.contactoNome && !val('d-cnome')) F('d-cnome').value = d.contactoNome;
-      auto = null; sheetSujo = true;
+      if (!x.tel) poe('d-contacto', d.contacto);
+      else if (telEscrito(val('d-contacto')).length < 9) { F('d-contacto').value = x.tel; a['d-contacto'] = x.tel; }
+      poe('d-localidade', d.localidade);
+      if (d.canal && F('d-canal').value !== d.canal) { a.canalAntes = F('d-canal').value; a.canal = d.canal; F('d-canal').value = d.canal; }
+      poe('d-cnome', d.contactoNome);
+      auto = a; sheetSujo = true;
+      // Um erro que a escolha resolveu («Falta o nome do cliente.») sai, com a marca do campo.
+      const inv = F('sheetBody').querySelector('[aria-invalid]'); if (inv && val(inv.id)) erroNovoLimpa();
       fechar.forEach(f => f()); avisa(); novoResumo(); foca(val('d-tipo') ? F('d-desc') : F('d-tipo'));
     };
-    // O nome escrito por inteiro (um cliente conhecido, pela mesma chave das fichas) com o contacto e a morada vazios:
-    // preenche-os. Nunca escreve por cima; e se o nome continuar e deixar de ser esse cliente, o que foi preenchido
-    // sozinho (e ninguém mexeu) sai outra vez.
+    // O nome escrito por inteiro (um cliente conhecido, pela mesma chave das fichas, e uma só pessoa por trás do nome)
+    // com o contacto e a morada vazios: preenche-os. Nunca escreve por cima; e se o nome continuar e deixar de ser esse
+    // cliente, o que foi preenchido sozinho (e ninguém mexeu) sai outra vez.
     const peloNomeInteiro = conhecidos => {
       const k = chaveCli(val('d-cliente'));
-      if (auto && auto.k !== k) {
-        ['d-contacto','d-localidade','d-cnome'].forEach(id => { if (auto[id] && F(id).value === auto[id]) F(id).value = ''; });
-        if (auto.canal && F('d-canal').value === auto.canal) F('d-canal').value = auto.canalAntes;
-        auto = null;
-      }
-      if (auto || !k || !conhecidos[k] || val('d-contacto') || val('d-localidade')) return;
+      if (auto && auto.k !== k) desfazAuto();
+      if (auto || !k || !conhecidos[k] || val('d-contacto') || val('d-localidade') || pessoasDe(k).length > 1) return;
       const d = dadosDoCliente(k);
       if (!d.contacto && !d.localidade) return;
       auto = {k, 'd-contacto': d.contacto, 'd-localidade': d.localidade, 'd-cnome': !val('d-cnome') && d.contactoNome || '', canal: d.canal, canalAntes: F('d-canal').value};
@@ -13304,7 +13385,8 @@ if (!Element.prototype.replaceChildren) {
       Object.keys(fichas).forEach(k => { const f = fichas[k]; if (f && f.nome && !m[k]) m[k] = f.nome; });
       return m;
     };
-    const sub = (k, antes) => { const r = ultimoPedidoDe(k), f = fichas[k] || {}; return [antes, r ? r.id : 'Ficha de cliente', String((r && r.localidade) || f.morada || '').split('\n')[0]].filter(Boolean).join(' · '); };
+    // A segunda linha de uma sugestão: o telefone (se for o caso), o pedido de onde vêm os dados e a morada.
+    const sub = (k, antes, r0, soFicha) => { const r = soFicha ? null : r0 || ultimoPedidoDe(k), f = fichas[k] || {}; return [antes, r ? r.id : 'Ficha de cliente', String((r && r.localidade) || f.morada || '').split('\n')[0]].filter(Boolean).join(' · '); };
     const liga = (id, procura) => {
       const el = F(id), lista = h('div',{class:'sug-cli', id: id + '-sug', role:'listbox', 'aria-label':'Clientes que já existem', hidden:true, onmousedown: ev => ev.preventDefault()});
       el.closest('.f').classList.add('f-sug');
@@ -13322,7 +13404,7 @@ if (!Element.prototype.replaceChildren) {
       const desenha = () => {
         t = null;
         const res = procura(el.value);
-        fill(lista, res.itens.map((x, i) => { const b = linhaProcura(x.nome, x.sub, () => escolhe(x.k, x.nome, x.tel)); b.id = `${id}-sug-${i}`; b.setAttribute('role', 'option'); b.tabIndex = -1; return b; }));
+        fill(lista, res.itens.map((x, i) => { const b = linhaProcura(x.nome, x.sub, () => escolhe(x)); b.id = `${id}-sug-${i}`; b.setAttribute('role', 'option'); b.tabIndex = -1; return b; }));
         lista.style.top = (el.offsetTop + el.offsetHeight + 4) + 'px';
         lista.hidden = !res.itens.length; el.setAttribute('aria-expanded', res.itens.length ? 'true' : 'false');
         marca(res.itens.length && res.realce ? 0 : -1);
@@ -13339,38 +13421,53 @@ if (!Element.prototype.replaceChildren) {
         const n = lista.children.length;
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fecha(); return; }
         if (e.key === 'Tab') { if (sel >= 0 && !e.shiftKey) { e.preventDefault(); lista.children[sel].click(); } else fecha(); return; }
+        // Enter sem nada realçado não escolhe por ninguém: a lista fecha-se e o Enter segue (grava, como nos outros
+        // campos de uma linha). Para escolher uma sugestão anda-se até ela com as setas, ou clica-se.
+        if (e.key === 'Enter' && sel < 0) { fecha(); return; }
         e.preventDefault();
-        if (e.key === 'Enter') { if (sel >= 0) lista.children[sel].click(); else marca(0); return; }
+        if (e.key === 'Enter') { lista.children[sel].click(); return; }
         marca(e.key === 'ArrowDown' ? Math.min(n - 1, sel + 1) : Math.max(0, sel - 1));
       });
+      return desenha;
     };
-    liga('d-cliente', txt => {
+    const sugereCliente = liga('d-cliente', txt => {
       const q = norm(txt), conhecidos = clientesConhecidos();
       peloNomeInteiro(conhecidos);
       if (q.length < 2) return {itens: []};
       const ks = Object.keys(conhecidos).filter(k => norm(conhecidos[k]).indexOf(q) >= 0).slice(0, 6);
+      // Um nome com mais de uma pessoa por trás (telefones diferentes) dá uma sugestão por pessoa, com o telefone.
+      const itens = [];
+      ks.forEach(k => { const ps = pessoasDe(k); if (ps.length > 1) ps.forEach(r => itens.push({k, nome: conhecidos[k], r, sub: sub(k, r.contacto, r)})); else itens.push({k, nome: conhecidos[k], sub: sub(k)}); });
       // Uma só sugestão e o nome já é esse: não há nada para escolher.
-      if (ks.length === 1 && norm(conhecidos[ks[0]]) === q) return {itens: []};
-      return {itens: ks.map(k => ({k, nome: conhecidos[k], sub: sub(k)}))};
+      if (itens.length === 1 && norm(itens[0].nome) === q) return {itens: []};
+      return {itens: itens.slice(0, 6)};
     });
     liga('d-contacto', txt => {
       const d = telEscrito(txt);
       if (d.length < 6) return {itens: []};
+      // «351 900 000» sem o «+»: tanto pode ser o indicativo como o princípio de um número; procuram-se os dois.
+      const alt = d.length === 9 && d.startsWith('351') && !/^\s*(\+|00)/.test(txt) ? d.slice(3) : '';
       const m = {};
-      const junta = (k, nome, contacto) => {
+      // Uma sugestão por cliente e por telefone, com o pedido mais recente desse telefone (é dele que vêm a morada e o
+      // nome nas mensagens: dois clientes com o mesmo nome não se misturam).
+      const junta = (k, nome, contacto, r) => {
         const tn = telNorm(contacto);
-        if (!k || !nome || !tn || tn.indexOf(d) < 0) return;
-        const o = m[k] || (m[k] = {k, nome, tel: contacto, exato: false});
-        if (tn === d && !o.exato) { o.exato = true; o.tel = contacto; }
+        if (!k || !nome || !tn || (tn.indexOf(d) < 0 && !(alt && tn.indexOf(alt) >= 0))) return;
+        const o = m[k + '|' + tn];
+        if (!o) m[k + '|' + tn] = {k, nome, tel: contacto, exato: tn === d || tn === alt, r, soFicha: !r && pessoasDe(k).length > 1};
+        else if (r && (!o.r || String(r.id) > String(o.r.id))) { o.r = r; o.tel = contacto; o.soFicha = false; }
       };
-      rows.forEach(r => junta(chaveCli(r.cliente || ''), r.cliente, r.contacto));
-      Object.keys(fichas).forEach(k => { const f = fichas[k]; if (f) junta(k, f.nome, f.telefone); });
-      // O cliente que já está escrito no formulário não se sugere outra vez.
+      rows.forEach(r => junta(chaveCli(r.cliente || ''), r.cliente, r.contacto, r));
+      Object.keys(fichas).forEach(k => { const f = fichas[k]; if (f) junta(k, f.nome, f.telefone, null); });
+      // O cliente que já está escrito no formulário não se sugere outra vez (a não ser que o nome tenha várias pessoas).
       const ja = chaveCli(val('d-cliente'));
-      const itens = Object.keys(m).filter(k => k !== ja).slice(0, 6).map(k => Object.assign(m[k], {sub: sub(k, m[k].tel)}));
-      // O número inteiro, de um só cliente, e ainda sem nome escrito: vem realçada (Enter ou Tab preenchem).
-      return {itens, realce: itens.length === 1 && itens[0].exato && !val('d-cliente')};
+      const itens = Object.keys(m).map(c => m[c]).filter(x => x.k !== ja || pessoasDe(x.k).length > 1).slice(0, 6).map(x => Object.assign(x, {sub: sub(x.k, x.tel, x.r, x.soFicha)}));
+      // O número inteiro, de um só cliente, e ainda sem nome escrito pela pessoa (vazio, ou posto por uma sugestão
+      // anterior): vem realçada (Enter ou Tab preenchem). Com um nome escrito à mão, Enter grava o que lá está.
+      const nomeAuto = !!(auto && auto.nome && val('d-cliente') === auto.nome);
+      return {itens, realce: itens.length === 1 && itens[0].exato && (!val('d-cliente') || nomeAuto)};
     });
+    return {sugere: sugereCliente};
   }
   // Um erro do pedido novo: a mensagem vai para junto do campo em falta (abre «Mais dados» se ele estiver lá dentro),
   // o campo fica marcado (aria-invalid) e com o foco, e tudo fica à vista acima da barra dos botões. Sem campo, a
@@ -13391,8 +13488,13 @@ if (!Element.prototype.replaceChildren) {
     c.addEventListener('input', tira); c.addEventListener('change', tira);
     foca(c);
     // À vista sem deslizar: nem acima do topo da folha nem por baixo da barra «Cancelar / Registar pedido», que é fixa.
-    const barra = folha.querySelector('.novo-fim'), cima = c.closest('.f').getBoundingClientRect().top - folha.getBoundingClientRect().top;
+    const cima = c.closest('.f').getBoundingClientRect().top - folha.getBoundingClientRect().top;
     if (cima < 0) folha.scrollTop += cima - 8;
+    novoAVista(el);
+  }
+  // Desliza a folha o que for preciso para o elemento não ficar por baixo da barra fixa dos botões do pedido novo.
+  function novoAVista(el) {
+    const folha = F('sheet'), barra = folha.querySelector('.novo-fim');
     const sobra = el.getBoundingClientRect().bottom - (barra ? barra.getBoundingClientRect().top : folha.getBoundingClientRect().bottom);
     if (sobra > 0) folha.scrollTop += sobra + 8;
   }
@@ -13445,11 +13547,20 @@ if (!Element.prototype.replaceChildren) {
       const b = F('sheetBody').querySelector('.passo-bar .trans button'), f = F('sheet').getBoundingClientRect(), q = b && b.getBoundingClientRect();
       const alvo = q && q.height && q.top >= f.top && q.bottom <= Math.min(window.innerHeight, f.bottom) ? b : F('btnClose');
       try { alvo.focus({preventScroll: true}); } catch (e) {}
+      // O Enter que gravou não pode acionar também este botão: nem a tecla segurada (repeat) nem um segundo Enter dado
+      // logo a seguir, por não se ter visto ainda a resposta. Passado um instante, o Enter volta a valer.
+      const desde = Date.now();
+      const trava = e => { if (e.key === 'Enter' && (e.repeat || Date.now() - desde < 900)) e.preventDefault(); };
+      alvo.addEventListener('keydown', trava);
+      alvo.addEventListener('blur', () => alvo.removeEventListener('keydown', trava), {once: true});
     }, 30);
   }
   const abrirNovo = () => {
     if (!F('sheetWrap').hidden && sheetSujo && canWrite && !confirm('Há alterações por guardar. Abrir um pedido novo mesmo assim?')) return;
-    currentId = null; modo = 'novo'; trans = null; sheetSujo = false; mostraSheet(true); renderSheet();
+    currentId = null; modo = 'novo'; trans = null; sheetSujo = false; mostraSheet(true);
+    // Aberto pelo atalho «n» (o foco estava no body): ao fechar, o foco volta ao botão de pedido novo que estiver à vista.
+    if (!focoAntes) { const b = ['btnNovoTab','railNovo','btnNovoTop'].map(F).find(x => x && x.offsetParent); if (b) focoAntes = {id: b.id}; }
+    renderSheet();
   };
   F('btnNovoTop').addEventListener('click', abrirNovo); F('railNovo').addEventListener('click', abrirNovo); F('btnNovoTab').addEventListener('click', abrirNovo);
   // «Mais» (tablet, e em todo o lado no modo simples) junta as vistas que não estão na barra (e Definições e Sair).
