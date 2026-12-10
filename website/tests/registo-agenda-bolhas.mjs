@@ -234,9 +234,9 @@ try {
   ok(await ateQue(() => E.page.$eval('#agProvSec', (x) => x.hidden), 6000), '5: a lista «Por confirmar» esvazia-se');
   // A grelha pode estar a redesenhar-se quando se lê o cartão (um cartão já fora da página não tem estilo): lê-se outra vez
   // até vir um cartão que está mesmo na página.
-  const leC2b = () => E.page.$eval(cartao2, (x) => ({ naPagina: x.isConnected, borda: getComputedStyle(x).borderTopStyle, q: !!x.querySelector('.ag-q'), t: x.innerText.replace(/\s+/g, ' ') })).catch(() => null);
-  await ateQue(async () => { const c = await leC2b(); return !!c && c.naPagina && c.borda !== ''; }, 6000);
-  const c2b = (await leC2b()) || {};
+  // Procurar e ler no mesmo passo dentro da página: entre o $eval encontrar o cartão e lê-lo, a grelha podia trocá-lo por outro.
+  const leC2b = () => E.page.evaluate((sel) => { const x = document.querySelector(sel); return x ? { naPagina: x.isConnected, borda: getComputedStyle(x).borderTopStyle, q: !!x.querySelector('.ag-q'), t: x.innerText.replace(/\s+/g, ' ') } : null; }, cartao2).catch(() => null);
+  const c2b = (await ateQue(async () => { const c = await leC2b(); return c && c.naPagina && c.borda !== '' ? c : null; }, 6000)) || (await leC2b()) || {};
   ok(c2b.borda === 'solid' && !c2b.q && /Confirmada/.test(c2b.t), '5: o cartão deixa de ser tracejado e diz «Confirmada»', c2b);
   ok(await E.page.$eval('#toast', (x) => !x.hidden && /Data confirmada/.test(x.innerText) && /Desfazer/.test(x.innerText)), '5: o aviso tem «Desfazer»');
   await E.page.click('#toast button:has-text("Desfazer")');
