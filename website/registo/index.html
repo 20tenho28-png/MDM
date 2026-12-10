@@ -1376,8 +1376,9 @@ html[data-disp=largo]:not(.ver-tabela) #lista,html[data-disp=estreito]:not(.ver-
 .pr-l:active{background:var(--sunk)}
 .procura-r .pr-mais,.procura-r .pr-novo{margin:10px 16px 0}
 .procura-r .empty{margin:16px}
-/* Pedido novo no tablet: sugestões de clientes por baixo do nome. */
-.sug-cli{border:1px solid var(--line);border-radius:10px;margin-top:6px;overflow:hidden;background:var(--surface)}
+/* Pedido novo: sugestões de clientes por baixo do nome ou do contacto, a flutuar por cima dos campos seguintes. */
+.f.f-sug{position:relative}
+.sug-cli{position:absolute;left:0;right:0;z-index:5;max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 10px 28px rgba(0,0,0,.22)}
 .sug-cli[hidden]{display:none}
 .sug-cli .pr-l{min-height:48px}
 .novo-mais{display:flex;flex-direction:column;gap:2px}
@@ -13154,6 +13155,21 @@ if (!Element.prototype.replaceChildren) {
     return d.length >= 9 ? d : '';
   }
   function emailNorm(t) { const m = /[^\s<>,;()]+@[^\s<>,;()]+/.exec(String(t || '')); return m ? m[0].toLowerCase() : ''; }
+  // O que se está a escrever no Contacto, só os algarismos e sem o indicativo (+351, 00351): '' se tiver letras (é um
+  // email ou um nome), para comparar com os telefones que o registo já conhece.
+  function telEscrito(t) {
+    t = String(t || '');
+    if (/[a-z@]/i.test(t)) return '';
+    let d = t.replace(/[^0-9]/g, '');
+    if (/^\s*(\+|00)\s*351/.test(t)) d = d.replace(/^(00)?351/, ''); else if (d.startsWith('351') && d.length > 9) d = d.slice(3);
+    return d;
+  }
+  // O último pedido de um cliente (pela chave das fichas) e o que o registo já sabe dele para um pedido novo.
+  const ultimoPedidoDe = k => rows.filter(r => chaveCli(r.cliente || '') === k).sort((a, b) => String(b.id).localeCompare(String(a.id)))[0] || null;
+  function dadosDoCliente(k) {
+    const r = ultimoPedidoDe(k), f = fichas[k] || {};
+    return {contacto: f.telefone || f.email || (r && r.contacto) || '', localidade: f.morada || (r && r.localidade) || '', canal: (r && r.canal) || '', contactoNome: (r && r.contactoNome) || ''};
+  }
   // Os pedidos abertos do mesmo cliente: o mesmo nome, o mesmo telefone ou o mesmo email. Só avisa; nada se junta.
   function jaAbertos(nome, contacto) {
     const k = chaveCli(nome || ''), tel = telNorm(contacto), mail = emailNorm(contacto);
@@ -13177,9 +13193,9 @@ if (!Element.prototype.replaceChildren) {
       F('d-dimp').checked ? 'data imposta pelo cliente' : null, val('n-dono') || 'sem dono',
       `${val('n-acao') || 'sem próxima ação'}${dt ? ` até ${sem} ${ddmm(dt)}` : ', sem data'}`].filter(Boolean).join(' · ');
   }
-  // No tablet: o cliente primeiro, com sugestões dos clientes e pedidos que já existem; escolher um preenche o
-  // contacto, a localidade, o canal e o nome nas mensagens, e avisa se já tem um pedido aberto (avisa, de renderNovo).
-  // O que se usa pouco fica em «Mais dados».
+  // O cliente primeiro, com sugestões dos clientes e pedidos que já existem (pelo nome ou pelo telefone); escolher um
+  // preenche o contacto, a localidade, o canal e o nome nas mensagens, e avisa se já tem um pedido aberto (avisa, de
+  // renderNovo). O que se usa pouco fica em «Mais dados».
   function novoCurto(avisa) {
     const campoDe = id => F(id) && F(id).closest('.f');
     // À vista ficam só o cliente, o contacto, a morada, o tipo e a descrição: o que já vem preenchido (origem, P, dono,
@@ -13192,28 +13208,113 @@ if (!Element.prototype.replaceChildren) {
     donos.remove();
     F('sheetBody').querySelectorAll('input, select, textarea').forEach(e => { e.addEventListener('input', novoResumo); e.addEventListener('change', novoResumo); });
     novoResumo();
-    const sug = h('div',{class:'sug-cli', hidden:true});
-    const fc = campoDe('d-cliente'); fc.appendChild(sug);
-    const ultimoDe = k => rows.filter(r => chaveCli(r.cliente || '') === k).sort((a, b) => String(b.id).localeCompare(String(a.id)))[0] || null;
-    const escolhe = (k, nome) => {
-      const r = ultimoDe(k), f = fichas[k] || {};
+    // Sugestões de clientes que já existem, pelo nome (no Cliente) ou pelo telefone (no Contacto). A lista flutua por
+    // baixo do campo (não empurra os outros); as setas andam nela, Enter ou Tab escolhem a realçada, Esc fecha-a sem
+    // fechar o formulário. O foco fica sempre no campo: a lista não é paragem do Tab.
+    let auto = null;
+    const fechar = [];
+    const escolhe = (k, nome, telTxt) => {
+      const d = dadosDoCliente(k);
       F('d-cliente').value = nome;
-      if (!val('d-contacto')) F('d-contacto').value = f.telefone || f.email || (r && r.contacto) || '';
-      if (!val('d-localidade')) F('d-localidade').value = f.morada || (r && r.localidade) || '';
-      if (r && r.canal) F('d-canal').value = r.canal;
-      if (r && r.contactoNome && !val('d-cnome')) F('d-cnome').value = r.contactoNome;
-      sug.hidden = true; avisa(); foca(F('d-tipo'));
+      // Pelo telefone, o número que a pessoa escreveu inteiro fica como está; um número a meio fica o do registo.
+      if (telTxt ? telEscrito(val('d-contacto')).length < 9 : !val('d-contacto')) F('d-contacto').value = telTxt || d.contacto;
+      if (!val('d-localidade')) F('d-localidade').value = d.localidade;
+      if (d.canal) F('d-canal').value = d.canal;
+      if (d.contactoNome && !val('d-cnome')) F('d-cnome').value = d.contactoNome;
+      auto = null; sheetSujo = true;
+      fechar.forEach(f => f()); avisa(); novoResumo(); foca(val('d-tipo') ? F('d-desc') : F('d-tipo'));
     };
-    let t = null;
-    F('d-cliente').addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => {
-      const q = norm(val('d-cliente')); if (q.length < 2) { sug.hidden = true; avisa(); return; }
-      const nomes = {};
-      rows.forEach(r => { const k = chaveCli(r.cliente || ''); if (k && norm(r.cliente).indexOf(q) >= 0) nomes[k] = nomes[k] || r.cliente; });
-      Object.keys(fichas).forEach(k => { const f = fichas[k]; if (f && f.nome && !nomes[k] && norm(f.nome).indexOf(q) >= 0) nomes[k] = f.nome; });
-      const ks = Object.keys(nomes).slice(0, 6);
-      fill(sug, ks.map(k => { const r = ultimoDe(k); return linhaProcura(nomes[k], r ? [r.id, String(r.localidade || '').split('\n')[0]].filter(Boolean).join(' · ') : 'Ficha de cliente', () => escolhe(k, nomes[k])); }));
-      sug.hidden = !ks.length || (ks.length === 1 && norm(nomes[ks[0]]) === q); avisa();
-    }, 200); });
+    // O nome escrito por inteiro (um cliente conhecido, pela mesma chave das fichas) com o contacto e a morada vazios:
+    // preenche-os. Nunca escreve por cima; e se o nome continuar e deixar de ser esse cliente, o que foi preenchido
+    // sozinho (e ninguém mexeu) sai outra vez.
+    const peloNomeInteiro = conhecidos => {
+      const k = chaveCli(val('d-cliente'));
+      if (auto && auto.k !== k) {
+        ['d-contacto','d-localidade','d-cnome'].forEach(id => { if (auto[id] && F(id).value === auto[id]) F(id).value = ''; });
+        if (auto.canal && F('d-canal').value === auto.canal) F('d-canal').value = auto.canalAntes;
+        auto = null;
+      }
+      if (auto || !k || !conhecidos[k] || val('d-contacto') || val('d-localidade')) return;
+      const d = dadosDoCliente(k);
+      if (!d.contacto && !d.localidade) return;
+      auto = {k, 'd-contacto': d.contacto, 'd-localidade': d.localidade, 'd-cnome': !val('d-cnome') && d.contactoNome || '', canal: d.canal, canalAntes: F('d-canal').value};
+      F('d-contacto').value = d.contacto; F('d-localidade').value = d.localidade;
+      if (auto['d-cnome']) F('d-cnome').value = auto['d-cnome'];
+      if (d.canal) F('d-canal').value = d.canal;
+    };
+    const clientesConhecidos = () => {
+      const m = {};
+      rows.forEach(r => { const k = chaveCli(r.cliente || ''); if (k && !m[k]) m[k] = r.cliente; });
+      Object.keys(fichas).forEach(k => { const f = fichas[k]; if (f && f.nome && !m[k]) m[k] = f.nome; });
+      return m;
+    };
+    const sub = (k, antes) => { const r = ultimoPedidoDe(k), f = fichas[k] || {}; return [antes, r ? r.id : 'Ficha de cliente', String((r && r.localidade) || f.morada || '').split('\n')[0]].filter(Boolean).join(' · '); };
+    const liga = (id, procura) => {
+      const el = F(id), lista = h('div',{class:'sug-cli', id: id + '-sug', role:'listbox', 'aria-label':'Clientes que já existem', hidden:true, onmousedown: ev => ev.preventDefault()});
+      el.closest('.f').classList.add('f-sug');
+      el.insertAdjacentElement('afterend', lista);
+      el.setAttribute('role', 'combobox'); el.setAttribute('aria-autocomplete', 'list'); el.setAttribute('aria-expanded', 'false'); el.setAttribute('aria-controls', lista.id);
+      let sel = -1, t = null;
+      const marca = j => {
+        sel = j;
+        Array.prototype.forEach.call(lista.children, (b, i) => { b.classList.toggle('pr-sel', i === j); b.setAttribute('aria-selected', i === j ? 'true' : 'false'); });
+        if (j >= 0) { el.setAttribute('aria-activedescendant', lista.children[j].id); try { lista.children[j].scrollIntoView({block: 'nearest'}); } catch (e) {} }
+        else el.removeAttribute('aria-activedescendant');
+      };
+      const fecha = () => { clearTimeout(t); t = null; lista.hidden = true; el.setAttribute('aria-expanded', 'false'); marca(-1); };
+      fechar.push(fecha);
+      const desenha = () => {
+        t = null;
+        const res = procura(el.value);
+        fill(lista, res.itens.map((x, i) => { const b = linhaProcura(x.nome, x.sub, () => escolhe(x.k, x.nome, x.tel)); b.id = `${id}-sug-${i}`; b.setAttribute('role', 'option'); b.tabIndex = -1; return b; }));
+        lista.style.top = (el.offsetTop + el.offsetHeight + 4) + 'px';
+        lista.hidden = !res.itens.length; el.setAttribute('aria-expanded', res.itens.length ? 'true' : 'false');
+        marca(res.itens.length && res.realce ? 0 : -1);
+        avisa(); novoResumo();
+      };
+      el.addEventListener('input', () => { clearTimeout(t); t = setTimeout(desenha, 200); });
+      el.addEventListener('blur', () => { if (t) { clearTimeout(t); desenha(); } setTimeout(() => { if (document.activeElement !== el) fecha(); }, 150); });
+      el.addEventListener('keydown', e => {
+        if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (!['Enter','Tab','ArrowDown','ArrowUp','Escape'].includes(e.key)) return;
+        // Quem escreve depressa e carrega logo em Enter ou Tab: as sugestões fazem-se já, sem esperar os 200 ms.
+        if (t && e.key !== 'Escape') { clearTimeout(t); desenha(); }
+        if (lista.hidden) return;
+        const n = lista.children.length;
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fecha(); return; }
+        if (e.key === 'Tab') { if (sel >= 0 && !e.shiftKey) { e.preventDefault(); lista.children[sel].click(); } else fecha(); return; }
+        e.preventDefault();
+        if (e.key === 'Enter') { if (sel >= 0) lista.children[sel].click(); else marca(0); return; }
+        marca(e.key === 'ArrowDown' ? Math.min(n - 1, sel + 1) : Math.max(0, sel - 1));
+      });
+    };
+    liga('d-cliente', txt => {
+      const q = norm(txt), conhecidos = clientesConhecidos();
+      peloNomeInteiro(conhecidos);
+      if (q.length < 2) return {itens: []};
+      const ks = Object.keys(conhecidos).filter(k => norm(conhecidos[k]).indexOf(q) >= 0).slice(0, 6);
+      // Uma só sugestão e o nome já é esse: não há nada para escolher.
+      if (ks.length === 1 && norm(conhecidos[ks[0]]) === q) return {itens: []};
+      return {itens: ks.map(k => ({k, nome: conhecidos[k], sub: sub(k)}))};
+    });
+    liga('d-contacto', txt => {
+      const d = telEscrito(txt);
+      if (d.length < 6) return {itens: []};
+      const m = {};
+      const junta = (k, nome, contacto) => {
+        const tn = telNorm(contacto);
+        if (!k || !nome || !tn || tn.indexOf(d) < 0) return;
+        const o = m[k] || (m[k] = {k, nome, tel: contacto, exato: false});
+        if (tn === d && !o.exato) { o.exato = true; o.tel = contacto; }
+      };
+      rows.forEach(r => junta(chaveCli(r.cliente || ''), r.cliente, r.contacto));
+      Object.keys(fichas).forEach(k => { const f = fichas[k]; if (f) junta(k, f.nome, f.telefone); });
+      // O cliente que já está escrito no formulário não se sugere outra vez.
+      const ja = chaveCli(val('d-cliente'));
+      const itens = Object.keys(m).filter(k => k !== ja).slice(0, 6).map(k => Object.assign(m[k], {sub: sub(k, m[k].tel)}));
+      // O número inteiro, de um só cliente, e ainda sem nome escrito: vem realçada (Enter ou Tab preenchem).
+      return {itens, realce: itens.length === 1 && itens[0].exato && !val('d-cliente')};
+    });
   }
   async function criar(id) {
     if (rows.some(r => r.id === id)) { id = nextPedido(); F('sheetSub').textContent = id; }
