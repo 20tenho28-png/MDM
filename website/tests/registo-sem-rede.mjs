@@ -31,6 +31,12 @@ async function mudarAcao(page, texto) {
 
 try {
   await prepara('registo-sem-rede');
+  // O PED0001 da semente entrou em «Novo» há 24 horas certas e o prazo de um Novo P2 são 9 horas úteis: num dia útil, das 9h
+  // às 18h, a seguir a outro dia útil, essas 24 horas valem 9 horas úteis e mais os segundos da suite, o pedido passa o
+  // prazo e a mudança traz, e bem, «Escalado de P2 para P1» à frente (a suite falhava de terça a sexta à tarde e passava
+  // à noite, à segunda e ao fim de semana). A escalada não é o que aqui se verifica: o pedido entra em «Novo» agora mesmo,
+  // e o evento da gravação é igual a qualquer dia e hora.
+  await bd.sql(`update public.pedidos set dados = dados || jsonb_build_object('entrouNoEstado', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) where id = '${PED(1)}'`);
   const ctx = await aparelho();
   const page = await abre(ctx, '#p/' + PED(1));
   await entra(page, CONTAS.escritorio);
@@ -69,6 +75,7 @@ try {
   // Hoje as mudanças que esperaram na fila entram num só evento, pela ordem, separadas por « · » (eventoDe, na página).
   ok(ev.length === 1 && /^Novo → Visita por marcar.* · Próxima ação: Ação feita sem rede/.test(ev[0].texto) && ev[0].por === CONTAS.escritorio.email,
     '1: as duas mudanças ficam no evento da gravação, pela ordem', ev);
+  ok(p.dados.prioridade === 'P2' && !p.dados.escalado, '1: um pedido dentro do prazo não sobe de prioridade ao mudar de estado', [p.dados.prioridade, p.dados.escalado]);
   f = await ateQue(async () => ((await fila(page)).length === 0 ? [] : null), 5000) || await fila(page);
   ok(f.length === 0, '1: a fila fica vazia', f.length);
   await page.waitForFunction(() => !/guardad[ao]s? neste aparelho/.test(document.getElementById('offBar').hidden ? '' : document.getElementById('offBar').innerText), null, { timeout: 5000 }).catch(() => {});

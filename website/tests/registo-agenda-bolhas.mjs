@@ -88,7 +88,15 @@ try {
     for (let i = 0; i < Math.abs(k); i++) await page.click(k > 0 ? '#agNext' : '#agPrev');
     await espera(300);
   }
-  const D = (await bd.json(`select to_char(inicio at time zone 'Europe/Lisbon', 'YYYY-MM-DD') as dia from public.agenda_sugerir('${P1}', 60, 'visita') order by inicio limit 1`))[0].dia;
+  // O dia de trabalho da suite: o primeiro dia com vagas de uma semana que ainda não começou e em que o dia seguinte também
+  // tem vagas. Antes era a primeira vaga sugerida (hoje ou amanhã) e a suite dependia do dia e da hora em que corria: à
+  // quinta à tarde ou à sexta a semana dessa vaga só tinha um dia por diante, a visita do ponto 2 ocupava-o e já não havia
+  // «Dia inteiro» para a obra do ponto 3 nem vaga para o ponto 4. Numa semana inteira por diante há sempre dias para os três.
+  const proxSegunda = soma(segunda(hojeLx()), 7);
+  const diasComVagas = [...new Set((await bd.json(`select to_char(inicio at time zone 'Europe/Lisbon', 'YYYY-MM-DD') as dia
+    from public.agenda_sugerir('${P1}', 60, 'visita', null, '${proxSegunda}') order by inicio`)).map((x) => x.dia))];
+  const D = diasComVagas.find((d) => diasComVagas.includes(soma(d, 1)) && segunda(soma(d, 1)) === segunda(d));
+  ok(!!D && D >= proxSegunda, 'B: há um dia com vagas numa semana por diante, com outro dia de vagas a seguir', diasComVagas);
   const vagaSel = (ini) => `#agSemana .ag-vaga[data-tec="${TEC}"][data-ini="${ini}"]`;
   const centro = async (page, sel) => {
     for (let i = 0; i < 20; i++) {
