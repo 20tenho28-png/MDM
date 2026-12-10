@@ -1385,8 +1385,10 @@ html[data-disp=largo]:not(.ver-tabela) #lista,html[data-disp=estreito]:not(.ver-
 .tipo-sug{font-size:13.5px;color:var(--ink-2);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tipo-sug[hidden]{display:none}
 .novo-mais{display:flex;flex-direction:column;gap:2px}
-.ja-aberto{margin:6px 0 0}
-.ja-aberto .btn{margin-left:8px}
+.ja-aberto{grid-column:1/-1;margin:0;border:1px solid var(--warn);border-left-width:4px;border-radius:10px;padding:10px 12px;background:var(--surface)}
+.ja-aberto[hidden]{display:none}
+.ja-aberto .ja-bts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+html[data-disp=telefone] .ja-aberto .btn,html[data-disp=telefone] .tipo-sug .btn{min-height:44px}
 details.mais-dados > summary{cursor:pointer;font-weight:600;min-height:44px;line-height:44px}
 .chips-rap{display:none}
 html[data-disp=largo] .chips-rap,html[data-disp=estreito] .chips-rap{display:block}
@@ -4975,7 +4977,12 @@ if (!Element.prototype.replaceChildren) {
       toast(msgErro(e, 'Sem rede: a ficha só se grava com rede.', 'Não foi possível guardar.')); return false;
     }
   }
-  const abrirNovoPara = nome => { novoBase = {cliente: nome}; abrirNovo(); };
+  // A partir de um cliente: o pedido novo já traz o que o registo sabe dele (contacto, morada, canal, nome nas mensagens).
+  const abrirNovoPara = nome => {
+    const d = dadosDoCliente(chaveCli(nome || ''));
+    novoBase = Object.assign({cliente: nome}, d.contacto ? {contacto: d.contacto} : null, d.localidade ? {localidade: d.localidade} : null, d.canal ? {canal: d.canal} : null, d.contactoNome ? {contactoNome: d.contactoNome} : null);
+    abrirNovo();
+  };
 
   function renderClientes() {
     const {ref, lista} = clientes();
@@ -6131,6 +6138,12 @@ if (!Element.prototype.replaceChildren) {
       const dup = r.possivelDuplicado && rows.find(x => x.id === r.possivelDuplicado.de && ABERTOS.includes(x.estado));
       if (dup) blocos.push(h('p',{class:'hint alert', id:'avisoDuplicado'}, `Possível duplicado de ${dup.id} (mesmo ${r.possivelDuplicado.por === 'email' ? 'email' : r.possivelDuplicado.por === 'nome' ? 'nome' : 'telefone'}): vê os dois antes de responder.`,
         h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => openSheet(dup.id)}, 'Abrir')));
+      // O mesmo cliente (nome, telefone ou email) com outros pedidos abertos: diz-se na ficha, com ligação para cada um
+      // (quem registou «outro trabalho» no pedido novo vê aqui o que já existia, e vice-versa).
+      const outros = jaAbertos(r.cliente, r.contacto).filter(x => x.r.id !== r.id && !(dup && x.r.id === dup.id));
+      if (outros.length) blocos.push(h('p',{class:'hint alert', id:'avisoOutroAberto'}, outros.length === 1 ? 'Este cliente tem outro pedido aberto: ' : `Este cliente tem outros ${outros.length} pedidos abertos: `,
+        outros.slice(0, 4).map(x => h('button',{class:'btn btn-ghost btn-sm', type:'button', style:'margin:2px 6px 2px 0', onclick:() => openSheet(x.r.id)}, `${x.r.id} (${(ESTADOS[x.r.estado] || ESTADOS.novo).l})`)),
+        outros.length > 4 ? `e mais ${outros.length - 4}` : null));
     } else {
       blocos.push(h('p',{class:'hint'}, `${e.l}${r.motivo && !fechoPago(r) ? ': ' + r.motivo : ''}${r.dataFecho && !fechoPago(r) ? ` (${ddmm(r.dataFecho)})` : ''}.`));
       if (r.dataFecho && r.dataFecho < addDays(today(), -30) && !fechoPago(r)) blocos.push(h('p',{class:'note'}, 'Fechado há mais de 30 dias: se o cliente voltar, regista um pedido novo.'));
@@ -13168,12 +13181,15 @@ if (!Element.prototype.replaceChildren) {
     };
     F('d-desc').addEventListener('input', proporTipo); F('d-tipo').addEventListener('change', proporTipo);
     // «Já tem PEDxxxx aberto»: em todos os aparelhos, pelo nome, pelo telefone ou pelo email (entrega 7).
-    const aviso = h('div',{class:'ja-aberto'});
-    F('d-contacto').closest('.f').appendChild(aviso);
-    const avisa = () => avisoJaAberto(aviso);
+    // Uma caixa a toda a largura, por baixo do contacto e da morada, com as duas saídas escritas (Bloco 2, ponto 8).
+    const aviso = h('div',{class:'ja-aberto', role:'status', hidden:true}), avisoSt = {outro: null};
+    const depoisDaMorada = F('d-localidade').closest('.f'); depoisDaMorada.parentNode.insertBefore(aviso, depoisDaMorada.nextSibling);
+    const avisa = () => avisoJaAberto(aviso, avisoSt);
     F('d-cliente').addEventListener('input', avisa); F('d-contacto').addEventListener('input', avisa);
     novoCurto(avisa); // o que se usa pouco em «Mais dados», também no computador
-    foca(F('d-cliente'));
+    // Aberto a partir de um cliente (o nome já vem escrito): avisa logo e o foco começa no primeiro campo por preencher.
+    avisa();
+    foca(!val('d-cliente') ? F('d-cliente') : !val('d-tipo') ? F('d-tipo') : F('d-desc'));
   }
   // O telefone só com os dígitos, sem 00351 nem 351 à frente; o email em minúsculas. Como tel_norm e email_norm (site.sql).
   function telNorm(t) {
@@ -13206,10 +13222,23 @@ if (!Element.prototype.replaceChildren) {
       return por ? {r, por} : null;
     }).filter(Boolean);
   }
-  function avisoJaAberto(aviso) {
+  // O aviso tem duas saídas: abrir o pedido que já existe (pergunta primeiro se já há texto escrito que se perdia) ou
+  // dizer que é outro trabalho (st.outro), e aí o formulário segue e a ficha nova mostra a ligação para o outro pedido.
+  function avisoJaAberto(aviso, st) {
     const ab = jaAbertos(val('d-cliente'), val('d-contacto'));
-    fill(aviso, ab.length ? h('p',{class:'hint alert'}, `Já tem ${ab[0].r.id} aberto (${(ESTADOS[ab[0].r.estado] || ESTADOS.novo).l})${ab[0].por === 'nome' ? '' : `, com o mesmo ${ab[0].por}`}.`,
-      h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { sheetSujo = false; openSheet(ab[0].r.id); }}, 'Abrir')) : null);
+    aviso.hidden = !ab.length;
+    if (!ab.length) { fill(aviso, null); return; }
+    const r = ab[0].r, mais = ab.length > 1 ? ` (e mais ${ab.length - 1})` : '';
+    const txt = `Já tem ${r.id} aberto (${(ESTADOS[r.estado] || ESTADOS.novo).l})${ab[0].por === 'nome' ? '' : `, com o mesmo ${ab[0].por}`}${mais}.`;
+    const abrir = () => {
+      const escrito = ['d-desc','d-notas','d-pasta'].some(id => val(id));
+      if (escrito && !confirm(`Abrir o ${r.id} deita fora o que já escreveste neste pedido novo. Abrir mesmo assim?`)) return;
+      sheetSujo = false; openSheet(r.id);
+    };
+    const btAbrir = h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: abrir}, 'Abrir esse pedido');
+    if (st.outro === r.id) { fill(aviso, h('p',{class:'hint alert'}, txt + ' Este fica registado como um pedido novo, à parte.'), h('div',{class:'ja-bts'}, btAbrir)); return; }
+    fill(aviso, h('p',{class:'hint alert'}, txt + ' É o mesmo trabalho?'), h('div',{class:'ja-bts'}, btAbrir,
+      h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { st.outro = r.id; avisoJaAberto(aviso, st); foca(val('d-tipo') ? F('d-desc') : F('d-tipo')); }}, 'É outro trabalho: registar novo')));
   }
   // O que vai ser gravado sem abrir «Mais dados»: origem, prioridade, dono e a próxima ação com a data.
   function novoResumo() {
