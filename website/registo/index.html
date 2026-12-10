@@ -1264,10 +1264,14 @@ html[data-disp=largo] #btnNovoTop,html[data-disp=estreito] #btnNovoTop{display:n
 .t-acoes{align-items:center;margin-left:auto;margin-right:12px}
 .t-acoes .btn{min-height:44px;margin-left:8px}
 .t-acoes svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;margin-right:6px}
-/* «Procurar» também no computador (o «+ Novo» da barra de cima continua a ser só do tablet), onde parece um campo de
-   pesquisa com o atalho escrito. No telemóvel a barra de cima fica como estava (não há largura para mais um botão). */
+/* «Procurar» também no computador, onde parece um campo de pesquisa com o atalho escrito. No telemóvel a barra de cima fica como estava (não há largura para mais um botão). */
 html[data-disp=escritorio] .t-acoes.so-tatil{display:flex}
-html[data-disp=escritorio] #btnNovoTab{display:none}
+/* No computador o «+ Novo» do tablet passa a «Novo pedido», por extenso e com o atalho (a tecla «n») escrito. */
+.nv-e{display:none}
+html[data-disp=escritorio] .nv-t{display:none}
+html[data-disp=escritorio] .nv-e{display:inline-flex;align-items:center}
+html[data-disp=escritorio] .t-acoes #btnNovoTab{margin-left:8px}
+html[data-disp=escritorio] #btnNovoTab .t-atalho{display:inline-block;padding-left:10px;font:500 12px/1 var(--font-mono);opacity:.8}
 html[data-disp=escritorio] .topbar{position:-webkit-sticky;position:sticky;top:0;z-index:20}
 @media print{html[data-disp=escritorio] .topbar{position:static}}
 .t-atalho{display:none}
@@ -1688,7 +1692,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
 <div class="principal" style="min-width:0">
 <header class="topbar">
   <div class="logo">MDM<small>Registo de pedidos</small></div>
-  <div class="t-acoes so-tatil"><button class="btn btn-ghost" type="button" id="btnProcurar" aria-label="Procurar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Procurar<span class="t-atalho" aria-hidden="true">Ctrl K</span></button><button class="btn" type="button" id="btnNovoTab">+ Novo</button></div>
+  <div class="t-acoes so-tatil"><button class="btn btn-ghost" type="button" id="btnProcurar" aria-label="Procurar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>Procurar<span class="t-atalho" aria-hidden="true">Ctrl K</span></button><button class="btn" type="button" id="btnNovoTab" aria-label="Novo pedido" aria-keyshortcuts="n"><span class="nv-t">+ Novo</span><span class="nv-e">Novo pedido<span class="t-atalho" aria-hidden="true">N</span></span></button></div>
   <div class="user">
     <b id="nextNum" hidden></b>
     <span><span id="liveDot" class="live" aria-hidden="true"></span><span id="userTxt"></span></span>
@@ -13478,6 +13482,14 @@ if (!Element.prototype.replaceChildren) {
     }
     if (!sessao) return;
     const aEscreverAgora = /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '') || (document.activeElement && document.activeElement.isContentEditable);
+    // «n» (fora de um campo) abre o pedido novo, com as guardas do «/» e mais uma: com um pedido, uma ficha ou o
+    // orçamento abertos não faz nada (trocava o que está aberto por um formulário vazio).
+    if ((e.key === 'n' || e.key === 'N') && !aEscreverAgora && !comando && !e.altKey) {
+      if (document.querySelector('.ag-modal-fundo') || !F('folhaWrap').hidden || !F('riWrap').hidden || !F('orcWrap').hidden || !F('sheetWrap').hidden) return;
+      if (!canWrite || status !== 'ok' || e.repeat) return;
+      e.preventDefault(); fechaPop(); abrirNovo();
+      return;
+    }
     if (!((e.key === '/' && !aEscreverAgora && !comando && !e.altKey) || ck || (tatil() && comando && (e.key === 'f' || e.key === 'F')))) return;
     if (document.querySelector('.ag-modal-fundo') || !F('folhaWrap').hidden || !F('riWrap').hidden) return;
     e.preventDefault(); abreProcura();
