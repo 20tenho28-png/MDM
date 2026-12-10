@@ -1381,6 +1381,7 @@ html[data-disp=largo]:not(.ver-tabela) #lista,html[data-disp=estreito]:not(.ver-
 .sug-cli{position:absolute;left:0;right:0;z-index:5;max-height:260px;overflow-y:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 10px 28px rgba(0,0,0,.22)}
 .sug-cli[hidden]{display:none}
 .sug-cli .pr-l{min-height:48px}
+.f input[aria-invalid=true],.f select[aria-invalid=true],.f textarea[aria-invalid=true]{border-color:var(--bad);outline:2px solid var(--bad);outline-offset:1px}
 .tipo-sug{font-size:13.5px;color:var(--ink-2);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tipo-sug[hidden]{display:none}
 .novo-mais{display:flex;flex-direction:column;gap:2px}
@@ -12968,12 +12969,12 @@ if (!Element.prototype.replaceChildren) {
     // Sem o campo do valor (o técnico não o vê), o valor fica o que estava.
     const temValor = !!F('d-valor'), v = temValor ? parseValor(val('d-valor')) : base.valor;
     const n = val('d-num').toUpperCase(), m = /^ORC(\d{4})_(\d{4})$/.exec(n);
-    if (!doOrc && n && !m) return {erro:'O número do orçamento tem de seguir o formato ORC0073_2026.'};
-    if (!valorDoOrc && temValor && Number.isNaN(v)) return {erro:'O valor não é um número. Usa por exemplo 1250,00.'};
-    if (!val('d-cliente')) return {erro:'Falta o nome do cliente.'};
-    const u = val('d-unid'); if (u && !/^\d+$/.test(u)) return {erro:'As unidades são um número inteiro.'};
+    if (!doOrc && n && !m) return {erro:'O número do orçamento tem de seguir o formato ORC0073_2026.', campo:'d-num'};
+    if (!valorDoOrc && temValor && Number.isNaN(v)) return {erro:'O valor não é um número. Usa por exemplo 1250,00.', campo:'d-valor'};
+    if (!val('d-cliente')) return {erro:'Falta o nome do cliente.', campo:'d-cliente'};
+    const u = val('d-unid'); if (u && !/^\d+$/.test(u)) return {erro:'As unidades são um número inteiro.', campo:'d-unid'};
     const vf = F('d-fat-v') ? parseValor(val('d-fat-v')) : null;
-    if (Number.isNaN(vf)) return {erro:'O valor da fatura não é um número.'};
+    if (Number.isNaN(vf)) return {erro:'O valor da fatura não é um número.', campo:'d-fat-v'};
     return Object.assign(base, {
       cliente: val('d-cliente'), contacto: val('d-contacto') || null, localidade: val('d-localidade') || null,
       tipo: val('d-tipo') || null, origem: val('d-origem') || null, unidades: u ? Number(u) : null,
@@ -13133,7 +13134,7 @@ if (!Element.prototype.replaceChildren) {
         campo('n-data','Data da próxima ação', inp('n-data', dataProposta('novo','P3'), {type:'date'})),
         // Depois de um telefonema já atendido, o que vem a seguir é marcar a visita; doutra origem, responder ao cliente.
         campo('n-acao','Próxima ação', inp('n-acao', base.origem === 'telefone' ? 'Marcar a visita' : 'Responder ao cliente'), null, true)),
-      h('p',{class:'err', id:'d-err', hidden:true}),
+      h('p',{class:'err', id:'d-err', role:'alert', hidden:true}),
       h('div',{class:'row-end novo-fim'}, h('button',{class:'btn btn-ghost', type:'button', onclick:closeSheet}, 'Cancelar'), h('button',{class:'btn', type:'button', id:'t-ok', onclick:() => criar(id)}, 'Registar pedido')));
     // O tipo não é obrigatório (não trava a chamada), mas é dele que sai a prioridade: o formulário di-lo junto ao campo.
     const tipoAux = h('span',{class:'aux', id:'d-tipo-aux'});
@@ -13342,13 +13343,53 @@ if (!Element.prototype.replaceChildren) {
       return {itens, realce: itens.length === 1 && itens[0].exato && !val('d-cliente')};
     });
   }
+  // Um erro do pedido novo: a mensagem vai para junto do campo em falta (abre «Mais dados» se ele estiver lá dentro),
+  // o campo fica marcado (aria-invalid) e com o foco, e tudo fica à vista acima da barra dos botões. Sem campo, a
+  // mensagem vai para o topo do formulário. Começar a escrever no campo tira o erro.
+  function erroNovoLimpa() {
+    const el = F('d-err'); if (el) { el.hidden = true; el.textContent = ''; }
+    F('sheetBody').querySelectorAll('[aria-invalid]').forEach(c => { c.removeAttribute('aria-invalid'); if (c.getAttribute('aria-describedby') === 'd-err') c.removeAttribute('aria-describedby'); });
+  }
+  function erroNovo(msg, campoId) {
+    const el = F('d-err'), c = campoId ? F(campoId) : null, folha = F('sheet');
+    erroNovoLimpa();
+    el.textContent = msg; el.hidden = false;
+    if (!c) { F('sheetBody').insertBefore(el, F('sheetBody').firstChild); folha.scrollTop = 0; return; }
+    const det = c.closest('details'); if (det) det.open = true;
+    c.closest('.f').appendChild(el);
+    c.setAttribute('aria-invalid', 'true'); c.setAttribute('aria-describedby', 'd-err');
+    const tira = () => { c.removeEventListener('input', tira); c.removeEventListener('change', tira); if (c.getAttribute('aria-invalid')) erroNovoLimpa(); };
+    c.addEventListener('input', tira); c.addEventListener('change', tira);
+    foca(c);
+    // À vista sem deslizar: nem acima do topo da folha nem por baixo da barra «Cancelar / Registar pedido», que é fixa.
+    const barra = folha.querySelector('.novo-fim'), cima = c.closest('.f').getBoundingClientRect().top - folha.getBoundingClientRect().top;
+    if (cima < 0) folha.scrollTop += cima - 8;
+    const sobra = el.getBoundingClientRect().bottom - (barra ? barra.getBoundingClientRect().top : folha.getBoundingClientRect().bottom);
+    if (sobra > 0) folha.scrollTop += sobra + 8;
+  }
+  // Gravar pelo teclado: Enter nos campos de uma linha e Ctrl+Enter (ou Cmd+Enter) em qualquer sítio do formulário,
+  // descrição incluída. Um Enter que escolheu uma sugestão de cliente já vem tratado (defaultPrevented) e o campo do dono
+  // fica de fora do Enter simples: nele o Enter escolhe um nome da lista do navegador.
+  F('sheetBody').addEventListener('keydown', e => {
+    if (modo !== 'novo' || e.key !== 'Enter' || e.isComposing || e.defaultPrevented || e.repeat || e.altKey || e.shiftKey || !F('t-ok')) return;
+    const el = e.target, linha = el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file)$/.test(el.type) && !el.getAttribute('list');
+    if (!(e.ctrlKey || e.metaKey) && !linha) return;
+    e.preventDefault(); F('t-ok').click();
+  });
+  let criando = false;
   async function criar(id) {
+    if (criando) return;
     if (rows.some(r => r.id === id)) { id = nextPedido(); F('sheetSub').textContent = id; }
     const agora = new Date().toISOString();
     const doc = lerDados({});
-    if (doc.erro) { const el = F('d-err'); el.textContent = doc.erro; el.hidden = false; return; }
+    if (doc.erro) return erroNovo(doc.erro, doc.campo);
     const d = val('n-dono'), a = val('n-acao'), dt = val('n-data');
-    if (!d || !a || !dt) { const el = F('d-err'); el.textContent = 'Um pedido novo precisa de dono, próxima ação e data.'; el.hidden = false; return; }
+    if (!d || !a || !dt) return erroNovo('Um pedido novo precisa de dono, próxima ação e data.', !d ? 'n-dono' : !a ? 'n-acao' : 'n-data');
+    erroNovoLimpa();
+    criando = true;
+    try { await criarGrava(id, doc, d, a, dt, agora); } finally { criando = false; }
+  }
+  async function criarGrava(id, doc, d, a, dt, agora) {
     Object.assign(doc, {estado:'novo', entrouNoEstado: agora, criado: agora, dono:d, proximaAcao:a, dataProximaAcao:dt, prioridadeEntrada: doc.prioridade,
       acumuladoH:0, seguimentos:0, escalado:false, porConfirmar:false, num:null, valor:null, ultimoContacto: agora, historico:[nota(`Pedido registado em Novo · ${d}: ${a}`)]});
     // Duas pessoas a registar ao mesmo tempo: se o número já foi usado, lê os pedidos outra vez e usa o seguinte, sem apagar o que se escreveu.
@@ -13357,13 +13398,25 @@ if (!Element.prototype.replaceChildren) {
       const o = {duplicado: false, erro: m => { erro = m; }};
       if (await gravar(id, doc, `${id} registado`, o)) {
         enderecoPara('#p/' + id, true); lembraRecente(id); CRIADOS_AQUI[id] = 1;
-        currentId = id; modo = null; renderSheet(); F('sheet').scrollTop = 0; return;
+        currentId = id; modo = null; renderSheet(); F('sheet').scrollTop = 0; focoDepoisDeCriar(id); return;
       }
       if (!o.duplicado) break;
       await carregar();
       id = nextPedido(); F('sheetSub').textContent = id;
     }
     if (erro) toast(erro);
+  }
+  // Depois de gravar, o formulário dá lugar à ficha e o foco ficava no body: vai para o primeiro botão do próximo passo
+  // se ele estiver à vista (sem deslizar a ficha), senão para o fechar. Só se entretanto ninguém pôs o foco noutro lado.
+  function focoDepoisDeCriar(id) {
+    setTimeout(() => {
+      if (currentId !== id || modo || F('sheetWrap').hidden) return;
+      const a = document.activeElement;
+      if (a && a !== document.body && document.body.contains(a)) return;
+      const b = F('sheetBody').querySelector('.passo-bar .trans button'), f = F('sheet').getBoundingClientRect(), q = b && b.getBoundingClientRect();
+      const alvo = q && q.height && q.top >= f.top && q.bottom <= Math.min(window.innerHeight, f.bottom) ? b : F('btnClose');
+      try { alvo.focus({preventScroll: true}); } catch (e) {}
+    }, 30);
   }
   const abrirNovo = () => {
     if (!F('sheetWrap').hidden && sheetSujo && canWrite && !confirm('Há alterações por guardar. Abrir um pedido novo mesmo assim?')) return;

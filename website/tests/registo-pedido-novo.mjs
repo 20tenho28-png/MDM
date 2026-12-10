@@ -256,7 +256,7 @@ try {
   ok((await sugs(P, 'd-cliente')).n >= 4, '3: continuar a escrever volta a mostrar a lista', await sugs(P, 'd-cliente'));
   await P.keyboard.press('Enter'); await espera(250);
   ok(await modoNovo(P) && (await quantos()) === N0 && (await sugs(P, 'd-cliente')).sel === 0, '3: Enter com a lista aberta e nada realçado realça a primeira sugestão, sem gravar', await sugs(P, 'd-cliente'));
-  await P.click('#d-desc'); await espera(350);
+  await P.click('#sheetTitle'); await espera(350);
   ok((await sugs(P, 'd-cliente')).n === 0, '3: sair do campo fecha a lista (não fica por cima dos outros campos)', await sugs(P, 'd-cliente'));
 
   // ---------- 5. Tipo ----------
@@ -334,12 +334,16 @@ try {
   ok((await quantos()) === N0 + 2, '6: cada gravação pelo teclado cria um só pedido', await quantos());
   await novo(P);
   await P.fill('#d-cliente', 'Cliente Tecla Três');
-  await P.focus('#d-tipo'); await P.keyboard.press('Enter'); await espera(400);
-  ok(await modoNovo(P) && (await quantos()) === N0 + 2, '6: Enter na lista do Tipo não grava (não é um campo de escrever)');
+  await P.focus('#d-tipo');
   await P.keyboard.press('Control+Enter');
   const p9 = await ateQue(() => pedido(PED(9)));
-  ok(p9 && p9.dados.cliente === 'Cliente Tecla Três', '6: Ctrl+Enter grava a partir de qualquer campo', p9 && p9.dados.cliente);
+  ok(p9 && p9.dados.cliente === 'Cliente Tecla Três', '6: Ctrl+Enter grava a partir de qualquer campo (aqui, a lista do Tipo)', p9 && p9.dados.cliente);
   await espera(400);
+  await novo(P);
+  await P.fill('#d-cliente', 'Cliente Tecla Quatro');
+  await P.focus('#d-tipo'); await P.keyboard.press('Enter'); await espera(500);
+  ok(await modoNovo(P) && (await quantos()) === N0 + 3, '6: Enter na lista do Tipo não grava (não é um campo de escrever)', await quantos());
+  await P.keyboard.press('Escape'); await espera(150);
 
   // ---------- 8. Cliente com pedido aberto ----------
   await novo(P);
@@ -414,17 +418,18 @@ try {
   await T.ctx.close();
 
   // ---------- Tablet e telemóvel não pioram ----------
-  for (const [nome, disp, esperado] of [['tablet', { largura: 1180, altura: 820, tatil: true }, 'largo'], ['telemóvel', { largura: 390, altura: 844, tatil: true }, 'estreito']]) {
+  for (const [nome, disp, esperado] of [['tablet', { largura: 1180, altura: 820, tatil: true }, 'largo'], ['tablet ao alto', { largura: 768, altura: 1024, tatil: true }, 'estreito'], ['telemóvel', { largura: 390, altura: 844, tatil: true }, 'telefone']]) {
     const M = await entrar(CONTAS.chefe, disp);
     const p = M.page;
     const d = await p.evaluate(() => document.documentElement.getAttribute('data-disp'));
     ok(d === esperado, `${nome}: o aparelho é reconhecido (${esperado})`, d);
-    if (esperado === 'largo') {
+    if (esperado !== 'telefone') {
       const bt = await p.evaluate(() => { const e = document.getElementById('btnNovoTab'); return { vis: !!e.offsetParent, txt: e.innerText.replace(/\s+/g, ' ').trim(), h: e.getBoundingClientRect().height }; });
-      ok(bt.vis && bt.txt === '+ Novo' && bt.h >= 44, 'tablet: o botão do topo continua «+ Novo», com 44 px', bt);
+      ok(bt.vis && bt.txt === '+ Novo' && bt.h >= 44, `${nome}: o botão do topo continua «+ Novo», com 44 px`, bt);
       await p.click('#btnNovoTab');
     } else {
-      await p.evaluate(() => { document.getElementById('btnNovoTab').click(); });
+      // No telemóvel a barra de cima não tem o botão: o pedido novo abre-se pelo «+» do menu, como antes.
+      await p.click('#railNovo');
     }
     await p.waitForSelector('#d-cliente', { state: 'visible' }); await espera(200);
     vis = await aVista(p);
