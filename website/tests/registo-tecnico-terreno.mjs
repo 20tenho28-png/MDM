@@ -13,6 +13,11 @@
    4. «O meu dia» começa pelo trabalho de agora (ou o próximo), com um só botão cheio; os números ficam por baixo. Sem
       trabalhos hoje, diz-se isso e mostra-se o próximo dia com trabalho.
    5. Alvos de toque de 44 px ou mais no que este bloco toca e nada transborda em 768 de largura.
+   Depois, as correções da revisão do bloco: «Desfazer» e o dia que se vê sem rede (a marcação reposta quando a rede
+   volta), entregar antes da hora marcada, a marcação provisória, o foco do teclado, o outro aparelho que muda o estado,
+   a faixa quando falta alguma coisa («limpar» ou «Desbloquear»), o técnico que assina depois do cliente, «Obra
+   concluída: Não» com «Fechar o trabalho» na faixa, quem é o trabalho de agora, o dia já todo feito, o telemóvel
+   deitado e o «Valor Total» calculado no relatório do escritório.
    A medição de antes (commit d4d6e99, o mesmo percurso, com MDM_REGISTO_DIR a apontar para a cópia antiga): 8 toques,
    4 campos escritos (90 teclas), 2 assinaturas e 4 deslizes no tablet (8 no telemóvel) desde abrir a app até entregar.
    Uso: node website/tests/registo-tecnico-terreno.mjs (ou website/tests/registo/correr.sh). */
@@ -34,9 +39,9 @@ const marcEstado = async (id) => (await bd.sql(`select estado from public.marcac
 const CAP = process.env.B4_CAPTURAS || '';
 const captura = async (page, nome) => { if (CAP) await page.screenshot({ path: path.join(CAP, nome + '.png') }); };
 
-async function entrar(conta, ap) {
+async function entrar(conta, ap, quando) {
   const ctx = await aparelho({ largura: ap.largura, altura: ap.altura, tatil: !!ap.tatil });
-  await ctx.clock.setFixedTime(AGORA);
+  await ctx.clock.setFixedTime(quando || AGORA);
   const page = await abre(ctx);
   page.__dialogos = [];
   page.on('dialog', (d) => { page.__dialogos.push(d.message()); d.accept().catch(() => {}); });
@@ -106,6 +111,26 @@ const faixa = (page) => page.evaluate(() => {
     botao: rb ? { t: b.textContent.trim(), w: Math.round(rb.width), h: Math.round(rb.height), dentro: rb.top >= 0 && rb.bottom <= window.innerHeight + 0.5 && rb.right <= window.innerWidth + 0.5, cheio: !b.classList.contains('btn-ghost'), desligado: b.disabled } : null,
     transborda: document.documentElement.scrollWidth > window.innerWidth, palcoTransborda: palco ? palco.scrollWidth > palco.clientWidth + 1 : null };
 });
+// Um cartão de «O meu dia»: as classes, o estado escrito e os botões (os cheios à parte).
+const cartao = (page, id) => page.evaluate((m) => {
+  const c = document.querySelector(`#hjFila .td-c[data-marc="${m}"]`);
+  if (!c) return null;
+  const bts = [...c.querySelectorAll('.td-b button')].filter((b) => b.getClientRects().length);
+  return { feita: c.classList.contains('feita'), agora: c.classList.contains('td-agora'), est: (c.querySelector('.td-est') || {}).textContent || '', quando: (c.querySelector('.td-quando') || {}).textContent || '',
+    botoes: bts.map((b) => b.textContent.trim()), cheios: bts.filter((b) => !b.classList.contains('btn-ghost')).map((b) => b.textContent.trim()), txt: c.innerText.replace(/\s+/g, ' ') };
+}, id);
+const aviso = (page) => page.$eval('#toast', (x) => (x.hidden ? { txt: '', bts: [] } : { txt: x.textContent, bts: [...x.querySelectorAll('button')].map((b) => b.textContent.trim()) }));
+const foco = (page) => page.evaluate(() => { const a = document.activeElement; return !a || a === document.body ? 'BODY' : (a.id ? '#' + a.id : a.tagName + '.' + String(a.className).split(' ').slice(0, 2).join('.')); });
+// Um relatório de intervenção completo (o modelo de riVazio), para pôr num pedido sem passar pelo ecrã.
+const vazias = (n, o) => Array.from({ length: n }, () => ({ ...o }));
+const ASS = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const riDe = (id, extra) => ({ id, grupo: id, num: '', numProv: false, pag: '1', de: '1', dataInicio: '2028-03-06', tecResp: 'Técnico Teste', outrosTec: '', outrosTec2: '',
+  cliente: 'Cliente Fictício', morada: 'Rua Inventada', contacto: '900 000 000', tipo: {}, tipoOutro: '',
+  linhas: vazias(10, { desc: '', tec: '', data: '', ini: '', fim: '' }), horasNormais: '', horasExtras: '',
+  materiais: vazias(12, { desc: '', adq: false, stk: false, cli: false, qtd: '', vun: '', vtot: '' }),
+  orcSim: false, orcNao: false, orcNum: '', obs: ['Trabalho feito (dados inventados)', '', '', '', '', ''], taxaSim: true, taxaNao: false, mat1: '', mat2: '', mat3: '', tempo: '', km: '',
+  concluidaNao: false, concluidaSim: false, assTec: '', cliNome: '', assCli: '', cliObs: ['', '', ''], descricao: '', equip: [], guardadoEm: new Date().toISOString(), ...extra });
+const assinado = (extra) => ({ assTec: ASS, assCli: ASS, assinadoEm: '2028-03-06T09:55:00.000Z', concluidaSim: true, cliNome: 'Sr. Fictício', ...extra });
 const tecValores = (page) => page.evaluate(() => {
   const vis = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
   const corpo = document.getElementById('riWrap').cloneNode(true); corpo.querySelectorAll('.ri-pfoot').forEach((x) => x.remove());
@@ -172,7 +197,11 @@ try {
     const nome0 = await pg.$eval('#riPg input[aria-label="Nome do cliente"]', (e) => ({ v: e.value, ro: e.readOnly, h: Math.round(e.getBoundingClientRect().height) }));
     ok(nome0.v === (X.contacto || X.cliente), `${N} 2: o nome de quem assina vem com ${X.contacto ? 'o contacto do pedido' : 'o nome do cliente (o pedido não tem contacto)'}`, nome0);
     ok(nome0.ro === false, `${N} 2: e o campo edita-se`, nome0);
-    if (ap.tablet) ok(nome0.h >= 44, `${N} 5: no tablet, o campo do nome tem 44 px ou mais de altura`, nome0.h);
+    ok(nome0.h >= 44, `${N} 5: o campo do nome de quem assina tem 44 px ou mais de altura (também no telemóvel)`, nome0.h);
+    const alvosVal = await pg.evaluate(() => [...document.querySelectorAll('#riPg .ri-vald input.rf, #riPg .ri-limpar[data-campo="assCli"]')].filter((e) => e.getClientRects().length).map((e) => ({ t: e.getAttribute('aria-label') || e.textContent.trim(), h: Math.round(e.getBoundingClientRect().height), w: Math.round(e.getBoundingClientRect().width) })));
+    ok(alvosVal.length === 5 && alvosVal.every((a) => a.h >= 44 && a.w >= 44), `${N} 5: na validação pelo cliente, o nome, as observações e o «limpar» têm 44 px ou mais`, alvosVal);
+    const folhaRi = await pg.evaluate(() => { const s = document.querySelector('#riPg .ri-sheet'), f = document.querySelector('#riPg .ri-pfoot').getBoundingClientRect(), p = document.getElementById('riPg').getBoundingClientRect(); return { cabe: f.bottom <= p.bottom + 1, sobra: s.scrollHeight - s.clientHeight }; });
+    ok(folhaRi.cabe && folhaRi.sobra <= 1, `${N} 5: e a folha do relatório continua inteira (o rodapé cabe)`, folhaRi);
     const riGrav = await ateQue(async () => { const x = (await pedido(P)).dados; return (x.ris || []).length ? x.ris[0] : null; }, 8000);
     ok(riGrav && riGrav.cliNome === (X.contacto || X.cliente), `${N} 2: o nome fica gravado no relatório`, riGrav && riGrav.cliNome);
     // 3. O técnico não vê colunas de valores.
@@ -370,10 +399,296 @@ try {
     await T.ctx.close();
   }
 
+  // ==================== Correções da revisão do Bloco 4 ====================
+  const DEITADO = APARELHOS[0], ALTO = APARELHOS[1];
+  const limpaPed = (p, extra) => poe(p, { estado: 'visita_marcada', tipo: 'reparacao', ris: [], chegadas: {}, ...extra });
+  const filaAparelho = (page) => page.evaluate(() => { const k = Object.keys(localStorage).find((x) => /^registo-fila:/.test(x)); return k ? JSON.parse(localStorage.getItem(k)).length : 0; });
+  const fechos = (x) => x.dados.historico.filter((h) => /^Trabalho fechado por /.test(h.texto)).length;
+  // Cada cenário corre por si: se um rebenta (um botão que não aparece), conta como falha e os seguintes correm na mesma.
+  const cenario = async (nome, fn) => { try { await fn(); } catch (e) { ok(false, `${nome}: o cenário rebentou`, String((e && e.message) || e).slice(0, 300)); } };
+
+  // ---------- Sem rede: «Desfazer», o dia que se vê e a marcação reposta quando a rede volta ----------
+  await cenario('sem rede', async () => {
+    await bd.sql('delete from public.marcacoes');
+    const PA = PED(2), PB = PED(1);
+    const mA = await marca(PA, 'reparacao', HA(HOJE, '09:30'), HA(HOJE, '11:00'), 'confirmada');
+    const mB = await marca(PB, 'visita', HA(HOJE, '14:00'), HA(HOJE, '15:00'));
+    await limpaPed(PA, { ris: [riDe('riRede', assinado({ marcacao: mA }))] }); await limpaPed(PB);
+    const T = await entrar(CONTAS.tecnico, ALTO), pg = T.page;
+    await pg.waitForSelector('#hjFila .td-agora', { timeout: 10000 });
+    await espera(300);
+    let d = await dia(pg);
+    ok(d.agora && Number(d.agora.marc) === mA && d.agora.cheios.join() === 'Entregar ao escritório', 'rede: o trabalho de agora, já assinado, tem «Entregar ao escritório» como botão cheio', d.agora && d.agora.cheios);
+    const v0 = (await pedido(PA)).versao;
+    await T.ctx.setOffline(true);
+    await pg.click('#hjFila .td-agora .td-b .btn:not(.btn-ghost)');
+    await espera(800);
+    let t = await aviso(pg);
+    ok(/Sem rede/.test(t.txt) && t.bts.includes('Desfazer'), 'rede: entregar sem rede também tem «Desfazer» no aviso', t);
+    let cA = await cartao(pg, mA), cB = await cartao(pg, mB);
+    ok(cA && cA.feita && !cA.agora && /Feita/.test(cA.est) && cA.cheios.length === 0, 'rede: sem rede, o trabalho entregue fica logo como feito em «O meu dia» (já não é o de agora nem está «Em curso»)', cA);
+    ok(cB && cB.agora && cB.cheios.join() === 'Começar' && /A seguir/i.test(cB.quando), 'rede: e o destaque, com o botão cheio, passa para o trabalho seguinte', cB);
+    ok((await filaAparelho(pg)) === 1 && (await pedido(PA)).versao === v0, 'rede: a entrega está na fila do aparelho e nada chegou à base de dados');
+    // «Desfazer» sem rede: volta tudo ao que era, no aparelho.
+    if (t.bts.includes('Desfazer')) await pg.click('#toast button:has-text("Desfazer")');
+    await espera(800);
+    cA = await cartao(pg, mA);
+    ok(cA && cA.agora && !cA.feita && cA.cheios.join() === 'Entregar ao escritório', 'rede: «Desfazer» sem rede repõe o trabalho como o de agora, por entregar', cA);
+    await T.ctx.setOffline(false);
+    await reler(pg);
+    await ateQue(async () => (await filaAparelho(pg)) === 0, 15000);
+    await espera(600);
+    let x = await pedido(PA);
+    ok(x.dados.estado === 'visita_marcada' && (await marcEstado(mA)) === 'confirmada', 'rede: com a rede de volta, o pedido continua em «Visita marcada» e a marcação confirmada', [x.dados.estado, await marcEstado(mA)]);
+    // Entregar com rede e desfazer sem ela: quando a rede volta, a marcação deixa de estar feita.
+    await ateQue(async () => { const c = await cartao(pg, mA); return c && c.cheios.join() === 'Entregar ao escritório'; }, 8000);
+    await pg.evaluate(() => { document.getElementById('toast').hidden = true; });
+    await pg.click(`#hjFila .td-c[data-marc="${mA}"] .td-b button:has-text("Entregar ao escritório")`);
+    ok(await ateQue(async () => (await pedido(PA)).dados.estado === 'por_faturar', 8000) && await ateQue(async () => (await marcEstado(mA)) === 'feita', 8000), 'rede: com rede, a entrega passa o pedido a «Por faturar» e a marcação a feita', [(await pedido(PA)).dados.estado, await marcEstado(mA)]);
+    await T.ctx.setOffline(true);
+    t = await aviso(pg);
+    ok(t.bts.includes('Desfazer'), 'rede: o aviso da entrega ainda tem «Desfazer»', t);
+    if (t.bts.includes('Desfazer')) await pg.click('#toast button:has-text("Desfazer")');
+    await espera(700);
+    ok(/Sem rede/.test((await aviso(pg)).txt), 'rede: desfazer sem rede fica guardado no aparelho', await aviso(pg));
+    await T.ctx.setOffline(false);
+    await reler(pg);
+    ok(await ateQue(async () => (await pedido(PA)).dados.estado === 'visita_marcada', 15000), 'rede: com a rede de volta, o pedido volta a «Visita marcada»', (await pedido(PA)).dados.estado);
+    ok(await ateQue(async () => (await marcEstado(mA)) === 'confirmada', 10000), 'rede: e a marcação deixa de estar feita (volta a confirmada), em vez de ficar «Feita» para sempre', await marcEstado(mA));
+    await reler(pg);
+    cA = await cartao(pg, mA);
+    ok(cA && cA.agora && !cA.feita && cA.cheios.join() === 'Entregar ao escritório', 'rede: em «O meu dia» o trabalho volta a ser o de agora, com «Entregar ao escritório»', cA);
+    x = await pedido(PA);
+    ok(x.dados.ris.length === 1 && !!x.dados.ris[0].assCli, 'rede: sempre com o mesmo relatório assinado', x.dados.ris.length);
+    ok(T.ctx.erros.length === 0, 'rede: nenhum erro de JavaScript', T.ctx.erros);
+    await T.ctx.close();
+  });
+
+  // ---------- Entregar antes da hora, a marcação provisória, o foco e o outro aparelho ----------
+  await cenario('foco, provisória, cedo e outro aparelho', async () => {
+    await bd.sql('delete from public.marcacoes');
+    const PD = PED(6), PC = PED(3), PE = PED(5);
+    const mD = await marca(PD, 'reparacao', HA(HOJE, '09:30'), HA(HOJE, '11:00'), 'proposta');
+    const mC = await marca(PC, 'reparacao', HA(HOJE, '14:00'), HA(HOJE, '15:00'));
+    const mE = await marca(PE, 'manutencao', HA(HOJE, '16:00'), HA(HOJE, '17:00'));
+    await limpaPed(PD, { ris: [riDe('riProv', assinado({ marcacao: mD }))] });
+    await limpaPed(PC, { ris: [riDe('riCedo', assinado({ marcacao: mC }))] });
+    await limpaPed(PE, { tipo: 'manutencao', ris: [riDe('riOutro', assinado({ marcacao: mE }))] });
+    const T = await entrar(CONTAS.tecnico, DEITADO), pg = T.page;
+    await pg.waitForSelector('#hjFila .td-agora', { timeout: 10000 });
+    await espera(300);
+    // Com o teclado: o foco no botão cheio e Enter.
+    await pg.focus('#hjFila .td-agora .td-b .btn:not(.btn-ghost)');
+    await pg.keyboard.press('Enter');
+    ok(await ateQue(async () => (await pedido(PD)).dados.estado === 'por_faturar', 8000) && await ateQue(async () => (await marcEstado(mD)) === 'feita', 8000), 'foco: Enter no botão cheio entrega o trabalho (marcação provisória das 09:30)', [(await pedido(PD)).dados.estado, await marcEstado(mD)]);
+    await espera(400);
+    let f = await foco(pg);
+    ok(f !== 'BODY', 'foco: depois de entregar, o foco do teclado não fica perdido no corpo da página', f);
+    ok(await pg.evaluate(() => { const a = document.activeElement; return !!a && (a.classList.contains('td-agora') || a.id === 'h-hj-fila' || !!a.closest('#hjFila')); }), 'foco: fica no cartão em destaque de «O meu dia» (ou no título do dia)', f);
+    // «Desfazer»: a marcação provisória volta a provisória, não a marcada.
+    await pg.click('#toast button:has-text("Desfazer")');
+    ok(await ateQue(async () => (await pedido(PD)).dados.estado === 'visita_marcada', 8000), 'provisória: «Desfazer» repõe o pedido', (await pedido(PD)).dados.estado);
+    ok(await ateQue(async () => (await marcEstado(mD)) === 'proposta', 8000), 'provisória: e a marcação volta a provisória (por confirmar), não a «marcada»', await marcEstado(mD));
+    await espera(400);
+    f = await foco(pg);
+    ok(f !== 'BODY', 'foco: depois de «Desfazer», o foco também não fica perdido', f);
+    // O trabalho das 14:00 entregue às 10:00: a marcação fica feita e o cartão deixa de estar «Em curso».
+    await ateQue(async () => { const c = await cartao(pg, mC); return c && c.botoes.includes('Entregar ao escritório'); }, 8000);
+    await pg.evaluate(() => { document.getElementById('toast').hidden = true; });
+    await pg.click(`#hjFila .td-c[data-marc="${mC}"] .td-b button:has-text("Entregar ao escritório")`);
+    ok(await ateQue(async () => (await pedido(PC)).dados.estado === 'por_faturar', 8000), 'cedo: o trabalho das 14:00 entrega-se às 10:00', (await pedido(PC)).dados.estado);
+    ok(await ateQue(async () => (await marcEstado(mC)) === 'feita', 8000), 'cedo: e a marcação fica feita, mesmo antes da hora marcada', await marcEstado(mC));
+    await reler(pg);
+    const cC = await cartao(pg, mC);
+    ok(cC && cC.feita && !cC.agora && /Feita/.test(cC.est) && !cC.botoes.includes('Cheguei') && !/cancelar ou repor/.test(cC.txt), 'cedo: em «O meu dia» o cartão fica «Feita», sem «Em curso», «Cheguei» nem avisos', cC);
+    // Outro aparelho passa o pedido a «Por faturar» com o relatório aberto: o toque em «Entregar» não entrega e diz porquê.
+    await pg.evaluate(() => { document.getElementById('toast').hidden = true; });
+    await pg.click(`#hjFila .td-c[data-marc="${mE}"] .td-b button:has-text("Continuar")`);
+    await pg.waitForSelector('#riWrap:not([hidden]) #riPg input');
+    await espera(400);
+    ok(((await faixa(pg)).botao || {}).t === 'Entregar ao escritório', 'outro aparelho: o relatório assinado tem a faixa com «Entregar ao escritório»', await faixa(pg));
+    await bd.sql(`update public.pedidos set dados = dados || '{"estado":"por_faturar"}'::jsonb, versao = versao + 1 where id = '${PE}'`);
+    const vE = (await pedido(PE)).versao;
+    await pg.click('#riEntregar');
+    await ateQue(async () => !(await faixa(pg)).visivel, 8000);
+    const fE = await faixa(pg), tE = await aviso(pg), xE = await pedido(PE);
+    ok(!fE.visivel, 'outro aparelho: a faixa desaparece assim que a página sabe que o pedido já não está em visita', fE);
+    ok(/nada para entregar/.test(tE.txt) && /Por faturar/.test(tE.txt), 'outro aparelho: e o aviso diz porquê (o pedido já está em «Por faturar»)', tE);
+    ok(xE.versao === vE && fechos(xE) === 0 && xE.dados.ris.length === 1, 'outro aparelho: nada se gravou por cima (sem segunda entrega nem relatório a mais)', [vE, xE.versao]);
+    await pg.evaluate(() => document.getElementById('riFechar').click());
+    ok(T.ctx.erros.length === 0, 'foco, provisória, cedo e outro aparelho: nenhum erro de JavaScript', T.ctx.erros);
+    await T.ctx.close();
+  });
+
+  // ---------- A faixa quando falta alguma coisa, a assinatura do técnico depois da do cliente, «Obra concluída: Não» ----------
+  await cenario('faixa e fechos', async () => {
+    await bd.sql('delete from public.marcacoes');
+    const PA = PED(2), PN = PED(1), PF = PED(6);
+    const mA = await marca(PA, 'reparacao', HA(HOJE, '09:30'), HA(HOJE, '11:00'));
+    const mN = await marca(PN, 'reparacao', HA(HOJE, '14:00'), HA(HOJE, '15:00'));
+    const mF = await marca(PF, 'reparacao', HA(HOJE, '16:00'), HA(HOJE, '17:00'));
+    await limpaPed(PA); await limpaPed(PF);
+    await limpaPed(PN, { ris: [riDe('riNao', { marcacao: mN, assTec: ASS, concluidaNao: true, cliNome: 'Contacto 1' })] });
+    const T = await entrar(CONTAS.tecnico, ALTO), pg = T.page;
+    await pg.waitForSelector('#hjFila .td-agora', { timeout: 10000 });
+    await espera(300);
+    zera(pg);
+    await pg.click(`#hjFila .td-c[data-marc="${mA}"] .td-b button:has-text("Começar")`);
+    await pg.waitForSelector('#riWrap:not([hidden]) #riPg input');
+    await espera(600);
+    await pg.fill('#riPg input[aria-label="Observações 1"]', 'Verificada a unidade (dados inventados).');
+    // O cliente assina primeiro, sem «Obra concluída» marcada.
+    await assina(pg, 'canvas[aria-label="Assinatura do cliente"]');
+    let ff = await faixa(pg);
+    ok(ff.visivel && /falta/i.test(ff.txt) && /«limpar»/.test(ff.txt) && !/Desbloquear/.test(ff.txt) && !ff.botao, 'faixa: acabado de assinar sem «Obra concluída», a faixa diz o que falta e que se muda com «limpar»', ff.txt);
+    // O técnico ainda consegue assinar (em dois traços) depois do cliente.
+    await assina(pg, 'canvas[aria-label="Assinatura do técnico"]');
+    await assina(pg, 'canvas[aria-label="Assinatura do técnico"]');
+    await pg.locator('#riGuardar').click();
+    const g1 = await ateQue(async () => { const r0 = ((await pedido(PA)).dados.ris || [])[0]; return r0 && r0.assCli ? r0 : null; }, 8000);
+    ok(g1 && /^data:image\/jpeg/.test(g1.assTec || ''), 'técnico: quando o cliente assina primeiro, o técnico ainda consegue assinar, e a assinatura dele fica gravada', g1 && String(g1.assTec).slice(0, 24));
+    await espera(500);
+    ff = await faixa(pg);
+    const limpar = await pg.$eval('#riPg .ri-limpar[data-campo="assCli"]', (e) => e.hidden || !e.getClientRects().length);
+    ok(ff.visivel && /Desbloquear/.test(ff.txt) && !/«limpar»/.test(ff.txt), 'faixa: com o relatório guardado (fechado), a faixa manda «Desbloquear», não um «limpar» que já não faz nada', ff.txt);
+    ok(limpar, 'faixa: e o «limpar» da assinatura do cliente deixa de estar à vista depois de guardar');
+    ok(semTravessao(ff.txt) && ff.dentro && !ff.transborda, 'faixa: o texto cabe na faixa, à vista, sem travessões', ff);
+    await pg.evaluate(() => document.getElementById('riFechar').click());
+    await espera(300);
+    // Fechar e abrir outra vez: a mesma faixa, com o mesmo conselho que funciona.
+    await pg.click(`#hjFila .td-c[data-marc="${mA}"] .td-b button:has-text("Continuar")`);
+    await pg.waitForSelector('#riWrap:not([hidden]) #riPg input');
+    await espera(400);
+    ff = await faixa(pg);
+    ok(ff.visivel && /Desbloquear/.test(ff.txt) && !/«limpar»/.test(ff.txt) && (await pg.$$eval('#riAjuda button', (bs) => bs.some((b) => b.textContent.trim() === 'Desbloquear'))), 'faixa: ao abrir outra vez, continua a mandar «Desbloquear», que está no cimo do relatório', ff.txt);
+    await pg.evaluate(() => document.getElementById('riFechar').click());
+    await espera(300);
+
+    // «Obra concluída: Não», assinado pelo cliente: «Fechar o trabalho» ali mesmo, e no fim volta-se a «O meu dia».
+    await pg.click(`#hjFila .td-c[data-marc="${mN}"] .td-b button:has-text("Continuar")`);
+    await pg.waitForSelector('#riWrap:not([hidden]) #riPg input');
+    await espera(400);
+    zera(pg);
+    await assina(pg, 'canvas[aria-label="Assinatura do cliente"]');
+    ff = await faixa(pg);
+    const btN = await pg.evaluate(() => { const b = document.getElementById('riFecharT'); if (!b || !b.getClientRects().length) return null; const r = b.getBoundingClientRect(); return { t: b.textContent.trim(), h: Math.round(r.height), w: Math.round(r.width), dentro: r.top >= 0 && r.bottom <= window.innerHeight + 0.5, cheio: !b.classList.contains('btn-ghost') }; });
+    ok(ff.visivel && /não ficou concluída/.test(ff.txt) && !/falta marcar/.test(ff.txt) && !ff.botao, 'não concluída: com «Não» marcado de propósito, a faixa não diz que falta marcar «Sim» nem oferece a entrega como concluído', ff.txt);
+    ok(btN && btN.t === 'Fechar o trabalho' && btN.cheio && btN.dentro && btN.h >= 44 && btN.w >= 44, 'não concluída: a faixa tem «Fechar o trabalho», cheio, à vista, com 44 px ou mais', btN);
+    if (btN) {
+      await toca(pg, '#riFecharT');
+      await pg.waitForSelector('#fcForm', { timeout: 6000 });
+      ok(await pg.$eval('#riWrap', (e) => e.hidden), 'não concluída: um toque guarda o relatório assinado, fecha-o e abre «Fechar o trabalho»');
+      ok(!(await pg.$('#fc-feito')), 'não concluída: sem pedir outra vez o que foi feito (o relatório já o diz)');
+      await toca(pg, 'input[name="fc-estado"][value="falta"]');
+      await escreve(pg, '#fc-falta', 'Placa eletrónica (dados inventados)');
+      await toca(pg, '#fcForm button:has-text("Guardar")');
+      const xN = await ateQue(async () => { const x = await pedido(PN); return x.dados.estado !== 'visita_marcada' ? x : null; }, 8000);
+      ok(xN && fechos(xN) === 1 && xN.dados.ris.length === 1 && !!xN.dados.ris[0].assCli && xN.dados.ris[0].concluidaNao === true && /Placa eletrónica/.test(xN.dados.proximaAcao || ''), 'não concluída: o trabalho fica fechado com o relatório assinado e o que falta', xN && [xN.dados.estado, xN.dados.proximaAcao]);
+      ok(await ateQue(async () => (await marcEstado(mN)) === 'feita', 8000), 'não concluída: a marcação (das 14:00, fechada às 10:00) fica feita', await marcEstado(mN));
+      await espera(500);
+      ok(await pg.$eval('#sheetWrap', (e) => e.hidden), 'não concluída: no fim volta-se a «O meu dia», sem a ficha do pedido aberta por cima');
+      const mN2 = pg.__m;
+      ok(mN2.toques <= 3 && mN2.campos === 1 && mN2.gestos === 1, `não concluída: da assinatura do cliente até de volta a «O meu dia», ${mN2.toques} toques e ${mN2.campos} campo (antes: Guardar, Fechar, o cartão, Fechar o trabalho, o estado, Guardar e Voltar)`, mN2);
+    }
+
+    // «Fechar o trabalho» sem assinatura: o nome de quem assina não fica gravado sem ninguém ter assinado.
+    await pg.evaluate(() => { document.getElementById('toast').hidden = true; });
+    await pg.click(`#hjFila .td-c[data-marc="${mF}"] .td-b button:has-text("Cheguei")`);
+    await ateQue(async () => !!((await pedido(PF)).dados.chegadas || {})[mF], 8000);
+    await ateQue(async () => { const c = await cartao(pg, mF); return c && c.botoes.includes('Fechar o trabalho'); }, 8000);
+    await pg.evaluate(() => { document.getElementById('toast').hidden = true; });
+    await pg.click(`#hjFila .td-c[data-marc="${mF}"] .td-b button:has-text("Fechar o trabalho")`);
+    await pg.waitForSelector('#fcForm #fc-feito', { timeout: 6000 });
+    await pg.fill('#fc-feito', 'Verificado o quadro (dados inventados)');
+    await pg.click('input[name="fc-estado"][value="voltar"]');
+    await pg.fill('#fc-porque', 'Sem acesso à cobertura');
+    await pg.locator('#fcForm button:has-text("Guardar")').locator('visible=true').first().click();
+    const xF = await ateQue(async () => { const x = await pedido(PF); return (x.dados.ris || []).length ? x : null; }, 8000);
+    ok(xF && !xF.dados.ris[0].assCli && xF.dados.ris[0].cliNome === '', 'fecho sem assinatura: o relatório por assinar não leva o nome de quem assina já escrito', xF && xF.dados.ris[0].cliNome);
+    await pg.waitForSelector('#btnPedirAss', { timeout: 6000 });
+    await pg.click('#btnPedirAss');
+    await pg.waitForSelector('#riWrap:not([hidden]) #riPg input');
+    await espera(400);
+    ok((await pg.$eval('#riPg input[aria-label="Nome do cliente"]', (e) => e.value)) === 'Sr. Zeferino Fictício', 'fecho sem assinatura: ao pedir a assinatura, o nome de quem assina aparece preenchido (o contacto do pedido)', await pg.$eval('#riPg input[aria-label="Nome do cliente"]', (e) => e.value));
+    await pg.evaluate(() => document.getElementById('riFechar').click());
+    ok(pg.__dialogos.length === 0, 'faixa e fechos: sem diálogos do browser', pg.__dialogos);
+    ok(T.ctx.erros.length === 0, 'faixa e fechos: nenhum erro de JavaScript', T.ctx.erros);
+    await T.ctx.close();
+
+    // O escritório abre o relatório assinado sem «Sim» (o das 09:30): não vê a faixa (não é ele que está a fazer o trabalho).
+    const C0 = await entrar(CONTAS.chefe, { largura: 1366, altura: 800, tatil: false }), c0 = C0.page;
+    await c0.evaluate(() => { location.hash = '#agenda'; });
+    await c0.waitForSelector(`#agSemana .ag-c[data-id="${mA}"]`, { timeout: 10000 });
+    await espera(400);
+    await c0.click(`#agSemana .ag-c[data-id="${mA}"] .ag-cb`);
+    await c0.waitForSelector('#agDet .ag-det', { timeout: 5000 });
+    await c0.click('#agDet .sg-b .mais-b');
+    await c0.click('[role="menuitem"]:has-text("Continuar o relatório")');
+    await c0.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
+    await espera(400);
+    ok(!(await faixa(c0)).visivel, 'faixa: o chefe que abre um relatório assinado sem «Sim» não vê a faixa de entrega', (await faixa(c0)).txt);
+    await C0.ctx.close();
+  });
+
+  // ---------- «O meu dia»: quem é o trabalho de agora, e o dia já todo feito ----------
+  await cenario('agora e dia feito', async () => {
+    await bd.sql('delete from public.marcacoes');
+    const PA = PED(2), PB = PED(1), PO = PED(4), PR = PED(3), PQ = PED(5);
+    const mA = await marca(PA, 'reparacao', HA(HOJE, '08:30'), HA(HOJE, '09:30'));
+    const mB = await marca(PB, 'visita', HA(HOJE, '10:00'), HA(HOJE, '11:00'));
+    const mO = await marca(PO, 'instalacao', HA('2028-03-03', '08:00'), HA('2028-03-08', '18:00'));
+    const mR = await marca(PR, 'reparacao', HA(HOJE, '16:00'), HA(HOJE, '17:00'));
+    await limpaPed(PA, { ris: [riDe('riAtraso', { marcacao: mA })] }); await limpaPed(PB); await limpaPed(PR);
+    await poe(PO, { estado: 'em_execucao', ris: [], chegadas: {} });
+    const AS_1005 = new Date('2028-03-06T10:05:00Z'), AS_1605 = new Date('2028-03-06T16:05:00Z');
+    const T = await entrar(CONTAS.tecnico, DEITADO, AS_1005), pg = T.page;
+    await pg.waitForSelector('#hjFila .td-agora', { timeout: 10000 });
+    await espera(300);
+    let d = await dia(pg);
+    const risB = ((await pedido(PB)).dados.ris || []).length;
+    ok(d.agora && Number(d.agora.marc) === mA && d.agora.cheios.join() === 'Continuar' && /Agora/i.test(d.agora.quando), 'agora: às 10:05, o trabalho das 08:30 já começado e por acabar continua a ser o de agora, com «Continuar»', d.agora && [d.agora.marc, d.agora.cheios]);
+    ok(d.cheiosFila.length === 1 && risB === 0, 'agora: o trabalho das 10:00 não ganha o botão cheio (um toque não abre um relatório no cliente seguinte)', d.cheiosFila);
+    // Telemóvel deitado: o botão cheio vê-se ao entrar, sem deslizar.
+    const TD = await entrar(CONTAS.tecnico, { largura: 844, altura: 390, tatil: true }, AS_1005);
+    await TD.page.waitForSelector('#hjFila .td-agora', { timeout: 10000 });
+    await espera(500);
+    const dd = await dia(TD.page);
+    ok(dd.agora && dd.agora.botaoLivre, 'telemóvel deitado (844x390): o botão cheio do passo seguinte vê-se ao entrar, sem deslizar', dd.agora && [dd.agora.topo, dd.agora.botaoFundo, dd.alt]);
+    ok(TD.ctx.erros.length === 0, 'telemóvel deitado: nenhum erro de JavaScript', TD.ctx.erros);
+    await TD.ctx.close();
+    // Às 16:05, com o das 08:30 feito: a reparação das 16:00 é a de agora, não a obra de vários dias ainda por começar.
+    await bd.sql(`update public.marcacoes set estado = 'feita' where id = ${mA}`);
+    await T.ctx.clock.setFixedTime(AS_1605);
+    await reler(pg);
+    await ateQue(async () => { const x = await dia(pg); return x.agora && Number(x.agora.marc) !== mA; }, 8000);
+    d = await dia(pg);
+    ok(d.agora && Number(d.agora.marc) === mR && d.agora.cheios.join() === 'Começar' && d.ordemEcra[0] === String(mR), 'agora: às 16:05, a reparação das 16:00 é a de agora e vem primeiro, à frente da obra de vários dias por começar', d.agora && [d.agora.marc, mR, mO, d.ordemEcra]);
+    // Tudo feito hoje: diz-se isso e o próximo dia com trabalho aparece aberto, por cima dos feitos.
+    await bd.sql(`update public.marcacoes set estado = 'feita'`);
+    await poe(PQ, { estado: 'visita_marcada', tipo: 'reparacao' });
+    await marca(PQ, 'reparacao', HA(QUINTA, '09:00'), HA(QUINTA, '10:00'));
+    await reler(pg);
+    await ateQue(async () => !(await dia(pg)).agora, 8000);
+    await espera(300);
+    d = await dia(pg);
+    const topoFeitos = await pg.evaluate(() => { const c = document.querySelector('#hjFila .td-hoje .td-c'); return c ? Math.round(c.getBoundingClientRect().top) : null; });
+    ok(!d.agora && /Os trabalhos de hoje estão feitos/.test(d.vazio), 'dia feito: com tudo feito hoje, a página diz que os trabalhos de hoje estão feitos', d.vazio);
+    ok(d.proximo && /Próximo dia com trabalho/.test(d.proximo.txt) && /09\/03/.test(d.proximo.txt) && d.proximo.n === 1 && /09:00/.test(d.proximo.txt), 'dia feito: e mostra, aberto, o próximo dia com trabalho (quinta, 09/03)', d.proximo && d.proximo.txt.slice(0, 90));
+    ok(d.proximo && topoFeitos != null && d.proximo.topo < topoFeitos && d.proximo.topo < d.alt && d.ordemDom.length === 4, 'dia feito: por cima dos trabalhos já feitos (que continuam na lista), à vista ao entrar', [d.proximo && d.proximo.topo, topoFeitos, d.ordemDom.length]);
+    ok(d.cheiosFila.length === 0 && d.largura <= d.janela && semTravessao(d.texto) && !d.texto.includes('€'), 'dia feito: sem botão cheio, sem transbordar, sem travessões, sem euros');
+    ok(T.ctx.erros.length === 0, 'agora e dia feito: nenhum erro de JavaScript', T.ctx.erros);
+    await T.ctx.close();
+  });
+
   // ---------- O chefe: nada mudou para ele sem querer ----------
   await bd.sql('delete from public.marcacoes');
   const PC = PED(4);
   const mChefe = await marca(PC, 'instalacao', HA(HOJE, '09:00'), HA(HOJE, '17:00'));
+  await poe(PC, { ris: [], chegadas: {} });
+  // Um relatório do escritório com o valor unitário escrito e a quantidade por escrever (amanhã, noutro pedido).
+  const PV = PED(5), mVal = await marca(PV, 'instalacao', HA('2028-03-07', '09:00'), HA('2028-03-07', '12:00'));
+  await poe(PV, { estado: 'em_execucao', tipo: 'instalacao', chegadas: {}, ris: [riDe('riVal', { marcacao: mVal, dataInicio: '2028-03-07',
+    materiais: [{ desc: 'Tubo de cobre (dados inventados)', adq: false, stk: true, cli: false, qtd: '', vun: '10,00', vtot: '' }].concat(vazias(11, { desc: '', adq: false, stk: false, cli: false, qtd: '', vun: '', vtot: '' })) })] });
   await bd.sql(`insert into public.config (chave, valor) values ('tarifas', '{"ultimaFolha":300,"ultimaFolhaAno":2028}') on conflict (chave) do update set valor = excluded.valor`);
   const C = await entrar(CONTAS.chefe, { largura: 1366, altura: 800, tatil: false });
   const cp = C.page;
@@ -456,6 +771,40 @@ try {
   vc = await tecValores(cp);
   ok(cabC.includes('Val. Unit.') && cabC.includes('Valor Total') && vc.total && !vc.botao, 'chefe 3: ao abrir outra vez, as colunas com valor aparecem sem tocar em nada', [cabC, vc]);
   ok((await cp.$eval('#riMatTotal', (e) => e.value)) === '21,00', 'chefe: o escritório continua a ver o total dos materiais');
+  await cp.evaluate(() => document.getElementById('riFechar').click());
+  await espera(300);
+  // Um valor calculado («Quant.» x «Val. Unit.») faz aparecer a coluna «Valor Total» e o total, no ecrã e no papel.
+  await cp.click(`#agSemana .ag-c[data-id="${mVal}"] .ag-cb`);
+  await cp.waitForSelector('#agDet .ag-det', { timeout: 5000 });
+  await cp.click('#agDet .sg-b .mais-b');
+  await cp.click('[role="menuitem"]:has-text("Continuar o relatório")');
+  await cp.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
+  await espera(400);
+  cabC = await cabecalhos(cp, '#riPg .ri-wrap-mat');
+  ok(cabC.includes('Val. Unit.') && !cabC.includes('Valor Total'), 'chefe 3: com o valor unitário escrito e sem total, vê-se «Val. Unit.» e ainda não «Valor Total»', cabC);
+  const matV = cp.locator('.ri-wrap-mat tbody tr').first();
+  await matV.locator('input[aria-label="Quantidade"]').fill('2');
+  await espera(200);
+  cabC = await cabecalhos(cp, '#riPg .ri-wrap-mat');
+  vc = await tecValores(cp);
+  ok((await matV.locator('input[aria-label="Valor total"]').inputValue()) === '20,00' && cabC.includes('Valor Total') && vc.vtot > 0 && vc.total && (await cp.$eval('#riMatTotal', (e) => e.value)) === '20,00',
+    'chefe 3: escrever a quantidade calcula o total (2 x 10,00 = 20,00) e a coluna «Valor Total» e o total aparecem logo', [cabC, vc]);
+  ok(!vc.botao, 'chefe 3: com as duas colunas à vista, «Mostrar valores» já não é preciso', vc);
+  await cp.evaluate(() => { window.__imp = []; });
+  await cp.click('#riImprimir');
+  await ateQue(async () => cp.evaluate(() => window.__imp.length > 0), 8000);
+  const imp3 = await cp.evaluate(() => window.__imp[0]);
+  ok(imp3 && imp3.includes('Val. Unit.') && imp3.includes('Valor Total'), 'chefe 3: e o papel leva o valor total calculado', imp3);
+  await espera(1300);
+  // Apagar o valor para o corrigir não esconde o campo onde se está a escrever.
+  await matV.locator('input[aria-label="Valor unitário"]').fill('');
+  await matV.locator('input[aria-label="Valor total"]').fill('');
+  await espera(200);
+  cabC = await cabecalhos(cp, '#riPg .ri-wrap-mat');
+  ok(cabC.includes('Val. Unit.') && cabC.includes('Valor Total'), 'chefe 3: apagar os valores com o relatório aberto não esconde as colunas onde se está a escrever', cabC);
+  await matV.locator('input[aria-label="Valor unitário"]').fill('10,00');
+  await cp.click('#riGuardar');
+  await ateQue(async () => ((await pedido(PV)).dados.ris[0].materiais[0] || {}).qtd === '2', 8000);
   // O técnico abre este mesmo relatório: os valores do escritório não aparecem nem se perdem.
   await cp.evaluate(() => document.getElementById('riFechar').click());
   const T2 = await entrar(CONTAS.tecnico, APARELHOS[1]);

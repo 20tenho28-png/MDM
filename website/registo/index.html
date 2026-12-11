@@ -1460,7 +1460,8 @@ html[data-disp=largo] .hj-fila,html[data-disp=estreito] .hj-fila{display:block}
 .td-c.td-agora{order:-1;border-width:3px;border-left-width:10px}
 .td-quando{align-self:flex-start;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--surface);background:var(--ink);border-radius:6px;padding:2px 8px}
 .td-proximo{margin-top:6px}
-.td-proximo > h3{font-size:18px;font-weight:700;color:var(--ink);margin:0 0 8px}
+.td-proximo > h3,.td-feitos > h3{font-size:18px;font-weight:700;color:var(--ink);margin:0 0 8px}
+.td-feitos{margin-top:16px}
 .td-vazio{font-size:18px;color:var(--ink)}
 .td-h{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
 .td-hora{font-family:var(--font-display);font-size:30px;font-weight:700;line-height:1.05;color:var(--ink)}
@@ -1684,6 +1685,15 @@ table.ri-t{width:100%;height:100%;border-collapse:collapse;table-layout:fixed;fo
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-ajuda .btn{min-height:44px}
 /* O nome de quem assina (Bloco 4): o campo tem 44 px de altura, sem contar com a linha de baixo. */
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-vald .ri-row .ri-ln:not(.ri-sig-c){height:45px}
+/* No telemóvel o relatório é o papel em tamanho real (desliza-se para os lados), mas a validação pelo cliente, que se
+   toca com o cliente à frente, tem alvos de 44 px: o nome, as observações e os «limpar». A folha cresce o que eles
+   crescem, sem apertar as tabelas. */
+html[data-disp=telefone] .ri-pg{height:calc(296.6mm + 60mm)}
+html[data-disp=telefone] .ri-bp .ri-row.ri-row-sig{flex-wrap:wrap}
+html[data-disp=telefone] .ri-row-sig .ri-sig-c{flex:1 0 100%}
+html[data-disp=telefone] .ri-vald .ri-row .ri-ln:not(.ri-sig-c){height:45px}
+html[data-disp=telefone] .ri-vald input.rf{font-size:16px!important}
+html[data-disp=telefone] .ri-limpar{font-size:14px;min-height:44px;min-width:44px;padding:0 14px;margin-left:8px}
 /* A linha «Tipo de Intervenção»: «Outro» passa para uma linha própria em vez de se espremer até desaparecer. */
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-tipo-row{flex-wrap:wrap;row-gap:2px}
 :is(html[data-disp=largo],html[data-disp=estreito]) .ri-tipo-row .other{flex:1 1 220px;min-width:220px}
@@ -5958,6 +5968,7 @@ if (!Element.prototype.replaceChildren) {
     F('btnNovoTop').hidden = F('railNovo').hidden = F('btnNovoCliente').hidden = F('btnNovoTab').hidden = !(canWrite && status === 'ok');
     // Não redesenha a folha aberta enquanto há um formulário a meio.
     if (currentId && !F('sheetWrap').hidden && !modo && !trans && !sheetSujo) renderSheet();
+    riEntregaReve();
   }
 
   /* ---------- Folha de um pedido ---------- */
@@ -6098,7 +6109,7 @@ if (!Element.prototype.replaceChildren) {
     else { focaPrincipal(mudou); fichaTinhaFoco = true; }
   }
   function closeSheet() {
-    const volta = focoAntes; focoAntes = null; fichaFechouEm = Date.now(); fichaTinhaFoco = false; fichaDesenhada = null;
+    const volta = focoAntes; focoAntes = null; fichaFechouEm = Date.now(); fichaTinhaFoco = false; fichaDesenhada = null; fechoVoltaDia = false;
     enderecoPara('#' + tab); mostraSheet(false); currentId = null; modo = null; trans = null; fechoFeito = null; fichaKey = null; sheetSujo = false; sgRespondeu = null; sgEdit = null; if (agAcao && agAcao.onde === 'sheet') agAcao = null; if (status === 'ok') renderAll();
     // Depois de a lista se redesenhar; se entretanto abriu outra coisa (a folha, outro pedido), não mexe no foco.
     if (volta) setTimeout(() => { if (F('sheetWrap').hidden && F('procura').hidden && (!document.activeElement || document.activeElement === document.body)) focoRepoe(volta); }, 40);
@@ -6694,9 +6705,11 @@ if (!Element.prototype.replaceChildren) {
      na visita» ou «Instalação feita», com a data do RI); falta material pausa em «À espera de fornecedor»; voltar passa a
      «Visita por marcar». Nenhum preço nem custo neste formulário. A seguir, «Pedir assinatura do cliente» abre o RI. */
   let fechoFeito = null; // {id, ri}: o pedido que se acabou de fechar e o RI que ficou por assinar
+  let fechoVoltaDia = false; // o fecho aberto pela faixa do relatório assinado: ao guardar, volta-se a «O meu dia»
   const fecharPode = r => !!r && (r.estado === 'visita_marcada' || r.estado === 'em_execucao');
   const FC_ESTADOS = [['concluido', 'Trabalho concluído'], ['orcamento', 'Precisa de orçamento'], ['falta', 'Falta material ou peça'], ['voltar', 'É preciso voltar']];
   function abrirFechar(id) {
+    fechoVoltaDia = false;
     if ((currentId !== id || F('sheetWrap').hidden) && openSheet(id) === false) return;
     const r = cur(); if (!r || !canWrite || !fecharPode(r)) return;
     abrirTrans({id:'fechar', label:'Fechar o trabalho', para:null, fechar:true});
@@ -6729,7 +6742,7 @@ if (!Element.prototype.replaceChildren) {
     return linha;
   }
   function formFechar(r) {
-    const hs = fecharHoras(r), sair = () => { trans = null; renderSheet(); };
+    const hs = fecharHoras(r), sair = () => { const volta = fechoVoltaDia; fechoVoltaDia = false; trans = null; if (volta) closeSheet(); else renderSheet(); };
     const kRI = fecharRIHoje(r), jaRI = kRI >= 0 ? riLista(r)[kRI] : null;
     const mats = h('div',{id:'fc-mats'}, fecharMatLinha());
     const sub = (k, filhos) => h('div',{class:'fc-sub fields', id:'fc-sub-' + k, hidden:true}, filhos);
@@ -6780,7 +6793,10 @@ if (!Element.prototype.replaceChildren) {
     if (est === 'falta' && !falta) { foca(F('fc-falta')); return erroT('Diz o que falta (o material ou a peça).'); }
     if (est === 'voltar' && !porque) { foca(F('fc-porque')); return erroT('Diz porque é preciso voltar.'); }
     if (est === 'voltar' && vdata && vdata < today()) return erroT('A data para voltar não pode ser no passado.');
-    return fecharGrava(r, {est, feito, mats, ini, fim, falta, porque, vdata}, erroT);
+    const volta = fechoVoltaDia, feitoOk = await fecharGrava(r, {est, feito, mats, ini, fim, falta, porque, vdata}, erroT);
+    // Aberto pela faixa do relatório já assinado: não há mais nada a fazer na ficha, volta-se a «O meu dia».
+    if (feitoOk && volta) { fechoVoltaDia = false; if (currentId === r.id && !F('sheetWrap').hidden && !trans && !modo) { closeSheet(); setTimeout(tdFocaDia, 80); } }
+    return feitoOk;
   }
   // A gravação de «Fechar o trabalho» (do formulário, ou de «Entregar ao escritório» no RI assinado). erro: onde dizer o que falhou.
   async function fecharGrava(r, x, erro) {
@@ -6798,7 +6814,9 @@ if (!Element.prototype.replaceChildren) {
       // Assinado pelo cliente: o relatório não muda (seria escrever por cima do que o cliente assinou).
       return fecharPasso(r, novo, hist, x, lista[kRI], agora, hoje, false, erroT);
     }
-    const d = i >= 0 ? JSON.parse(JSON.stringify(lista[i])) : Object.assign(riNovo(r, lista, null), {dataInicio: hoje});
+    // Um relatório criado aqui fica por assinar: o nome de quem assina não se grava sem ninguém ter assinado; preenche-se
+    // quando o relatório se abrir para o cliente assinar (cliNomeAuto, ver abrirRI).
+    const d = i >= 0 ? JSON.parse(JSON.stringify(lista[i])) : Object.assign(riNovo(r, lista, null), {dataInicio: hoje, cliNome: '', cliNomeAuto: true});
     if (!d.tecResp) d.tecResp = (meuTecnico() || {}).nome || meuNome();
     const livresM = d.materiais.map((m, k) => !m.desc && !m.qtd ? k : -1).filter(k => k >= 0);
     if (mats.length > livresM.length) return erroT(`O relatório de hoje só leva mais ${livresM.length} ${livresM.length === 1 ? 'material' : 'materiais'}: junta o resto em «O que foi feito».`);
@@ -6851,7 +6869,7 @@ if (!Element.prototype.replaceChildren) {
     // que este fecho deu por feitas voltam a estar por fazer.
     const dz = x.entregar ? {marc: []} : null;
     if (await gravar(r.id, novo, (x.entregar ? 'Entregue ao escritório' : 'Trabalho fechado: relatório guardado') + (obsLongas ? '. O texto das observações é mais comprido do que cabe no papel: o PDF leva-o todo, e antes de imprimir diz-se o que ficaria cortado.' : ''),
-      dz ? {desfazer: {antes: r, de: ESTADOS[r.estado].l, depois: () => agDesfazFeitas(dz.marc)}} : undefined)) { const feitas = agFeitasDoFecho(r.id); if (dz) dz.marc = feitas || []; return true; }
+      dz ? {desfazer: {antes: r, de: ESTADOS[r.estado].l, depois: () => agDesfazFeitas(dz.marc)}} : undefined)) { const feitas = agFeitasDoFecho(r.id, x.entregar ? d : null); if (dz) dz.marc = feitas || []; return true; }
     fechoFeito = null; return false;
   }
   // O RI de hoje assinado pelo cliente com «Obra concluída: Sim»: falta só entregar ao escritório (o passo de «Fechar o
@@ -6859,34 +6877,69 @@ if (!Element.prototype.replaceChildren) {
   const riPorEntregar = (r, d) => !!(r && d && canWrite && d.assCli && d.concluidaSim && d.dataInicio === today() && fecharPode(r));
   // ri: o relatório assinado que se entrega (o que está aberto, ou o da marcação do cartão).
   async function entregarAoEscritorio(id, ri) {
-    const r = rows.find(x => x.id === id); if (!r || !canWrite || !fecharPode(r) || saving) return false;
+    const r = rows.find(x => x.id === id); if (!r || !canWrite || saving) return false;
+    // Outro aparelho (ou o escritório) já mudou o estado: diz-se, em vez de um toque que não faz nada.
+    if (!fecharPode(r)) { toast(`Este pedido já está em «${(ESTADOS[r.estado] || ESTADOS.novo).l}»: não há nada para entregar.`); if (riId === id && riD) renderRiAjuda(); return false; }
     const ok = await fecharGrava(r, {est: 'concluido', feito: '', mats: [], ini: '', fim: '', entregar: true, ri: ri || null}, m => toast(m));
     if (riId === id && riD) renderRiAjuda();
+    else if (ok) setTimeout(tdFocaDia, 60); // entregue pelo cartão: o cartão redesenha-se e o foco não fica perdido
     return ok;
+  }
+  // Depois de entregar (ou de desfazer) a partir de «O meu dia»: se o foco ficou perdido (o botão desapareceu), vai para o
+  // cartão em destaque, senão para o título do dia. Quem tem o foco noutro sítio fica onde está.
+  function tdFocaDia() {
+    const a = document.activeElement;
+    if (tab !== 'hoje' || !F('riWrap').hidden || !F('sheetWrap').hidden || !F('folhaWrap').hidden) return;
+    if (a && a !== document.body && document.body.contains(a) && a.getClientRects().length && !a.closest('#toast')) return;
+    const el = document.querySelector('#hjFila .td-agora') || F('h-hj-fila');
+    if (!el || !el.getClientRects().length) return;
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+    try { el.focus(); } catch (e) {}
   }
   /* A entrega junto à assinatura (Bloco 4): assim que o cliente assina, a faixa do fundo do relatório (sempre à vista, sem
      voltar ao cimo) oferece «Entregar ao escritório»: um toque guarda o relatório e faz o passo de sempre («Fechar o
-     trabalho» como concluído, com este relatório), com «Desfazer». Se falta alguma coisa para entregar, a faixa diz o quê.
-     Sem rede vai tudo para a fila do aparelho, pela mesma ordem. */
+     trabalho» como concluído, com este relatório), com «Desfazer». Se falta alguma coisa para entregar, a faixa diz o quê
+     e como se muda (com a assinatura ainda por guardar, «limpar»; com o relatório já fechado, «Desbloquear»). Com «Obra
+     concluída: Não», o passo é «Fechar o trabalho» (dizer como ficou), também ali. Sem rede vai tudo para a fila do
+     aparelho, pela mesma ordem. */
   function riEntregaFalta(d) {
     const falta = [];
-    if (!d.concluidaSim) falta.push('marcar «Obra concluída: Sim»');
+    if (!d.concluidaSim && !d.concluidaNao) falta.push('marcar «Obra concluída: Sim» (ou «Não», se ficou por acabar)');
     if (!riTemFeito(d)) falta.push('escrever o que foi feito (horas, materiais ou observações)');
     return falta;
   }
   let riEntregando = false;
   function renderRiEntrega() {
     const box = F('riEntrega'), d = riD, r = riId ? rows.find(x => x.id === riId) : null, estava = !box.hidden;
-    if (!(d && r && canWrite && !riVista && d.assCli && fecharPode(r))) { box.hidden = true; fill(box); return; }
-    const falta = riEntregaFalta(d), quem = String(d.cliNome || '').trim();
+    const some = () => { box.hidden = true; fill(box); };
+    if (!(d && r && canWrite && !riVista && d.assCli && fecharPode(r))) return some();
+    const falta = riEntregaFalta(d), quem = String(d.cliNome || '').trim(), aberto = riPodeCli(), porConcluir = !!d.concluidaNao && !d.concluidaSim;
+    // O que não é entregar (falta alguma coisa, ou a obra ficou por concluir) é de quem está a fazer o trabalho: enquanto
+    // a assinatura ainda se pode limpar (acabou de se assinar), ou no relatório de hoje de quem tem «O meu dia». O
+    // escritório que abre um relatório antigo assinado sem «Sim» não vê a faixa.
+    if ((falta.length || porConcluir) && !aberto && !(d.dataInicio === today() && (souTecnico() || !!meuTecnico()))) return some();
+    const assinado = h('b',null, `Assinado${quem ? ' por ' + quem : ' pelo cliente'}.`);
+    const semTec = d.assTec ? '' : riPodeTec() ? ' Falta a assinatura do técnico: ainda se pode assinar.' : ' O técnico não assinou este relatório.';
     fill(box, falta.length
-      ? h('span',{class:'ri-entrega-txt', id:'riEntregaFalta', role:'status'}, h('b',null, 'Assinado pelo cliente. '),
-          `Para entregar ao escritório falta ${falta.join(' e ')}: para mudar, «limpar» a assinatura do cliente. Se o trabalho não ficou concluído, fecha-o em «Fechar o trabalho».`)
-      : [h('span',{class:'ri-entrega-txt', role:'status'}, h('b',null, `Assinado${quem ? ' por ' + quem : ' pelo cliente'}.`), ' Falta só entregar ao escritório.'),
-        h('button',{class:'btn', type:'button', id:'riEntregar', disabled: riEntregando ? true : null, onclick: riEntregarJa}, 'Entregar ao escritório')]);
+      ? h('span',{class:'ri-entrega-txt', id:'riEntregaFalta', role:'status'}, assinado,
+          ` Para entregar ao escritório falta ${falta.join(' e ')}. ${aberto ? 'Para mudar, «limpar» a assinatura do cliente: os campos abrem outra vez e o cliente assina de novo.' : 'O relatório está fechado: para mudar, «Desbloquear», no cimo do relatório (o cliente assina outra vez).'}`)
+      : porConcluir
+        ? [h('span',{class:'ri-entrega-txt', id:'riEntregaNao', role:'status'}, assinado, ' A obra não ficou concluída: fecha o trabalho para dizer ao escritório como ficou.' + semTec),
+          h('button',{class:'btn', type:'button', id:'riFecharT', disabled: riEntregando ? true : null, onclick: riFecharTrabalho}, 'Fechar o trabalho')]
+        : [h('span',{class:'ri-entrega-txt', role:'status'}, assinado, semTec ? semTec + ' Depois, entrega ao escritório.' : ' Falta só entregar ao escritório.'),
+          h('button',{class:'btn', type:'button', id:'riEntregar', disabled: riEntregando ? true : null, onclick: riEntregarJa}, 'Entregar ao escritório')]);
     box.hidden = false;
     // A faixa tira altura ao relatório: a assinatura que o cliente acabou de fazer continua à vista.
     if (!estava) setTimeout(() => { const c = F('riPg').querySelector('.ri-row-sig'); if (c && c.scrollIntoView && !F('riEntrega').hidden) c.scrollIntoView({block:'nearest'}); }, 0);
+  }
+  // O pedido mudou com o relatório aberto (outro aparelho, o tempo real, a leitura): a faixa acompanha, e se a entrega que
+  // estava à vista deixou de ser possível diz-se porquê.
+  function riEntregaReve() {
+    if (!riId || !riD || F('riWrap').hidden) return;
+    const tinha = !F('riEntrega').hidden && !!F('riEntregar');
+    renderRiEntrega();
+    const r = rows.find(x => x.id === riId);
+    if (tinha && F('riEntrega').hidden && r && !fecharPode(r) && !riEntregando) toast(`Este pedido passou a «${(ESTADOS[r.estado] || ESTADOS.novo).l}» noutro aparelho: já não há nada para entregar aqui.`);
   }
   async function riEntregarJa() {
     const id = riId; if (!id || !riD || riEntregando) return;
@@ -6896,8 +6949,27 @@ if (!Element.prototype.replaceChildren) {
       const doc = riD.id;
       if (riSujo || !riGuardado()) { if (!(await guardarRI(false, true))) return; }
       if (riId !== id || !riD || riD.id !== doc || riSujo) return; // fechou, ou escreveu-se mais alguma coisa entretanto
-      if (await entregarAoEscritorio(id, doc) && riId === id && riD && !riSujo) fecharRI();
+      if (await entregarAoEscritorio(id, doc) && riId === id && riD && !riSujo) { fecharRI(); setTimeout(tdFocaDia, 60); }
     } finally { riEntregando = false; const b2 = F('riEntregar'); if (b2) b2.disabled = false; }
+  }
+  // «Obra concluída: Não», assinado: «Fechar o trabalho» ali mesmo. Guarda o relatório, fecha-o e abre o passo de sempre
+  // (como ficou: falta material, é preciso voltar, orçamento); ao guardar esse passo volta-se a «O meu dia».
+  async function riFecharTrabalho() {
+    const id = riId; if (!id || !riD || riEntregando) return;
+    riEntregando = true; const b = F('riFecharT'); if (b) b.disabled = true;
+    try {
+      if (saving && !await esperaGravacao()) { toast('A alteração anterior ainda não acabou de guardar. Tenta outra vez daqui a pouco.'); return; }
+      const doc = riD.id, marc = riD.marcacao;
+      if (riSujo || !riGuardado()) { if (!(await guardarRI(false, true))) return; }
+      if (riId !== id || !riD || riD.id !== doc || riSujo) return;
+      const r = rows.find(x => x.id === id);
+      if (!fecharPode(r)) { toast(`Este pedido já está em «${(ESTADOS[(r || {}).estado] || ESTADOS.novo).l}»: não há trabalho para fechar.`); renderRiEntrega(); return; }
+      const daFicha = currentId === id && !F('sheetWrap').hidden;
+      fecharRI();
+      if (marc != null) agFeitaAlvo = {pedido: id, id: Number(marc)};
+      abrirFechar(id);
+      fechoVoltaDia = !daFicha && !!trans && !!trans.fechar;
+    } finally { riEntregando = false; const b2 = F('riFecharT'); if (b2) b2.disabled = false; }
   }
   // Depois de fechar: o relatório fica por assinar, e o cliente assina no RI completo.
   function blocoFechado(r) {
@@ -7028,16 +7100,20 @@ if (!Element.prototype.replaceChildren) {
   const ULTIMA_MUDANCA = {};
   const desfazDe = r => { const u = r && ULTIMA_MUDANCA[r.id]; return u && r._versao === u.versao ? u : null; };
   // Repõe o pedido como estava antes da mudança, se ninguém lhe mexeu depois (a versão é a que esta mudança gravou).
-  function desfazerMudanca(id, antes, de, versao) {
-    const atual = rows.find(x => x.id === id), u = ULTIMA_MUDANCA[id];
-    delete ULTIMA_MUDANCA[id];
-    if (!atual || atual._versao !== versao) { toast('O pedido mudou entretanto: abre-o e muda o estado à mão.'); return; }
+  // fila: {n, depois} quando a mudança ficou na fila do aparelho (sem rede): desfaz-se enquanto essa alteração for a
+  // última deste pedido na fila (n: quantas alterações a entrada da fila levava); a reposição vai para a mesma fila.
+  function desfazerMudanca(id, antes, de, versao, fila) {
+    const atual = rows.find(x => x.id === id), u = fila ? {versao, depois: fila.depois} : ULTIMA_MUDANCA[id];
+    if (!fila) delete ULTIMA_MUDANCA[id];
+    const naFila = fila ? filaLe().find(x => x.id === id) : null;
+    if (!atual || (fila ? !naFila || naFila.n !== fila.n : atual._versao !== versao)) { toast('O pedido mudou entretanto: abre-o e muda o estado à mão.'); return; }
     const doc = JSON.parse(JSON.stringify(antes)); delete doc.id;
     doc.historico = (atual.historico || []).slice(-60).concat([nota(`Desfeito: voltou a ${de}`)]);
     Promise.resolve(gravar(id, doc, `Desfeito: voltou a ${de}`)).then(ok => {
       if (ok && u && u.versao === versao && u.depois) u.depois(); // o que a mudança fez fora do pedido (as marcações dadas por feitas)
       const a = document.activeElement;
       if (ok && currentId === id && !F('sheetWrap').hidden && !modo && !trans && (!a || a === document.body || !document.body.contains(a) || a.closest('#toast'))) setTimeout(() => { const b = document.activeElement; if (currentId === id && !modo && !trans && (!b || b === document.body)) focaPrincipal(true); }, 60);
+      else if (ok) setTimeout(tdFocaDia, 60); // desfeito a partir de «O meu dia»: o foco volta ao cartão em destaque
     });
   }
 
@@ -7100,7 +7176,13 @@ if (!Element.prototype.replaceChildren) {
       saving = false; if (ok) ok.disabled = false;
       if (!enfileira(id, doc, versao, evento)) { erroGrav(ESPACO_FILA); return false; }
       if (!(opts && opts.manter)) { trans = null; modo = null; sheetSujo = false; }
-      if (!(opts && opts.calado)) { toast(fora ? 'Sem rede: fica guardado neste aparelho e grava quando houver rede' : (msg || 'Guardado')); renderAll(); }
+      if (!(opts && opts.calado)) {
+        // Um passo com «Desfazer» também o tem sem rede: a reposição junta-se à fila deste aparelho.
+        const d = opts && opts.desfazer, fx = d ? filaLe().find(x => x.id === id) : null;
+        toast(fora ? 'Sem rede: fica guardado neste aparelho e grava quando houver rede' : (msg || 'Guardado'),
+          d && fx ? {label:'Desfazer', fn: () => desfazerMudanca(id, d.antes, d.de, versao, {n: fx.n, depois: d.depois || null})} : null);
+        renderAll();
+      }
       if (!fora) filaEnvia();
       return true;
     }
@@ -7865,6 +7947,7 @@ if (!Element.prototype.replaceChildren) {
   }
   // base: a página anterior do mesmo dia (continuação): leva o cabeçalho, o cliente, os técnicos e a deslocação.
   // marc: a marcação da agenda de onde se começou (tarefa 4.2): dá o dia, os técnicos e as horas, e fica ligada ao RI.
+  const riQuemAssina = r => String((r && (r.contactoNome || r.cliente)) || '').trim();
   function riNovo(r, lista, base, marc) {
     const d = riVazio(), id = riNovoId();
     if (base) {
@@ -7888,7 +7971,7 @@ if (!Element.prototype.replaceChildren) {
       descricao: String(r.descricao || '').split('\n')[0],
       // Quem assina: o contacto do pedido (a pessoa no local), senão o cliente; só num relatório novo, e o campo edita-se
       // (Bloco 4). Um relatório já guardado fica com o que lá está, mesmo vazio: nunca se escreve por cima.
-      cliNome: String(r.contactoNome || r.cliente || '').trim(),
+      cliNome: riQuemAssina(r),
     }, marc ? riDaMarcacao(marc) : {});
   }
   // O que vem da marcação: o dia (o de hoje numa obra de vários dias que já começou), os técnicos e as horas.
@@ -7941,14 +8024,24 @@ if (!Element.prototype.replaceChildren) {
   const riPode = () => !!(canWrite && riD && !riVista && !riD.assCli);
   // A validação pelo cliente (nome, assinatura, observações): até o RI ficar guardado assinado (depois só com «Desbloquear»).
   const riPodeCli = () => { if (!canWrite || !riD || riVista) return false; const g = riGuardado(); return !(g && g.assCli) || !!riD._desbloq; };
+  // A assinatura do técnico: com o relatório aberto, e também depois de o cliente assinar se o técnico ainda não tinha
+  // assinado (o cliente assinou primeiro), enquanto o relatório não ficar guardado assinado. Não muda nada do que o
+  // cliente aceitou. riTecDepois: o técnico começou a assinar assim (a assinatura faz-se em mais de um traço).
+  let riTecDepois = false;
+  const riPodeTec = () => riPode() || (riPodeCli() && !!riD.assCli && (riTecDepois || !riD.assTec));
 
   function abrirRI(id, qual, base, marc) {
     const r = rows.find(x => x.id === id); if (!r) return;
     const lista = riLista(r);
     if (qual == null) qual = lista.length ? lista.length - 1 : 'novo';
-    riId = id; riVista = null; riValMostra = false;
+    riId = id; riVista = null; riValMostra = false; riValViu = {};
     if (qual === 'novo' || !lista[qual]) { riD = riNovo(r, lista, base || null, marc || null); riSujo = true; }
-    else { riD = JSON.parse(JSON.stringify(lista[qual])); riSujo = false; }
+    else {
+      riD = JSON.parse(JSON.stringify(lista[qual])); riSujo = false;
+      // O relatório que «Fechar o trabalho» criou sem assinatura: o nome de quem assina aparece agora, para o cliente assinar.
+      if (riD.cliNomeAuto) { delete riD.cliNomeAuto; if (canWrite && !riD.assCli && !String(riD.cliNome || '').trim()) riD.cliNome = riQuemAssina(r); }
+    }
+    riTecDepois = false;
     F('riWrap').hidden = false; document.body.style.overflow = 'hidden';
     renderRI();
   }
@@ -8001,6 +8094,7 @@ if (!Element.prototype.replaceChildren) {
     const d = riDoc(), m = d.materiais[i], q = numPT(m.qtd), u = numPT(m.vun);
     if (q != null && u != null) { m.vtot = eurPT(q * u); const el = F('ri-vtot-' + i); if (el) el.value = m.vtot; }
     riMatTotalEcra();
+    riColunas(); // um valor calculado faz aparecer a coluna dele (e o total), no ecrã e no papel
   }
   function riMatTotalEcra() {
     const d = riDoc(), r = rows.find(x => x.id === riId), pg = riPagina(riLista(r), d);
@@ -8011,7 +8105,7 @@ if (!Element.prototype.replaceChildren) {
     const pode = riPode();
     F('riPg').querySelectorAll('input.rf:not([data-fixo])').forEach(el => { el.readOnly = !(el.hasAttribute('data-cli') ? riPodeCli() : pode); });
     F('riPg').querySelectorAll('input[type=checkbox]').forEach(el => { el.disabled = !pode; });
-    F('riPg').querySelectorAll('.ri-limpar').forEach(el => { el.hidden = !(el.dataset.campo === 'assCli' ? riPodeCli() : pode); });
+    F('riPg').querySelectorAll('.ri-limpar').forEach(el => { el.hidden = !(el.dataset.campo === 'assCli' ? riPodeCli() : riPodeTec() && (pode || !!riD.assTec)); });
     renderRiAjuda(); renderRiEquip(); // o painel dos equipamentos também fecha com a assinatura
   }
   // Assinatura com o dedo ou o rato: toque (iPad antigo, sem pointer events) e rato. Guarda-se pequena: no máximo 1,5
@@ -8025,7 +8119,7 @@ if (!Element.prototype.replaceChildren) {
   }
   function riAssinatura(campo) {
     const d = riDoc(), c = h('canvas',{'aria-label': campo === 'assTec' ? 'Assinatura do técnico' : 'Assinatura do cliente'});
-    const pode = () => d === riD && (campo === 'assCli' ? riPodeCli() : riPode());
+    const pode = () => d === riD && (campo === 'assCli' ? riPodeCli() : riPodeTec());
     let ctx = null, desenha = false, ult = null;
     const prepara = () => {
       const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
@@ -8043,10 +8137,12 @@ if (!Element.prototype.replaceChildren) {
     const fim = () => {
       if (!desenha) return; desenha = false;
       const antes = !!riD.assCli;
+      if (campo === 'assTec' && antes) riTecDepois = true;
       riD[campo] = riComprime(c);
       if (campo === 'assCli') riD.assinadoEm = new Date().toISOString();
       riMuda();
       if (campo === 'assCli' && !antes) riAplicaBloqueio(); // o cliente assinou: os campos fecham
+      else if (campo === 'assTec' && antes) riAplicaBloqueio(); // o técnico assinou depois do cliente: o «limpar» dele e a faixa acompanham
     };
     c.addEventListener('touchstart', ini); c.addEventListener('touchmove', move); c.addEventListener('touchend', fim); c.addEventListener('touchcancel', fim);
     c.addEventListener('mousedown', ini); c.addEventListener('mousemove', move); c.addEventListener('mouseup', fim); c.addEventListener('mouseleave', fim);
@@ -8054,8 +8150,8 @@ if (!Element.prototype.replaceChildren) {
     c.limpar = () => {
       if (!pode()) return;
       if (ctx) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, c.width, c.height); ctx.restore(); }
-      riD[campo] = ''; if (campo === 'assCli') riD.assinadoEm = null; riMuda();
-      if (campo === 'assCli') riAplicaBloqueio();
+      riD[campo] = ''; if (campo === 'assCli') { riD.assinadoEm = null; riTecDepois = false; } riMuda();
+      if (campo === 'assCli' || riD.assCli) riAplicaBloqueio();
     };
     return c;
   }
@@ -8136,7 +8232,7 @@ if (!Element.prototype.replaceChildren) {
         h('label',null, 'Manutenção AC:', h('input',{type:'number', id:'riMaq', min:'1', inputmode:'numeric', 'aria-label':'Máquinas'}), 'máquinas'),
         h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: riManutencao}, 'Juntar materiais'),
         // As colunas de valores sem nenhum valor não aparecem: quem vê valores chega a elas aqui (Bloco 4).
-        verValores() && !riValMostra && !(riColTem(d, 'vun') && riColTem(d, 'vtot')) ? h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'riValBt', title:'Mostra as colunas «Val. Unit.» e «Valor Total» dos materiais',
+        verValores() && !(riValVe(d, 'vun') && riValVe(d, 'vtot')) ? h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'riValBt', title:'Mostra as colunas «Val. Unit.» e «Valor Total» dos materiais',
           onclick:() => { riValMostra = true; riColunas(); renderRiAjuda(); const el = F('riPg').querySelector('input[aria-label="Valor unitário"]'); if (el && !tatil()) foca(el); }}, 'Mostrar valores') : null);
       else if (canWrite && d.assCli) bar.push(h('span',{class:'ri-bloq'}, riPodeCli() ? 'O cliente assinou: os campos ficam fechados (para mudar, «limpar» a assinatura).' : 'Assinado pelo cliente: o relatório está fechado.'),
         riPodeCli() ? null : h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: riDesbloquear}, 'Desbloquear'));
@@ -8150,12 +8246,21 @@ if (!Element.prototype.replaceChildren) {
   // As colunas de valores dos materiais («Val. Unit.» e «Valor Total», com o total): só aparecem quando alguma linha tem
   // valor, ou depois de «Mostrar valores» (Bloco 4). O técnico nunca as vê. Os campos ficam na página (escondidos), por
   // isso o que o escritório lá escreveu não se perde.
-  let riValMostra = false;
+  // riValViu: as colunas que já apareceram com este relatório aberto ficam no ecrã (apagar o valor para o corrigir não
+  // esconde o campo onde se está a escrever). riValPapel: a imprimir, só vão as colunas com algum valor.
+  let riValMostra = false, riValViu = {}, riValPapel = false;
   const riColTem = (d, k) => verValores() && (d.materiais || []).some(m => String(m[k] == null ? '' : m[k]).trim());
+  const riValVe = (d, k) => {
+    if (!verValores() || !d) return false;
+    const r = k === 'vtot' && riId ? rows.find(x => x.id === riId) : null;
+    return riColTem(d, k) || (!!r && riPagina(riLista(r), d).transMat != null) || (!riValPapel && (riValMostra || !!riValViu[k]));
+  };
   function riColunas() {
     const t = F('riMatT'); if (!t) return;
-    const d = riDoc(), r = rows.find(x => x.id === riId), transp = verValores() && !!r && riPagina(riLista(r), d).transMat != null;
-    const vun = verValores() && (riValMostra || riColTem(d, 'vun')), vtot = verValores() && (riValMostra || riColTem(d, 'vtot') || transp);
+    const d = riDoc(), vun = riValVe(d, 'vun'), vtot = riValVe(d, 'vtot');
+    if (!riValPapel) { if (vun) riValViu.vun = true; if (vtot) riValViu.vtot = true; }
+    // «Mostrar valores» só enquanto houver uma coluna escondida.
+    const bt = F('riValBt'); if (bt) bt.hidden = vun && vtot;
     t.classList.toggle('ri-sem-vun', !vun); t.classList.toggle('ri-sem-vtot', !vtot);
     const cols = t._cols || (t._cols = Array.from(t.querySelectorAll('col'))), grupo = t.querySelector('colgroup');
     while (grupo.firstChild) grupo.removeChild(grupo.firstChild);
@@ -8186,9 +8291,9 @@ if (!Element.prototype.replaceChildren) {
       h('td',{class:'cx'}, riCx(m, 'adq', 'Adquirido')), h('td',{class:'cx'}, riCx(m, 'stk', 'Stock')), h('td',{class:'cx'}, riCx(m, 'cli', 'Cliente')),
       h('td',null, riIn(m, 'qtd', {c:1, label:'Quantidade', depois: () => { if (!souTecnico()) riCalcMat(i); }})),
       h('td',{class:'g ri-c-vun'}, riIn(m, 'vun', {c:1, inputmode:'decimal', label:'Valor unitário', valor:true, depois: () => riCalcMat(i)})),
-      h('td',{class:'g ri-c-vtot'}, riIn(m, 'vtot', {c:1, inputmode:'decimal', label:'Valor total', id:'ri-vtot-' + i, valor:true, depois: riMatTotalEcra}))));
+      h('td',{class:'g ri-c-vtot'}, riIn(m, 'vtot', {c:1, inputmode:'decimal', label:'Valor total', id:'ri-vtot-' + i, valor:true, depois: () => { riMatTotalEcra(); riColunas(); }}))));
     const sigTec = riAssinatura('assTec'), sigCli = riAssinatura('assCli');
-    const limpar = (campo, sig) => canWrite ? h('button',{type:'button', class:'ri-limpar', 'data-campo': campo, hidden: (campo === 'assCli' ? riPodeCli() : pode) ? null : true, onclick:() => sig.limpar()}, 'limpar') : null;
+    const limpar = (campo, sig) => canWrite ? h('button',{type:'button', class:'ri-limpar', 'data-campo': campo, hidden: (campo === 'assCli' ? riPodeCli() : riPodeTec() && (pode || !!d.assTec)) ? null : true, onclick:() => sig.limpar()}, 'limpar') : null;
     const horasMao = () => { d.horasMao = !!(String(d.horasNormais || '').trim() || String(d.horasExtras || '').trim()); };
     const tipoOutroObj = d.tipo || (d.tipo = {});
     fill(F('riPg'),
@@ -8467,7 +8572,7 @@ if (!Element.prototype.replaceChildren) {
       if (doc.pdf) riD.pdf = doc.pdf; else delete riD.pdf;
       delete riD._desbloq;
       riSujo = riVer !== ver0;
-      if (desbloq || nova) renderRI(); else { riEstado(); renderRiAjuda(); }
+      if (desbloq || nova) renderRI(); else { riEstado(); if (doc.assCli) riAplicaBloqueio(); else renderRiAjuda(); }
       if (imprimir) imprimirRI();
       return true;
     }
@@ -8492,9 +8597,8 @@ if (!Element.prototype.replaceChildren) {
     // O papel não corta texto em silêncio: o que não cabe na linha diz-se antes. No PDF a maior parte dos campos continua
     // na linha seguinte, mas não todos (as horas a facturar, por exemplo, são uma só linha): o aviso não promete mais.
     // As colunas de valores abertas com «Mostrar valores» e ainda sem nenhum valor não vão para o papel (voltam ao ecrã no fim).
-    const valMostra = riValMostra;
-    if (valMostra) { riValMostra = false; riColunas(); }
-    const repoeVal = () => { if (valMostra && riD && !riValMostra) { riValMostra = true; riColunas(); } };
+    riValPapel = true; riColunas();
+    const repoeVal = () => { if (riValPapel) { riValPapel = false; if (riD) riColunas(); } };
     const cortados = riCortados();
     if (cortados.length && !confirm(`Este texto não cabe na linha e ficava cortado no papel: ${cortados.slice(0, 8).join(', ')}${cortados.length > 8 ? ` e mais ${cortados.length - 8}` : ''}. Pode encurtá-lo, ou usar o PDF, onde a maior parte dos campos continua na linha seguinte. Imprimir mesmo assim?`)) { repoeVal(); return; }
     const d = riDoc() || {}, r = rows.find(x => x.id === riId), pg = r ? riPagina(riLista(r), d) : {pag: 1};
@@ -11187,6 +11291,7 @@ if (!Element.prototype.replaceChildren) {
       }
       agTabela = true;
       agTec = res[0].data || []; agMarc = res[1].data || []; agJanelas = [[desde, ate]];
+      agLocalAplica();
       agConf = {}; (res[2].data || []).forEach(c => { const l = (agConf[c.marcacao_id] = agConf[c.marcacao_id] || []); if (l.indexOf(c.texto) < 0) l.push(c.texto); });
       const P = {P1:0, P2:1, P3:2};
       agPor = (res[3].data || []).slice().sort((a, b) => (P[a.prioridade] - P[b.prioridade]) || (b.dias_espera - a.dias_espera));
@@ -11343,34 +11448,58 @@ if (!Element.prototype.replaceChildren) {
     if (canWrite && fecharPode(r)) { agFeitaAlvo = {pedido: m.pedido_id, id: m.id}; abrirFechar(m.pedido_id); return; }
     agEstado(m.id, 'feita', 'Marcada como feita');
   }
-  function agFeitasDoFecho(pedido) {
+  // riEntregue: o relatório assinado que se entregou («Entregar ao escritório»). Com ele, as marcações deste pedido de hoje
+  // (ou de antes) ficam feitas mesmo que a hora marcada ainda não tenha chegado, e a do próprio relatório também: o
+  // trabalho entregue de manhã não pode continuar «Em curso» em «O meu dia» até à hora da tarde.
+  function agFeitasDoFecho(pedido, riEntregue) {
     if (!agLigado()) return;
-    const agora = new Date();
+    const agora = new Date(), hoje = today();
     const ids = agMarc.filter(m => m.pedido_id === pedido && m.estado !== 'feita' && m.estado !== 'cancelada'
-      && (new Date(m.inicio) <= agora || (agFeitaAlvo && agFeitaAlvo.pedido === pedido && agFeitaAlvo.id === m.id))).map(m => m.id);
+      && (new Date(m.inicio) <= agora || (agFeitaAlvo && agFeitaAlvo.pedido === pedido && agFeitaAlvo.id === m.id)
+        || (riEntregue && (agDiaDe(m.inicio) <= hoje || Number(riEntregue.marcacao) === Number(m.id))))).map(m => m.id);
     if (agFeitaAlvo && agFeitaAlvo.pedido === pedido) agFeitaAlvo = null;
     if (!ids.length) return [];
     const eram = ids.map(id => ({id, estado: (agMarc.find(m => m.id === id) || {}).estado || 'marcada'}));
     const fila = localLe('feitas', []);
     ids.forEach(id => { if (fila.indexOf(id) < 0) fila.push(id); });
     localGuarda('feitas', fila);
+    const repor = localLe('repor', []);
+    if (Array.isArray(repor) && repor.some(x => ids.indexOf(x.id) >= 0)) localGuarda('repor', repor.filter(x => ids.indexOf(x.id) < 0));
+    agLocalAplica(); renderInicio(enriquecidos()); // «O meu dia» mostra-as já feitas, com ou sem rede
     carregarAgenda(); // envia primeiro as feitas e depois lê a agenda
     return eram;
   }
-  // «Desfazer» de uma entrega: as marcações que o fecho deu por feitas voltam ao estado que tinham (as que ainda estão na
-  // fila do aparelho saem dela; as já enviadas repõem-se na base de dados).
-  async function agDesfazFeitas(eram) {
+  // O que este aparelho já fez às marcações e ainda não chegou à base de dados (sem rede, ou a caminho): as dadas por
+  // feitas num fecho (fila «feitas») e as repostas por «Desfazer» (fila «repor»). A agenda lida (da rede ou da cópia do
+  // aparelho) mostra-as já assim: «O meu dia» não deixa em destaque um trabalho que já se entregou.
+  function agLocalAplica() {
+    const feitas = localLe('feitas', []), repor = localLe('repor', []);
+    const tf = Array.isArray(feitas) && feitas.length, tr = Array.isArray(repor) && repor.length;
+    if (!tf && !tr) return;
+    agMarc.forEach(m => {
+      if (m.estado === 'cancelada') return;
+      const rp = tr ? repor.find(x => x.id === m.id) : null;
+      if (tf && feitas.indexOf(m.id) >= 0) m.estado = 'feita';
+      else if (rp && m.estado === 'feita') m.estado = rp.estado || 'marcada';
+    });
+  }
+  // «Desfazer» de uma entrega: as marcações que o fecho deu por feitas voltam ao estado que tinham (provisória, marcada
+  // ou confirmada). Saem da fila das feitas e entram na fila «repor», que se envia com rede (agFeitasEnvia): sem rede
+  // ficam neste aparelho e repõem-se quando ela voltar, como a fila dos pedidos. Repor o que nunca chegou a ser enviado
+  // não muda nada na base de dados.
+  function agDesfazFeitas(eram) {
     if (!eram || !eram.length) return;
     localGuarda('feitas', localLe('feitas', []).filter(id => !eram.some(x => x.id === id)));
-    if (sb && !semRede()) for (const x of eram) {
-      try { await sb.rpc('agenda_estado', {p_id: x.id, p_estado: x.estado === 'confirmada' ? 'confirmada' : 'marcada'}); } catch (e) { /* fica como está: acerta-se na agenda */ }
-    }
+    const repor = localLe('repor', []);
+    localGuarda('repor', (Array.isArray(repor) ? repor : []).filter(y => !eram.some(x => x.id === y.id)).concat(eram.map(x => ({id: x.id, estado: x.estado}))));
+    eram.forEach(x => { const m = agMarc.find(y => y.id === x.id); if (m && m.estado === 'feita') m.estado = x.estado || 'marcada'; });
+    renderInicio(enriquecidos());
     carregarAgenda();
   }
   async function agFeitasEnvia() {
-    const fila = localLe('feitas', []);
-    if (!Array.isArray(fila) || !fila.length || !sb || semRede()) return;
-    for (const id of fila.slice()) {
+    const fila = localLe('feitas', []), repor = localLe('repor', []);
+    if (!sb || semRede()) return;
+    for (const id of (Array.isArray(fila) ? fila : []).slice()) {
       try {
         const {error} = await sb.rpc('agenda_estado', {p_id: id, p_estado: 'feita'});
         if (error && eRede(error)) return; // a rede caiu: fica para a próxima leitura
@@ -11378,6 +11507,15 @@ if (!Element.prototype.replaceChildren) {
       // gravada, ou recusada pela base de dados (não se repete sem fim): sai da fila
       const resto = localLe('feitas', []).filter(x => x !== id);
       localGuarda('feitas', resto);
+    }
+    for (const x of (Array.isArray(repor) ? repor : []).slice()) {
+      // desfeita entretanto outra vez (entregue de novo): já não se repõe
+      if (!localLe('repor', []).some(y => y.id === x.id)) continue;
+      try {
+        const {error} = await sb.rpc('agenda_estado', {p_id: x.id, p_estado: x.estado === 'proposta' || x.estado === 'confirmada' ? x.estado : 'marcada'});
+        if (error && eRede(error)) return;
+      } catch (e) { return; }
+      localGuarda('repor', localLe('repor', []).filter(y => y.id !== x.id));
     }
   }
 
@@ -13303,8 +13441,13 @@ if (!Element.prototype.replaceChildren) {
     const ab = deHoje.filter(m => m.estado !== 'feita' && m.estado !== 'cancelada'), agora = new Date();
     if (!ab.length) return null;
     const naHora = m => new Date(m.inicio) <= agora && new Date(m.fim) > agora;
-    const curso = ab.filter(agEmCurso);
-    const a = curso.filter(naHora)[0] || ab.filter(naHora)[0] || curso[curso.length - 1];
+    // Uma obra de vários dias está «dentro da hora» o dia todo: não tira o lugar ao trabalho com hora marcada.
+    const dias = m => agDiaDe(m.inicio) !== agDiaDe(m.fim), ultimo = l => l[l.length - 1];
+    const curso = ab.filter(agEmCurso), cursoHora = curso.filter(m => !dias(m)), marcados = ab.filter(m => naHora(m) && !dias(m));
+    // 1. O trabalho com hora já começado e por acabar: o que está dentro da hora, senão o último começado (o anterior
+    //    que se atrasou continua a ser o de agora, e o botão cheio não abre um relatório no cliente seguinte).
+    // 2. O que está marcado para este momento. 3. A obra de vários dias (começada, ou a decorrer).
+    const a = cursoHora.filter(naHora)[0] || ultimo(cursoHora) || ultimo(marcados) || curso.filter(naHora)[0] || ab.filter(naHora)[0] || ultimo(curso);
     if (a) return [a, 'Agora'];
     const seg = ab.filter(m => new Date(m.inicio) > agora)[0];
     return seg ? [seg, 'A seguir'] : [ab[0], 'Ainda por fazer'];
@@ -13316,6 +13459,21 @@ if (!Element.prototype.replaceChildren) {
     return dia;
   }
   let filaVista = ''; // a escolha desta sessão em «De quem» (o técnico entra sempre no seu dia)
+  // Ao entrar, o botão do passo seguinte tem de se ver sem deslizar: num ecrã baixo (o telemóvel deitado) o cartão em
+  // destaque sobe para o cimo do ecrã, uma vez, se ninguém mexeu na página entretanto.
+  let tdEntrou = false;
+  function tdMostraAgora() {
+    if (tdEntrou) return;
+    setTimeout(() => {
+      if (tdEntrou || tab !== 'hoje' || !F('sheetWrap').hidden || !F('riWrap').hidden) return; // ainda não se está a ver «O meu dia»
+      tdEntrou = true;
+      if ((window.pageYOffset || 0) > 4) return;
+      const c = document.querySelector('#hjFila .td-agora'), b = c && c.querySelector('.td-b .btn:not(.btn-ghost)');
+      if (!b || b.getBoundingClientRect().bottom <= window.innerHeight) return;
+      const barra = document.querySelector('.topbar'), fixa = barra && /sticky|fixed/.test(getComputedStyle(barra).position);
+      window.scrollTo(0, Math.max(0, c.getBoundingClientRect().top - (fixa ? barra.getBoundingClientRect().bottom : 0) - 8));
+    }, 0);
+  }
   function renderFila(all) {
     const eu1 = meuNome(), chefe = souChefe(), decidir = chefe ? paraDecidir(all) : [], tec = meuTecnico();
     // Sem escolha guardada neste aparelho: o técnico começa no seu dia, o chefe no que espera por ele, os outros na fila.
@@ -13352,15 +13510,30 @@ if (!Element.prototype.replaceChildren) {
       F('hjFilaCount').textContent = deHoje.length + linhas.length ? String(deHoje.length + linhas.length) : '';
       // O trabalho de agora (ou o próximo) em destaque e primeiro no ecrã; a lista fica por ordem de hora. Sem trabalhos
       // hoje, diz-se isso e mostra-se, aberto, o próximo dia com trabalho (Bloco 4).
-      const agoraM = tdAgoraDe(deHoje), proxDia = deHoje.length ? null : tdProximoDia(hoje, tec.id), deProx = proxDia ? agDoDia(proxDia, tec.id) : [];
+      // Com tudo feito hoje é igual: diz-se que o dia está feito e o próximo dia com trabalho vem primeiro, aberto.
+      const agoraM = tdAgoraDe(deHoje), proxDia = agoraM ? null : tdProximoDia(hoje, tec.id), deProx = proxDia ? agDoDia(proxDia, tec.id) : [];
+      // «O meu dia» redesenha-se muitas vezes (a leitura, uma gravação): quem tinha o foco num cartão não o perde. Volta
+      // ao mesmo botão do mesmo cartão; se já não existe (o trabalho foi entregue), ao cartão em destaque.
+      const fa = document.activeElement, caixa = F('hjFila'), cf = fa && caixa.contains(fa) ? fa.closest('.td-c') : null;
+      const tinha = cf ? {marc: cf.getAttribute('data-marc'), txt: fa === cf ? null : fa.textContent} : null;
+      const lista = deHoje.length ? h('div',{class:'td td-hoje', role:'list', 'aria-label':'As minhas marcações de hoje'}, deHoje.map(m => tdCartao(m, true, agoraM && agoraM[0] === m ? agoraM[1] : null))) : null;
       fill(F('hjFila'),
-        deHoje.length ? h('div',{class:'td td-hoje', role:'list', 'aria-label':'As minhas marcações de hoje'}, deHoje.map(m => tdCartao(m, true, agoraM && agoraM[0] === m ? agoraM[1] : null)))
-          : h('p',{class:'empty td-vazio'}, deProx.length ? 'Hoje não tens trabalhos marcados.' : 'Hoje não tens trabalhos marcados, nem nos próximos dias.'),
+        agoraM ? lista : h('p',{class:'empty td-vazio' + (deHoje.length ? ' td-feito' : '')}, deHoje.length
+          ? (deProx.length ? 'Os trabalhos de hoje estão feitos.' : 'Os trabalhos de hoje estão feitos, e não tens mais nada marcado nos próximos dias.')
+          : (deProx.length ? 'Hoje não tens trabalhos marcados.' : 'Hoje não tens trabalhos marcados, nem nos próximos dias.')),
         deProx.length ? h('div',{class:'td-proximo'}, h('h3',null, `Próximo dia com trabalho: ${proxDia === addDays(hoje, 1) ? 'amanhã, ' : ''}${agDiaTxt(proxDia)}`),
           h('div',{class:'td', role:'list', 'aria-label':'As minhas marcações do próximo dia com trabalho'}, deProx.map(m => tdCartao(m, false)))) : null,
+        agoraM || !lista ? null : h('div',{class:'td-feitos'}, h('h3',null, 'Feitos hoje'), lista),
         deAmanha.length && !deProx.length ? h('details',{class:'td-amanha'}, h('summary',null, `${amanha === addDays(hoje, 1) ? 'Amanhã' : 'Próximo dia útil, ' + agDiaTxt(amanha)} (${deAmanha.length})`),
           h('div',{class:'td', role:'list'}, deAmanha.map(m => tdCartao(m, false)))) : null,
         linhas.length ? h('div',{class:'td-mais'}, h('div',{class:'sec-h'}, h('h3',null, 'Atrasados ou para hoje')), linhas.slice(0, 12)) : null);
+      if (tinha && (!document.activeElement || document.activeElement === document.body)) {
+        const c = Array.prototype.filter.call(caixa.querySelectorAll('.td-c'), x => x.getAttribute('data-marc') === tinha.marc)[0] || null;
+        const bt = c && tinha.txt != null ? Array.prototype.filter.call(c.querySelectorAll('button, a'), x => x.textContent === tinha.txt)[0] : null;
+        const el = bt || (c && tinha.txt == null ? c : null) || caixa.querySelector('.td-agora') || c;
+        if (el) { if (el.classList.contains('td-c')) el.setAttribute('tabindex', '-1'); try { el.focus({preventScroll: true}); } catch (e) {} }
+      }
+      if (souTecnico() && agoraM && status === 'ok') tdMostraAgora();
       return;
     }
     if (de === 'decidir') {
