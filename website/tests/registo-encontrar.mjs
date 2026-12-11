@@ -499,7 +499,9 @@ try {
   await Q.focus('#q'); await Q.keyboard.type('Gama'); await espera(380);
   let tabs = 0;
   for (; tabs < 40; tabs++) { await Q.keyboard.press('Tab'); if ((await foco(Q)).linha === PED(3)) { tabs++; break; } }
-  ok(tabs <= 16, 'R: da pesquisa ao nome do pedido com Tab não passa por todos os cabeçalhos (até 16 paragens)', tabs);
+  // Bloco 5 (11/12/2026): entre a pesquisa e a tabela passou a haver a etiqueta «Procura: Gama», o «Limpar» e «Favoritos»
+  // (três paragens novas, de propósito): o limite passa de 16 para 19; os cabeçalhos continuam a ser uma só paragem.
+  ok(tabs <= 19, 'R: da pesquisa ao nome do pedido com Tab não passa por todos os cabeçalhos (até 19 paragens, com as 3 da barra das etiquetas)', tabs);
   await Q.fill('#q', ''); await espera(300);
 
   // O motivo mostra o texto que acertou, também num campo comprido.

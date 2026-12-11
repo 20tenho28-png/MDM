@@ -272,6 +272,17 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 .hist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:13.5px}
 .hist li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px}
 .hist .when{font-family:var(--font-mono);font-size:12px;color:var(--ink-2);padding-top:1px}
+.hist .hist-por{display:block;font-size:12px;color:var(--ink-2)}
+.ficha-lado{display:none}
+@media (min-width:1180px){
+html[data-disp=escritorio] .sheet.com-lado{max-width:1010px;display:grid;grid-template-columns:minmax(0,660px) minmax(0,1fr);grid-template-rows:auto 1fr;align-content:start}
+html[data-disp=escritorio] .sheet.com-lado > .sheet-h{grid-column:1/-1}
+html[data-disp=escritorio] .sheet.com-lado > .sheet-b{grid-column:1;min-width:0}
+html[data-disp=escritorio] .sheet.com-lado > .ficha-lado{grid-column:2;display:flex;flex-direction:column;position:-webkit-sticky;position:sticky;top:var(--cab,62px);align-self:start;max-height:calc(100vh - 56px - var(--cab,62px));border-left:1px solid var(--line);padding:14px 16px 12px;min-width:0;box-sizing:border-box}
+.ficha-lado h3{margin:0 0 10px;font-size:17px;font-weight:600}
+.ficha-lado .hist-rolo{overflow-y:auto;min-height:0;flex:1 1 auto;padding-right:4px}
+.ficha-lado .hist li{grid-template-columns:minmax(0,1fr)}
+}
 details.dados summary{cursor:pointer;font-family:var(--font-display);font-size:17px;font-weight:600}
 details.dados[open] summary{margin-bottom:10px}
 
@@ -937,6 +948,31 @@ html[data-disp=escritorio] .foco-volta{outline:2px solid var(--accent);outline-o
 @media (min-width:768px){#lista,#v-gerir #mosLeg,#v-gerir #mosaico,#cliLista{display:none}}
 .mes-chip button.armed{color:var(--bad);font-weight:600}
 @media (pointer:coarse){.mes-chip button{min-width:44px;min-height:44px}}
+.f-ativos{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin:-4px 0 12px}
+.f-ativos button{font:inherit;font-size:13.5px;border-radius:999px;padding:4px 12px;min-height:30px;cursor:pointer;background:var(--surface);color:var(--ink);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fa-chip{border:1px solid var(--accent);color:var(--accent)!important;font-weight:600}
+.fa-chip .fa-x{margin-left:8px;font-weight:400}
+.f-ativos .f-limpar{border:0;background:transparent;color:var(--ink-2);text-decoration:underline;padding:4px 6px}
+.f-sep{flex:1 1 auto}
+.fav-chip{border:1px solid var(--line)}
+.fav-chip[aria-pressed=true]{background:var(--sunk);border-color:var(--ink-2);font-weight:600}
+.f-ativos .f-fav{border:1px dashed var(--ink-2);color:var(--ink-2)}
+.f-quadro{font-size:14px;color:var(--ink-2);margin:0 0 12px}
+#v-pipeline .fbox.agrupar{display:none}
+html[data-disp=telefone] .f-ativos button,html[data-disp=largo] .f-ativos button,html[data-disp=estreito] .f-ativos button{min-height:44px;font-size:15px}
+.pop.fav{width:min(460px,calc(100vw - 24px));max-width:calc(100vw - 24px);white-space:normal;padding:12px 14px;box-sizing:border-box}
+.pop.fav .fav-t{display:block;margin-bottom:8px}
+.fav-l{list-style:none;margin:0 0 10px;padding:0;display:flex;flex-direction:column;gap:6px}
+.fav-i{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pop.fav .fav-i button{font:inherit;font-size:13.5px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:6px 10px;min-height:34px;cursor:pointer;width:auto;text-align:left}
+.pop.fav .fav-i .fav-usar{flex:1 1 90px;min-width:0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pop.fav .fav-omissao[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
+.pop.fav .fav-apagar{color:var(--bad)}
+.pop.fav .fav-apagar.certo{background:var(--bad);border-color:var(--bad);color:#fff}
+.fav-novo{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}
+.pop.fav input{flex:1 1 180px;min-width:0;font:inherit;font-size:15px;border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--surface);color:var(--ink);box-sizing:border-box}
+.pop.fav .hint{margin:6px 0 0}
+html[data-disp=telefone] .pop.fav button,html[data-disp=largo] .pop.fav button,html[data-disp=estreito] .pop.fav button,html[data-disp=telefone] .pop.fav input,html[data-disp=largo] .pop.fav input,html[data-disp=estreito] .pop.fav input{min-height:44px}
 .f-cli-chip{display:inline-block;border:1px solid var(--accent);color:var(--accent);background:var(--surface);border-radius:999px;padding:4px 12px;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer}
 .tb a.tb-lig,.tb button.tb-lig{background:none;border:0;padding:0;font:inherit;color:var(--accent);cursor:pointer;text-align:right}
 @media (max-width:767px){.tb-wrap,.fbox.agrupar,.so-largo{display:none}}
@@ -2058,6 +2094,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
   <div id="v-gerir" role="tabpanel" aria-labelledby="tab-gerir">
     <div class="mos-leg" id="mosLeg" role="group" aria-label="Urgência"></div>
     <div class="mosaico" id="mosaico"></div>
+    <div id="fBarraLista"><div id="fBarra">
     <div class="filtros">
       <div class="fbox estado"><span class="lbl">Estado:</span><select id="fEstado" aria-label="Estado"></select></div>
       <div class="fbox ordem" hidden><span class="lbl">Ordenar por:</span><select id="fOrdem" aria-label="Ordenar por">
@@ -2071,7 +2108,9 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
       <div class="fbox fprio" hidden><select id="fPrio" aria-label="Prioridade"><option value="">Prioridade</option><option value="P1">P1 · Urgente</option><option value="P2">P2 · Alta</option><option value="P3">P3 · Normal</option></select></div>
       <div class="fbox pesq"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg><input id="q" type="search" placeholder="Nome, telefone, morada ou n.º" aria-label="Pesquisar pedidos: nome, telefone, morada ou n.º do pedido ou do orçamento" autocomplete="off"></div>
     </div>
-    <p id="fCliBox" style="margin:0 0 8px" hidden><button class="f-cli-chip" type="button" id="fCliChip" aria-label="Tirar o filtro do cliente"></button></p>
+    <div class="f-ativos" id="fAtivos" role="group" aria-label="Filtros ativos e favoritos"></div>
+    <p class="f-quadro" id="fQuadro" hidden></p>
+    </div></div>
     <p class="q-mais" id="qMais" hidden></p>
     <p class="t-conta"><span id="listaCount"></span><button class="btn btn-ghost btn-sm lista-sel" type="button" id="btnSelecionar" hidden>Selecionar</button></p>
     <div class="tb-wrap"><div id="tabela"></div></div>
@@ -2079,6 +2118,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
   </div>
 
   <div id="v-pipeline" role="tabpanel" aria-labelledby="tab-pipeline" hidden>
+    <div id="fBarraQuadro"></div>
     <section aria-labelledby="h-board">
       <div class="sec-h"><h2 id="h-board">Passos</h2><span class="count" id="boardCount"></span></div>
       <div class="board" id="board"></div>
@@ -2419,6 +2459,7 @@ html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0
       <button class="x" type="button" id="btnClose" aria-label="Fechar"><span class="x-x">×</span><span class="x-volta">‹ Voltar</span></button>
     </div>
     <div class="sheet-b" id="sheetBody"></div>
+    <aside class="ficha-lado" id="fichaLado" aria-label="Histórico do pedido" hidden></aside>
   </div>
 </div>
 
@@ -2921,6 +2962,7 @@ if (!Element.prototype.replaceChildren) {
     F('btnNovoTop').classList.toggle('so-gerir', t !== 'gerir');
     if (focus) F('tab-' + t).focus();
     document.documentElement.classList.toggle('ver-tabela', tabelaNoTablet);
+    fpPoeBarra(t); fpGuarda();
     desenharVista(t);
     if (t === 'pipeline') requestAnimationFrame(encaixaFluxo);
     if (t === 'contactos' && status === 'ok') renderContactos();
@@ -3304,6 +3346,201 @@ if (!Element.prototype.replaceChildren) {
     }));
   }
 
+  /* ---------- Pedidos: os mesmos filtros na Tabela, na lista e no Quadro (Bloco 5, 11/12/2026) ----------
+     O estado, a vista, o dono, a prioridade, a procura e o cliente filtram; a ordem do cabeçalho da Tabela ordena. Tudo
+     isto vale nas vistas de pedidos (Tabela, lista do tablet e do telemóvel, Quadro), fica guardado enquanto a janela
+     estiver aberta (sessionStorage, por conta: recarregar mantém) e vê-se em etiquetas que se tiram uma a uma. */
+  function fpSelects(all) {
+    const filtros = ESTADO_FILTROS();
+    if (!filtros.some(f => f[0] === fEstado)) fEstado = 'abertos';
+    F('fEstado').replaceChildren(...filtros.map(([k, l, fn]) => h('option',{value:k}, `${l} ${all.filter(fn).length}`)));
+    F('fEstado').value = fEstado;
+    const donos = [...new Set(rows.map(r => r.dono || 'Sem dono'))].sort();
+    F('fDono').replaceChildren(h('option',{value:''},'Dono'), ...donos.map(d => h('option',{value:d}, d)));
+    if (!donos.includes(dono)) dono = '';
+    F('fDono').value = dono;
+    F('fOrdem').value = fOrdem; F('fPrio').value = fPrio;
+    return filtros;
+  }
+  // A ordem escolhida no cabeçalho da Tabela (só com a coluna à vista, como lá): vale também na lista e no Quadro.
+  function fpOrdemCol() { const o = tbOrdemLe(TB_PED); return o ? tbColunas(TB_PED).find(c => c.id === o.col && !c.oculta) || null : null; }
+  function fpOrdena(xs) { const c = fpOrdemCol(); return c ? tbOrdena(TB_PED, xs, c, tbOrdemLe(TB_PED).dir) : xs; }
+  function pedidosFiltrados(all) {
+    const filtros = fpSelects(all);
+    const fn = filtros.find(f => f[0] === fEstado)[2];
+    const vista = F('fVista').value;
+    // A pesquisa é a mesma do diálogo «Procurar» (procuraBate): por palavras, com o motivo guardado para a linha o dizer.
+    const pal = procuraPalavras(query), q = pal.length;
+    const acaoAVista = tbColunas(TB_PED).some(c => c.id === 'proximaAcao' && !c.oculta);
+    procPorque = {};
+    const casa = x => { const b = procuraBate(procuraCampos(x.r), pal); if (b && b.motivo) procPorque[x.r.id] = {m: b.motivo, p: b.termo, tabela: !(acaoAVista && b.motivo[0] === 'acao')}; return !!b; };
+    let lista = all.filter(fn)
+      .filter(x => vista !== 'mdm' || DA_MDM.includes(x.r.estado))
+      .filter(x => vista !== 'fechados' || !ABERTOS.includes(x.r.estado))
+      .filter(x => !dono || (x.r.dono || 'Sem dono') === dono)
+      .filter(x => !fPrio || x.pe.p === fPrio)
+      .filter(x => !q || casa(x))
+      .filter(x => !fCli || chaveCli(x.r.cliente || '') === fCli.k);
+    const dp = r => String(r.dataPedido || (r.criado || '').slice(0,10));
+    if (fOrdem === 'antigo') lista.sort((a, b) => dp(a.r).localeCompare(dp(b.r)) || String(a.r.id).localeCompare(String(b.r.id)));
+    else if (fOrdem === 'recente') lista.sort((a, b) => dp(b.r).localeCompare(dp(a.r)) || String(b.r.id).localeCompare(String(a.r.id)));
+    else if (fOrdem === 'cliente') lista.sort((a, b) => String(a.r.cliente || '').localeCompare(String(b.r.cliente || ''), 'pt'));
+    else lista.sort(ordem);
+    return {lista, casa, q};
+  }
+  // O que está ativo, para as etiquetas: [chave, texto, como se tira].
+  function fpEtiquetas() {
+    const e = [], selV = F('fVista'), vista = selV.value || 'abertos', base = VISTA_ESTADO[vista] || 'abertos';
+    const opV = Array.prototype.slice.call(selV.options).find(o => o.value === vista);
+    if (vista !== 'abertos') e.push(['vista', 'Vista: ' + (opV ? opV.textContent : vista), () => { selV.value = 'abertos'; fEstado = 'abertos'; }]);
+    if (fEstado !== base) { const f = ESTADO_FILTROS().find(x => x[0] === fEstado); e.push(['estado', 'Estado: ' + (f ? f[1] : fEstado), () => { fEstado = base; }]); }
+    if (dono) e.push(['dono', 'Dono: ' + dono, () => { dono = ''; }]);
+    if (fPrio) e.push(['prio', 'Prioridade: ' + (URG_NOME[fPrio] || fPrio), () => { fPrio = ''; }]);
+    const qt = query.trim();
+    if (qt) e.push(['q', 'Procura: ' + (qt.length > 30 ? qt.slice(0, 30) + '…' : qt), () => { query = ''; F('q').value = ''; qSel = null; }]);
+    if (fCli) e.push(['cli', 'Cliente: ' + fCli.nome, () => { fCli = null; }]);
+    // A lista do tablet e do telemóvel não tem grupos: aí o agrupamento não aparece como coisa ativa.
+    const semGrupos = tab === 'gerir' && !F('tabela').parentNode.offsetParent;
+    if (TB_PED.grupo !== TB_PED.grupoPadrao && !semGrupos) { const a = tbAgrupadores(TB_PED).find(x => x[0] === TB_PED.grupo); e.push(['grupo', 'Agrupar: ' + (a ? a[1] : TB_PED.grupo), () => { fpGrupo(TB_PED.grupoPadrao); }]); }
+    const c = fpOrdemCol();
+    if (c) e.push(['ordem', 'Ordem: ' + c.nome + (tbOrdemLe(TB_PED).dir === -1 ? ', ao contrário' : ''), () => { localTira(TB_PED.ls.ordem); }]);
+    return e;
+  }
+  function fpGrupo(g) { TB_PED.grupo = g; try { localStorage.setItem(TB_PED.ls.grupo, g); } catch (e) {} }
+  const fpTab = () => tab === 'pipeline' || tab === 'gerir' ? tab : ultimaVista.gerir === 'pipeline' ? 'pipeline' : 'gerir';
+  function fpPadrao() { return {estado: 'abertos', vista: 'abertos', dono: '', prio: '', q: '', cli: null, grupo: TB_PED.grupoPadrao, ordem: null}; }
+  function fpAtual() {
+    return {estado: fEstado, vista: F('fVista').value || 'abertos', dono, prio: fPrio, q: query, cli: fCli ? {k: fCli.k, nome: fCli.nome} : null,
+      grupo: TB_PED.grupo, ordem: tbOrdemLe(TB_PED), tab: fpTab()};
+  }
+  function fpAplica(f) {
+    f = f || {};
+    fEstado = f.estado || 'abertos';
+    F('fVista').value = f.vista || 'abertos'; if (!F('fVista').value) F('fVista').value = 'abertos';
+    dono = f.dono || ''; fPrio = PRIOS.indexOf(f.prio) >= 0 ? f.prio : ''; query = String(f.q || ''); F('q').value = query; qSel = null;
+    fCli = f.cli && f.cli.k ? {k: f.cli.k, nome: f.cli.nome || ''} : null;
+    if (f.grupo) fpGrupo(f.grupo);
+    if ('ordem' in f) { if (f.ordem && f.ordem.col && (f.ordem.dir === 1 || f.ordem.dir === -1)) localGuarda(TB_PED.ls.ordem, {col: f.ordem.col, dir: f.ordem.dir}); else localTira(TB_PED.ls.ordem); }
+  }
+  // Enquanto a janela estiver aberta (recarregar incluído), cada conta volta ao que tinha. Uma janela nova começa pelo
+  // favorito marcado «por omissão», se houver; senão, pelos pedidos em aberto, como sempre.
+  let fpPronto = false;
+  function fpGuarda() { if (!eu || !fpPronto) return; try { sessionStorage.setItem(chaveLocal('filtros-pedidos'), JSON.stringify(fpAtual())); } catch (e) {} }
+  function fpRepoe() {
+    let f = null;
+    try { f = JSON.parse(sessionStorage.getItem(chaveLocal('filtros-pedidos')) || 'null'); } catch (e) {}
+    if (f) fpAplica(f);
+    else {
+      const fv = favLe(), o = fv.lista.find(x => x.nome === fv.omissao);
+      fpAplica(Object.assign(fpPadrao(), {grupo: TB_PED.grupo, ordem: tbOrdemLe(TB_PED)}, o ? o.f : null));
+      if (o) { ultimaVista.gerir = o.f.tab === 'pipeline' ? 'pipeline' : 'gerir'; if ((tab === 'gerir' || tab === 'pipeline') && tab !== ultimaVista.gerir) setTab(ultimaVista.gerir); }
+    }
+    fpPronto = true;
+  }
+  function fpEsquece() { fpPronto = false; fEstado = 'abertos'; dono = ''; fPrio = ''; query = ''; fCli = null; F('q').value = ''; F('fVista').value = 'abertos'; fpAssin = ''; fill(F('fAtivos'), null); }
+  function fpLimpar() { fpAplica(fpPadrao()); renderAll(); (F('fFav') || F('q')).focus(); }
+  // A barra dos filtros anda com a vista: fica por cima da Tabela (ou da lista) e por cima do Quadro.
+  function fpPoeBarra(t) {
+    const b = F('fBarra'), casa = F(t === 'pipeline' ? 'fBarraQuadro' : 'fBarraLista');
+    if (!b || !casa) return;
+    if (b.parentNode !== casa) casa.appendChild(b);
+    F('fQuadro').hidden = t !== 'pipeline';
+    if (status === 'ok' && eu && (t === 'pipeline' || t === 'gerir')) fpDesenha();
+  }
+  // As etiquetas do que está ativo, o «Limpar» e os favoritos. Só redesenha quando alguma coisa mudou, para o foco do
+  // teclado não se perder a cada atualização.
+  let fpAssin = '';
+  function fpDesenha() {
+    const box = F('fAtivos'); if (!box) return;
+    const ets = fpEtiquetas(), fv = favLe(), agora = favChave(fpAtual());
+    const assin = JSON.stringify([ets.map(e => e[1]), fv, agora]);
+    if (assin === fpAssin && box.firstChild) return;
+    fpAssin = assin;
+    const tira = (fn, i) => { fn(); renderAll(); const cs = box.querySelectorAll('.fa-chip'); (cs[Math.min(i, cs.length - 1)] || F('fFav')).focus(); };
+    fill(box,
+      ets.map(([k, txt, fn], i) => h('button',{class:'fa-chip', type:'button', 'data-k': k, 'aria-label': 'Tirar ' + txt, title: 'Tirar', onclick:() => tira(fn, i)}, txt, h('span',{class:'fa-x', 'aria-hidden':'true'}, '✕'))),
+      ets.length ? h('button',{class:'f-limpar', type:'button', id:'fLimpar', title:'Tirar todos os filtros, a procura, o agrupamento e a ordem', onclick: fpLimpar}, 'Limpar') : null,
+      h('span',{class:'f-sep', 'aria-hidden':'true'}),
+      fv.lista.map(x => { const on = favChave(x.f) === agora; return h('button',{class:'fav-chip', type:'button', 'aria-pressed': String(on), 'aria-label': 'Favorito ' + x.nome + (fv.omissao === x.nome ? ' (abre por omissão)' : ''),
+        title: on ? 'É o que está à vista' : 'Usar este favorito', onclick:() => favUsa(x)}, h('span',{'aria-hidden':'true'}, fv.omissao === x.nome ? '★ ' : '☆ '), x.nome); }),
+      h('button',{class:'f-fav', type:'button', id:'fFav', 'aria-haspopup':'dialog', 'aria-expanded':'false', title:'Guardar esta combinação ou gerir os favoritos', onclick: ev => favAbre(ev.currentTarget)}, 'Favoritos'));
+    // Com a caixa dos favoritos aberta, o botão novo passa a ser o dela (para o Esc devolver o foco ao sítio certo).
+    if (popEl && popEl.classList.contains('fav')) { popDe = F('fFav'); popDe.setAttribute('aria-expanded', 'true'); }
+  }
+
+  /* Favoritos dos pedidos: a combinação atual (filtros, procura, agrupar, ordem e vista) com um nome. São de cada pessoa e
+     ficam neste aparelho (localGuarda leva o email na chave): para seguirem a pessoa para outro aparelho era precisa uma
+     tabela nova na base de dados, que este bloco não cria. */
+  function favLe() { const v = localLe('favoritos-pedidos', null) || {}; return {lista: Array.isArray(v.lista) ? v.lista.filter(x => x && x.nome && x.f) : [], omissao: v.omissao || null}; }
+  function favGrava(v) { if (!localGuarda('favoritos-pedidos', v)) toast('Não foi possível guardar os favoritos neste aparelho.'); fpDesenha(); }
+  const favChave = f => JSON.stringify([f.estado || 'abertos', f.vista || 'abertos', f.dono || '', f.prio || '', String(f.q || '').trim(), f.cli ? f.cli.k : '', f.grupo || '', f.ordem ? f.ordem.col + f.ordem.dir : '', f.tab === 'pipeline' ? 'pipeline' : 'gerir']);
+  function favUsa(x) {
+    fpAplica(Object.assign(fpPadrao(), x.f));
+    const t = x.f.tab === 'pipeline' ? 'pipeline' : 'gerir';
+    if (tab !== t) setTab(t);
+    renderAll();
+    const b = Array.prototype.slice.call(F('fAtivos').querySelectorAll('.fav-chip')).find(e => e.getAttribute('aria-pressed') === 'true'); if (b) b.focus();
+  }
+  let favEd = -1, favApaga = -1, favErro = '';
+  function favNomeMau(n, outro) {
+    if (!n) return 'Escreve um nome para o favorito.';
+    if (/[\u2014\u2013]/.test(n)) return 'Sem travessões: usa vírgulas ou parênteses.';
+    if (outro) return 'Já há um favorito com esse nome.';
+    return '';
+  }
+  function favConteudo() {
+    const fv = favLe();
+    const linhas = fv.lista.map((x, i) => {
+      if (favEd === i) {
+        const inp = h('input',{type:'text', class:'fav-in', value: x.nome, maxlength:'40', 'aria-label': `Nome novo do favorito ${x.nome}`, onkeydown: ev => { if (ev.key === 'Enter') { ev.preventDefault(); favMudaNome(i, inp.value); } }});
+        return h('li',{class:'fav-i fav-ed'}, inp, h('button',{class:'btn btn-sm', type:'button', onclick:() => favMudaNome(i, inp.value)}, 'Guardar o nome'));
+      }
+      const om = fv.omissao === x.nome;
+      return h('li',{class:'fav-i'},
+        h('button',{class:'fav-usar', type:'button', 'aria-label': `Usar o favorito ${x.nome}`, onclick:() => { fechaPop(); favUsa(x); }}, x.nome),
+        h('button',{class:'fav-omissao', type:'button', 'aria-pressed': String(om), 'aria-label': `Abrir os pedidos com ${x.nome} por omissão`, title: om ? 'É o que abre por omissão: toca para deixar de ser' : 'Abrir por omissão com este favorito',
+          onclick:() => { fv.omissao = om ? null : x.nome; favGrava(fv); favRedesenha('.fav-i:nth-child(' + (i + 1) + ') .fav-omissao'); }}, om ? '★ Por omissão' : '☆ Por omissão'),
+        h('button',{class:'fav-nome', type:'button', 'aria-label': `Mudar o nome de ${x.nome}`, onclick:() => { favEd = i; favApaga = -1; favRedesenha('.fav-in'); }}, 'Mudar nome'),
+        h('button',{class:'fav-apagar' + (favApaga === i ? ' certo' : ''), type:'button', 'aria-label': favApaga === i ? `Apagar mesmo o favorito ${x.nome}` : `Apagar o favorito ${x.nome}`,
+          onclick:() => { if (favApaga !== i) { favApaga = i; favRedesenha('.fav-i:nth-child(' + (i + 1) + ') .fav-apagar'); return; }
+            favApaga = -1; fv.lista.splice(i, 1); if (om) fv.omissao = null; favGrava(fv); favRedesenha('#favNome'); }}, favApaga === i ? 'Apagar mesmo?' : 'Apagar'));
+    });
+    const nome = h('input',{type:'text', id:'favNome', maxlength:'40', placeholder:'Nome, por exemplo: Os meus atrasados', 'aria-label':'Nome para guardar o que está à vista como favorito', autocomplete:'off',
+      onkeydown: ev => { if (ev.key === 'Enter') { ev.preventDefault(); favGuardaAtual(nome.value); } }});
+    return [h('b',{class:'fav-t'}, 'Favoritos'),
+      fv.lista.length ? h('ul',{class:'fav-l'}, linhas) : h('p',{class:'hint'}, 'Ainda não tens favoritos. Escolhe os filtros, a procura, o agrupamento e a vista, dá-lhes um nome e guarda.'),
+      h('div',{class:'fav-novo'}, nome, h('button',{class:'btn btn-sm', type:'button', id:'favGuardar', onclick:() => favGuardaAtual(nome.value)}, 'Guardar o que está à vista')),
+      favErro ? h('p',{class:'tb-err', role:'alert'}, favErro) : null,
+      h('p',{class:'hint'}, 'Os favoritos são só teus e ficam guardados neste aparelho.')];
+  }
+  // O toque que redesenha a caixa tira da página o botão tocado: sem isto, o ouvinte de «tocar fora» fechava-a.
+  function favRedesenha(foco) { if (!popEl || !popEl.classList.contains('fav')) return; popNovo = true; setTimeout(() => { popNovo = false; }, 0); fill(popEl, favConteudo()); const e = foco && popEl.querySelector(foco); if (e) { e.focus(); if (e.select) e.select(); } }
+  function favAbre(botao) {
+    favEd = -1; favApaga = -1; favErro = '';
+    abrePop(botao, favConteudo(), 'fav');
+    if (!popEl) return;
+    popEl.setAttribute('role', 'dialog'); popEl.setAttribute('aria-label', 'Favoritos dos pedidos');
+    const e = popEl.querySelector('.fav-usar') || popEl.querySelector('#favNome'); if (e && !tatil()) e.focus();
+  }
+  function favGuardaAtual(n) {
+    n = String(n || '').trim();
+    const fv = favLe();
+    favErro = favNomeMau(n, false);
+    if (favErro) { favRedesenha('#favNome'); return; }
+    const novo = {nome: n, f: fpAtual()}, i = fv.lista.findIndex(x => x.nome === n);
+    if (i >= 0) fv.lista[i] = novo; else fv.lista.push(novo);
+    favGrava(fv); favRedesenha('#favNome');
+    toast(i >= 0 ? `Favorito «${n}» atualizado com o que está à vista` : `Favorito «${n}» guardado`);
+  }
+  function favMudaNome(i, n) {
+    n = String(n || '').trim();
+    const fv = favLe(), x = fv.lista[i]; if (!x) return;
+    favErro = favNomeMau(n, fv.lista.some((y, j) => j !== i && y.nome === n));
+    if (favErro) { favRedesenha('.fav-in'); return; }
+    if (fv.omissao === x.nome) fv.omissao = n;
+    x.nome = n; favEd = -1; favGrava(fv); favRedesenha('.fav-i:nth-child(' + (i + 1) + ') .fav-nome');
+  }
+
   function renderLista(all) { renderListaJa(all); tbAltura(); qRealca(); }
   // No computador a barra de cima é fixa: a caixa da tabela acaba no fundo do ecrã (a altura do CSS contava com um
   // número certo de linhas por cima dela; com o aviso dos fechados passava do ecrã, a página deslizava e os filtros
@@ -3320,35 +3557,8 @@ if (!Element.prototype.replaceChildren) {
   function renderListaJa(all) {
     const box = F('lista');
     if (status !== 'ok') { box.replaceChildren(stateMsg()); F('listaCount').textContent = ''; return; }
-    const filtros = ESTADO_FILTROS();
-    if (!filtros.some(f => f[0] === fEstado)) fEstado = 'abertos';
-    F('fEstado').replaceChildren(...filtros.map(([k, l, fn]) => h('option',{value:k}, `${l} ${all.filter(fn).length}`)));
-    F('fEstado').value = fEstado;
-    const donos = [...new Set(rows.map(r => r.dono || 'Sem dono'))].sort();
-    F('fDono').replaceChildren(h('option',{value:''},'Dono'), ...donos.map(d => h('option',{value:d}, d)));
-    F('fDono').value = donos.includes(dono) ? dono : '';
-    F('fOrdem').value = fOrdem; F('fPrio').value = fPrio;
-    const fn = filtros.find(f => f[0] === fEstado)[2];
-    const vista = F('fVista').value;
-    // A pesquisa é a mesma do diálogo «Procurar» (procuraBate): por palavras, com o motivo guardado para a linha o dizer.
-    const pal = procuraPalavras(query), q = pal.length;
-    const acaoAVista = tbColunas(TB_PED).some(c => c.id === 'proximaAcao' && !c.oculta);
-    procPorque = {};
-    const casa = x => { const b = procuraBate(procuraCampos(x.r), pal); if (b && b.motivo) procPorque[x.r.id] = {m: b.motivo, p: b.termo, tabela: !(acaoAVista && b.motivo[0] === 'acao')}; return !!b; };
-    let lista = all.filter(fn)
-      .filter(x => vista !== 'mdm' || DA_MDM.includes(x.r.estado))
-      .filter(x => vista !== 'fechados' || !ABERTOS.includes(x.r.estado))
-      .filter(x => !F('fDono').value || (x.r.dono || 'Sem dono') === F('fDono').value)
-      .filter(x => !fPrio || x.pe.p === fPrio)
-      .filter(x => !q || casa(x))
-      .filter(x => !fCli || chaveCli(x.r.cliente || '') === fCli.k);
-    // Vindo de Contactos: só os pedidos desse cliente (pela chave do nome, a mesma que junta o SAF-T e o registo).
-    F('fCliBox').hidden = !fCli; F('fCliChip').textContent = fCli ? `Cliente: ${fCli.nome}  ✕` : '';
-    const dp = r => String(r.dataPedido || (r.criado || '').slice(0,10));
-    if (fOrdem === 'antigo') lista.sort((a, b) => dp(a.r).localeCompare(dp(b.r)) || String(a.r.id).localeCompare(String(b.r.id)));
-    else if (fOrdem === 'recente') lista.sort((a, b) => dp(b.r).localeCompare(dp(a.r)) || String(b.r.id).localeCompare(String(a.r.id)));
-    else if (fOrdem === 'cliente') lista.sort((a, b) => String(a.r.cliente || '').localeCompare(String(b.r.cliente || ''), 'pt'));
-    else lista.sort(ordem);
+    const {lista, casa, q} = pedidosFiltrados(all);
+    fpDesenha();
     F('listaCount').textContent = `${lista.length} ${lista.length === 1 ? 'pedido' : 'pedidos'}`;
     F('btnSelecionar').hidden = !canWrite;
     const head = h('div',{class:'t-head', role:'row'}, h('span',null,'Cliente'), h('span',null,'O que fazer a seguir'), h('span',null,'Prazo'), h('span',{style:'text-align:right;padding-right:58px'},'Ações'));
@@ -3364,7 +3574,7 @@ if (!Element.prototype.replaceChildren) {
     F('qMais').hidden = !(fechados.length && lista.length); fill(F('qMais'), fechados.length && lista.length ? vazioFechados() : null);
     renderTabela(lista);
     if (!lista.length) { box.replaceChildren(head, fechados.length ? h('p',{class:'t-vazio'}, vazioFechados()) : h('p',{class:'t-vazio'}, rows.length ? 'Nenhum pedido com estes filtros.' : 'Ainda não há pedidos. Usa «Adicionar pedido» quando chegar o primeiro.')); return; }
-    box.replaceChildren(head, ...lista.map(linha));
+    box.replaceChildren(head, ...fpOrdena(lista).map(linha));
   }
 
 
@@ -3413,6 +3623,9 @@ if (!Element.prototype.replaceChildren) {
     st.textContent = Object.keys(q.larg).map(k => `.tb .${q.pre}${k}{width:${q.larg[k]}px;min-width:${q.larg[k]}px;max-width:${q.larg[k]}px}`).join('\n');
   }
   function tbGuardaLarguras(q) { try { localStorage.setItem(q.ls.larg, JSON.stringify(q.larg)); } catch (e) {} }
+  const MES_LONGO = ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+  const ZONAS_PED = [['Deslocação_Lisboa', 'Lisboa'], ['Deslocação_PN', 'Parque das Nações'], ['Deslocação_Arredores', 'Arredores'], ['', 'Sem zona']];
+  function zonaPedido(r) { const t = String(r.localidade || '').trim(); if (!t) return ''; const z = zonaDe(t); return ZONAS_PED.some(y => y[0] === z) ? z : ''; }
   function trimestre(r) { const d = dataPedidoDe(r); if (!d) return 'Sem data'; return `T${Math.floor((Number(d.slice(5, 7)) - 1) / 3) + 1} ${d.slice(0, 4)}`; }
   function tbAgrupadores(q) {
     return q.agrupadoresBase.concat(tbCfg(q).extra.filter(c => c.tipo === 'estado' || c.tipo === 'lista').map(c => ['x:' + c.id, c.nome]));
@@ -3685,7 +3898,8 @@ if (!Element.prototype.replaceChildren) {
       const fechado = fk in q.fechados ? !!q.fechados[fk] : !!(q.fechadoPadrao && q.fechadoPadrao(q, k));
       const t = q.totais(g);
       const cab = h('tr',{class:'tb-gh', style:`--g:${g.cor}`}, h('td',{colspan: String(cols.length + 1)},
-        h('button',{type:'button', class:'tb-gt', 'aria-expanded': String(!fechado), onclick:() => { q.fechados[fk] = !fechado; try { localStorage.setItem(q.ls.fechados, JSON.stringify(q.fechados)); } catch (e) {} renderAll(); }},
+        h('button',{type:'button', class:'tb-gt', 'data-fk': fk, 'aria-expanded': String(!fechado), 'aria-label': `${g.nome}, ${g.xs.length} ${g.xs.length === 1 ? q.textos.um : q.textos.varios}`, onclick:() => { q.fechados[fk] = !fechado; try { localStorage.setItem(q.ls.fechados, JSON.stringify(q.fechados)); } catch (e) {} renderAll();
+          const b = Array.prototype.slice.call(F(q.box).querySelectorAll('.tb-gt')).find(e => e.getAttribute('data-fk') === fk); if (b && !tatil()) b.focus(); }},
           h('span',{class:'tb-chev'}, fechado ? '▸' : '▾'), g.nome), h('span',{class:'tb-gn'}, ` ${g.xs.length} ${g.xs.length === 1 ? q.textos.um : q.textos.varios}${t.resumo}`)));
       if (fechado) return h('tbody',{class:'tb-g', style:`--g:${g.cor}`, 'data-k': k}, cab);
       const linhas = g.xs.map(x => h('tr',{class:'tb-r' + q.classeLinha(x), 'data-id': q.id(x)}, cols.map(c => { const td = tbCelula(q, x, c); td.classList.add(q.pre + c.id); return td; }),
@@ -3702,7 +3916,7 @@ if (!Element.prototype.replaceChildren) {
     box: 'tabela', agrupar: 'tbAgrupar', estilo: 'tbLarg', pre: 'k-', chaveCfg: 'colunas',
     ls: {larg: 'registo-larguras', grupo: 'registo-agrupar', fechados: 'registo-grupos-fechados', ordem: 'ordenar-pedidos'},
     base: TB_BASE, ocultasPadrao: TB_OCULTAS_PADRAO, grupoPadrao: 'estado',
-    agrupadoresBase: [['estado','Passo'], ['dono','Dono'], ['prioridade','Prioridade'], ['tipo','Tipo'], ['trimestre','Trimestre'], ['nenhum','Sem grupos']],
+    agrupadoresBase: [['estado','Passo'], ['dono','Dono'], ['prioridade','Prioridade'], ['tipo','Tipo'], ['zona','Zona'], ['mes','Mês'], ['trimestre','Trimestre'], ['nenhum','Sem grupos']],
     agrupaveis: ['dono','prioridade','tipo','estado'], num: ['valor','prob','previsao'], dinheiro: ['valor'],
     textos: {um: 'pedido', varios: 'pedidos', add: '+ Adicionar pedido', apagar: 'Os valores ficam guardados nos pedidos mas deixam de se ver.'},
     id: x => x.r.id,
@@ -3756,6 +3970,10 @@ if (!Element.prototype.replaceChildren) {
       if (g === 'dono') return {k: r.dono || '', nome: r.dono || 'Sem dono', cor: 'var(--accent)', ordem: r.dono ? 0 : 1};
       if (g === 'prioridade') return {k: x.pe.p, nome: PRIO_NOME[x.pe.p], cor: TOM_P[x.pe.p], ordem: PRIOS.indexOf(x.pe.p)};
       if (g === 'tipo') return {k: r.tipo || '', nome: TIPOS[r.tipo] || 'Sem tipo', cor: 'var(--copper)', ordem: r.tipo ? Object.keys(TIPOS).indexOf(r.tipo) : 99};
+      // Zona: a da morada do pedido, pela mesma regra da Agenda e da folha de obra (zonaDe); sem morada, «Sem zona».
+      if (g === 'zona') { const z = zonaPedido(r), i = ZONAS_PED.findIndex(y => y[0] === z); return {k: z, nome: ZONAS_PED[i][1], cor: z ? 'var(--info)' : 'var(--muted)', ordem: i}; }
+      // Mês: o da data do pedido (o dia em que o cliente pediu; a mesma data do «Trimestre»), do mais recente para o mais antigo.
+      if (g === 'mes') { const d = dataPedidoDe(r), m = /^(\d{4})-(\d{2})/.exec(d); return m && MES_LONGO[Number(m[2]) - 1] ? {k: m[1] + '-' + m[2], nome: `${MES_LONGO[Number(m[2]) - 1]} de ${m[1]}`, cor: 'var(--info)', ordem: m[1] + m[2], desc: true} : {k: '', nome: 'Sem data', cor: 'var(--muted)', ordem: '0', desc: true}; }
       if (g === 'trimestre') { const t = trimestre(r); return {k: t, nome: t, cor: 'var(--info)', ordem: t === 'Sem data' ? '0' : t.slice(3) + t.slice(1, 2), desc: true}; }
       return {k: '', nome: 'Todos os pedidos', cor: 'var(--accent)', ordem: 0};
     },
@@ -3807,7 +4025,7 @@ if (!Element.prototype.replaceChildren) {
       return {resumo: soma && verValores() ? ' · ' + eur(soma) : '',
         celula: c => c.id === 'estado' ? bateria : c.id === 'valor' ? (soma ? eur(soma) : '') : c.id === 'previsao' ? (prev ? eur(prev) : '') : c.id === 'prob' ? `${pm}% méd.` : ''};
     },
-    podeAdicionar: k => { const g = TB_PED.grupo; return (g !== 'estado' || k === 'novo') && g !== 'trimestre' && g.indexOf('x:') !== 0; },
+    podeAdicionar: k => { const g = TB_PED.grupo; return (g !== 'estado' || k === 'novo') && g !== 'trimestre' && g !== 'zona' && g !== 'mes' && g.indexOf('x:') !== 0; },
     adicionar: k => {
       const g = TB_PED.grupo;
       novoBase = g === 'prioridade' ? {prioridade: k} : g === 'tipo' && k ? {tipo: k} : {};
@@ -5498,7 +5716,7 @@ if (!Element.prototype.replaceChildren) {
   function renderPipeline(all) {
     requestAnimationFrame(encaixaFluxo);
     const box = F('fugas');
-    if (status !== 'ok') { box.replaceChildren(stateMsg()); F('fugasCount').textContent = ''; F('fugaBadge').textContent = ''; F('board').replaceChildren(); F('funil').replaceChildren(stateMsg()); return; }
+    if (status !== 'ok') { box.replaceChildren(stateMsg()); F('fugasCount').textContent = ''; F('fugaBadge').textContent = ''; F('fQuadro').textContent = ''; F('board').replaceChildren(); F('funil').replaceChildren(stateMsg()); return; }
     const cli = cliUltima || clientes();
     const lista = fugas(all, cli);
     const total = lista.reduce((t, f) => t + f[2], 0), graves = lista.filter(f => f[3] === 'bad').reduce((t, f) => t + f[2], 0);
@@ -5511,11 +5729,19 @@ if (!Element.prototype.replaceChildren) {
       h('span',{class:'fi', 'aria-hidden':'true'}, n ? String(n) : svg('<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>')),
       h('span',{class:'ft'}, t, h('small',null, sub)), h('span',{class:'fn'}, n ? 'ver' : ''))));
     // Os nove passos com os pedidos
-    const ab = all.filter(x => ABERTOS.includes(x.r.estado)).sort(ordem);
+    // O Quadro mostra os mesmos pedidos da Tabela (filtros, procura e ordem); as colunas são os passos, por isso os
+    // fechados que o filtro deixar passar não têm coluna: a barra diz quantos são.
+    const fp = pedidosFiltrados(all).lista;
+    const ab = fp.filter(x => PASSOS.some(p => p[0] === x.r.estado));
+    const fora = fp.length - ab.length, ag = TB_PED.grupo !== 'estado' && TB_PED.grupo !== 'nenhum' ? tbAgrupadores(TB_PED).find(a => a[0] === TB_PED.grupo) : null;
+    F('fQuadro').textContent = `${fp.length} ${fp.length === 1 ? 'pedido' : 'pedidos'}`
+      + (fora ? ` · ${fora} ${fora === 1 ? 'fechado' : 'fechados'} sem coluna no Quadro (${fora === 1 ? 'vê-se' : 'veem-se'} na Tabela)` : '')
+      + (ag ? ` · No Quadro as colunas são sempre os passos: «Agrupar: ${ag[1]}» vale na Tabela` : '');
+    fpDesenha();
     F('boardCount').textContent = verValores() ? `${ab.length} abertos · ${eur(ab.reduce((t, x) => t + valorN(x.r), 0))} em orçamentos` : `${ab.length} abertos`;
     if (kArr) kPendente = true;
     else F('board').replaceChildren(...PASSOS.map(([k, num, titulo]) => {
-      const xs = ab.filter(x => x.r.estado === k);
+      const xs = fpOrdena(ab.filter(x => x.r.estado === k));
       const v = xs.reduce((t, x) => t + valorN(x.r), 0);
       return h('div',{class:'col', 'data-estado': k},
         h('div',{class:'col-h'}, h('div',{class:'cn'}, h('span',null, num ? h('span',{class:'cp'}, num) : null, ESTADOS[k].l.replace(', à espera do pagamento', '')), h('b',null, String(xs.length))),
@@ -5964,7 +6190,7 @@ if (!Element.prototype.replaceChildren) {
     agora.forEach(x => x[1]());
     porDesenhar = depois; desenhoGeracao++;
     desenharResto(desenhoGeracao);
-    orcSincroniza();
+    orcSincroniza(); fpGuarda();
     F('btnNovoTop').hidden = F('railNovo').hidden = F('btnNovoCliente').hidden = F('btnNovoTab').hidden = !(canWrite && status === 'ok');
     // Não redesenha a folha aberta enquanto há um formulário a meio.
     if (currentId && !F('sheetWrap').hidden && !modo && !trans && !sheetSujo) renderSheet();
@@ -6252,7 +6478,7 @@ if (!Element.prototype.replaceChildren) {
     const body = F('sheetBody');
     sheetSujo = false;
     body.classList.toggle('pedido', !modo);
-    if (modo) F('sheetAcoes').replaceChildren();
+    if (modo) { F('sheetAcoes').replaceChildren(); fichaHistPoe(); }
     if (modo === 'novo') return renderNovo();
     if (modo === 'ficha') return renderFicha();
     if (modo === 'contrato') return renderContratoForm();
@@ -6323,14 +6549,32 @@ if (!Element.prototype.replaceChildren) {
     const hist = histVisivel(r.historico).slice().reverse();
     // As mensagens recebidas pelo WhatsApp (whatsapp.sql, tarefa 4.4) levam canal «whatsapp»: aparecem com o ícone.
     const waIco = () => { const i = ico('whatsapp'); i.setAttribute('role', 'img'); i.setAttribute('aria-label', 'WhatsApp'); return i; };
-    if (hist.length) blocos.push(h('div',{class:'block'}, h('h3',null,'Histórico'), h('ul',{class:'hist'}, hist.map(x => h('li',x.canal === 'whatsapp' ? {class:'hist-wa'} : null, h('span',{class:'when'}, x.em ? quando(new Date(x.em)) : ''), h('span',null, x.canal === 'whatsapp' ? waIco() : null, histTexto(x.texto)))))));
+    // Cada entrada: quando, o que mudou e quem (o nome guardado na nota; as antigas não o têm e dizem-no, sem inventar).
+    fichaHistEl = hist.length ? h('ul',{class:'hist hist-ped'}, hist.map(x => h('li',x.canal === 'whatsapp' ? {class:'hist-wa'} : null, h('span',{class:'when'}, x.em ? quando(new Date(x.em)) : ''),
+      h('span',null, x.canal === 'whatsapp' ? waIco() : null, histTexto(x.texto), h('span',{class:'hist-por'}, x.por ? 'por ' + x.por : x.canal === 'whatsapp' ? 'recebida pelo WhatsApp' : 'autor não registado'))))) : null;
     body.replaceChildren(...blocos.filter(Boolean));
+    fichaHistPoe();
     fichaCab();
     fichaFocoRepoe(focoAnt, r.id, r.estado);
   }
+  /* O histórico do pedido: no computador com largura para isso fica numa coluna ao lado da ficha, sempre à vista (como o
+     «chatter» do Odoo); no tablet, no telemóvel e numa janela estreita fica no fim da ficha, como sempre esteve. É a
+     mesma lista, posta num sítio ou no outro; a coluna não tem botões. */
+  let fichaHistEl = null;
+  const fichaHistAoLado = () => document.documentElement.getAttribute('data-disp') === 'escritorio' && window.innerWidth >= 1180;
+  function fichaHistPoe() {
+    const lado = F('fichaLado'), body = F('sheetBody'), el = !modo && currentId ? fichaHistEl : null, aoLado = !!el && fichaHistAoLado();
+    F('sheet').classList.toggle('com-lado', aoLado);
+    lado.hidden = !aoLado;
+    const velho = body.querySelector('.hist-b'); if (velho) velho.remove();
+    if (!el || !aoLado) fill(lado, null);
+    if (!el) return;
+    if (aoLado) fill(lado, [h('h3',null,'Histórico'), h('div',{class:'hist-rolo', tabindex:'0', role:'group', 'aria-label':'Entradas do histórico, da mais recente para a mais antiga'}, el)]);
+    else body.appendChild(h('div',{class:'block hist-b'}, h('h3',null,'Histórico'), el));
+  }
   // A altura do cabeçalho com o nome (muda com o nome e a largura): a barra de estados cola-se logo por baixo.
   function fichaCab() { const c = F('sheet').querySelector('.sheet-h'); if (c) F('sheet').style.setProperty('--cab', c.offsetHeight + 'px'); }
-  window.addEventListener('resize', () => { if (!F('sheetWrap').hidden) fichaCab(); });
+  window.addEventListener('resize', () => { if (!F('sheetWrap').hidden) { if (!modo && currentId) fichaHistPoe(); fichaCab(); } });
 
   /* ---------- A ficha do pedido com um só passo seguinte (Bloco 3, 10/12/2026) ---------- */
   // O percurso normal, pela ordem do Quadro (PASSOS). A espera do fornecedor é um desvio: só entra na barra quando o
@@ -6677,7 +6921,9 @@ if (!Element.prototype.replaceChildren) {
     else if (/^-?\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g,'');
     const v = Number(s); return Number.isFinite(v) ? v : NaN;
   }
-  const nota = (texto) => ({em: new Date().toISOString(), texto});
+  // Cada nota do histórico leva quem a escreveu (o nome de quem está dentro): a ficha mostra-o ao lado da data. As notas
+  // anteriores a 11/12/2026, e as que a base de dados escreve sozinha, não têm autor e a ficha diz isso.
+  const nota = (texto) => { const n = {em: new Date().toISOString(), texto}; if (eu && eu.nome) n.por = eu.nome; return n; };
 
   // O que qualquer mudança de estado faz ao relógio e à prioridade (o passo normal e o «Fechar o trabalho»).
   function relogioMuda(r, novo, t, agora, hist) {
@@ -14441,7 +14687,7 @@ if (!Element.prototype.replaceChildren) {
   }, true);
   // A procura espera que se pare de escrever (no iPad antigo cada tecla redesenhava a lista inteira).
   let qEspera = null;
-  const qJa = () => { clearTimeout(qEspera); qEspera = null; renderLista(status === 'ok' ? enriquecidos() : []); };
+  const qJa = () => { clearTimeout(qEspera); qEspera = null; const all = status === 'ok' ? enriquecidos() : []; renderLista(all); if (tab === 'pipeline') renderPipeline(all); fpGuarda(); };
   F('q').addEventListener('input', e => { query = e.target.value; qSel = null; clearTimeout(qEspera); qEspera = setTimeout(qJa, 200); });
   // Teclado na pesquisa: Enter abre o único resultado ou a linha realçada; as setas andam nas linhas (o foco fica no
   // campo, para continuar a escrever); Esc limpa.
@@ -14466,7 +14712,6 @@ if (!Element.prototype.replaceChildren) {
     qSel = ids[e.key === 'ArrowDown' ? Math.min(ids.length - 1, i + 1) : Math.max(0, i - 1)];
     qRealca();
   });
-  F('fCliChip').addEventListener('click', () => { fCli = null; renderAll(); });
   F('fDono').addEventListener('change', e => { dono = e.target.value; renderAll(); });
   F('fEstado').addEventListener('change', e => { fEstado = e.target.value; renderAll(); });
   F('fOrdem').addEventListener('change', e => { fOrdem = e.target.value; renderAll(); });
@@ -15122,6 +15367,7 @@ if (!Element.prototype.replaceChildren) {
     document.documentElement.classList.toggle('simples', modoSimples()); simplesMostra();
     canWrite = true;
     F('userTxt').textContent = eu.nome;
+    fpRepoe();
     F_APP(); status = 'loading'; renderAll();
     autoRefresh(true);
     await carregar();
@@ -15142,6 +15388,7 @@ if (!Element.prototype.replaceChildren) {
     if (!F('riWrap').hidden) fecharRI(true);
     document.documentElement.classList.remove('tecnico');
     apagarCancela(); apagarFora.clear(); apagarNovo.clear();
+    fpEsquece();
     sessao = null; eu = null; rows = []; siteAvisados.clear(); faturacao = {}; cfgClientes = {}; fichas = {}; pn = null; sg = null; segTabela = null; cfgSeg = null; segMotor = null; sgCorreu = false; sgEdit = null; agTabela = null; cfgAgenda = null; agTec = []; agMarc = []; agAus = []; agAusTabela = null; agAusForm = null; agAusSel = null; agConf = {}; agPor = []; agLinks = {}; agSel = null; agAcao = null; agEsc = null; agArr = null; ctTabela = null; ctLista = []; ctVis = []; ctAberto = {}; ctEd = null; agCfgSujo = false; cfgControlo = null; cfgControloV = 0; imp.por = {}; imp.desm = new Set(); ctl.semana = null; ctl.msg = ''; cfgOrc = null; cfgOrcVersao = 0; cfgOrcNum = null; cfgOrcNumV = 0; ocEd = null; ocSujo = false; canWrite = false; status = 'loading'; ligado = false;
     semRedeDe = null; copiaParcial = null; copiaLenta = false; sessaoN++;
     emailPronto = null; F('toast').hidden = true; // o email preparado não passa para a conta seguinte
