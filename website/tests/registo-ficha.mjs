@@ -36,7 +36,8 @@ const ESTADOS = [
   { k: 'orcamento_por_fazer', l: 'Orçamento por fazer', principal: 'Orçamento enviado', tecnico: null, esperaTec: /Com o escritório/ },
   { k: 'espera_cliente', l: 'À espera do cliente', extra: { ...ORC, esperaDe: 'orcamento_por_fazer', esperaMotivo: 'decisao' }, principal: null, espera: /espera do cliente/i, tecnico: null, esperaTec: /espera do cliente/i },
   { k: 'espera_fornecedor', l: 'À espera de peça/fornecedor', extra: { ...ORC, esperaDe: 'em_execucao', esperaMotivo: 'pausa' }, principal: null, espera: /espera do fornecedor/i, tecnico: null, esperaTec: /espera do fornecedor/i },
-  { k: 'em_execucao', l: 'Em execução', extra: ORC, principal: 'Instalação feita: RI assinado', tecnico: 'Instalação feita: RI assinado' },
+  // Com a obra já feita (data da instalação), o passo é o RI; sem obra marcada nem RI é «Marcar a instalação» (secção R).
+  { k: 'em_execucao', l: 'Em execução', extra: { ...ORC, obra: { dataInstalacao: soma(hojeLx(), -1) } }, principal: 'Instalação feita: RI assinado', tecnico: 'Instalação feita: RI assinado' },
   { k: 'por_faturar', l: 'Por faturar', extra: ORC, principal: 'Fatura emitida', tecnico: null, esperaTec: /Com o escritório/ },
   { k: 'faturado', l: 'Faturado, à espera do pagamento', extra: { ...ORC, fatura: `FT 9/${ANO}`, valorFatura: 1000, dataFatura: hojeLx() }, principal: null, espera: /espera do cliente/i, tecnico: null, esperaTec: /Com o escritório/ },
 ];
@@ -50,7 +51,7 @@ try {
   const nEventos = async (id) => (await bd.json(`select count(*)::int as n from public.eventos where pedido_id = '${id}'`))[0].n;
   // Põe o pedido num estado, limpo do que os outros estados lá deixaram, a entrar no estado agora mesmo (sem escalada).
   const LIMPO = { esperaDe: null, esperaMotivo: null, num: null, seq: null, ano: null, valor: null, dataEnvio: null, fatura: null, valorFatura: null, dataFatura: null, dataVisita: null,
-    motivo: null, dataFecho: null, escalado: false, prioridade: 'P2', dono: 'Chefe Teste', proximaAcao: 'Ligar ao cliente de teste', dataProximaAcao: soma(hojeLx(), 1) };
+    motivo: null, dataFecho: null, falta: null, obra: null, escalado: false, prioridade: 'P2', dono: 'Chefe Teste', proximaAcao: 'Ligar ao cliente de teste', dataProximaAcao: soma(hojeLx(), 1) };
   async function poe(e, id = P1) {
     await bd.sql(`delete from public.marcacoes where pedido_id = '${id}'; delete from public.seguimentos where pedido_id = '${id}';
       update public.pedidos set dados = dados || '${JSON.stringify({ ...LIMPO, ...(e.extra || {}), estado: e.k })}'::jsonb
@@ -174,7 +175,11 @@ try {
   const clic = m.barra ? m.barra.passos.filter((p) => p.botao).map((p) => p.txt) : [];
   const ja = await C.page.$eval('#sheetBody .passo-bar [data-ja]', (x) => `${x.textContent.trim()}|${x.title}|${x.classList.contains('btn-ghost')}`).catch(() => '');
   ok(/^Fica por marcar\|Passar já: Precisa de visita.*Desfazer.*\|true$/.test(ja), 'B Novo: ao lado de «Marcar a visita» fica o toque único «Fica por marcar» (secundário, com «Desfazer»)', ja);
-  ok(clic.join('|') === 'Visita por marcar|Visita marcada|Orçamento por fazer|À espera do cliente', 'B Novo: carregam-se os estados para onde há transição (visita, visita marcada pela agenda, orçamento, espera do cliente)', clic);
+  // A pausa «Falta resposta do cliente» deixou de se abrir pela barra (o pedido fica em «Novo (em pausa)» e a barra não ia
+  // para onde se carregou): está no menu «Mais», e o passo diz isso mesmo (revisão do Bloco 3).
+  ok(clic.join('|') === 'Visita por marcar|Visita marcada|Orçamento por fazer', 'B Novo: carregam-se os estados para onde há um passo do percurso (visita, visita marcada pela agenda, orçamento)', clic);
+  const pqEspera = (m.barra ? m.barra.passos.find((p) => p.k === 'espera_cliente') : null) || {};
+  ok(!pqEspera.botao && /Falta resposta do cliente/.test(pqEspera.porque || '') && /menu «Mais»/.test(pqEspera.porque || ''), 'B Novo: «À espera do cliente» não se carrega e diz que a pausa está no menu «Mais»', pqEspera);
   await C.page.click('.est-barra [data-estado="orcamento_por_fazer"]').catch(() => {});
   await C.page.waitForSelector('#sheetBody .tform #t-ok', { timeout: 3000 }).catch(() => {});
   ok(/Passar a Orçamento por fazer/.test(await C.page.$eval('#sheetBody .tform', (x) => x.innerText).catch(() => '')), 'B Novo: carregar em «Orçamento por fazer» abre o formulário «Passar a Orçamento por fazer»');
@@ -305,9 +310,11 @@ try {
   await C.page.keyboard.type('Limpeza de teste');
   await C.page.keyboard.press('Control+Enter'); await espera(300);
   ok(/Escolhe o estado do trabalho/.test(await C.page.$eval('#t-err', (x) => (x.hidden ? '' : x.innerText)).catch(() => '')), '5e: Ctrl+Enter na caixa de texto confirma o fecho (que aqui pede o estado do trabalho)');
+  ok(await C.page.evaluate(() => document.activeElement && document.activeElement.name) === 'fc-estado', '5e: e o foco vai para a escolha que falta (como ficou o trabalho)', await C.page.evaluate(() => document.activeElement && (document.activeElement.name || document.activeElement.id)));
   C.page.__dialogos = [];
   await C.page.keyboard.press('Escape'); await espera(200);
   ok(!(await C.page.$('#fcForm')) && await C.page.$eval('#sheetWrap', (x) => !x.hidden), '5e: Esc fecha só o formulário de fecho');
+  ok((C.page.__dialogos || []).some((t) => /alterações por guardar/.test(t)), '5e: com o que foi feito já escrito, o Esc pergunta antes de o deitar fora', C.page.__dialogos);
   // f) Com alterações por guardar nos dados, o Esc que fecha a ficha faz a pergunta de sempre.
   await abrePedido(C.page);
   await C.page.keyboard.press('e'); await espera(250);
@@ -339,6 +346,129 @@ try {
   await C.page.keyboard.press('Escape'); await espera(150);
   await C.page.evaluate(() => { const b = document.querySelector('#sheetBody .folha-bloco button, #sheetBody .acao button'); if (b) b.focus(); });
   ok((await dadosDe(P1)).dados.estado === 'novo', '6: nenhum atalho de uma letra muda o estado sozinho', (await dadosDe(P1)).dados.estado);
+  // ---------- R. Revisão do Bloco 3 (11/12/2026): o foco não se perde, nada muda de estado sem se ver, nada se deita fora ----------
+  const ativo = (page) => page.evaluate(() => { const a = document.activeElement; return a ? (a.id || a.name || (a.closest && a.closest('#sheetAcoes') ? 'mais' : '') || a.className || a.tagName) : ''; });
+  const releitura = async (page, ms = 1500) => { await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await espera(ms); };
+  // R1. A ficha redesenha-se sozinha (voltar ao separador, a releitura): o foco fica no botão principal e o Enter continua a valer.
+  await poe(ESTADOS[3]); await abrePedido(C.page);
+  ok(await ativo(C.page) === 'btnPrincipal', 'R1: (o foco está no botão principal ao abrir)', await ativo(C.page));
+  await releitura(C.page);
+  ok(await ativo(C.page) === 'btnPrincipal', 'R1: depois de a ficha se redesenhar sozinha (voltar ao separador), o foco continua no botão principal', await ativo(C.page));
+  await C.page.keyboard.press('Enter');
+  ok(await C.page.waitForSelector('#sheetBody .tform #t-valor', { timeout: 3000 }).then(() => true, () => false), 'R1: e o Enter continua a abrir o passo');
+  // R4. Esc com texto escrito no formulário pergunta antes de o deitar fora (e fica tudo se se disser que não).
+  await espera(150);
+  await C.page.keyboard.type('4321');
+  C.page.__dialogos = []; C.page.__aceita = false;
+  await C.page.keyboard.press('Escape'); await espera(250);
+  ok((C.page.__dialogos || []).some((t) => /alterações por guardar/.test(t)) && await C.page.$eval('#t-valor', (x) => x.value).catch(() => '') === '4321', 'R4: Esc com um valor escrito no formulário pergunta antes de o deitar fora, e dizendo que não fica tudo', [C.page.__dialogos, await C.page.$eval('#t-valor', (x) => x.value).catch(() => null)]);
+  // R9. Outro aparelho muda o estado com o formulário aberto: o «Confirmar» recusa em vez de gravar por cima.
+  await bd.sql(`update public.pedidos set versao = versao + 1, dados = dados || '{"estado":"visita_por_marcar"}'::jsonb where id = '${P1}'`);
+  await releitura(C.page);
+  await C.page.focus('#t-valor').catch(() => {});
+  await C.page.keyboard.press('Enter'); await espera(600);
+  const errV = await C.page.$eval('#t-err', (x) => (x.hidden ? '' : x.innerText)).catch(() => '');
+  ok(/passou entretanto a «Visita por marcar»/.test(errV) && (await dadosDe(P1)).dados.estado === 'visita_por_marcar' && (await dadosDe(P1)).dados.valor == null, 'R9: com o estado mudado noutro aparelho, «Confirmar» recusa e nada se grava por cima', [errV, (await dadosDe(P1)).dados.estado]);
+  C.page.__dialogos = []; C.page.__aceita = true;
+  await C.page.keyboard.press('Escape'); await espera(250);
+  ok((C.page.__dialogos || []).length === 1 && !(await C.page.$('#sheetBody .tform')) && await C.page.$eval('#sheetWrap', (x) => !x.hidden), 'R4: dizendo que sim, o Esc fecha só o formulário', C.page.__dialogos);
+  C.page.__dialogos = [];
+  // R2. Depois de uma mudança gravada o foco vai para o novo botão principal; o Enter que gravou não o aciona também.
+  await poe(ESTADOS[2]); await abrePedido(C.page);
+  await C.page.keyboard.press('Enter');
+  await C.page.waitForSelector('#sheetBody .tform #t-ok', { timeout: 3000 }).catch(() => {});
+  await espera(150);
+  await C.page.keyboard.press('Enter');
+  const focoDepois = await C.page.waitForFunction(() => { const a = document.activeElement; return a && a.id === 'btnPrincipal' && /Orçamento enviado/.test(a.textContent); }, null, { timeout: 5000 }).then(() => true, () => false);
+  ok(focoDepois, 'R2: depois de «Confirmar», o foco vai para o novo botão principal («Orçamento enviado»)', await ativo(C.page));
+  const travado = await C.page.evaluate(() => { const b = document.getElementById('btnPrincipal'); const e = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }); if (b) b.dispatchEvent(e); return e.defaultPrevented; });
+  ok(travado, 'R2: um Enter dado no mesmo instante da gravação não aciona o botão para onde o foco foi');
+  await espera(1100);
+  await C.page.keyboard.press('Enter');
+  ok(await C.page.waitForSelector('#sheetBody .tform #t-valor', { timeout: 3000 }).then(() => true, () => false), 'R2: passado um instante, o Enter abre o passo seguinte (o ciclo faz-se só pelo teclado)');
+  await fechaForm(C.page);
+  // R5. Enter segurado no menu «Mais» não escolhe a primeira entrada («Desfazer»).
+  await poe(ESTADOS[2]); await abrePedido(C.page);
+  await C.page.click('#sheetBody .passo-bar [data-ja]').catch(() => {});
+  await ateQue(async () => (await dadosDe(P1)).dados.estado === 'orcamento_por_fazer', 5000);
+  ok(await C.page.waitForFunction(() => { const a = document.activeElement; return a && a.id === 'btnPrincipal' && /Orçamento enviado/.test(a.textContent); }, null, { timeout: 4000 }).then(() => true, () => false), 'R2: depois de «Passar já», o foco vai para o novo botão principal', await ativo(C.page));
+  await espera(300);
+  const vR5 = (await dadosDe(P1)).versao;
+  await C.page.focus('#sheetAcoes .mais-b');
+  await C.page.keyboard.down('Enter'); await C.page.keyboard.down('Enter'); await C.page.keyboard.down('Enter'); await C.page.keyboard.up('Enter');
+  await espera(700);
+  const prim = await C.page.$eval('.pop [role=menuitem]', (x) => x.innerText.replace(/\s+/g, ' ').trim()).catch(() => '');
+  ok(/^Desfazer: voltar a Visita marcada/.test(prim) && (await dadosDe(P1)).versao === vR5 && (await dadosDe(P1)).dados.estado === 'orcamento_por_fazer', 'R5: Enter segurado em «Mais» abre o menu e não escolhe «Desfazer» (nada se grava)', [prim, (await dadosDe(P1)).versao - vR5, (await dadosDe(P1)).dados.estado]);
+  // «Desfazer» escolhido de propósito continua a valer, e o foco volta ao passo.
+  await C.page.keyboard.press('Enter');
+  ok(await ateQue(async () => (await dadosDe(P1)).dados.estado === 'visita_marcada', 5000), 'R5: «Desfazer» escolhido de propósito (um Enter novo) desfaz', (await dadosDe(P1)).dados.estado);
+  ok(await C.page.waitForFunction(() => { const a = document.activeElement; return a && a.id === 'btnPrincipal'; }, null, { timeout: 4000 }).then(() => true, () => false), 'R2: depois de «Desfazer» pelo menu, o foco volta ao botão principal', await ativo(C.page));
+  // R6 e R7. A pausa com o cliente: o foco vai para «O que falta» (obrigatório); o erro leva lá o foco; a barra explica-se.
+  await poe(ESTADOS[0]); await abrePedido(C.page);
+  const maisPrim = await itensMais(C.page);
+  ok(maisPrim[0] === 'Mudar a próxima ação', 'R: «Mudar a próxima ação» é a primeira entrada do menu «Mais»', maisPrim.slice(0, 3));
+  await C.page.click('#sheetAcoes .mais-b'); await espera(150);
+  await C.page.click('.pop [role=menuitem]:text-is("Falta resposta do cliente")');
+  await C.page.waitForSelector('#sheetBody .tform #t-falta-0', { timeout: 3000 }).catch(() => {});
+  await espera(150);
+  ok(await ativo(C.page) === 't-falta-0', 'R6: na pausa com o cliente o foco vai para «O que falta», a escolha obrigatória por fazer (não para «Confirmar»)', await ativo(C.page));
+  await C.page.focus('#t-ok'); await C.page.keyboard.press('Enter'); await espera(300);
+  ok(/Escolhe o que falta/.test(await C.page.$eval('#t-err', (x) => (x.hidden ? '' : x.innerText)).catch(() => '')) && await ativo(C.page) === 't-falta-0', 'R6: confirmar sem escolher diz o que falta e leva o foco à escolha', await ativo(C.page));
+  await C.page.keyboard.press('Space');
+  await C.page.keyboard.press('Control+Enter');
+  ok(await ateQue(async () => { const x = (await dadosDe(P1)).dados; return x.estado === 'espera_cliente' && x.esperaMotivo === 'pausa'; }, 5000), 'R6: escolhido o que falta, Ctrl+Enter grava a pausa', (await dadosDe(P1)).dados.estado);
+  await espera(500);
+  m = await mede(C.page);
+  const pAt = m.barra.passos.find((p) => p.atual) || {}, pEsp = m.barra.passos.find((p) => p.k === 'espera_cliente') || {};
+  ok(pAt.k === 'novo' && /em pausa/.test(pAt.txt), 'R7: em pausa com o cliente, a barra mostra «Novo (em pausa)»', pAt);
+  ok(!pEsp.botao && /em pausa/.test(pEsp.porque) && /volta a «Novo»/.test(pEsp.porque) && !/De «À espera do cliente»/.test(pEsp.porque), 'R7: o passo «À espera do cliente» explica a pausa (e não «de À espera do cliente não se passa a À espera do cliente»)', pEsp.porque);
+  ok(m.barra.passos.filter((p) => !p.botao && !p.atual && !p.fim && p.k !== 'espera_cliente').every((p) => /De «Novo \(em pausa\)»/.test(p.porque)), 'R7: os outros passos dizem «De «Novo (em pausa)» não se passa...»', m.barra.passos.map((p) => p.porque));
+  // R13. Leitor de ecrã: o porquê de cada estado que não se carrega está também em texto (não só no title).
+  const lidos = await C.page.$$eval('.est-barra ol > li', (ls) => ls.map((li) => { const p = li.querySelector('[data-estado]'), s = li.querySelector('.so-leitor'); return { botao: p.tagName === 'BUTTON', atual: p.getAttribute('aria-current') === 'step', porque: p.getAttribute('title') || '', lido: s ? s.textContent : '', larg: s ? s.getBoundingClientRect().width : 0 }; }));
+  ok(lidos.filter((x) => !x.botao && !x.atual).length > 0 && lidos.filter((x) => !x.botao && !x.atual).every((x) => x.porque.length > 10 && x.lido.includes(x.porque) && x.larg <= 1), 'R13: o porquê dos estados que não se carregam está também em texto para leitores de ecrã (fora da vista)', lidos);
+  // R16. O estado e a bola não se repetem logo por baixo do cabeçalho.
+  const st = await C.page.$eval('#sheetBody .status', (x) => ({ pill: !!x.querySelector('.pill'), t: x.innerText }));
+  ok(!st.pill && !/bola com/i.test(st.t) && !/À espera do cliente/.test(st.t), 'R16: a linha por baixo do cabeçalho já não repete o estado nem de quem é a bola', st);
+  // R8. «Marcar a visita» com Enter: as horas chegam, o foco vai para a primeira, mas o Enter dado nesse instante não marca; Esc fecha só as horas.
+  await poe(ESTADOS[0]); await abrePedido(C.page);
+  const marc0 = (await bd.json(`select count(*)::int as n from public.marcacoes where pedido_id = '${P1}'`))[0].n;
+  await C.page.keyboard.press('Enter');
+  const naSug = await C.page.waitForFunction(() => { const a = document.activeElement; return !!(a && a.classList && a.classList.contains('ag-s')); }, null, { timeout: 8000 }).then(() => true, () => false);
+  ok(naSug, 'R8: com as horas livres à vista, o foco vai para a primeira', await ativo(C.page));
+  const travaSug = await C.page.evaluate(() => { const b = document.activeElement; const e = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }); b.dispatchEvent(e); return e.defaultPrevented; });
+  ok(travaSug, 'R8: um Enter dado no instante em que as horas chegam não marca a primeira hora');
+  await C.page.keyboard.press('Escape'); await espera(300);
+  ok(await C.page.$eval('#sheetWrap', (x) => !x.hidden) && !(await C.page.$('#sheetBody .ag-acao')) && await ativo(C.page) === 'btnPrincipal', 'R8: Esc com as horas da agenda abertas fecha só as horas (a ficha fica, o foco volta ao botão principal)', await ativo(C.page));
+  ok((await bd.json(`select count(*)::int as n from public.marcacoes where pedido_id = '${P1}'`))[0].n === marc0 && (await dadosDe(P1)).dados.estado === 'novo', 'R8: e nada ficou marcado');
+  // R14. A visita ainda no futuro: não há botão cheio a dá-la por feita; o formulário abre com o foco em «Voltar».
+  await poe({ k: 'visita_marcada', extra: { dataVisita: soma(hojeLx(), 5) } }); await abrePedido(C.page);
+  m = await mede(C.page);
+  ok(!m.principal && m.cheios.length === 0 && !!m.falta && /ainda por fazer/.test(m.falta.txt), 'R14: com a visita daqui a 5 dias não há botão cheio, e a linha diz que a visita ainda está por fazer', [m.principal, m.cheios, m.falta]);
+  ok(m.botoes.some((t) => t === 'Visita feita: fazer orçamento') && !(await C.page.$('#sheetBody .passo-bar [data-ja]')), 'R14: «Visita feita: fazer orçamento» continua lá, discreto e sem «Passar já»', m.botoes);
+  await C.page.keyboard.press('Enter');
+  await C.page.waitForSelector('#sheetBody .tform #t-vis-futura', { timeout: 3000 }).catch(() => {});
+  await espera(200);
+  const focoAviso = await C.page.evaluate(() => { const a = document.activeElement; return a ? a.textContent.trim() : ''; });
+  ok(!!(await C.page.$('#t-vis-futura')) && focoAviso === 'Voltar', 'R14: o formulário avisa que a visita ainda não aconteceu e o foco fica em «Voltar» (não em «Confirmar»)', focoAviso);
+  await C.page.keyboard.press('Enter'); await espera(400);
+  ok((await dadosDe(P1)).dados.estado === 'visita_marcada' && !(await C.page.$('#sheetBody .tform')), 'R14: Enter, Enter já não dá por feita uma visita que ainda não aconteceu', (await dadosDe(P1)).dados.estado);
+  // R15. Em execução sem obra marcada nem relatório: o botão principal é «Marcar a instalação» (o que a linha do que falta pede).
+  await poe({ k: 'em_execucao', extra: ORC }); await abrePedido(C.page);
+  m = await mede(C.page);
+  ok(!!m.principal && m.principal.txt === 'Marcar a instalação' && m.principal.vis && m.cheios.length === 1, 'R15: em execução sem obra marcada, o botão principal (único cheio) é «Marcar a instalação»', [m.principal, m.cheios]);
+  ok((await C.page.$$('#sheet button:text-is("Marcar a instalação")')).length === 1, 'R15: «Marcar a instalação» aparece uma vez só (o do bloco da agenda saiu)');
+  ok((await itensMais(C.page)).includes('Instalação feita: RI assinado') && m.botoes.length <= 8, 'R15: «Instalação feita: RI assinado» continua no menu «Mais», e os botões à vista não passam de 8', m.botoes);
+  await C.page.click('#btnPrincipal');
+  ok(await C.page.waitForSelector('#sheetBody .bloco-agenda .ag-acao', { timeout: 6000 }).then(() => true, () => false), 'R15: e abre as horas livres para a obra');
+  await C.page.keyboard.press('Escape'); await espera(200);
+  // R1 (continuação). Recarregar a página com o pedido no endereço: o foco fica no botão principal.
+  await poe(ESTADOS[3]);
+  await C.page.evaluate((x) => { location.hash = '#p/' + x; }, P1);
+  await C.page.reload();
+  await C.page.waitForSelector('#sheetWrap:not([hidden]) .est-barra', { timeout: 10000 }).catch(() => {});
+  await C.page.waitForLoadState('networkidle').catch(() => {});
+  await espera(1500);
+  ok(await ativo(C.page) === 'btnPrincipal', 'R1: depois de recarregar a página com o pedido aberto, o foco está no botão principal', await ativo(C.page));
   ok(C.ctx.erros.length === 0, 'chefe: sem erros de JavaScript', C.ctx.erros);
   await C.ctx.close();
 
@@ -369,6 +499,20 @@ try {
   await espera(150);
   await T.page.keyboard.press('Enter');
   ok(await ateQue(async () => (await dadosDe(P1)).dados.estado === 'orcamento_por_fazer', 5000), '7 técnico: «Visita feita: fazer orçamento» grava pelo teclado (Enter, Enter)', (await dadosDe(P1)).dados.estado);
+  // R3. Técnico em «Orçamento por fazer» (o passo é do escritório): nenhum «Passar já» solto, o foco não fica num botão
+  // que muda o estado, e um Enter não manda o pedido para trás.
+  await poe(ESTADOS[3]); await abrePedido(T.page);
+  const focoT = await T.page.evaluate(() => { const a = document.activeElement; return { ja: !!(a && a.hasAttribute && a.hasAttribute('data-ja')), mais: !!(a && a.closest && a.closest('#sheetAcoes')) }; });
+  ok(!(await T.page.$('#sheetBody .passo-bar [data-ja]')) && !focoT.ja && focoT.mais, 'R3 técnico, Orçamento por fazer: sem «Passar já» solto ao lado de «Com o escritório»; o foco fica no menu «Mais»', focoT);
+  const vT = (await dadosDe(P1)).versao;
+  await T.page.keyboard.press('Enter'); await espera(600);
+  ok((await dadosDe(P1)).dados.estado === 'orcamento_por_fazer' && (await dadosDe(P1)).versao === vT, 'R3 técnico: um Enter ao abrir a ficha não muda o estado do pedido', [(await dadosDe(P1)).dados.estado, (await dadosDe(P1)).versao - vT]);
+  ok((await T.page.$$eval('.pop [role=menuitem]', (xs) => xs.map((x) => x.innerText.trim()))).includes('Precisa de ir ao local'), 'R3 técnico: «Precisa de ir ao local» continua no menu «Mais» (com o formulário de sempre)');
+  await T.page.keyboard.press('Escape'); await espera(100);
+  // R15 técnico: em execução sem obra marcada, «Marcar a instalação»; sem euros.
+  await poe({ k: 'em_execucao', extra: ORC }); await abrePedido(T.page);
+  const tx = await mede(T.page);
+  ok(!!tx.principal && tx.principal.txt === 'Marcar a instalação' && tx.cheios.length === 1 && !/€/.test(tx.texto), 'R15 técnico: em execução sem obra marcada, o botão principal é «Marcar a instalação», sem euros', [tx.principal, tx.cheios]);
   ok(T.ctx.erros.length === 0, 'técnico: sem erros de JavaScript', T.ctx.erros);
   await T.ctx.close();
 
@@ -398,6 +542,29 @@ try {
     await A.page.evaluate(() => { const b = [...document.querySelectorAll('#sheetBody .tform button')].filter((x) => x.offsetParent !== null).find((x) => /^Confirmar$/.test(x.textContent.trim())); if (b) b.click(); });
     ok(await ateQue(async () => (await dadosDe(P1)).dados.estado === 'orcamento_por_fazer', 5000), `${nome}: tocar no botão principal e em «Confirmar» grava o passo`, (await dadosDe(P1)).dados.estado);
     ok(A.ctx.erros.length === 0, `${nome}: sem erros de JavaScript`, A.ctx.erros);
+    await A.ctx.close();
+  }
+  // R11. Telemóvel deitado (844x390): o cabeçalho da ficha não fica colado (sobrava um terço do ecrã para o conteúdo).
+  {
+    const A = await entrar(CONTAS.escritorio, { largura: 844, altura: 390, tatil: true });
+    await poe(ESTADOS[0]); await abrePedido(A.page);
+    const d = await A.page.evaluate(() => { const s = document.getElementById('sheet'); s.scrollTop = 300; const q = s.getBoundingClientRect(), cab = s.querySelector('.sheet-h').getBoundingClientRect(), t = s.querySelector('.ficha-topo').getBoundingClientRect();
+      return { disp: document.documentElement.getAttribute('data-disp'), livre: Math.round(Math.min(q.bottom, window.innerHeight) - Math.max(cab.bottom, Math.min(t.bottom, q.bottom))), topo: [Math.round(t.top), Math.round(t.bottom)], cab: Math.round(cab.bottom), desliza: s.scrollTop }; });
+    ok(d.desliza >= 250 && d.livre >= 240, `R11 telemóvel deitado: com a ficha deslizada sobram ${d.livre} px para o conteúdo (240 ou mais)`, d);
+    const a0 = await (async () => { await A.page.evaluate(() => { document.getElementById('sheet').scrollTop = 0; }); await espera(100); return mede(A.page); })();
+    ok(!!a0.barra && a0.barra.vis && !!a0.principal && a0.principal.alt >= 44, 'R11 telemóvel deitado: ao abrir, a barra e o botão principal estão lá (44 px)', [a0.barra && a0.barra.y, a0.principal]);
+    ok(A.ctx.erros.length === 0, 'telemóvel deitado: sem erros de JavaScript', A.ctx.erros);
+    await A.ctx.close();
+  }
+  // R12. Tablet ao alto (768x1024): a barra fica inteira e os estados que se carregam têm 44 px de altura.
+  {
+    const A = await entrar(CONTAS.tecnico, { largura: 768, altura: 1024, tatil: true });
+    await poe(ESTADOS[2]); await abrePedido(A.page);
+    const alt = await A.page.$$eval('.est-barra button.est-p', (xs) => xs.filter((x) => x.offsetParent !== null).map((x) => Math.round(x.getBoundingClientRect().height)));
+    ok(alt.length >= 3 && alt.every((x) => x >= 44), 'R12 tablet ao alto: os estados da barra que se carregam têm 44 px ou mais de altura', alt);
+    const a = await mede(A.page);
+    ok(!!a.barra && a.barra.vis && !a.barra.transborda && a.pagina <= a.janela[0] && !!a.principal && a.principal.vis, 'R12 tablet ao alto: a barra cabe e o botão principal está dentro da janela', [a.barra && a.barra.alt, a.principal]);
+    ok(A.ctx.erros.length === 0, 'tablet ao alto: sem erros de JavaScript', A.ctx.erros);
     await A.ctx.close();
   }
   if (CAPTURAS) fs.writeFileSync(`${CAPTURAS}/medidas.json`, JSON.stringify(Object.fromEntries(Object.entries(medidas).map(([k, v]) => [k, { botoes: v.botoes, ligacoes: v.ligacoes, principal: v.principal, falta: v.falta }])), null, 1));

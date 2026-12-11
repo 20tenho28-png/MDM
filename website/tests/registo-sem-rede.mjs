@@ -54,8 +54,8 @@ try {
   await page.click('#t-ok');
   await page.waitForFunction(() => /Sem rede: fica guardado neste aparelho/.test(document.body.innerText), null, { timeout: 5000 }).catch(() => {});
   ok(/Sem rede: fica guardado neste aparelho/.test(await page.evaluate(() => document.body.innerText)), '1: a página diz que fica guardado neste aparelho');
-  await page.waitForFunction(() => /Visita por marcar/.test(document.querySelector('#sheetWrap .status').innerText), null, { timeout: 5000 }).catch(() => {});
-  ok(/Visita por marcar/.test(await page.$eval('#sheetWrap .status', (x) => x.innerText)), '1: o pedido mostra-se já mudado');
+  await page.waitForFunction(() => /Visita por marcar/.test(document.querySelector('#sheetWrap .est-barra [aria-current="step"]').textContent), null, { timeout: 5000 }).catch(() => {});
+  ok(/Visita por marcar/.test(await page.$eval('#sheetWrap .est-barra [aria-current="step"]', (x) => x.textContent)), '1: o pedido mostra-se já mudado');
   await mudarAcao(page, 'Ação feita sem rede');
   let f = await fila(page);
   ok(f.length === 1 && f[0].id === PED(1) && f[0].n === 2 && f[0].versao === 1 && f[0].doc.estado === 'visita_por_marcar' && f[0].doc.proximaAcao === 'Ação feita sem rede',

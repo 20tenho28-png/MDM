@@ -206,6 +206,8 @@ td.n input{width:72px;text-align:right;font-family:var(--font-mono);font-size:15
 .est-p{flex:1 1 auto;min-width:0;display:flex;align-items:center;justify-content:center;text-align:center;box-sizing:border-box;margin:0;padding:5px 3px;border:0;border-top:3px solid var(--line);border-radius:0 0 6px 6px;background:transparent;color:var(--ink-2);font:inherit;font-size:11.5px;line-height:1.2;overflow-wrap:anywhere;hyphens:auto;-webkit-hyphens:auto}
 button.est-p{cursor:pointer;color:var(--ink);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:2px}
 @media (hover:hover){button.est-p:hover{background:var(--sunk)}}
+.so-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+html[data-disp=estreito] .est-p{min-height:44px}
 .est-p.feito{border-top-color:var(--good)}
 .est-p.atual{border-top-color:var(--accent);background:var(--sunk);background:color-mix(in srgb,var(--accent) 12%,var(--surface));color:var(--ink);font-weight:700}
 .est-p.atual.pausa{border-top-style:dashed}
@@ -232,6 +234,7 @@ html[data-disp=largo] .ficha-topo,html[data-disp=estreito] .ficha-topo{display:c
 html[data-disp=largo] .ficha-cima,html[data-disp=estreito] .ficha-cima{display:flex;flex-direction:column;gap:8px;position:-webkit-sticky;position:sticky;top:var(--cab,62px);z-index:1;background:var(--surface);margin:-14px -16px 0;padding:8px 16px 10px;border-bottom:1px solid var(--line)}
 html[data-disp=largo] .acao.falta,html[data-disp=estreito] .acao.falta{flex:0 0 auto}
 html[data-disp=telefone] .ficha-topo .btn,html[data-disp=telefone] #sheetAcoes .mais-b{min-height:44px}
+@media (max-height:520px){.ficha-topo,html[data-disp=largo] .ficha-cima,html[data-disp=estreito] .ficha-cima{position:static}}
 html[data-disp=telefone] .ficha-topo .passo-bar{flex:1 1 100%}
 html[data-disp=telefone] .ficha-topo .passo-bar .trans{justify-content:flex-start}
 html[data-disp=telefone] #btnPrincipal{flex:1 1 auto}
@@ -2554,10 +2557,13 @@ if (!Element.prototype.replaceChildren) {
     if (!lista.length) return null;
     const b = h('button', {class: 'mais-b', type: 'button', 'aria-label': rotulo || 'Mais ações', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: rotulo || 'Mais ações'});
     b.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg>';
+    // A tecla Enter segurada (repetição) não abre o menu nem escolhe a primeira entrada (por exemplo «Desfazer»).
+    const semRepeticao = ev => { if (ev.key === 'Enter' && ev.repeat) ev.preventDefault(); };
+    b.addEventListener('keydown', semRepeticao);
     b.addEventListener('click', ev => {
       ev.stopPropagation();
       abrePop(b, lista.map(([l, fn, ic, perigo]) => {
-        const x = h('button', {type: 'button', role: 'menuitem', class: perigo ? 'perigo' : null, onclick: () => { fechaPop(); fn(); }});
+        const x = h('button', {type: 'button', role: 'menuitem', class: perigo ? 'perigo' : null, onclick: () => { fechaPop(); fn(); }, onkeydown: semRepeticao});
         if (ic && IC[ic]) x.innerHTML = IC[ic];
         x.appendChild(document.createTextNode(l));
         return x;
@@ -6014,17 +6020,67 @@ if (!Element.prototype.replaceChildren) {
   function openSheet(id) {
     if (!F('sheetWrap').hidden && id !== currentId && sheetSujo && canWrite && !confirm('Há alterações por guardar. Abrir outro pedido mesmo assim?')) return false;
     if (fechoFeito && fechoFeito.id !== id) fechoFeito = null;
+    if (id !== currentId || F('sheetWrap').hidden) fichaDesenhada = null;
     enderecoPara('#p/' + id, true); currentId = id; modo = null; trans = null; dadosAberto = false; sheetSujo = false; mostraSheet(true); renderSheet(); lembraRecente(id);
     F('sheet').scrollTop = 0; setTimeout(() => { if (currentId === id && !modo) focaPrincipal(); }, 30); return true;
   }
-  // O foco da ficha: o botão do passo seguinte; sem ele, o primeiro botão do passo, o menu «Mais» e por fim o «Fechar».
-  function focaPrincipal() {
+  // O foco da ficha: o botão do passo seguinte; sem ele, o botão discreto do passo, o menu «Mais» e por fim o «Fechar».
+  // Nunca um «Passar já» (muda o estado num toque: um Enter dado sem olhar não pode mandar o pedido para outro estado).
+  // trava: o foco chega logo a seguir a uma gravação; durante um instante o Enter não conta (ver enterTrava).
+  function focaPrincipal(trava) {
     const vis = x => x && x.offsetParent !== null;
-    const alvo = [F('btnPrincipal'), F('sheetBody').querySelector('.passo-bar button'), F('sheetAcoes').querySelector('.mais-b'), F('btnClose')].find(vis);
-    if (alvo) try { alvo.focus({preventScroll: true}); } catch (e) {}
+    const alvo = [F('btnPrincipal'), F('btnPassoSec'), F('sheetBody').querySelector('.passo-bar button:not([data-ja])'), F('sheetAcoes').querySelector('.mais-b'), F('btnClose')].find(vis);
+    if (!alvo) return;
+    try { alvo.focus({preventScroll: true}); } catch (e) {}
+    if (trava) enterTrava(alvo);
+  }
+  // O Enter que acabou de gravar (ou de pedir as horas livres) não pode acionar também o botão para onde o foco foi: nem
+  // a tecla segurada (repetição) nem um segundo Enter dado logo a seguir, por ainda não se ter visto a resposta. Passado
+  // um instante, o Enter volta a valer.
+  function enterTrava(alvo) {
+    const desde = Date.now();
+    const trava = e => { if (e.key === 'Enter' && (e.repeat || Date.now() - desde < 900)) e.preventDefault(); };
+    alvo.addEventListener('keydown', trava);
+    alvo.addEventListener('blur', () => alvo.removeEventListener('keydown', trava), {once: true});
+  }
+  // A ficha redesenha-se muitas vezes sem ninguém pedir (a releitura de minuto a minuto, o tempo real, voltar ao
+  // separador, uma gravação): o botão que tinha o foco é substituído por outro igual e o foco caía no corpo da página.
+  // Lembra-se se o foco estava na ficha (ou num menu aberto a partir dela); quem o tira de lá com um clique fora de
+  // qualquer botão deixa de contar (não se lhe devolve um foco que não pediu). Um botão que perde o foco por ficar
+  // desligado (o «Confirmar» durante a gravação), escondido ou fora da página não é ninguém a tirá-lo de lá.
+  let fichaTinhaFoco = false, fichaDesenhada = null;
+  const naFicha = el => !!el && (F('sheet').contains(el) || (!!popEl && popEl.contains(el) && !!popDe && F('sheet').contains(popDe)));
+  document.addEventListener('focusin', e => { fichaTinhaFoco = naFicha(e.target); });
+  document.addEventListener('focusout', e => { const el = e.target; if (!e.relatedTarget) setTimeout(() => { if (el.isConnected && !el.disabled && el.offsetParent !== null && (!document.activeElement || document.activeElement === document.body)) fichaTinhaFoco = false; }, 0); });
+  const FICHA_FOCAVEIS = 'button, a[href], input, select, textarea, summary';
+  function fichaFocoAntes() {
+    const fa = document.activeElement, body = F('sheetBody'), acoes = F('sheetAcoes');
+    if (!fa || fa === document.body) return {vazio: true};
+    if (acoes.contains(fa)) return {mais: true};
+    if (!body.contains(fa)) return null;
+    return {id: fa.id, n: Array.prototype.indexOf.call(body.querySelectorAll(FICHA_FOCAVEIS), fa), tag: fa.tagName, txt: fa.textContent, ja: fa.hasAttribute('data-ja')};
+  }
+  // Depois de redesenhar: se o foco estava na ficha e se perdeu, volta ao mesmo botão (o mesmo id, ou o mesmo sítio com o
+  // mesmo texto); se o pedido mudou de estado, ou o botão já não existe, vai para o passo seguinte.
+  function fichaFocoRepoe(antes, id, estado) {
+    const d = fichaDesenhada; fichaDesenhada = {id, estado};
+    // Outro pedido, ou a ficha a abrir: o foco é de quem a abre (openSheet), não daqui.
+    if (!d || d.id !== id) return;
+    const mudou = d.estado !== estado;
+    const a = document.activeElement;
+    if (trans || F('sheetWrap').hidden || (a && a !== document.body && document.body.contains(a))) return;
+    if (!antes || (antes.vazio && !fichaTinhaFoco)) return;
+    let el = null;
+    if (!mudou && antes.mais) el = F('sheetAcoes').querySelector('.mais-b');
+    else if (!mudou && !antes.vazio && !antes.ja) {
+      const x = F('sheetBody').querySelectorAll(FICHA_FOCAVEIS)[antes.n];
+      el = (antes.id && F(antes.id)) || (x && x.tagName === antes.tag && x.textContent === antes.txt && !x.hasAttribute('data-ja') ? x : null);
+    }
+    if (el && el.offsetParent !== null) { try { el.focus({preventScroll: true}); } catch (e) {} fichaTinhaFoco = true; }
+    else { focaPrincipal(mudou); fichaTinhaFoco = true; }
   }
   function closeSheet() {
-    const volta = focoAntes; focoAntes = null; fichaFechouEm = Date.now();
+    const volta = focoAntes; focoAntes = null; fichaFechouEm = Date.now(); fichaTinhaFoco = false; fichaDesenhada = null;
     enderecoPara('#' + tab); mostraSheet(false); currentId = null; modo = null; trans = null; fechoFeito = null; fichaKey = null; sheetSujo = false; sgRespondeu = null; sgEdit = null; if (agAcao && agAcao.onde === 'sheet') agAcao = null; if (status === 'ok') renderAll();
     // Depois de a lista se redesenhar; se entretanto abriu outra coisa (a folha, outro pedido), não mexe no foco.
     if (volta) setTimeout(() => { if (F('sheetWrap').hidden && F('procura').hidden && (!document.activeElement || document.activeElement === document.body)) focoRepoe(volta); }, 40);
@@ -6035,10 +6091,16 @@ if (!Element.prototype.replaceChildren) {
   F('sheetBody').addEventListener('input', () => { sheetSujo = true; });
   F('sheetBody').addEventListener('change', () => { sheetSujo = true; });
   F('sheetWrap').addEventListener('click', e => { if (e.target === F('sheetWrap')) fecharSheetPedido(); });
-  // Esc fecha primeiro o formulário de mudança ou de fecho que estiver aberto (como «Voltar»); à segunda fecha a ficha.
+  // Esc fecha primeiro o formulário de mudança ou de fecho que estiver aberto (como «Voltar»), ou as horas da agenda
+  // abertas na ficha; à segunda fecha a ficha. Com alguma coisa escrita, pergunta sempre antes de a deitar fora.
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || F('sheetWrap').hidden) return;
-    if (!modo && trans) { trans = null; renderSheet(); focaPrincipal(); return; }
+    const aberto = !modo && (trans || (agAcao && agAcao.onde === 'sheet' && currentId));
+    if (aberto) {
+      if (sheetSujo && canWrite && !confirm('Há alterações por guardar. Fechar mesmo assim?')) return;
+      if (trans) trans = null; else agAcao = null;
+      renderSheet(); focaPrincipal(); return;
+    }
     fecharSheetPedido();
   });
 
@@ -6160,13 +6222,15 @@ if (!Element.prototype.replaceChildren) {
   function renderSheet() {
     const body = F('sheetBody');
     sheetSujo = false;
-    F('sheetAcoes').replaceChildren();
     body.classList.toggle('pedido', !modo);
+    if (modo) F('sheetAcoes').replaceChildren();
     if (modo === 'novo') return renderNovo();
     if (modo === 'ficha') return renderFicha();
     if (modo === 'contrato') return renderContratoForm();
     const r = cur();
     if (!r) { closeSheet(); return; }
+    const focoAnt = fichaFocoAntes();
+    F('sheetAcoes').replaceChildren();
     const e = ESTADOS[r.estado] || ESTADOS.novo;
     const rel = relogio(r); const sem = semaforo(r, rel); const pe = pEfetiva(r, rel);
     F('sheetTitle').textContent = r.cliente || 'Sem nome';
@@ -6179,9 +6243,11 @@ if (!Element.prototype.replaceChildren) {
     if (mb) { mb.classList.add('mais-txt'); mb.appendChild(h('span',null,'Mais')); F('sheetAcoes').replaceChildren(mb); }
     blocos.push(fichaTopo(r, fp));
     if (trans) blocos.push(trans.fechar ? formFechar(r) : formTrans(r));
+    // O estado e de quem é a bola já estão no cabeçalho (a barra e a linha do que falta): aqui ficam a prioridade e o
+    // que o relógio está a fazer, sem os repetir.
     blocos.push(h('div',{class:'status'},
       h('span',{class:`prio p-${pe.p}`}, pe.p), pe.de ? h('span',{class:'esc'}, `Sobe de ${pe.de} na próxima mudança`) : null,
-      h('span',{class:`pill t-${e.t}`}, e.l), e.bola ? h('span',{class:'bola'}, e.bola !== 'MDM' ? `bola com o ${e.bola}, o relógio da MDM pausa` : rel && rel.parado ? 'bola com a MDM' : 'bola com a MDM, o relógio conta') : null,
+      e.bola && !(e.bola === 'MDM' && rel && rel.parado) ? h('span',{class:'bola'}, e.bola !== 'MDM' ? 'O relógio da MDM está em pausa' : 'O relógio conta') : null,
       r.porConfirmar ? h('span',{class:'conf'}, 'Dados por confirmar') : null, r.escalado ? h('span',{class:'esc'}, `Escalado a ${ddmm(r.escaladoEm)}`) : null));
     if (ABERTOS.includes(r.estado)) {
       const prazoTxt = rel && rel.parado ? 'Dados importados, por confirmar: o relógio começa a contar na próxima mudança de estado'
@@ -6231,6 +6297,7 @@ if (!Element.prototype.replaceChildren) {
     if (hist.length) blocos.push(h('div',{class:'block'}, h('h3',null,'Histórico'), h('ul',{class:'hist'}, hist.map(x => h('li',x.canal === 'whatsapp' ? {class:'hist-wa'} : null, h('span',{class:'when'}, x.em ? quando(new Date(x.em)) : ''), h('span',null, x.canal === 'whatsapp' ? waIco() : null, histTexto(x.texto)))))));
     body.replaceChildren(...blocos.filter(Boolean));
     fichaCab();
+    fichaFocoRepoe(focoAnt, r.id, r.estado);
   }
   // A altura do cabeçalho com o nome (muda com o nome e a largura): a barra de estados cola-se logo por baixo.
   function fichaCab() { const c = F('sheet').querySelector('.sheet-h'); if (c) F('sheet').style.setProperty('--cab', c.offsetHeight + 'px'); }
@@ -6252,11 +6319,13 @@ if (!Element.prototype.replaceChildren) {
   }
   function agendaAVista() { setTimeout(() => { const b = F('sheetBody').querySelector('.bloco-agenda'); if (b) try { b.scrollIntoView({block: 'center'}); } catch (e) {} }, 60); }
   // Abre as horas livres na própria ficha e, quando chegam, leva o foco para a primeira (o Enter do botão principal não
-  // deixa o teclado no vazio); não rouba o foco a quem entretanto já foi para outro lado.
+  // deixa o teclado no vazio); não rouba o foco a quem entretanto já foi para outro lado (só o tira do botão que as pediu).
   function marcarPelaAgenda(r, tipo) {
     agAbrir('sheet', r.id, tipo, null, 'sug').then(() => {
       const b = F('sheetBody').querySelector('.bloco-agenda .ag-acao button');
-      if (b && !F('sheetWrap').hidden && (!document.activeElement || document.activeElement === document.body)) try { b.focus({preventScroll: true}); } catch (e) {}
+      // Um Enter dado a seguir ao primeiro (com a rede lenta, por parecer que nada aconteceu) não marca a primeira hora.
+      const a = document.activeElement, pediu = !a || a === document.body || a.id === 'btnPrincipal' || (!!a.classList && a.classList.contains('est-p'));
+      if (b && !F('sheetWrap').hidden && pediu) { try { b.focus({preventScroll: true}); } catch (e) {} enterTrava(b); }
     });
     agendaAVista();
   }
@@ -6270,15 +6339,20 @@ if (!Element.prototype.replaceChildren) {
     const doEsc = souTecnico() && (r.estado === 'faturado' || (x => !!x && !T.some(t => t.id === x.id))(transicoes(r, true).filter(normal)[0]));
     if (doEsc) return {espera: 'Com o escritório'};
     if (bola && bola !== 'MDM') return {espera: bola === 'cliente' ? 'À espera do cliente' : 'À espera do fornecedor', sec: normais[0] || null};
-    const ag = (r.estado === 'novo' || r.estado === 'visita_por_marcar') ? agFalta(r) : null;
+    // A visita ainda não aconteceu: o passo provável é esperar por ela. «Visita feita» fica discreto (e o formulário avisa).
+    if (r.estado === 'visita_marcada' && visitaFutura(r)) { const m = marcacaoAtivaDe(r), dv = m ? agDiaDe(m.inicio) : r.dataVisita; return {espera: `Visita a ${ddmm(dv)}, ainda por fazer`, sec: normais[0] || null}; }
+    // Em execução sem obra marcada nem relatório: o que falta é marcar a instalação (o que a linha do que falta diz), não
+    // dá-la por feita. «Instalação feita: RI assinado» fica no menu «Mais» e volta ao botão quando houver obra ou RI.
+    const ag = (r.estado === 'novo' || r.estado === 'visita_por_marcar' || (r.estado === 'em_execucao' && !riLista(r).length)) ? agFalta(r) : null;
     if (ag) return {agenda: ag};
     return {t: normais[0] || null};
   }
   // Para onde se pode ir a partir daqui carregando num estado da barra: a mesma mudança de sempre (o formulário), ou a
   // agenda quando é por ela que a visita se marca.
   function fichaIr(r, k) {
-    const c = (canWrite ? transicoes(r) : []).filter(t => t.para === k && !t.soAcao && !t.remarcar);
-    const t = c.find(x => !x.pausa && !x.fecho) || c[0];
+    // As pausas («Falta resposta do cliente») não são um passo do percurso: o pedido fica onde está, em pausa, e a barra
+    // não ia para o estado em que se carregou. Ficam no menu «Mais».
+    const t = (canWrite ? transicoes(r) : []).find(x => x.para === k && !x.soAcao && !x.remarcar && !x.pausa && !x.fecho);
     if (t) return {rotulo: t.label, fn: () => abrirTrans(t)};
     const ag = k === 'visita_marcada' && (r.estado === 'novo' || r.estado === 'visita_por_marcar') ? agFalta(r) : null;
     if (ag) return {rotulo: 'Marcar a visita', fn: () => marcarPelaAgenda(r, ag)};
@@ -6295,14 +6369,18 @@ if (!Element.prototype.replaceChildren) {
       if (ir) return h('li',null, h('button', Object.assign(base, {type:'button', title:`${ir.rotulo}: passar a «${ESTADOS[k].l}»`, onclick: ir.fn}), l));
       const porque = atual ? null : !aberto ? 'O pedido está fechado: reabre-se no menu «Mais».' : !canWrite ? 'Só de leitura: não se muda o estado daqui.'
         : trans ? 'Há um formulário aberto: confirma-o ou volta atrás primeiro.'
+        : pausa && k === r.estado ? `O pedido está em pausa, à espera do que falta do cliente: quando chegar, volta a «${nome}».`
         : j < i ? 'Já passou por aqui: para voltar atrás usa «Desfazer» ou o menu «Mais».'
-        : souTecnico() && transicoes(r, true).some(t => t.para === k) ? 'Com o escritório: este passo não é do técnico.'
-        : `De «${ESTADOS[r.estado].l}» não se passa diretamente a «${ESTADOS[k].l}».`;
-      return h('li',null, h('span', Object.assign(base, atual ? {} : {'aria-disabled':'true', title: porque}), l));
+        : souTecnico() && transicoes(r, true).some(t => t.para === k && !t.pausa && !t.fecho) ? 'Com o escritório: este passo não é do técnico.'
+        : k === 'espera_cliente' && !pausa && transicoes(r).some(t => t.para === k && t.pausa) ? 'Aqui chega-se com o orçamento enviado. Para pedir ao cliente o que falta, usa «Falta resposta do cliente» no menu «Mais».'
+        : `De «${nome}${pausa ? ' (em pausa)' : ''}» não se passa diretamente a «${ESTADOS[k].l}».`;
+      // O porquê também em texto (escondido da vista) para quem usa leitor de ecrã: o title só serve ao rato.
+      return h('li',null, h('span', Object.assign(base, atual ? {} : {'aria-disabled':'true', title: porque}), l), porque ? h('span',{class:'so-leitor'}, ` (${porque})`) : null);
     };
     const fimK = r.estado === 'perdido' ? 'perdido' : 'resolvido';
     const fimEl = h('li',null, h('span',{class:'est-p est-fim' + (!aberto ? ' atual' : '') + (fimK === 'perdido' ? ' mau' : ''), 'data-estado': fimK, 'aria-current': !aberto ? 'step' : null,
-      'aria-disabled': aberto ? 'true' : null, title: aberto ? 'O fim do percurso: fica resolvido quando o pagamento é recebido.' : null}, ESTADOS[fimK].l));
+      'aria-disabled': aberto ? 'true' : null, title: aberto ? 'O fim do percurso: fica resolvido quando o pagamento é recebido.' : null}, ESTADOS[fimK].l),
+      aberto ? h('span',{class:'so-leitor'}, ' (O fim do percurso: fica resolvido quando o pagamento é recebido.)') : null);
     return h('nav',{class:'est-barra', 'aria-label':'Estados do pedido'},
       h('ol',null, ks.map(passo), fimEl),
       h('div',{class:'est-curta'}, h('b',null, aberto ? nome + (pausa ? ' (em pausa)' : '') : ESTADOS[fimK].l), aberto && i >= 0 ? ` · passo ${i + 1} de ${ks.length}` : null,
@@ -6320,12 +6398,15 @@ if (!Element.prototype.replaceChildren) {
   function fichaTopo(r, fp) {
     const bts = [];
     if (canWrite && !trans) {
-      if (fp.agenda) bts.push(h('button',{class:'btn btn-pri', type:'button', id:'btnPrincipal', onclick:() => marcarPelaAgenda(r, fp.agenda)}, 'Marcar a visita'));
+      if (fp.agenda) bts.push(h('button',{class:'btn btn-pri', type:'button', id:'btnPrincipal', onclick:() => marcarPelaAgenda(r, fp.agenda)}, fp.agenda === 'instalacao' ? 'Marcar a instalação' : 'Marcar a visita'));
       else if (fp.t) bts.push(h('button',{class:'btn btn-pri', type:'button', id:'btnPrincipal', onclick:() => abrirTrans(fp.t)}, fp.t.label));
       else if (fp.sec) bts.push(h('button',{class:'btn btn-ghost', type:'button', id:'btnPassoSec', onclick:() => abrirTrans(fp.sec)}, fp.sec.label));
-      const ja = botaoPassoJa(r, 'btn btn-ghost btn-sm passo-ja');
+      // «Passar já» só ao lado do botão que diz que passo é (o mesmo passo); sozinho não dizia o que fazia, e para o
+      // técnico à espera do escritório mandava o pedido para trás num toque. Esse passo continua no menu «Mais».
+      const um = passoUm(r);
+      const ja = um && (fp.agenda || (fp.t && fp.t.id === um.id) || (fp.sec && fp.sec.id === um.id)) ? botaoPassoJa(r, 'btn btn-ghost btn-sm passo-ja') : null;
       // Com a agenda no botão principal, o toque único que resta é outro passo: diz qual, em vez de «Passar já».
-      if (ja && fp.agenda) { const t = passoUm(r); ja.textContent = t.para === 'visita_por_marcar' ? 'Fica por marcar' : t.label; }
+      if (ja && fp.agenda) { const t = um; ja.textContent = t.para === 'visita_por_marcar' ? 'Fica por marcar' : t.label; }
       bts.push(ja);
     }
     return h('div',{class:'ficha-topo'},
@@ -6337,11 +6418,12 @@ if (!Element.prototype.replaceChildren) {
     const aberto = ABERTOS.includes(r.estado), T = canWrite ? transicoes(r) : [], its = [];
     const u = canWrite ? desfazDe(r) : null;
     if (u) its.push([`Desfazer: voltar a ${u.de}`, () => { const x = desfazDe(r); if (x) desfazerMudanca(r.id, x.antes, x.de, x.versao); }, 'seta']);
+    // «Mudar a próxima ação» estava à vista no cartão da ação: é a primeira entrada do menu (dois toques em vez de um).
+    if (canWrite && aberto) its.push(['Mudar a próxima ação', () => abrirTrans({id:'acao', label:'Mudar a próxima ação', para:null, soAcao:true}), 'cal']);
     T.filter(t => !(fp.t && t.id === fp.t.id) && !(fp.sec && t.id === fp.sec.id)).forEach(t => its.push([t.label, () => abrirTrans(t), t.fecho ? 'x' : t.pausa ? 'cal' : 'seta', t.fecho && t.para === 'perdido']));
     const ag = agFalta(r);
     if (ag) its.push(['Escolher dia e técnico', () => { agAbrir('sheet', r.id, ag, null, 'form'); agendaAVista(); }, 'cal']);
     if (canWrite && fecharPode(r) && !fecharJa(r)) its.push(['Fechar o trabalho', () => abrirFechar(r.id), 'ok']);
-    if (canWrite && aberto) its.push(['Mudar a próxima ação', () => abrirTrans({id:'acao', label:'Mudar a próxima ação', para:null, soAcao:true}), 'cal']);
     if (canWrite && aberto) its.push(['Registar contacto com o cliente', registarContacto, 'telefone']);
     if (r.cliente) its.push(['Ficha do cliente', () => openFicha(chaveCli(r.cliente), r.cliente)]);
     if (!tatil() && !ehTelefone()) contactoCopias(r).forEach(x => its.push(x));
@@ -6404,7 +6486,8 @@ if (!Element.prototype.replaceChildren) {
       naLinha && morada ? bt('Mapa', () => abrirLink(agMapa({localidade: morada}))) : null,
       naLinha ? menu(contactoCopias(r).filter(x => x[0] !== 'Mapa'), 'Copiar') : null);
   }
-  function abrirTrans(t) { trans = t; renderSheet(); focaForm(); }
+  // deEstado: o estado em que o pedido estava quando o formulário abriu (o «Confirmar» recusa se entretanto mudou).
+  function abrirTrans(t) { const r = cur(); if (r && t) t.deEstado = r.estado; trans = t; renderSheet(); focaForm(); }
   // O foco de um formulário de mudança ou de fecho: o primeiro campo obrigatório que ainda está vazio; com todos
   // preenchidos, o «Confirmar» (um Enter chega). No tablet o «Confirmar» é o do cabeçalho do formulário.
   const T_OBRIG = ['fc-feito', 't-ri', 't-fat-n', 't-fat-d', 't-pag', 't-vis', 't-num', 't-valor', 't-denv', 't-epor', 't-motivo', 't-dono', 't-data', 't-acao'];
@@ -6412,7 +6495,14 @@ if (!Element.prototype.replaceChildren) {
     const form = F('sheetBody').querySelector('.tform'); if (!form) return;
     const vazio = T_OBRIG.map(F).find(x => x && form.contains(x) && !x.readOnly && !x.disabled && !String(x.value || '').trim());
     const ok = [F('t-ok')].concat(Array.prototype.slice.call(form.querySelectorAll('.t-cab .btn:not(.btn-ghost)'))).find(x => x && x.offsetParent !== null);
-    foca(vazio || ok);
+    // As escolhas obrigatórias que não são campos de texto: o que falta (na pausa com o cliente) e como ficou o trabalho.
+    const faltas = Array.prototype.slice.call(form.querySelectorAll('input[type=checkbox][id^="t-falta-"]'));
+    const falta = segLigado() && faltas.length && !faltas.some(x => x.checked) && !val('t-falta-o') ? faltas[0] : null;
+    const estados = Array.prototype.slice.call(form.querySelectorAll('input[name="fc-estado"]'));
+    const estado = estados.length && !estados.some(x => x.checked) ? estados[0] : null;
+    // Com o aviso de que a visita ainda não aconteceu, o foco não vai para «Confirmar»: um Enter a mais volta atrás.
+    const voltar = F('t-vis-futura') && form.contains(F('t-vis-futura')) ? Array.prototype.slice.call(form.querySelectorAll('.row-end .btn-ghost, .t-cab .btn-ghost')).find(x => x.offsetParent !== null) : null;
+    foca(falta || vazio || estado || voltar || ok);
   }
 
   // O que o passo propõe sem perguntar: a ação e a data de cada mudança (o formulário mostra-as; «Passar já» usa-as tal e qual).
@@ -6665,7 +6755,7 @@ if (!Element.prototype.replaceChildren) {
     const ini = jaRI ? '' : val('fc-ini'), fim = jaRI ? '' : val('fc-fim');
     if ((ini || fim) && !(minDe(ini) != null && minDe(fim) != null && minDe(fim) > minDe(ini))) return erroT('Horas: indica o início e o fim (o fim depois do início), ou deixa as duas em branco.');
     const est = (document.querySelector('input[name="fc-estado"]:checked') || {}).value;
-    if (!est) return erroT('Escolhe o estado do trabalho.');
+    if (!est) { foca(document.querySelector('input[name="fc-estado"]')); return erroT('Escolhe o estado do trabalho.'); }
     const falta = val('fc-falta'), porque = val('fc-porque'), vdata = val('fc-vdata');
     if (est === 'falta' && !falta) { foca(F('fc-falta')); return erroT('Diz o que falta (o material ou a peça).'); }
     if (est === 'voltar' && !porque) { foca(F('fc-porque')); return erroT('Diz porque é preciso voltar.'); }
@@ -6762,6 +6852,9 @@ if (!Element.prototype.replaceChildren) {
     if (!r || !t) return false;
     if (saving) { if (rap) toast('A guardar a alteração anterior. Tenta outra vez daqui a pouco.'); return false; }
     const val = id => rap ? String(rap.v[id] == null ? '' : rap.v[id]).trim() : valForm(id), erroT = rap ? (m => { toast(m); return false; }) : erroForm;
+    // Outro aparelho mudou o estado com este formulário aberto (a ficha não se redesenha com um formulário a meio): a
+    // mudança que aqui se preparou já não é deste estado e não se grava por cima.
+    if (!rap && !t.soAcao && t.deEstado && r.estado !== t.deEstado) return erroT(`O pedido passou entretanto a «${(ESTADOS[r.estado] || ESTADOS.novo).l}» (noutro aparelho): volta atrás e confere.`);
     const agora = new Date(), novo = JSON.parse(JSON.stringify(r));
     delete novo.id;
     const hist = novo.historico = (novo.historico || []).slice(-60);
@@ -6804,7 +6897,7 @@ if (!Element.prototype.replaceChildren) {
     }
     if (t.pausa && t.para === 'espera_cliente') {
       const falta = FALTAS.filter((f, i) => F('t-falta-' + i).checked).concat(val('t-falta-o').split(/\s*[,;]\s*/).filter(Boolean));
-      if (segLigado() && !falta.length) return erroT('Escolhe o que falta: a mensagem ao cliente leva a lista.');
+      if (segLigado() && !falta.length) { if (!rap) foca(F('t-falta-0')); return erroT('Escolhe o que falta: a mensagem ao cliente leva a lista.'); }
       novo.falta = falta;
     }
     if (t.envio) {
@@ -6878,7 +6971,10 @@ if (!Element.prototype.replaceChildren) {
     if (!atual || atual._versao !== versao) { toast('O pedido mudou entretanto: abre-o e muda o estado à mão.'); return; }
     const doc = JSON.parse(JSON.stringify(antes)); delete doc.id;
     doc.historico = (atual.historico || []).slice(-60).concat([nota(`Desfeito: voltou a ${de}`)]);
-    gravar(id, doc, `Desfeito: voltou a ${de}`);
+    Promise.resolve(gravar(id, doc, `Desfeito: voltou a ${de}`)).then(ok => {
+      const a = document.activeElement;
+      if (ok && currentId === id && !F('sheetWrap').hidden && !modo && !trans && (!a || a === document.body || !document.body.contains(a) || a.closest('#toast'))) setTimeout(() => { const b = document.activeElement; if (currentId === id && !modo && !trans && (!b || b === document.body)) focaPrincipal(true); }, 60);
+    });
   }
 
   // Um contacto com o cliente registado à mão («Registar contacto com o cliente», «Falei agora com o cliente») trava os
@@ -12408,10 +12504,10 @@ if (!Element.prototype.replaceChildren) {
       else {
         // «Marcar a visita» é o botão principal da ficha (lá em cima): aqui não se repete. A obra por marcar continua com
         // o seu botão. «Escolher dia e técnico» está no menu «Mais» e, com as sugestões abertas, em «Escolher à mão».
-        const noTopo = tipo !== 'instalacao';
+        const noTopo = tipo !== 'instalacao' || !riLista(r).length;
         const lig = agLinks[r.id] || agLinkAceite(r) ? h('button',{class:'btn btn-ghost', type:'button', title: agLinkAceite(r) ? AG_LINK_ACEITE : null, onclick:() => agEnviarLink(r.id)}, ico('ligacao', 'Enviar ligação')) : null;
         const pa = agPainel('sheet', 'p' + r.id);
-        if (noTopo && !lig && !pa) els.push(h('p',{class:'hint'}, 'Por marcar: o botão «Marcar a visita» propõe as primeiras horas livres.'));
+        if (noTopo && !lig && !pa) els.push(h('p',{class:'hint'}, `Por marcar: o botão «${tipo === 'instalacao' ? 'Marcar a instalação' : 'Marcar a visita'}» propõe as primeiras horas livres.`));
         if (!noTopo || lig) els.push(h('div',{class:'trans'},
           noTopo ? null : h('button',{class:'btn', type:'button', onclick:() => agAbrir('sheet', r.id, tipo, null, 'sug')}, 'Marcar a instalação'), lig));
         if (pa) els.push(pa);

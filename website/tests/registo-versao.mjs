@@ -41,7 +41,7 @@ try {
   const evAntes = await eventos();
 
   // 2. O escritório grava a partir da versão 1: recusado.
-  ok(/Novo/.test(await b.$eval('#sheetWrap .status', (x) => x.innerText)), '2: o escritório ainda vê o pedido em Novo (leitura antiga)');
+  ok(/Novo/.test(await b.$eval('#sheetWrap .est-barra [aria-current="step"]', (x) => x.textContent)), '2: o escritório ainda vê o pedido em Novo (leitura antiga)');
   stub.limpa();
   await maisDaFicha(b, 'Mudar a próxima ação');
   await formularioPronto(b, '#t-acao');
@@ -62,7 +62,7 @@ try {
 
   // 3. Depois de reler, a mesma mudança grava (versão 3).
   await b.click('#sheetWrap button:text-is("Voltar")');
-  await b.waitForFunction(() => /Visita por marcar/.test(document.querySelector('#sheetWrap .status').innerText), null, { timeout: 8000 });
+  await b.waitForFunction(() => /Visita por marcar/.test(document.querySelector('#sheetWrap .est-barra [aria-current="step"]').textContent), null, { timeout: 8000 });
   ok(true, '3: depois de reler, a folha do escritório mostra «Visita por marcar»');
   await maisDaFicha(b, 'Mudar a próxima ação');
   await formularioPronto(b, '#t-acao');
