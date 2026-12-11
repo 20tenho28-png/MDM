@@ -1080,7 +1080,9 @@ try {
   const blocoAg = '#sheetWrap .block:has(h3:text-is("Agenda"))';
   const temMarc = await E.page.waitForSelector(`${blocoAg} .mais-b`, { timeout: 6000 }).then(() => true, () => false);
   ok(temMarc, '16: a folha da obra mostra a instalação marcada, com o menu ⋯');
-  ok(await E.page.$(`${blocoAg} button:has-text("Marcar a instalação")`) === null, '16: enquanto está marcada, não há «Marcar a instalação»');
+  // «Marcar a instalação» é agora o botão principal da ficha (no cabeçalho) quando a obra está por marcar e não há
+  // relatório: procura-se na ficha toda, e não só no bloco da agenda (revisão do Bloco 3, 11/12/2026).
+  ok(await E.page.$('#sheetWrap button:has-text("Marcar a instalação")') === null, '16: enquanto está marcada, não há «Marcar a instalação»');
   if (temMarc) {
     await E.page.click(`${blocoAg} .mais-b`);
     await E.page.click('.pop button:has-text("Cancelar a marcação")');
@@ -1088,7 +1090,8 @@ try {
   ok(await ateQue(async () => (await marcEstado(idI16)) === 'cancelada', 6000), '16: «Cancelar a marcação» cancela a instalação');
   const d16 = await dadosDe(P4);
   ok(!(d16.obra || {}).dataInstalacao && d16.proximaAcao === 'Remarcar a obra' && d16.dataProximaAcao === hojeLx(), '16: a obra fica sem data e com «Remarcar a obra» para hoje', [d16.obra, d16.proximaAcao, d16.dataProximaAcao]);
-  ok(await E.page.waitForSelector(`${blocoAg} button:has-text("Marcar a instalação")`, { timeout: 6000 }).then(() => true, () => false), '16: a folha do pedido volta a ter o botão «Marcar a instalação»');
+  ok(await E.page.waitForSelector('#sheetWrap button:has-text("Marcar a instalação")', { timeout: 6000 }).then(() => true, () => false), '16: a folha do pedido volta a ter o botão «Marcar a instalação»');
+  ok((await E.page.$$('#sheetWrap button:has-text("Marcar a instalação")')).length === 1, '16: uma vez só (o botão principal da ficha)');
   await E.page.evaluate(() => { location.hash = '#agenda'; });
   ok(await ateQue(() => E.page.$eval('#agPor', (x) => /Condomínio Fictício Delta/.test(x.innerText)), 6000), '16: e a obra aparece em «Por marcar»', await E.page.$eval('#agPor', (x) => x.innerText));
 

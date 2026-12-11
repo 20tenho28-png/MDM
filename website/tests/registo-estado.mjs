@@ -9,7 +9,7 @@
    - Recarregar a página: a lista mostra o pedido no estado novo (veio da base de dados, não da memória da página).
    - Tudo pelo RPC guardar_pedido, com a sessão do escritório; nenhum erro de JavaScript nem na consola.
    Uso: node website/tests/registo-estado.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED, maisDaFicha } from './registo/comum.mjs';
 
 const pedido = async (id) => (await bd.json(`select id, versao, atualizado_por, dados from pedidos where id = '${id}'`))[0] || null;
 const eventos = async (id) => bd.json(`select texto, estado, por from eventos where pedido_id = '${id}' order by id`);
@@ -31,6 +31,8 @@ try {
   await page.fill('#d-contacto', '900 000 099');
   await page.fill('#d-localidade', 'Rua Inventada 99, 1000-099 Lisboa');
   await page.selectOption('#d-tipo', 'reparacao');
+  // A próxima ação vem preenchida e está em «Mais dados» (Bloco 2 do plano de 09/12/2026): abre-se para a mudar.
+  await page.click('#sheetBody details.mais-dados > summary');
   await page.fill('#n-acao', 'Ligar para combinar a visita');
   stub.limpa();
   await page.click('#t-ok');
@@ -50,8 +52,8 @@ try {
     '1: gravado pelo RPC guardar_pedido com a sessão do escritório', stub.registo.map((r) => `${r.metodo} ${r.caminho} ${r.status}`));
 
   // 2. Mudar o estado pelo próximo passo.
-  await page.waitForSelector('#sheetWrap button:has-text("Precisa de visita")');
-  await page.click('#sheetWrap button:has-text("Precisa de visita")');
+  await page.waitForSelector('#sheetWrap #fichaFalta');
+  await maisDaFicha(page, 'Precisa de visita');
   await formularioPronto(page, '#t-acao');
   await page.fill('#t-acao', 'Combinar o dia da visita de teste');
   await page.click('#t-ok');

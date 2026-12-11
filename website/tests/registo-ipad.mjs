@@ -481,8 +481,10 @@ try {
     const p = T.page;
     await vista(p, 'hoje');
     await p.waitForSelector('#hjFila');
-    const g = await p.evaluate(() => { const k = document.getElementById('hjKpis').getBoundingClientRect(), f = document.querySelector('#v-hoje .hj-fila').getBoundingClientRect(); return Math.round(f.top - k.bottom); });
-    ok(g >= 18, '13: Hoje ao alto, há 18 px ou mais entre os números e o título da fila', g);
+    // O técnico vê primeiro «O meu dia» e os números ficam por baixo (Bloco 4, 11/12/2026): o espaço que se mede é o
+    // mesmo, 18 px ou mais, agora entre o fim da fila e os números (antes, entre os números e o título da fila).
+    const g = await p.evaluate(() => { const k = document.getElementById('hjKpis').getBoundingClientRect(), f = document.querySelector('#v-hoje .hj-fila').getBoundingClientRect(); return Math.round(k.top - f.bottom); });
+    ok(g >= 18, '13: Hoje ao alto, há 18 px ou mais entre a fila do técnico e os números', g);
     const b = await p.evaluate(() => { const bd = document.getElementById('hjBadge'); const ic = document.querySelector('#rail-hoje svg'); if (!bd.textContent) return null; const a = bd.getBoundingClientRect(), i = ic.getBoundingClientRect(); return { dx: Math.round(a.left + a.width / 2 - (i.left + i.width / 2)), dy: Math.round(a.top - i.top) }; });
     ok(b !== null && Math.abs(b.dx) <= 30, '13: o número vermelho de Hoje está junto ao ícone da casa (não no canto do botão)', b);
     await T.ctx.close();

@@ -24,7 +24,7 @@
       pelo teclado mantém o foco e só um cabeçalho é paragem do Tab; o motivo mostra o bocado do campo que acertou;
       escolher um cliente no «Procurar» com a ficha por guardar pergunta primeiro; as setas chegam a «Ver todos».
    Uso: node website/tests/registo-encontrar.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, bd, CONTAS, PED, ANO, maisDaFicha } from './registo/comum.mjs';
 
 const TRAV = /[\u2013\u2014]/;
 const GAMA = 'Cliente Fictício Gama';
@@ -421,7 +421,7 @@ try {
 
   // Com a ficha com alterações por guardar, escolher um cliente ou «+ Novo pedido» no «Procurar» pergunta primeiro.
   await Q.click(`#tabela tr[data-id="${PED(1)}"] .tb-nome`); await espera(300);
-  await Q.locator('#sheetBody button', { hasText: 'Mudar ação' }).first().click();
+  await maisDaFicha(Q, 'Mudar a próxima ação');
   await Q.waitForSelector('#t-acao', { state: 'visible' }); await espera(150);
   await Q.fill('#t-acao', 'TEXTO POR GUARDAR');
   // «+ Novo pedido para este número» já perguntava (abrirNovo); fica verificado.
@@ -499,7 +499,9 @@ try {
   await Q.focus('#q'); await Q.keyboard.type('Gama'); await espera(380);
   let tabs = 0;
   for (; tabs < 40; tabs++) { await Q.keyboard.press('Tab'); if ((await foco(Q)).linha === PED(3)) { tabs++; break; } }
-  ok(tabs <= 16, 'R: da pesquisa ao nome do pedido com Tab não passa por todos os cabeçalhos (até 16 paragens)', tabs);
+  // Bloco 5 (11/12/2026): entre a pesquisa e a tabela passou a haver a etiqueta «Procura: Gama», o «Limpar» e «Favoritos»
+  // (três paragens novas, de propósito): o limite passa de 16 para 19; os cabeçalhos continuam a ser uma só paragem.
+  ok(tabs <= 19, 'R: da pesquisa ao nome do pedido com Tab não passa por todos os cabeçalhos (até 19 paragens, com as 3 da barra das etiquetas)', tabs);
   await Q.fill('#q', ''); await espera(300);
 
   // O motivo mostra o texto que acertou, também num campo comprido.
@@ -521,6 +523,8 @@ try {
   await vai(Q, 'agenda');
   await Q.waitForSelector('#agPor .ag-bolha:has-text("Cliente Fictício Alfa")', { timeout: 6000 });
   await Q.click('#agPor .ag-bolha:has-text("Cliente Fictício Alfa") .sg-meta');
+  // À sexta à noite e ao fim de semana a semana à vista já não tem vagas livres: avança-se até uma que tenha (no máximo três).
+  for (let s = 0; s < 3 && !(await Q.waitForSelector('#agSemana .ag-vaga:not(.indisp):not(.ocupada)', { timeout: 3000 }).catch(() => null)); s++) { await Q.click('#agNext'); await espera(400); }
   await Q.waitForSelector('#agSemana .ag-vaga:not(.indisp):not(.ocupada)', { timeout: 6000 });
   await Q.locator('#agSemana .ag-vaga:not(.indisp):not(.ocupada)').first().click();
   await Q.waitForSelector('#agConfirma', { state: 'visible', timeout: 4000 }); await espera(200);

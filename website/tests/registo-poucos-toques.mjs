@@ -178,12 +178,12 @@ try {
   await espera(300);
   const fb = await E.page.evaluate(() => {
     const blocos = [...document.querySelectorAll('#sheetBody > *')];
-    const iAcao = blocos.findIndex((b) => b.classList.contains('acao') && !b.classList.contains('folha-bloco') && !b.classList.contains('fechar-t'));
+    const iAcao = blocos.findIndex((b) => b.classList.contains('ficha-topo') && !!b.querySelector('#fichaFalta'));
     const iFolha = blocos.findIndex((b) => b.classList.contains('folha-bloco'));
     const f = blocos[iFolha], bt = f && f.querySelector('button'), r = bt && bt.getBoundingClientRect();
     return { iAcao, iFolha, entre: blocos.slice(iAcao + 1, iFolha).map((b) => b.className), tit: f ? f.querySelector('.what').textContent : '', fundo: r ? r.bottom : 9999, alto: window.innerHeight };
   });
-  ok(fb.iFolha > fb.iAcao && fb.entre.every((c) => /contacto-rapido/.test(c)), 'S1: na ficha, a folha vem logo a seguir à próxima ação (só os contactos pelo meio)', fb);
+  ok(fb.iFolha > fb.iAcao && fb.entre.every((c) => /^(status|clock|contacto-rapido)\b/.test(c)), 'S1: na ficha, a folha vem logo a seguir ao cabeçalho com a próxima ação (só a linha do estado, o relógio e os contactos pelo meio, nenhum outro cartão)', fb);
   ok(/Visita hoje às 10:00 · Folha de obra/.test(fb.tit), 'S1: o título da folha diz a visita de hoje', fb.tit);
   ok(fb.fundo <= fb.alto, 'S1: o botão da folha vê-se sem deslizar em 1366x768', fb);
   ok(!(await visivel(E.page, '#btnFecharT')), 'F8: às 10:05, sem «Cheguei» do técnico, a ficha não tem «Fechar o trabalho» à vista');
@@ -393,9 +393,9 @@ try {
   await ateQue(async () => (await pedido(P3)).estado !== 'visita_marcada', 8000);
   await E.page.evaluate(() => { document.getElementById('toast').hidden = true; });
   await espera(300);
-  await E.page.click('#sheetBody .passo-bar .mais-b');
+  await E.page.click('#sheetAcoes .mais-b');
   const it3 = E.page.locator('[role="menuitem"]', { hasText: 'Desfazer: voltar a Visita marcada' });
-  ok(await it3.count() === 1, 'F3: sem o aviso, «Desfazer» está no «⋯» do Próximo passo');
+  ok(await it3.count() === 1, 'F3: sem o aviso, «Desfazer» está no menu «Mais» da ficha');
   if (await it3.count()) await it3.click();
   const d3 = await ateQue(async () => { const d = await pedido(P3); return d.estado === 'visita_marcada' ? d : null; }, 8000);
   ok(!!d3, 'F3: e volta ao estado anterior', d3 && d3.estado);
@@ -615,12 +615,17 @@ try {
     await espera(250);
     zeraPassos(S9.page);
     S9.page.__toques = 1; // abrir o pedido na lista conta como um toque
-    await toca(S9.page, '#sheetBody .passo-bar .trans > button.btn >> nth=0');
+    // Em «Novo» o botão principal passou a ser «Marcar a visita» (a agenda): o formulário de «Precisa de visita» abre-se
+    // pelo menu «Mais» (um toque a mais do que antes; o caminho curto é «Fica por marcar», medido a seguir).
+    const peloMenu = de === 'novo' && !(await S9.page.$('#sheetBody .passo-bar .trans > button.btn:has-text("Precisa de visita")'));
+    if (peloMenu) { await toca(S9.page, '#sheetAcoes .mais-b'); await toca(S9.page, '.pop [role="menuitem"]:has-text("Precisa de visita")'); }
+    else await toca(S9.page, '#sheetBody .passo-bar .trans > button.btn >> nth=0');
     await S9.page.waitForSelector('#t-ok', { timeout: 5000 });
     await toca(S9.page, '#t-ok');
     const d = await ateQue(async () => { const x = await pedido(id); return x.estado !== de ? x : null; }, 8000);
-    ok(d, `S9 antes (${de}): o caminho antigo grava`, d && d.estado);
-    ok(S9.page.__toques <= MEDIDO_ANTES.ficha, `S9 antes (${de}): abrir, o passo, Confirmar: ${MEDIDO_ANTES.ficha} toques`, S9.page.__toques);
+    ok(d && d.estado === para, `S9 antes (${de}): o caminho pelo formulário grava`, d && d.estado);
+    const lim9 = MEDIDO_ANTES.ficha + (peloMenu ? 1 : 0);
+    ok(S9.page.__toques <= lim9, `S9 antes (${de}): abrir, o passo${peloMenu ? ' (pelo menu «Mais»)' : ''}, Confirmar: ${lim9} toques`, S9.page.__toques);
     await fechaFicha(S9.page);
   }
   // Ficha, depois: abrir (1) e «Passar já» (2), com «Desfazer».

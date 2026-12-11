@@ -10,7 +10,7 @@
    Ainda: chamar o guardar_pedido com uma versão antiga diretamente na base de dados (com as claims do escritório) dá o
    mesmo erro «conflito» (SQLSTATE P0001).
    Uso: node website/tests/registo-versao.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED, maisDaFicha } from './registo/comum.mjs';
 
 const ID = PED(1);
 const pedido = async () => (await bd.json(`select versao, atualizado_por, dados from pedidos where id = '${ID}'`))[0];
@@ -20,7 +20,7 @@ async function abrePedido(ctx, conta) {
   const page = await abre(ctx, '#p/' + ID);
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
-  await page.waitForSelector('#sheetWrap button:has-text("Precisa de visita")');
+  await page.waitForSelector('#sheetWrap #fichaFalta');
   await page.waitForLoadState('networkidle');
   return page;
 }
@@ -33,7 +33,7 @@ try {
   ok((await pedido()).versao === 1, '0: os dois aparelhos leram o pedido na versão 1');
 
   // 1. O chefe grava primeiro.
-  await a.click('#sheetWrap button:has-text("Precisa de visita")');
+  await maisDaFicha(a, 'Precisa de visita');
   await formularioPronto(a, '#t-acao');
   await a.click('#t-ok');
   let p = await ateQue(async () => { const x = await pedido(); return x.versao === 2 ? x : null; });
@@ -41,9 +41,9 @@ try {
   const evAntes = await eventos();
 
   // 2. O escritório grava a partir da versão 1: recusado.
-  ok(/Novo/.test(await b.$eval('#sheetWrap .status', (x) => x.innerText)), '2: o escritório ainda vê o pedido em Novo (leitura antiga)');
+  ok(/Novo/.test(await b.$eval('#sheetWrap .est-barra [aria-current="step"]', (x) => x.textContent)), '2: o escritório ainda vê o pedido em Novo (leitura antiga)');
   stub.limpa();
-  await b.click('#sheetWrap button:has-text("Mudar ação")');
+  await maisDaFicha(b, 'Mudar a próxima ação');
   await formularioPronto(b, '#t-acao');
   await b.fill('#t-acao', 'Ação escrita pelo escritório');
   await b.click('#t-ok');
@@ -62,9 +62,9 @@ try {
 
   // 3. Depois de reler, a mesma mudança grava (versão 3).
   await b.click('#sheetWrap button:text-is("Voltar")');
-  await b.waitForFunction(() => /Visita por marcar/.test(document.querySelector('#sheetWrap .status').innerText), null, { timeout: 8000 });
+  await b.waitForFunction(() => /Visita por marcar/.test(document.querySelector('#sheetWrap .est-barra [aria-current="step"]').textContent), null, { timeout: 8000 });
   ok(true, '3: depois de reler, a folha do escritório mostra «Visita por marcar»');
-  await b.click('#sheetWrap button:has-text("Mudar ação")');
+  await maisDaFicha(b, 'Mudar a próxima ação');
   await formularioPronto(b, '#t-acao');
   await b.fill('#t-acao', 'Ação escrita pelo escritório');
   await b.click('#t-ok');
