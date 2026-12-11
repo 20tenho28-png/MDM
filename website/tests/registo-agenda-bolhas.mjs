@@ -188,7 +188,9 @@ try {
   ok(await ateQue(() => E.page.$eval('#agPor', (x) => !/Cliente Fictício Alfa/.test(x.innerText)), 6000), '2: a bolha sai de «Por marcar»');
   const cartao1 = `#agSemana .ag-c[data-id="${m1 ? m1[0].id : 0}"]`;
   ok(await ateQue(() => E.page.$(cartao1).then((x) => !!x), 6000), '2: a marcação aparece na grelha');
-  const c1 = await E.page.$eval(cartao1, (x) => ({ borda: getComputedStyle(x).borderTopStyle, prov: x.classList.contains('prov'), q: !!x.querySelector('.ag-q') }));
+  // A grelha redesenha-se logo a seguir a gravar: procura-se e lê-se o cartão no mesmo passo, até vir um que está mesmo na página.
+  const leCartao = (sel, f) => ateQue(() => E.page.evaluate(([s, fn]) => { const x = document.querySelector(s); if (!x || !x.isConnected) return null; const borda = getComputedStyle(x).borderTopStyle; return borda ? Object.assign({ borda }, new Function('x', 'return (' + fn + ')(x)')(x)) : null; }, [sel, String(f)]).catch(() => null), 6000);
+  const c1 = (await leCartao(cartao1, (x) => ({ prov: x.classList.contains('prov'), q: !!x.querySelector('.ag-q') }))) || {};
   ok(c1.borda === 'solid' && !c1.prov && !c1.q, '2: a marcação firme não é tracejada nem tem «?»', c1);
   ok(await E.page.$eval('#agProvSec', (x) => x.hidden), '2: e não entra em «Por confirmar»');
 
@@ -219,7 +221,7 @@ try {
   ok(await ateQue(() => E.page.$eval('#toast', (x) => !x.hidden && /provisório/.test(x.innerText) && /Desfazer/.test(x.innerText)), 5000), '4: o aviso diz que é provisório e tem «Desfazer»', await toastTxt(E.page));
   const cartao2 = `#agSemana .ag-c[data-id="${m2 ? m2[0].id : 0}"]`;
   ok(await ateQue(() => E.page.$(cartao2).then((x) => !!x), 6000), '4: a provisória aparece na grelha');
-  const c2 = await E.page.$eval(cartao2, (x) => ({ borda: getComputedStyle(x).borderTopStyle, prov: x.classList.contains('prov'), q: (x.querySelector('.ag-q') || {}).textContent, t: x.innerText.replace(/\s+/g, ' '), svg: !!x.querySelector('.ag-ce svg') }));
+  const c2 = (await leCartao(cartao2, (x) => ({ prov: x.classList.contains('prov'), q: (x.querySelector('.ag-q') || {}).textContent, t: x.innerText.replace(/\s+/g, ' '), svg: !!x.querySelector('.ag-ce svg') }))) || {};
   ok(c2.borda === 'dashed' && c2.prov && c2.q === '?' && /Por confirmar/.test(c2.t) && c2.svg, '4: a provisória é tracejada, tem «?» e diz «Por confirmar» (texto e ícone)', c2);
   ok(await E.page.$eval('#agProvSec', (x) => !x.hidden) && /Cliente Fictício Beta/.test(await E.page.$eval('#agProv', (x) => x.innerText)), '4: a lista «Por confirmar» mostra o Beta');
   ok(await E.page.$eval('#agProvSec', (x) => x.getBoundingClientRect().bottom <= document.getElementById('agPorSec').getBoundingClientRect().top + 1), '4: e fica por cima das bolhas');
