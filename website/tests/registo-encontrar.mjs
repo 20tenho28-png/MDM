@@ -523,6 +523,8 @@ try {
   await vai(Q, 'agenda');
   await Q.waitForSelector('#agPor .ag-bolha:has-text("Cliente Fictício Alfa")', { timeout: 6000 });
   await Q.click('#agPor .ag-bolha:has-text("Cliente Fictício Alfa") .sg-meta');
+  // À sexta à noite e ao fim de semana a semana à vista já não tem vagas livres: avança-se até uma que tenha (no máximo três).
+  for (let s = 0; s < 3 && !(await Q.waitForSelector('#agSemana .ag-vaga:not(.indisp):not(.ocupada)', { timeout: 3000 }).catch(() => null)); s++) { await Q.click('#agNext'); await espera(400); }
   await Q.waitForSelector('#agSemana .ag-vaga:not(.indisp):not(.ocupada)', { timeout: 6000 });
   await Q.locator('#agSemana .ag-vaga:not(.indisp):not(.ocupada)').first().click();
   await Q.waitForSelector('#agConfirma', { state: 'visible', timeout: 4000 }); await espera(200);
