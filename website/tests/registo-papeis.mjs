@@ -144,12 +144,14 @@ try {
   await bd.sql(`update seguimentos set ancora = '${ha60.slice(0, 10)}', devido_em = '${ha60.slice(0, 10)}' where pedido_id = '${ped5}' and sequencia = 'D' and numero = 0`);
   const abrePedido = async (page, id) => {
     await page.evaluate((x) => { location.hash = '#p/' + x; }, id);
-    await page.waitForSelector('#sheetWrap:not([hidden]) #sheetBody h3');
+    await page.waitForSelector('#sheetWrap:not([hidden]) #sheet h3');
     await espera(300);
   };
   const fechaPedido = async (page) => { await page.keyboard.press('Escape'); await espera(200); };
   const menuItens = async (page) => page.$$eval('[role=menuitem]', (xs) => xs.map((x) => x.textContent.trim()));
-  const corpo = (page) => page.$eval('#sheetBody', (b) => b.innerText);
+  // Bloco 5 (11/12/2026): no computador o histórico fica numa coluna ao lado do corpo (#fichaLado, dentro de #sheet):
+  // lê-se a ficha inteira, para o que o técnico não pode ler contar também com o histórico.
+  const corpo = (page) => page.$eval('#sheet', (b) => b.innerText);
   const PROIBIDO = /Fatura emitida|Pagamento recebido|Lembrei o pagamento|Perdido|Registar fatura|Registar pagamento/;
 
   const E5 = await entrar(CONTAS.escritorio, false);
@@ -159,7 +161,7 @@ try {
   await abrePedido(E5.page, ped4);
   let txt = await corpo(E5.page);
   ok(/115,00.*a debitar/.test(txt), '5: o escritório vê «a debitar» no cartão da folha', txt.slice(0, 400));
-  ok(/115,00 € a debitar\)/.test(await E5.page.$eval('#sheetBody .hist', (b) => b.innerText)), '5: o escritório lê o histórico inteiro');
+  ok(/115,00 € a debitar\)/.test(await E5.page.$eval('#sheet .hist-ped', (b) => b.innerText)), '5: o escritório lê o histórico inteiro');
   ok(!!(await E5.page.$('#sheetWrap .passo-bar button:has-text("Fatura emitida")')), '5: o escritório tem o passo «Fatura emitida»');
   await E5.page.click('#sheetWrap details.dados summary'); await espera(150);
   ok(!!(await E5.page.$('#d-fat-n')) && !!(await E5.page.$('#d-fat-v')) && !!(await E5.page.$('#d-pag')), '5: o escritório tem os campos da fatura e do pagamento em Dados do pedido');
