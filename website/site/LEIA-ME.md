@@ -15,7 +15,7 @@ served (137 files). The first commit on this folder is that untouched copy, so
 ## Run locally
 
 ```bash
-cd website
+cd website/site
 python3 -m http.server 8080
 # open http://localhost:8080/
 ```
@@ -35,34 +35,33 @@ double-clicking `index.html`.
 | `assets/site.js`, `assets/site.css` | Navigation, quote form, gallery |
 | `assets/i18n.js` | PT → EN strings for text created by scripts |
 | `assets/calculator*.{js,mjs,css}` | Calculator UI, sizing model and quote text |
-| `assets/assistant.*` | AI chat assistant (server-side, currently off) |
+| `assets/assistant.*` | Sends both quote forms through Netlify Forms (also holds the AI chat and visit booking of the old host, both off) |
 | `assets/img/`, `assets/brands/`, `assets/fonts/` | Photos, brand logos, self-hosted fonts |
 
 English pages are separate static files: a text change on a PT page must be
 made on the matching `en/` page too.
 
-## Visitor statistics (off by default)
+## Visitor statistics
 
-`assets/analytics.js` loads Google Analytics 4 and Microsoft Clarity, but only
-after the IDs at the top of the file are filled in. Until then it does nothing.
-
-With IDs set, a consent banner appears and nothing loads until the visitor
-accepts. Before switching it on, add a paragraph about statistics cookies to
-`privacidade.html` and `en/privacidade.html`.
+`assets/analytics.js` loads the owner's Google Tag Manager container
+(`GTM-N96C2ZDF`) only after the visitor accepts the consent banner. Google
+Analytics 4 and Microsoft Clarity stay off until their IDs are filled in at the
+top of the file. Declining, or changing the choice on the privacy page, stops
+the measurement and deletes the statistics cookies. If the tools change, update
+`privacidade.html` and `en/privacidade.html` too.
 
 Events sent: `call_click`, `whatsapp_click`, `email_click`, `quote_open`,
 `quote_sent`, `quote_whatsapp`, `quote_email`, `calculator_open`.
 
-## What does not work outside the original host
+## Quote forms
 
-The original host also runs a small server. These parts call it and will not
-work from this folder alone until they are connected to a new backend:
+Both forms post to Netlify Forms (`orcamento` and `orcamento-comercial`,
+declared in `formularios.html`), so they only send from the published site. The
+WhatsApp, email and copy buttons work anywhere.
 
-- **Quote form "Enviar pedido à MDM"** posts to `/api/requests`. The
-  WhatsApp, email and copy buttons in the same form work anywhere.
-- **AI assistant** (`/api/chat`) and **visit booking** (`/api/availability`,
-  `/api/bookings`) are switched off on the original host as well.
-- **Admin area** `/gestao` is not part of this copy.
+The AI assistant (`/api/chat`) and visit booking (`/api/availability`,
+`/api/bookings`) belonged to the old host and are off. The old `/gestao` admin
+area is not part of this copy.
 
 ## Before moving to a new domain
 
