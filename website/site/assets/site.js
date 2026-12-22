@@ -13,7 +13,7 @@ function changeScene(key){
  q('.hero-immersive').classList.toggle('hero-solar-rooftop',scene.frame==='solar-rooftop');
 }
 qa('[data-audience]').forEach(b=>b.addEventListener('click',()=>{qa('[data-audience]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));q('#audience-note').textContent=t(b.dataset.audience==='casa'?'Conforto em cada divisão, com uma solução à medida da sua casa.':'Climatização de espaços comerciais e edifícios, considerando ocupação, zonamento e condições de utilização.');changeScene(b.dataset.audience);spaceChosen=false;}));
-function setMenu(open,restoreFocus=false){const menu=q('.nav nav'),toggle=q('.menu-toggle');if(!menu||!toggle)return;menu.classList.toggle('open',open);toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',t(open?'Fechar menu':'Abrir menu'));if(restoreFocus)toggle.focus();}
+function setMenu(open,restoreFocus=false){const menu=q('.nav nav'),toggle=q('.menu-toggle');if(!menu||!toggle)return;menu.classList.toggle('open',open);toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',t(open?'Fechar menu':'Abrir menu'));if(open)q('a',menu)?.focus();else if(restoreFocus)toggle.focus();}
 q('.menu-toggle')?.addEventListener('click',()=>setMenu(!q('.nav nav').classList.contains('open')));
 qa('.nav nav a').forEach(a=>a.addEventListener('click',()=>setMenu(false)));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&q('.nav nav.open')&&!q('dialog[open]')){e.preventDefault();setMenu(false,true)}});
