@@ -117,3 +117,9 @@ dialog{padding:0;border:0;width:min(760px,calc(100% - 32px));max-height:calc(100
 /* Barra de cookies baixa no telemóvel, para não tapar o título (22/12/2026) */
 @media(max-width:760px){.consent{left:8px;right:8px;bottom:calc(72px + env(safe-area-inset-bottom));padding:10px 12px;gap:8px;font-size:.8125rem;line-height:1.4}
  .consent div{gap:8px;flex-wrap:nowrap}.consent button{padding:8px 10px}}
+
+/* O que recebe o foco nunca fica por baixo da barra fixa do telemóvel nem da barra dos cookies (WCAG 2.4.11). */
+@media(max-width:760px){html{scroll-padding-bottom:84px}}
+html:has(.consent){scroll-padding-bottom:180px}
+html:has(.consent) body{padding-bottom:180px}
+@media(max-width:760px){html:has(.consent){scroll-padding-bottom:230px}html:has(.consent) body{padding-bottom:230px}}
