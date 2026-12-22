@@ -13,6 +13,11 @@
   command = "python3 publica.py"
   publish = "public"
 
+# Os endereços do site são os que acabam em .html (canónicas, hreflang e sitemap). Sem isto, o Netlify reescreve as
+# ligações das páginas para a forma sem .html e o Google vê dois endereços para cada página.
+[build.processing.html]
+  pretty_urls = false
+
 # Imagens e letras não mudam de nome nem de conteúdo. CSS e JS levam ?v=<versão> no HTML (build.py, pelo conteúdo do
 # ficheiro): uma versão nova é um endereço novo, por isso também podem ficar um ano em cache.
 [[headers]]
