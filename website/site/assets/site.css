@@ -125,3 +125,10 @@ html:has(.consent) body{padding-bottom:180px}
 @media(max-width:760px){html:has(.consent){scroll-padding-bottom:230px}html:has(.consent) body{padding-bottom:230px}}
 /* Ecrã muito baixo (zoom de 400%): as barras fixas não deixavam área livre; aqui acompanham a página. */
 @media(max-height:319px){.header,.mobile-actions,.consent{position:static}.consent{margin:16px}html,html:has(.consent){scroll-padding-block:8px}html:has(.consent) body{padding-bottom:0}}
+
+/* Faixa das marcas: o movimento é contínuo, por isso tem um botão para o parar (WCAG 2.2.2). */
+.brand-toggle{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:50%;background:#fff;color:var(--ink);cursor:pointer}
+.brand-toggle[hidden]{display:none}
+.brand-toggle:before{content:"";width:10px;height:12px;border:solid currentColor;border-width:0 3px}
+.brand-carousel[data-paused=true] .brand-toggle:before{width:0;height:0;border-color:transparent transparent transparent currentColor;border-width:7px 0 7px 11px;margin-left:3px}
+@media(max-width:760px){.brand-strip-title{width:auto;flex:1}.brand-window{order:3;flex:0 0 100%}}
