@@ -227,6 +227,22 @@ try {
   e = await curto(page);
   ok(e && e.campos.triagem === '[P2 · Manutenção preventiva]' && e.campos.mensagem.includes('Língua do site: inglês') && /Request received/.test(await page.textContent('#short-done')), '8: em inglês envia o mesmo, em português para a equipa', e && e.campos);
   await page.context().close();
+  // telemóvel: a barra de cookies não tapa o título; provas de confiança a seguir ao topo; nota do Google igual em todo o lado
+  for (const url of ['/index.html', '/en/index.html']) for (const [width, height] of [[390, 844], [412, 860], [360, 740], [375, 667]]) {
+    const ctx = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true });
+    const pg = await ctx.newPage();
+    await pg.goto(B + url);
+    await pg.waitForSelector('.consent');
+    await pg.evaluate(() => document.fonts.ready);
+    const m = await pg.evaluate(() => {
+      const r = (q) => document.querySelector(q).getBoundingClientRect(), bs = [...document.querySelectorAll('.consent button')].map((b) => { const c = getComputedStyle(b); return [c.backgroundColor, c.color, Math.round(b.getBoundingClientRect().width)].join(); });
+      return { h1: r('h1').bottom, barra: r('.consent').top, fim: r('.consent').bottom, acoes: r('.mobile-actions').top, iguais: bs.length === 2 && bs[0] === bs[1], sw: document.documentElement.scrollWidth,
+        ordem: document.querySelector('.hero').nextElementSibling.className + '>' + document.querySelector('.reviews').nextElementSibling.className, nota: document.querySelector('.hero-reviews').textContent };
+    });
+    ok(m.h1 <= m.barra && m.fim <= m.acoes && m.iguais && m.sw <= width, `cookies: ${url} ${width}×${height} o título vê-se por cima da barra; «Recusar» e «Aceitar» têm o mesmo destaque`, m);
+    ok(m.ordem === 'reviews>certs' && /4[,.]3/.test(m.nota), `provas: ${url} ${width}×${height} avaliações e certificações a seguir ao topo; nota 4,3`, m);
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   servidor.close();
