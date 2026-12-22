@@ -90,11 +90,12 @@
     if (!a) return;
     const href = a.getAttribute('href') || '';
     if (href.startsWith('tel:')) track('call_click', { location: a.closest('header, footer, .mobile-actions, main')?.tagName?.toLowerCase() || '' });
+    // os botões do pedido também são ligações wa.me e mailto: têm de vir antes das regras gerais
+    else if (a.id === 'send-whatsapp') track('quote_whatsapp');
+    else if (a.id === 'send-email') track('quote_email');
     else if (href.includes('wa.me')) track('whatsapp_click');
     else if (href.startsWith('mailto:')) track('email_click');
     else if (a.hasAttribute('data-quote')) track('quote_open');
-    else if (a.id === 'send-whatsapp') track('quote_whatsapp');
-    else if (a.id === 'send-email') track('quote_email');
   }, true);
 
   const result = document.getElementById('delivery-result');
