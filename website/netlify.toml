@@ -41,6 +41,9 @@
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
     Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    # nenhum outro site pode mostrar estas páginas (nem o registo) dentro de uma moldura, nem mudar a base das ligações
+    X-Frame-Options = "SAMEORIGIN"
+    Content-Security-Policy = "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'"
 
 # Assistente de propostas da equipa (equipa/, uso interno): fora dos motores de busca e sem cache (o CSS e o JS de
 # equipa/ não levam ?v=, por isso o browser tem de confirmar sempre se mudaram).
