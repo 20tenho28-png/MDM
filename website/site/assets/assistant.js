@@ -98,8 +98,8 @@
   sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.close();});
   sheet.addEventListener('close',()=>opener?.focus?.());
   shortForm.addEventListener('submit',async e=>{
-   e.preventDefault();erro.textContent='';[nome,tel].forEach(el=>el.removeAttribute('aria-invalid'));
-   const falha=(m,el)=>{erro.textContent=tr(m);el.setAttribute('aria-invalid','true');el.focus();};
+   e.preventDefault();erro.textContent='';[nome,tel].forEach(el=>{el.removeAttribute('aria-invalid');el.removeAttribute('aria-describedby');});
+   const falha=(m,el)=>{erro.textContent=tr(m);el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby','short-error');el.focus();};
    if(nome.value.trim().length<2)return falha('Indique o seu nome.',nome);
    if(!/^[+\d\s().-]{9,24}$/.test(tel.value.trim())||tel.value.replace(/\D/g,'').length<9)return falha('Indique um telefone com pelo menos 9 dígitos.',tel);
    const purpose=need(),svc=service||'Ainda não sei',tag=triagem(purpose,svc);
