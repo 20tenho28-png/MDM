@@ -273,6 +273,19 @@ try {
     ok(/4[.,]3 ★/.test(await page.textContent('.detail-hero .service-trust')) && await page.locator('.detail-hero .service-trust a').count() === 2, `11: ${l}/servicos/${x}: provas por baixo do botão`);
   }
   await page.context().close();
+  // 12. página de manutenção (destino de quem procura uma reparação): fala de ar condicionado e de avaria, e «Tenho uma avaria» abre o pedido certo, com o telefone à vista
+  for (const [url, titulo, avaria] of [['/servicos/manutencao.html', /Reparação e manutenção de ar condicionado/, /Ar condicionado com avaria/], ['/en/servicos/manutencao.html', /Air conditioning repair and maintenance/, /Air conditioning fault/]]) {
+    page = await nova(url, 390);
+    ok(titulo.test(await page.textContent('h1')) && avaria.test(await page.textContent('.detail-hero')), `12: ${url}: o topo fala de ar condicionado e de avaria`);
+    await page.click('.detail-hero [data-quote="Avaria"]');
+    await page.waitForSelector('#short-dialog[open]');
+    ok(await page.getAttribute('#short-form [data-need="Avaria"]', 'aria-pressed') === 'true' && await page.locator('#short-call').isVisible(), `12: ${url}: abre com Avaria escolhida e o botão de ligar`);
+    await page.fill('input[name="short-name"]', 'Rita Costa');
+    await page.fill('input[name="short-phone"]', '912 345 678');
+    e = await curto(page);
+    ok(e && e.campos['form-name'] === 'orcamento' && e.campos.triagem === '[P4 · Avaria]', `12: ${url}: segue como avaria`, e && e.campos);
+    await page.context().close();
+  }
   // telemóvel: a barra de cookies não tapa o título; provas de confiança a seguir ao topo; nota do Google igual em todo o lado
   for (const url of ['/index.html', '/en/index.html']) for (const [width, height] of [[390, 844], [412, 860], [360, 740], [375, 667]]) {
     const ctx = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true });
