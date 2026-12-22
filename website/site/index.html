@@ -402,34 +402,65 @@ a.tile,a.tile:hover{color:var(--paper)}
 <div class="page">
 
 <!-- HERO -->
-<section class="on-blue" id="topo">
-  <header class="wrap top" id="top">
-    <a href="#topo" class="logo" aria-label="MDM Assistência Técnica, voltar ao início"><img src="/assets/img/logo-mdm.svg" width="38" height="39" alt=""><span class="logo-t"><b>MDM</b><small>ASSISTÊNCIA TÉCNICA</small></span></a>
-    <div class="top-actions">
-      <a href="tel:+351218935050" class="btn btn-white btn-sm">Ligar<span class="hide-sm">&nbsp;218 935 050</span></a>
-      <button type="button" class="btn btn-ghost-light btn-sm menu-btn" id="menuBtn" aria-expanded="false" aria-controls="nav">Menu</button>
-    </div>
-    <nav class="navlinks" id="nav" aria-label="Principal">
-      <a href="#solucoes">Soluções</a>
-      <a href="#obras">Obras</a>
-      <a href="#manutencao">Manutenção</a>
-      <a href="#mdm">A MDM</a>
-      <a href="#contactos">Contactos</a>
-    </nav>
-  </header>
+<link rel="stylesheet" href="/assets/mdm-home.css"><div id="topo">
+<div class="md-bar"><header id="top" class="md-wrap">
+<a class="md-logo" href="/" aria-label="MDM Início"><img src="/assets/img/logo-mdm.svg" width="42" height="44" alt="">MDM</a>
+<nav id="nav" aria-label="Principal"><a href="#solucoes">Serviços</a><a href="#obras">Obras</a><a href="#calculadora">Calculadora</a><a href="#mdm">A MDM</a><a href="#contactos">Contactos</a></nav>
+<div class="md-tools"><div class="md-langs"><a lang="pt" href="/" aria-current="page">PT</a><a lang="en" href="/en/" >EN</a></div>
+<a class="md-button md-main" href="#pedido">Pedir orçamento<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+<button id="menuBtn" aria-controls="nav" aria-expanded="false" type="button">Menu <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18M3 17h18"/></svg></button></div>
+</header></div>
+<div class="md-wrap md-intro">
+<div class="md-copy"><p class="md-tag">Grande Lisboa · Desde 1991</p>
+<h1>Ar condicionado.<br>Instalação.<br><em>Manutenção.</em></h1>
+<p class="md-desc">Para casas e empresas. A mesma equipa acompanha a visita técnica, a instalação e a manutenção do seu sistema AVAC.</p>
+<div class="md-actions"><a class="md-button md-main" href="#pedido">Pedir orçamento<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a><a class="md-button" href="tel:+351218935050" aria-label="Ligar 218 935 050"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h4l2 5-3 2q2 4 6 6l2-3 5 2v4q0 2-3 2C10 20 4 14 3 6q0-3 2-3Z"/></svg>218 935 050</a></div>
+<p class="md-time"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18M12 7v5l3 2"/></svg>Segunda a sexta, das 8h às 17h</p></div>
+<figure class="md-photo" aria-label="Obras em destaque">
+<img id="md-image" src="/assets/img/hero-bomba-calor-1600.webp" srcset="/assets/img/hero-bomba-calor-600.webp 600w, /assets/img/hero-bomba-calor-900.webp 900w, /assets/img/hero-bomba-calor-1600.webp 1600w" sizes="(max-width:860px) 90vw, 46vw" fetchpriority="high" alt="Bomba de calor no jardim de uma moradia">
+<figcaption><a class="md-caption" aria-live="polite" aria-atomic="true" href="/obras/bomba-de-calor-para-moradia.html"><small>Obra <span>01</span> / 03</small><b>Bomba de calor para moradia</b></a>
+<div class="md-controls"><button type="button" aria-label="Obra anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button><button type="button" aria-label="Obra seguinte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button></div></figcaption></figure>
+</div>
+<div class="md-brands"><div class="md-wrap md-partners"><span>Marcas que instalamos</span>
+<img src="/assets/brands/daikin.svg" alt="Daikin"><img src="/assets/brands/mitsubishi-electric.svg" alt="Mitsubishi Electric"><img src="/assets/brands/midea.svg" alt="Midea"><img src="/assets/brands/france-air.webp" alt="France Air"></div></div></div>
+<script>
+(function(){
+const photos=[{"img":"hero-bomba-calor","link":"/obras/bomba-de-calor-para-moradia.html","title":"Bomba de calor para moradia","alt":"Bomba de calor no jardim de uma moradia"},{"img":"foto-28","link":"/obras/vrf-ao-lado-do-solar-termico.html","title":"Climatização em cobertura","alt":"Unidade Midea junto a painéis solares"},{"img":"foto-30","link":"/obras/escritorio-com-vista-para-a-ponte.html","title":"Climatização de escritório","alt":"Ar condicionado num escritório com vista para a ponte"}];
+const header=document.querySelector('#top'),menu=document.querySelector('#menuBtn');
+function toggle(open){header.classList.toggle('open',open);menu.setAttribute('aria-expanded',String(open))}
+menu.addEventListener('click',()=>toggle(!header.classList.contains('open')));
+document.addEventListener('click',e=>{if(!menu.contains(e.target))toggle(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&header.classList.contains('open')){toggle(false);menu.focus()}});
+let index=0;
+const img=document.querySelector('#md-image'),caption=document.querySelector('.md-caption');
+document.querySelectorAll('.md-controls button').forEach((button,i)=>button.addEventListener('click',()=>{
+ index=(index+(i?1:-1)+photos.length)%photos.length;
+ const p=photos[index],url='/assets/img/'+p.img+'-';
+ img.srcset=[600,index?800:900,1600].map(w=>url+w+'.webp '+w+'w').join(', ');
+ img.src=url+'1600.webp';img.alt=p.alt;caption.href=p.link;
+ caption.querySelector('span').textContent=String(index+1).padStart(2,'0');
+ caption.querySelector('b').textContent=p.title;
+}));
+})();
+</script>
 
-  <div class="wrap hero-grid">
-    <div class="hero-copy">
-      <h1 class="big h-hero">Ar condicionado.<br>Instalação.<br>Manutenção.</h1>
-      <p class="lead">Sistemas AVAC para habitação, comércio e edifícios na Grande Lisboa: ar condicionado, bombas de calor, ventilação e instalações elétricas associadas. Avaliação no local, instalação e manutenção pela mesma equipa técnica, desde 1991.</p>
-      <ul class="chips">
-        <li><a href="https://maps.app.goo.gl/1NTJtEvzcYW6Cra18" target="_blank" rel="noopener">4,4★ no Google, 14 avaliações</a></li>
-        <li><a href="#obras">24 obras documentadas</a></li>
-        <li>Parque das Nações</li>
-      </ul>
-    </div>
+<!-- SERVICES -->
+<section id="solucoes" class="sec">
+  <div class="wrap sec-head">
+    <h2 class="big h-sec">Serviços AVAC</h2>
+    <a href="#calculadora" class="btn btn-yellow">Calcular potência</a>
+  </div>
+  <div class="svc">
+    <a href="/servicos/ar-condicionado.html" class="row"><div class="wrap row-g"><span class="row-n">01</span><strong class="big row-t">Ar condicionado</strong><span class="rowsub">Sistemas split, multi-split e VRF. O dimensionamento considera a carga térmica, a ocupação, a exposição solar e o zonamento do espaço.</span><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></div></a>
+    <a href="/servicos/manutencao.html" class="row"><div class="wrap row-g"><span class="row-n">02</span><strong class="big row-t">Manutenção</strong><span class="rowsub">Manutenção preventiva programada, diagnóstico técnico e reparação no local, planos com contrato anual.</span><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></div></a>
+    <a href="/servicos/bombas-de-calor.html" class="row"><div class="wrap row-g"><span class="row-n">03</span><strong class="big row-t">Bombas de calor</strong><span class="rowsub">Águas quentes sanitárias (AQS) e aquecimento ambiente, com integração hidráulica e alimentação elétrica.</span><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></div></a>
+    <a href="/servicos/ventilacao.html" class="row"><div class="wrap row-g"><span class="row-n">04</span><strong class="big row-t">Ventilação</strong><span class="rowsub">Extração e insuflação, redes de condutas e unidades de tratamento de ar (UTA).</span><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></div></a>
+    <a href="/servicos/eletricidade.html" class="row"><div class="wrap row-g"><span class="row-n">05</span><strong class="big row-t">Eletricidade AVAC</strong><span class="rowsub">Quadros elétricos e circuitos de alimentação, circuitos de comando e automatismos, diagnóstico elétrico.</span><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></div></a>
+  </div>
+</section>
 
-    <form class="quote" id="pedido" novalidate aria-labelledby="qTitle">
+<!-- CALCULATOR (MDM's own sizing model) -->
+<section class="md-request"><div class="md-wrap"><div><p class="md-tag">Assistência técnica</p><h2>Como podemos ajudar?</h2><p class="md-desc">Quer instalar um equipamento ou precisa de assistência? Indique o serviço e a localidade. Se já tem uma fotografia da avaria, pode enviá-la por WhatsApp.</p><a class="md-wa" href="https://wa.me/351910307579">Falar por WhatsApp ↗</a></div><form class="quote" id="pedido" novalidate aria-labelledby="qTitle">
       <div class="q-head">
         <strong id="qTitle" class="q-title">Pedido de orçamento.</strong>
         <span class="q-sub">Sem compromisso. Resposta no dia útil seguinte. Seg–Sex, 8:00–17:00.</span>
@@ -525,42 +556,7 @@ a.tile,a.tile:hover{color:var(--paper)}
         <button type="submit" class="btn btn-ink" id="qNext">Continuar</button>
       </div>
       <span class="q-alt">Prefere escrever? <a href="https://wa.me/351910307579?text=Ol%C3%A1%20MDM.%20Vim%20do%20vosso%20site%20e%20gostava%20de%20falar%20sobre%20um%20servi%C3%A7o." target="_blank" rel="noopener">WhatsApp 910 307 579</a></span>
-    </form>
-  </div>
-</section>
-
-<!-- PHOTO BAND -->
-<section class="photos" aria-label="Fotografias de obras">
-<a class="ph-item" href="/obras/sala-com-mobiliario-protegido.html"><img src="/assets/img/foto-09-800.webp" srcset="/assets/img/foto-09-600.webp 600w, /assets/img/foto-09-800.webp 800w, /assets/img/foto-09-1600.webp 1600w" sizes="(min-width: 701px) 33vw, 82vw" width="800" height="600" alt="Unidade mural instalada numa sala, por cima de um quadro de moldura dourada, com o sofá coberto de plástico." decoding="async"><span class="ph-cap"><b>F09</b>Sala com mobiliário protegido</span></a>
-<a class="ph-item" href="/obras/escritorio-com-vista-para-a-ponte.html"><img src="/assets/img/foto-30-800.webp" srcset="/assets/img/foto-30-600.webp 600w, /assets/img/foto-30-800.webp 800w, /assets/img/foto-30-1600.webp 1600w" sizes="(min-width: 701px) 33vw, 82vw" width="800" height="600" alt="Unidade mural numa sala com estante de livros e a Ponte Vasco da Gama à janela." decoding="async"><span class="ph-cap"><b>F30</b>Escritório com vista para a ponte</span></a>
-<a class="ph-item" href="/obras/bomba-de-calor-para-moradia.html"><img src="/assets/img/foto-04-800.webp" srcset="/assets/img/foto-04-600.webp 600w, /assets/img/foto-04-800.webp 800w, /assets/img/foto-04-1600.webp 1600w" sizes="(min-width: 701px) 33vw, 82vw" width="800" height="600" alt="Bomba de calor monobloco preta assente em lajetas de betão, no jardim de uma moradia." decoding="async"><span class="ph-cap"><b>F04</b>Bomba de calor para moradia</span></a>
-</section>
-
-<!-- BRANDS -->
-<section class="brands" aria-label="Marcas">
-  <div class="wrap">
-    <span class="brands-l">Fornecedores parceiros</span>
-    <div class="brand-window"><div class="brand-track"><ul class="brand-group" aria-label="Marcas que instalamos"><li><img src="/assets/brands/midea.svg" alt="Midea" style="height:28px" loading="lazy" decoding="async"></li><li><img src="/assets/brands/mitsubishi-electric.svg" alt="Mitsubishi Electric" style="height:29px" loading="lazy" decoding="async"></li><li><img src="/assets/brands/daikin.svg" alt="Daikin" style="height:22px" loading="lazy" decoding="async"></li><li><img src="/assets/brands/france-air.webp" alt="France Air" style="height:22px" loading="lazy" decoding="async"></li></ul><ul class="brand-group" aria-hidden="true"><li><img src="/assets/brands/midea.svg" alt="" style="height:28px" loading="lazy" decoding="async"></li><li><img src="/assets/brands/mitsubishi-electric.svg" alt="" style="height:29px" loading="lazy" decoding="async"></li><li><img src="/assets/brands/daikin.svg" alt="" style="height:22px" loading="lazy" decoding="async"></li><li><img src="/assets/brands/france-air.webp" alt="" style="height:22px" loading="lazy" decoding="async"></li></ul></div></div>
-  </div>
-</section>
-
-<!-- SERVICES -->
-<section id="solucoes" class="sec">
-  <div class="wrap sec-head">
-    <h2 class="big h-sec">Serviços AVAC</h2>
-    <a href="#calculadora" class="btn btn-yellow">Calcular potência</a>
-  </div>
-  <div class="svc">
-    <a href="/servicos/ar-condicionado.html" target="_blank" rel="noopener" class="row"><div class="wrap row-g"><span class="row-n">01</span><strong class="big row-t">Ar condicionado</strong><span class="rowsub">Sistemas split, multi-split e VRF. O dimensionamento considera a carga térmica, a ocupação, a exposição solar e o zonamento do espaço.</span><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></div></a>
-    <a href="/servicos/manutencao.html" target="_blank" rel="noopener" class="row"><div class="wrap row-g"><span class="row-n">02</span><strong class="big row-t">Manutenção</strong><span class="rowsub">Manutenção preventiva programada, diagnóstico técnico e reparação no local, planos com contrato anual.</span><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></div></a>
-    <a href="/servicos/bombas-de-calor.html" target="_blank" rel="noopener" class="row"><div class="wrap row-g"><span class="row-n">03</span><strong class="big row-t">Bombas de calor</strong><span class="rowsub">Águas quentes sanitárias (AQS) e aquecimento ambiente, com integração hidráulica e alimentação elétrica.</span><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></div></a>
-    <a href="/servicos/ventilacao.html" target="_blank" rel="noopener" class="row"><div class="wrap row-g"><span class="row-n">04</span><strong class="big row-t">Ventilação</strong><span class="rowsub">Extração e insuflação, redes de condutas e unidades de tratamento de ar (UTA).</span><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></div></a>
-    <a href="/servicos/eletricidade.html" target="_blank" rel="noopener" class="row"><div class="wrap row-g"><span class="row-n">05</span><strong class="big row-t">Eletricidade AVAC</strong><span class="rowsub">Quadros elétricos e circuitos de alimentação, circuitos de comando e automatismos, diagnóstico elétrico.</span><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></div></a>
-  </div>
-</section>
-
-<!-- CALCULATOR (MDM's own sizing model) -->
-<section id="calculadora" class="sec">
+    </form></div></section><section id="calculadora" class="sec">
   <div class="wrap">
     <div class="sec-head">
       <h2 class="big h-sec">Que potência<br>precisa?</h2>
@@ -691,7 +687,7 @@ a.tile,a.tile:hover{color:var(--paper)}
       <ul class="facts">
         <li><b>1991</b><span>assistência técnica AVAC</span></li>
         <li><b>24</b><span>obras documentadas</span></li>
-        <li><b>4,4★</b><span>14 avaliações no Google</span></li>
+        <li><b>5</b><span>áreas de serviço</span></li>
       </ul>
       <a href="https://maps.app.goo.gl/1NTJtEvzcYW6Cra18" target="_blank" rel="noopener">Ler avaliações no Google</a>
     </div>
@@ -772,9 +768,7 @@ a.tile,a.tile:hover{color:var(--paper)}
   </div>
 </section>
 
-<div class="mbar" aria-label="Ações rápidas">
-  <a href="#pedido" class="btn btn-blue">Pedir orçamento</a>
-  <a href="https://wa.me/351910307579?text=Ol%C3%A1%20MDM.%20Vim%20do%20vosso%20site%20e%20gostava%20de%20falar%20sobre%20um%20servi%C3%A7o." target="_blank" rel="noopener" class="btn btn-line">WhatsApp</a>
+<div class="mbar" aria-label="Ações rápidas"><a class="btn btn-line" href="tel:+351218935050">Ligar</a><a href="https://wa.me/351910307579?text=Ol%C3%A1%20MDM.%20Vim%20do%20vosso%20site%20e%20gostava%20de%20falar%20sobre%20um%20servi%C3%A7o." target="_blank" rel="noopener" class="btn btn-line">WhatsApp</a><a href="#pedido" class="btn btn-blue">Pedir orçamento</a>
 </div>
 
 </div>
@@ -1205,15 +1199,6 @@ a.tile,a.tile:hover{color:var(--paper)}
   var WA = 'https://wa.me/351910307579?text=';
 
   /* ---------- Mobile menu ---------- */
-  var top = $('top'), menuBtn = $('menuBtn');
-  menuBtn.addEventListener('click', function(){
-    var open = top.classList.toggle('open');
-    menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-  });
-  $('nav').addEventListener('click', function(e){
-    if (e.target.closest('a')) { top.classList.remove('open'); menuBtn.setAttribute('aria-expanded','false'); }
-  });
-
   /* ---------- Copy helper ---------- */
   function copyText(text, btn, done){
     var ok = function(){ if (btn){ var o = btn.textContent; btn.textContent = 'Copiado'; setTimeout(function(){ btn.textContent = o; }, 1600); } if (done) done(true); };

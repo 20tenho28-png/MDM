@@ -1,0 +1,111 @@
+/* MDM · common landing page */
+@font-face{font-family:MDMArchivo;src:url(/assets/fonts/archivo-latin-500-normal.woff2) format('woff2');font-weight:400 500;font-display:swap}
+@font-face{font-family:MDMArchivo;src:url(/assets/fonts/archivo-latin-700-normal.woff2) format('woff2');font-weight:600 700;font-display:swap}
+@font-face{font-family:MDMArchivo;src:url(/assets/fonts/archivo-latin-800-normal.woff2) format('woff2');font-weight:800 900;font-display:swap}
+@font-face{font-family:MDMNews;src:url(/assets/fonts/newsreader-latin-400-italic.woff2) format('woff2');font-style:italic;font-display:swap}
+:root{--mdm:#a3091b;--deep:#13212c;--font:MDMArchivo,Arial,sans-serif;--r-card:18px;--r-btn:10px;--r-tile:14px;--ink:#13212c}
+html{scroll-padding-top:18px}
+#topo,.md-request{background:white;color:var(--deep);font:500 16px/1.5 MDMArchivo,Arial,sans-serif;text-align:left;--focus:var(--mdm)}
+#topo *{box-sizing:border-box}
+#topo a,#topo button{color:inherit;text-decoration:none;font:inherit;cursor:pointer}
+#topo a:focus-visible,#topo button:focus-visible{outline:3px solid #4587d9;outline-offset:3px}
+#topo .md-wrap,.md-request .md-wrap{width:90%;max-width:1320px;margin:auto}
+#topo .md-bar{border-bottom:1px solid #e6e9eb}
+#topo #top{display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:86px}
+#topo .md-logo{display:flex;align-items:center;gap:11px;font-size:27px;font-weight:800;letter-spacing:-.05em}
+.md-logo img{width:42px;height:44px;display:block}
+#topo #nav,.md-tools,.md-actions,.md-langs,.md-controls{display:flex;align-items:center}
+#topo #nav{gap:clamp(18px,2.4vw,36px);font-size:15px}
+#topo #nav a:hover,#topo .md-langs a:hover{color:var(--mdm)}
+.md-tools{gap:24px}
+#topo .md-langs{font-size:13px;font-weight:700;gap:10px;color:#66737d}
+#topo .md-langs [aria-current]{color:var(--mdm);text-decoration:underline;text-underline-offset:5px;text-decoration-thickness:2px}
+#topo .md-button,#topo #menuBtn{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:0 20px;min-height:51px;border-radius:10px;font-size:15px;font-weight:700;background:white;border:1px solid #cdd3d7;white-space:nowrap;transition:background .16s}
+#topo .md-button:hover,#topo #menuBtn:hover{background:#f2f4f6}
+#topo .md-main{background:var(--mdm);border-color:transparent;color:white}
+#topo .md-main:hover{background:#820718}
+#topo .md-tools .md-button{min-height:44px;padding:0 16px;font-size:14px}
+#topo #menuBtn{display:none}
+.md-intro{display:grid;grid-template-columns:1fr 1.05fr;gap:3.5%;align-items:center;padding:clamp(32px,3.8vw,60px) 0}
+.md-copy{padding:18px 0;min-width:0}
+#topo .md-tag,.md-request .md-tag{display:flex;align-items:center;gap:12px;color:var(--mdm);text-transform:uppercase;letter-spacing:.13em;font-weight:700;font-size:12px;line-height:1.55;margin:0 0 24px}
+.md-tag:before{content:"";width:31px;height:2px;background:currentColor}
+#topo h1{font:800 clamp(44px,5.25vw,77px)/1.02 MDMArchivo,Arial,sans-serif;letter-spacing:-.068em;margin:0;color:var(--deep);text-wrap:initial}
+#topo h1 em{display:inline-block;font:italic 400 1.08em/1 MDMNews,Georgia,serif;letter-spacing:-.055em;color:var(--mdm);margin-top:.1em}
+#topo .md-desc,.md-request .md-desc{font-size:clamp(16px,1.3vw,19px);line-height:1.55;max-width:43ch;color:#495968;margin:21px 0 30px}
+#topo .md-actions{gap:12px;flex-wrap:wrap}
+#topo svg{display:block;width:19px;height:19px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#topo .md-time{font-size:13px;color:#52616c;display:flex;align-items:center;gap:8px;margin:20px 0 0}
+#topo .md-time svg{width:16px;height:16px}
+#topo .md-photo{position:relative;isolation:isolate;border-radius:22px;overflow:hidden;background:#1f3038;margin:0;align-self:stretch;min-height:clamp(455px,39vw,580px);color:white;display:flex;align-items:end}
+#topo .md-photo img,#topo .md-photo:after{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 50%;z-index:-2}
+#topo .md-photo:after{content:'';background:linear-gradient(transparent 55%,rgba(4,14,24,.82));z-index:-1}
+.md-photo figcaption{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:28px}
+#topo .md-caption{font-size:18px;font-weight:700;line-height:1.25}
+#topo .md-caption:hover{text-decoration:underline}
+.md-caption small{display:block;font:600 11px/1.4 MDMArchivo,Arial,sans-serif;letter-spacing:.14em;text-transform:uppercase;margin-bottom:6px}
+.md-controls{gap:9px}
+#topo .md-controls button{display:grid;place-items:center;padding:0;width:44px;height:44px;border:1px solid #ffffffac;border-radius:50%;background:#10232c3d}
+#topo .md-controls button:hover{background:white;color:var(--deep)}
+#topo .md-brands{border-block:1px solid #e3e7ea;background:#f7f8f9}
+#topo .md-partners{display:flex;align-items:center;justify-content:space-between;gap:22px;padding:30px 0}
+.md-partners span{font-size:12px;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:#52616c}
+#topo .md-partners img{width:auto;height:clamp(23px,2.3vw,34px);max-width:17%;object-fit:contain}
+#topo .md-partners img:last-child{height:22px}
+.md-request{background:#f3f5f6;padding:60px 0}
+.md-request .md-wrap{display:grid;grid-template-columns:2fr 3fr;gap:6%;align-items:center}
+.md-request h2{color:var(--deep);font:800 clamp(32px,3.5vw,52px)/1.06 MDMArchivo,Arial,sans-serif;letter-spacing:-.055em;margin:0}
+.md-request .quote,.md-request .quick-request{margin:0;width:100%;max-width:none;box-shadow:none;border:1px solid #dfe4e7;border-radius:18px}
+.md-request a.md-wa{display:inline-block;color:#136b45;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.mbar .btn{font-size:14px}
+@media(max-width:1050px){
+ #topo #top{min-height:70px;flex-wrap:wrap;gap:0}
+ #topo .md-tools{padding:12px 0;gap:16px}
+ #topo #menuBtn{display:flex;padding:0 12px;min-height:44px}
+ #topo #nav{display:none;order:3;flex-direction:column;align-items:stretch;width:100%;gap:0}
+ #topo #nav a{padding:14px 0;border-top:1px solid #e3e7ea}
+ #topo #top.open #nav{display:flex}
+ #topo .md-actions .md-button{font-size:14px;padding:0 13px}
+ .md-request .md-wrap{grid-template-columns:1fr 1.6fr;gap:4%}
+}
+@media(max-width:860px){
+ .md-intro,.md-request .md-wrap{grid-template-columns:100%;gap:28px}
+ #topo .md-intro,.md-request .md-wrap{max-width:660px}
+ #topo h1{font-size:clamp(36px,10.35vw,76px)}
+ #topo .md-photo{min-height:0;aspect-ratio:1.35;width:100%}
+ #topo .md-partners{display:grid;grid-template-columns:repeat(4,1fr);justify-items:center;gap:20px}
+ #topo .md-partners span{grid-column:1/-1}
+ #topo .md-partners img{max-width:100%;min-width:0}
+ .md-copy{padding:0}
+ .md-request{padding:42px 0}
+}
+@media(max-width:640px){
+ #topo .md-tools .md-button{display:none}
+ #topo .md-logo{font-size:23px;gap:8px}
+ .md-logo img{width:34px;height:36px}
+ #topo .md-tag{font-size:10px;letter-spacing:.1em;margin-bottom:18px}
+ #topo .md-desc{margin:15px 0 21px}
+ #topo .md-time{margin:15px 0 0}
+ #topo .md-actions{gap:8px}
+ #topo .md-actions .md-button{flex:auto;min-height:48px}
+ #topo .md-photo{border-radius:16px;aspect-ratio:1.12}
+ .md-photo figcaption{padding:17px;gap:8px}
+ #topo .md-caption{font-size:15px}
+ .md-caption small{font-size:10px}
+ .md-controls{gap:6px}
+ #topo .md-partners{grid-template-columns:1fr 1fr;padding:24px 0}
+ #topo .md-partners img{height:27px;max-width:85%}
+ .page .mbar,.mbar[aria-label]{grid-template-columns:auto auto 1fr;gap:6px;padding:8px 10px max(8px,env(safe-area-inset-bottom))}
+ .mbar[aria-label] .btn{font-size:clamp(12px,3.3vw,15px);padding:0 8px;min-height:46px}
+ #topo .md-tools{gap:12px}
+ #topo #menuBtn{font-size:14px;gap:6px;padding:0 9px}
+}
+@media(max-width:365px){#topo .md-actions .md-button{padding:0 8px;font-size:13px}#topo .md-actions svg{display:none}#topo .md-logo{font-size:20px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}}
+@media(min-width:641px) and (max-width:700px){.mbar[aria-label]{grid-template-columns:1fr 1fr 1.4fr}}
+#topo .md-photo img{display:block;max-height:none}
+#topo .md-caption b{font-weight:700}
+.md-request .md-wrap>*{min-width:0}
+.md-request .quick-request{color:var(--deep)}
+@media(max-width:500px){.md-request .quick-head{flex-wrap:wrap}.md-request .quick-request{padding:16px}.md-request .quick-fields input{min-width:0;width:100%}}
+@media(min-width:861px) and (max-width:960px){#topo .md-actions .md-button{padding:0 10px;gap:6px}}
