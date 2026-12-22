@@ -150,3 +150,15 @@
 .cert-sub{margin-top:6px;font-size:.875rem;line-height:1.5;color:var(--muted)}
 .cert-link{display:inline-flex;align-items:center;min-height:44px;font-size:.875rem;font-weight:600;text-decoration:underline;text-underline-offset:4px}
 @media(max-width:760px){.reviews,.certs{padding-block:44px 36px}.reviews h2,.certs h2{font-size:2.3rem}.reviews-track{grid-auto-columns:86%}}
+
+/* No telemóvel as provas (avaliações, desde 1991, zona) sobem para baixo do texto do topo e a escolha Habitação/Comércio
+   sai, para o botão ficar mais perto (22/12/2026). No computador nada muda. */
+@media(max-width:760px){.hero-immersive .hero-copy{display:flex;flex-direction:column}
+ .hero-immersive .hero-copy>*{order:2}
+ .hero-immersive .hero-copy>:is(.eyebrow,h1,.hero-intro){order:0}
+ .hero-immersive .hero-proof{order:1;flex-wrap:nowrap;gap:14px;margin:16px 0 0;padding-top:12px;font-size:.75rem;line-height:1.35}
+ .hero-immersive .hero-proof>*{flex:1 1 0;min-width:0}
+ .hero-immersive .hero-proof b{font-size:1rem;white-space:nowrap}
+ .hero-proof>a.hero-reviews{order:-1;width:auto;margin:0;padding:0;border:0}
+ .hero-immersive :is(.audience,.audience-note){display:none}
+ .hero-immersive .hero-actions{margin-top:4px}}

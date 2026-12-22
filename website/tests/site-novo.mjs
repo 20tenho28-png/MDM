@@ -227,6 +227,65 @@ try {
   e = await curto(page);
   ok(e && e.campos.triagem === '[P2 · Manutenção preventiva]' && e.campos.mensagem.includes('Língua do site: inglês') && /Request received/.test(await page.textContent('#short-done')), '8: em inglês envia o mesmo, em português para a equipa', e && e.campos);
   await page.context().close();
+  // 9. nada vem escolhido no pedido curto; quem não escolhe segue como avaliação técnica, com uma nota; o botão de manutenção já traz a escolha
+  page = await nova('/index.html', 390);
+  await page.click('.mobile-actions > button');
+  await page.waitForSelector('#short-dialog[open]');
+  ok(await page.locator('#short-form [data-need][aria-pressed="true"]').count() === 0, '9: o pedido curto abre sem nada escolhido');
+  await page.fill('input[name="short-name"]', 'Rita Costa');
+  await page.fill('input[name="short-phone"]', '912 345 678');
+  e = await curto(page);
+  ok(e && e.campos['form-name'] === 'orcamento-comercial' && e.campos.servico === 'Aconselhamento: Ainda não sei' && /Nota: o cliente não escolheu o que precisa/.test(e.campos.mensagem) && Object.keys(e.campos).every((c) => CAMPOS.includes(c)),
+    '9: sem escolha, segue como avaliação técnica e a mensagem diz que não escolheu', e && e.campos);
+  await page.context().close();
+  page = await nova('/index.html', 390);
+  await page.evaluate(() => document.querySelector('main [data-quote="Manutenção"]').click());
+  await page.waitForSelector('#short-dialog[open]');
+  ok(await page.getAttribute('#short-form [data-need="Manutenção"]', 'aria-pressed') === 'true', '9: «Pedir manutenção» abre com Manutenção escolhida');
+  await page.click('.short-close');
+  await page.click('.mobile-actions > button');
+  await page.waitForSelector('#short-dialog[open]');
+  ok(await page.locator('#short-form [data-need][aria-pressed="true"]').count() === 0, '9: «Pedir orçamento» a seguir volta a abrir sem escolha');
+  await page.context().close();
+  // 10. menu do telemóvel com os cinco serviços e a calculadora; no computador fica como estava
+  for (const [url, lingua] of [['/index.html', ''], ['/en/servicos/ventilacao.html', '/en']]) {
+    page = await nova(url, 390);
+    await page.click('.menu-toggle');
+    const itens = await page.$$eval('.nav nav a', (as) => as.filter((a) => a.offsetParent).map((a) => ({ h: a.getAttribute('href'), alt: a.getBoundingClientRect().height })));
+    const quer = ['ar-condicionado', 'bombas-de-calor', 'ventilacao', 'eletricidade', 'manutencao'].map((x) => `${lingua}/servicos/${x}.html`).concat(`${lingua}/calculadora.html`);
+    ok(quer.every((h) => itens.some((x) => x.h === h)) && itens.every((x) => x.alt >= 44), `10: ${url}: o menu do telemóvel tem os serviços e a calculadora, com 44 px ou mais`, itens);
+    await page.context().close();
+  }
+  page = await nova('/index.html', 1280);
+  ok(await page.$$eval('.nav nav a', (as) => as.filter((a) => a.offsetParent).length) === 4, '10: no computador o menu continua com 4 entradas');
+  await page.context().close();
+  // 11. provas: no primeiro ecrã do telemóvel, e junto ao botão nas dez páginas de serviço
+  for (const [width, height] of [[390, 844], [412, 860], [360, 740]]) {
+    page = await nova('/index.html', width);
+    await page.setViewportSize({ width, height });
+    const v = await page.evaluate(() => ({ nota: document.querySelector('.hero-reviews b').getBoundingClientRect().bottom, barra: document.querySelector('.mobile-actions').getBoundingClientRect().top }));
+    ok(v.nota > 0 && v.nota <= v.barra, `11: ${width}x${height}: a nota do Google vê-se no primeiro ecrã`, v);
+    await page.context().close();
+  }
+  page = await nova('/index.html');
+  for (const l of ['', '/en']) for (const x of ['ar-condicionado', 'bombas-de-calor', 'ventilacao', 'eletricidade', 'manutencao']) {
+    await page.goto(new URL(`${l}/servicos/${x}.html`, page.url()).href);
+    ok(/4[.,]3 ★/.test(await page.textContent('.detail-hero .service-trust')) && await page.locator('.detail-hero .service-trust a').count() === 2, `11: ${l}/servicos/${x}: provas por baixo do botão`);
+  }
+  await page.context().close();
+  // 12. página de manutenção (destino de quem procura uma reparação): fala de ar condicionado e de avaria, e «Tenho uma avaria» abre o pedido certo, com o telefone à vista
+  for (const [url, titulo, avaria] of [['/servicos/manutencao.html', /Reparação e manutenção de ar condicionado/, /Ar condicionado com avaria/], ['/en/servicos/manutencao.html', /Air conditioning repair and maintenance/, /Air conditioning fault/]]) {
+    page = await nova(url, 390);
+    ok(titulo.test(await page.textContent('h1')) && avaria.test(await page.textContent('.detail-hero')), `12: ${url}: o topo fala de ar condicionado e de avaria`);
+    await page.click('.detail-hero [data-quote="Avaria"]');
+    await page.waitForSelector('#short-dialog[open]');
+    ok(await page.getAttribute('#short-form [data-need="Avaria"]', 'aria-pressed') === 'true' && await page.locator('#short-call').isVisible(), `12: ${url}: abre com Avaria escolhida e o botão de ligar`);
+    await page.fill('input[name="short-name"]', 'Rita Costa');
+    await page.fill('input[name="short-phone"]', '912 345 678');
+    e = await curto(page);
+    ok(e && e.campos['form-name'] === 'orcamento' && e.campos.triagem === '[P4 · Avaria]', `12: ${url}: segue como avaria`, e && e.campos);
+    await page.context().close();
+  }
   // telemóvel: a barra de cookies não tapa o título; provas de confiança a seguir ao topo; nota do Google igual em todo o lado
   for (const url of ['/index.html', '/en/index.html']) for (const [width, height] of [[390, 844], [412, 860], [360, 740], [375, 667]]) {
     const ctx = await browser.newContext({ viewport: { width, height }, isMobile: true, hasTouch: true });

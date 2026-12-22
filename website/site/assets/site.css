@@ -117,3 +117,23 @@ dialog{padding:0;border:0;width:min(760px,calc(100% - 32px));max-height:calc(100
 /* Barra de cookies baixa no telemóvel, para não tapar o título (22/12/2026) */
 @media(max-width:760px){.consent{left:8px;right:8px;bottom:calc(72px + env(safe-area-inset-bottom));padding:10px 12px;gap:8px;font-size:.8125rem;line-height:1.4}
  .consent div{gap:8px;flex-wrap:nowrap}.consent button{padding:8px 10px}}
+
+/* Telemóvel e páginas de serviço (22/12/2026): menu com os serviços, provas à vista e listas alinhadas */
+.nav-tel{display:none}
+.big-list li{position:relative;padding-left:38px}
+.big-list li:before{position:absolute;left:0;margin:0}
+.detail-hero .service-trust{display:flex;flex-wrap:wrap;gap:4px 18px;margin:16px 0 0;font-size:.875rem;color:var(--muted)}
+.service-trust :is(a,span){display:inline-flex;align-items:center;gap:5px;min-height:32px;color:inherit}
+.service-trust a{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
+.service-trust a:hover{color:var(--red)}
+.service-trust b{color:var(--ink)}
+@media(max-width:760px){.nav nav.open{padding:4px 22px 10px;gap:0;max-height:calc(100dvh - 148px);overflow-y:auto}
+ .nav nav a{display:flex;align-items:center;min-height:46px;padding:0;font-size:1rem;border-bottom:1px solid var(--line)}
+ .nav nav a:last-child{border-bottom:0}
+ .nav nav .nav-pc{display:none}
+ .detail-hero .service-trust{gap:0 16px;margin-top:12px}
+ .service-trust :is(a,span){min-height:36px}}
+
+/* Página de manutenção: avaria primeiro, proposta de manutenção ao lado (22/12/2026) */
+.detail-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.detail-hero .detail-actions .btn{margin-top:0}
