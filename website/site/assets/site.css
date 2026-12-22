@@ -123,3 +123,5 @@ dialog{padding:0;border:0;width:min(760px,calc(100% - 32px));max-height:calc(100
 html:has(.consent){scroll-padding-bottom:180px}
 html:has(.consent) body{padding-bottom:180px}
 @media(max-width:760px){html:has(.consent){scroll-padding-bottom:230px}html:has(.consent) body{padding-bottom:230px}}
+/* Ecrã muito baixo (zoom de 400%): as barras fixas não deixavam área livre; aqui acompanham a página. */
+@media(max-height:319px){.header,.mobile-actions,.consent{position:static}.consent{margin:16px}html,html:has(.consent){scroll-padding-block:8px}html:has(.consent) body{padding-bottom:0}}
