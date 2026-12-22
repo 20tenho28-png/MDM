@@ -80,7 +80,7 @@
       if (!b) return;
       set(b.dataset.consent);
       box.remove();
-      if (b.dataset.consent === 'yes') load();
+      if (b.dataset.consent === 'yes') load(); else clearCookies();
     });
     document.body.appendChild(box);
   }
@@ -108,10 +108,29 @@
   document.addEventListener('click', e => {
     if (!e.target.closest('#cookies-mudar')) return;
     try { localStorage.removeItem(KEY); } catch {}
+    stop();
     location.reload();
   });
 
+  // Recusar, ou mudar a escolha, desliga a medição e apaga os cookies de estatística já criados neste domínio.
+  function clearCookies() {
+    const parts = location.hostname.split('.');
+    const domains = [''].concat(parts.map((_, i) => '; domain=.' + parts.slice(i).join('.')).filter(d => d.split('.').length > 2));
+    document.cookie.split(';').map(c => c.split('=')[0].trim()).filter(n => /^(_ga|_gid|_gat|_clck|_clsk)/.test(n))
+      .forEach(n => domains.forEach(d => { document.cookie = n + '=; Max-Age=0; path=/' + d; }));
+  }
+  function stop() {
+    if (ready) window.gtag('consent', 'update', { analytics_storage: 'denied' });
+    ready = false;
+    clearCookies();
+  }
+  // A escolha mudou noutro separador: este também pára (e = null quando se apaga tudo).
+  window.addEventListener('storage', e => {
+    if ((e.key === KEY || e.key === null) && e.newValue !== 'yes') stop();
+  });
+
   const choice = get();
+  if (choice !== 'yes') clearCookies();
   if (choice === 'yes') load();
   else if (choice !== 'no') {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', banner);
