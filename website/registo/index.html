@@ -5796,7 +5796,7 @@ if (!Element.prototype.replaceChildren) {
     toast('CSV descarregado');
   }
   // Texto que começa por + - = @ (telefones «+351…», notas «- …») seria lido como fórmula no Excel: leva uma plica antes.
-  const csvTxt = v => csvCell(v != null && /^[=+\-@]/.test(String(v)) ? "'" + v : v);
+  const csvTxt = v => csvCell(v != null && /^[=+\-@\t\r]/.test(String(v)) ? "'" + v : v);
   function gerarCSVClientes(lista) {
     const ext = tbCfg(TB_CLI).extra;
     const cab = ['Cliente','Situação','Motivo','Tipo','Dono','Prioridade','Pessoa de contacto','Telefone','Email','NIF','Morada','Localidade','Próximo contacto','Contactado em','Contrato','Ritmo (meses)','Próxima visita','Faturas','Faturado 12 meses s/IVA','Última fatura','Por cobrar c/IVA','Pedidos','Pedidos abertos','Valor em aberto s/IVA','Notas', ...ext.map(c => c.nome)];
@@ -5816,17 +5816,18 @@ if (!Element.prototype.replaceChildren) {
   const csvCell = v => v == null ? '' : `"${String(v).replace(/"/g,'""')}"`;
   const dec = v => v == null ? '' : Number(v).toFixed(2).replace('.',',');
   function gerarCSV() {
+    const tx = v => ({tx: v});
     const all = enriquecidos();
     const abertos = all.filter(x => ABERTOS.includes(x.r.estado)).sort(ordem);
     const fechados = all.filter(x => !ABERTOS.includes(x.r.estado)).sort((a,b) => String(b.r.dataFecho || '').localeCompare(String(a.r.dataFecho || '')));
     const cab = ['Pedido','ORC','Cliente','Contacto','Localidade','Tipo','P','Estado','Bola com','No estado desde','Dono','Próxima ação','Data da ação','Semáforo','Tempo','Valor s/IVA','Data do pedido','Data da visita','Data de envio','Enviado por','Seguimentos','Motivo','Por confirmar','Notas', 'Probabilidade', 'Previsão s/IVA', 'Fecho previsto', ...tbCfg().extra.map(c => c.nome)];
     const linhas = [...abertos, ...fechados].map(({r, rel, sem, pe}) => [
-      r.id, r.num, r.cliente, r.contacto, r.localidade, TIPOS[r.tipo] || '', pe.p, (ESTADOS[r.estado] || {}).l || r.estado,
-      (ESTADOS[r.estado] || {}).bola || '', r.entrouNoEstado && !r.porConfirmar ? iso(new Date(r.entrouNoEstado)) : '', r.dono, acaoTxt(r.proximaAcao), r.dataProximaAcao,
+      r.id, tx(r.num), tx(r.cliente), tx(r.contacto), tx(r.localidade), TIPOS[r.tipo] || '', pe.p, (ESTADOS[r.estado] || {}).l || r.estado,
+      (ESTADOS[r.estado] || {}).bola || '', r.entrouNoEstado && !r.porConfirmar ? iso(new Date(r.entrouNoEstado)) : '', tx(r.dono), tx(acaoTxt(r.proximaAcao)), r.dataProximaAcao,
       sem || '', sem ? tempoTxt(r, rel) : '', dec(r.valor), r.dataPedido, r.dataVisita, r.dataEnvio,
-      [r.enviadoPor, POR_ONDE[r.enviadoPorOnde]].filter(Boolean).join(', '), r.seguimentos || 0, fechoPago(r) ? '' : r.motivo, r.porConfirmar ? 'Sim' : '', r.notas,
-      probDe(r) + '%', dec(previsaoDe(r)), r.dataFechoPrevista, ...tbCfg().extra.map(c => { const v = (r.extra || {})[c.id]; return c.tipo === 'caixa' ? (v ? 'Sim' : '') : c.tipo === 'numero' && v != null && v !== '' ? String(v).replace('.', ',') : v; }),
-    ].map(v => typeof v === 'number' ? `"${v}"` : csvCell(v)).join(','));
+      tx([r.enviadoPor, POR_ONDE[r.enviadoPorOnde]].filter(Boolean).join(', ')), r.seguimentos || 0, fechoPago(r) ? '' : tx(r.motivo), r.porConfirmar ? 'Sim' : '', tx(r.notas),
+      probDe(r) + '%', dec(previsaoDe(r)), r.dataFechoPrevista, ...tbCfg().extra.map(c => { const v = (r.extra || {})[c.id]; return c.tipo === 'caixa' ? (v ? 'Sim' : '') : c.tipo === 'numero' && v != null && v !== '' ? String(v).replace('.', ',') : tx(v); }),
+    ].map(v => v && typeof v === 'object' && 'tx' in v ? csvTxt(v.tx) : typeof v === 'number' ? `"${v}"` : csvCell(v)).join(','));
     return [cab.map(csvCell).join(','), ...linhas].join('\n') + '\n';
   }
   function desenharResto(g) {
