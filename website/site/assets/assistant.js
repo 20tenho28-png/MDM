@@ -60,6 +60,8 @@
   }
   catch(e){status.textContent=tr(errors[e.message]||errors.service_unavailable);button.textContent=tr('Enviar pedido à MDM');button.disabled=false;}
   finally{locked.forEach(([el,disabled])=>el.disabled=disabled);button.disabled=!!reference;delete $('#quote-form').dataset.sending;}
+  /* os campos estiveram desativados e o foco perdeu-se: vai para a confirmação, ou volta ao botão se falhou */
+  const title=$('#delivery-result h3');if(reference&&title){title.tabIndex=-1;title.focus();}else button.focus();
  });
  $('#quote-form')?.addEventListener('input',()=>{if(reference){$('#delivery-result').hidden=true;$('#send-direct').disabled=false;$('#send-direct').textContent=tr('Enviar pedido à MDM');reference=null;}});
  $('#quote-form')?.addEventListener('mdm:quote-open',()=>{if(reference){$('#delivery-result').hidden=true;$('#send-direct').disabled=false;$('#send-direct').textContent=tr('Enviar pedido à MDM');reference=null;}$('#request-status').textContent='';$('#request-consent').checked=false;});
@@ -117,6 +119,7 @@
    }
    catch{erro.textContent=tr('Não foi possível enviar. Ligue 218 935 050 ou tente de novo.');}
    finally{send.disabled=false;send.textContent=tr('Pedir contacto');}
+   if(!sent)send.focus();
   });
  }
  document.querySelectorAll('.language-switch a').forEach(a=>a.addEventListener('click',()=>{const url=new URL(a.href);url.hash=location.hash;a.href=url.href;try{localStorage.setItem('mdm-language',a.lang)}catch{}}));
