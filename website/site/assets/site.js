@@ -13,7 +13,14 @@ function changeScene(key){
  q('.hero-immersive').classList.toggle('hero-solar-rooftop',scene.frame==='solar-rooftop');
 }
 qa('[data-audience]').forEach(b=>b.addEventListener('click',()=>{qa('[data-audience]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));q('#audience-note').textContent=t(b.dataset.audience==='casa'?'Conforto em cada divisão, com uma solução à medida da sua casa.':'Climatização de espaços comerciais e edifícios, considerando ocupação, zonamento e condições de utilização.');changeScene(b.dataset.audience);spaceChosen=false;}));
-function setMenu(open,restoreFocus=false){const menu=q('.nav nav'),toggle=q('.menu-toggle');if(!menu||!toggle)return;menu.classList.toggle('open',open);toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',t(open?'Fechar menu':'Abrir menu'));if(open)q('a',menu)?.focus();else if(restoreFocus)toggle.focus();}
+function setMenu(open,restoreFocus=false){const menu=q('.nav nav'),toggle=q('.menu-toggle');if(!menu||!toggle)return;menu.classList.toggle('open',open);toggle.setAttribute('aria-expanded',String(open));toggle.setAttribute('aria-label',t(open?'Fechar menu':'Abrir menu'));if(open)qa('a',menu).find(a=>a.offsetParent)?.focus();else if(restoreFocus)toggle.focus();}
+/* No telemóvel o menu mostra os cinco serviços e a calculadora, em vez de «Soluções» (no computador não aparecem). */
+if(q('.nav nav')&&q('.menu-toggle')){
+ const r=isEnglish?'/en':'',link=(href,pt,en)=>{const a=document.createElement('a');a.href=r+href;a.textContent=isEnglish?en:pt;a.className='nav-tel';return a;};
+ const first=q('.nav nav a');first.classList.add('nav-pc');
+ first.after(link('/servicos/ar-condicionado.html','Ar condicionado','Air conditioning'),link('/servicos/bombas-de-calor.html','Bombas de calor','Heat pumps'),link('/servicos/ventilacao.html','Ventilação','Ventilation'),link('/servicos/eletricidade.html','Eletricidade','Electrical'),link('/servicos/manutencao.html','Manutenção e avarias','Maintenance and repairs'));
+ q('.nav nav').append(link('/calculadora.html','Calculadora de potência','Capacity calculator'));
+}
 q('.menu-toggle')?.addEventListener('click',()=>setMenu(!q('.nav nav').classList.contains('open')));
 qa('.nav nav a').forEach(a=>a.addEventListener('click',()=>setMenu(false)));
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&q('.nav nav.open')&&!q('dialog[open]')){e.preventDefault();setMenu(false,true)}});
