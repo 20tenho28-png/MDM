@@ -4,7 +4,7 @@
  const $=s=>document.querySelector(s);
  let capabilities=null,messages=[],draft=null,busy=false,controller=null,requestId=null,fingerprint='',reference=null,selectedSlot=null;
  async function api(path,data){const r=await fetch(path,{method:data?'POST':'GET',headers:data?{'Content-Type':'application/json'}:{},body:data?JSON.stringify(data):undefined,signal:AbortSignal.timeout(30000)});let value;try{value=await r.json()}catch{throw Error('service_unavailable')}if(!r.ok)throw Error(value.code||'service_unavailable');return value;}
- const statusReady=api('/api/status').then(c=>{capabilities=c;const state=$('#assistant-state');if(state)state.textContent=tr(c.ai?'IA · Português e English':'Conversa com IA ainda indisponível');return c}).catch(()=>{const state=$('#assistant-state');if(state)state.textContent=tr('Ligação indisponível');return null});
+ const statusReady=!$('#assistant-form')?Promise.resolve(null):api('/api/status').then(c=>{capabilities=c;const state=$('#assistant-state');if(state)state.textContent=tr(c.ai?'IA · Português e English':'Conversa com IA ainda indisponível');return c}).catch(()=>{const state=$('#assistant-state');if(state)state.textContent=tr('Ligação indisponível');return null});
  function say(role,content){const el=document.createElement('div');el.className='assistant-message '+(role==='user'?'assistant-question':'assistant-answer');const b=document.createElement('b'),p=document.createElement('p');b.textContent=role==='user'?tr('Você'):'MDM';p.textContent=content;el.append(b,p);$('#assistant-messages').append(el);el.scrollIntoView({block:'nearest',behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});return el;}
  function setBusy(value){busy=value;$('#assistant-send').disabled=value;$('#assistant-input').disabled=value;document.querySelectorAll('[data-prompt]').forEach(b=>b.disabled=value);$('#assistant-state').textContent=tr(value?'A preparar a resposta…':capabilities?.ai?'IA · Português e English':'Conversa com IA ainda indisponível');}
  async function send(content){
@@ -60,6 +60,8 @@
   }
   catch(e){status.textContent=tr(errors[e.message]||errors.service_unavailable);button.textContent=tr('Enviar pedido à MDM');button.disabled=false;}
   finally{locked.forEach(([el,disabled])=>el.disabled=disabled);button.disabled=!!reference;delete $('#quote-form').dataset.sending;}
+  /* os campos estiveram desativados e o foco perdeu-se: vai para a confirmação, ou volta ao botão se falhou */
+  const title=$('#delivery-result h3');if(reference&&title){title.tabIndex=-1;title.focus();}else button.focus();
  });
  $('#quote-form')?.addEventListener('input',()=>{if(reference){$('#delivery-result').hidden=true;$('#send-direct').disabled=false;$('#send-direct').textContent=tr('Enviar pedido à MDM');reference=null;}});
  $('#quote-form')?.addEventListener('mdm:quote-open',()=>{if(reference){$('#delivery-result').hidden=true;$('#send-direct').disabled=false;$('#send-direct').textContent=tr('Enviar pedido à MDM');reference=null;}$('#request-status').textContent='';$('#request-consent').checked=false;});
@@ -98,8 +100,8 @@
   sheet.addEventListener('click',e=>{if(e.target===sheet)sheet.close();});
   sheet.addEventListener('close',()=>opener?.focus?.());
   shortForm.addEventListener('submit',async e=>{
-   e.preventDefault();erro.textContent='';[nome,tel].forEach(el=>el.removeAttribute('aria-invalid'));
-   const falha=(m,el)=>{erro.textContent=tr(m);el.setAttribute('aria-invalid','true');el.focus();};
+   e.preventDefault();erro.textContent='';[nome,tel].forEach(el=>{el.removeAttribute('aria-invalid');el.removeAttribute('aria-describedby');});
+   const falha=(m,el)=>{erro.textContent=tr(m);el.setAttribute('aria-invalid','true');el.setAttribute('aria-describedby','short-error');el.focus();};
    if(nome.value.trim().length<2)return falha('Indique o seu nome.',nome);
    if(!/^[+\d\s().-]{9,24}$/.test(tel.value.trim())||tel.value.replace(/\D/g,'').length<9)return falha('Indique um telefone com pelo menos 9 dígitos.',tel);
    const escolha=need(),purpose=escolha||'Aconselhamento',svc=service||'Ainda não sei',tag=triagem(purpose,svc);
@@ -119,6 +121,7 @@
    }
    catch{erro.textContent=tr('Não foi possível enviar. Ligue 218 935 050 ou tente de novo.');}
    finally{send.disabled=false;send.textContent=tr('Pedir contacto');}
+   if(!sent)send.focus();
   });
  }
  document.querySelectorAll('.language-switch a').forEach(a=>a.addEventListener('click',()=>{const url=new URL(a.href);url.hash=location.hash;a.href=url.href;try{localStorage.setItem('mdm-language',a.lang)}catch{}}));

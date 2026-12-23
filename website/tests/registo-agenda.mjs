@@ -1154,10 +1154,12 @@ try {
     return vagas && !!alvo;
   }
   // A primeira vaga livre (nem ocupada, nem indisponível), com a classe pedida, diferente das que se dão.
-  const vagaLivre = (page, classe = '', menos = []) => page.evaluate(([c, fora, tec]) => {
-    const v = [...document.querySelectorAll(`#agSemana .ag-vaga${c}[data-tec="${tec}"]:not(.indisp):not(.ocupada)`)].find((x) => fora.indexOf(x.getAttribute('data-ini')) < 0);
+  // Só a partir de amanhã: com a visita na última hora de hoje antes do almoço ou do fecho, a reparação de 90 min já não
+  // cabia por cima dela, e o teste da vaga «ocupada» falhava quando corria entre as 10h e as 11h ou entre as 15h e as 16h.
+  const vagaLivre = (page, classe = '', menos = []) => page.evaluate(([c, fora, tec, hoje]) => {
+    const v = [...document.querySelectorAll(`#agSemana .ag-vaga${c}[data-tec="${tec}"]:not(.indisp):not(.ocupada)`)].find((x) => fora.indexOf(x.getAttribute('data-ini')) < 0 && x.getAttribute('data-dia') > hoje);
     return v ? v.getAttribute('data-ini') : null;
-  }, [classe, menos, TEC]);
+  }, [classe, menos, TEC, hojeLx()]);
   const confirmaTxt = (page) => page.waitForSelector('#agConfirma', { state: 'visible', timeout: 4000 }).then(() => page.$eval('#agConfirma', (x) => x.innerText), () => null);
   const marcDe = async (pedido) => bd.json(`select id, tecnicos::text[] as tecs, extract(epoch from inicio)::bigint as i, extract(epoch from (fim - inicio))::int / 60 as dur
     from public.marcacoes where pedido_id = '${pedido}' and estado <> 'cancelada' order by id`);

@@ -118,6 +118,21 @@ dialog{padding:0;border:0;width:min(760px,calc(100% - 32px));max-height:calc(100
 @media(max-width:760px){.consent{left:8px;right:8px;bottom:calc(72px + env(safe-area-inset-bottom));padding:10px 12px;gap:8px;font-size:.8125rem;line-height:1.4}
  .consent div{gap:8px;flex-wrap:nowrap}.consent button{padding:8px 10px}}
 
+/* O que recebe o foco nunca fica por baixo da barra fixa do telemóvel nem da barra dos cookies (WCAG 2.4.11). */
+@media(max-width:760px){html{scroll-padding-bottom:84px}}
+html:has(.consent){scroll-padding-bottom:180px}
+html:has(.consent) body{padding-bottom:180px}
+@media(max-width:760px){html:has(.consent){scroll-padding-bottom:230px}html:has(.consent) body{padding-bottom:230px}}
+/* Ecrã muito baixo (zoom de 400%): as barras fixas não deixavam área livre; aqui acompanham a página. */
+@media(max-height:319px){.header,.mobile-actions,.consent{position:static}.consent{margin:16px}html,html:has(.consent){scroll-padding-block:8px}html:has(.consent) body{padding-bottom:0}}
+
+/* Faixa das marcas: o movimento é contínuo, por isso tem um botão para o parar (WCAG 2.2.2). */
+.brand-toggle{display:grid;place-items:center;flex:none;width:44px;height:44px;padding:0;border:1px solid var(--line);border-radius:50%;background:#fff;color:var(--ink);cursor:pointer}
+.brand-toggle[hidden]{display:none}
+.brand-toggle:before{content:"";width:10px;height:12px;border:solid currentColor;border-width:0 3px}
+.brand-carousel[data-paused=true] .brand-toggle:before{width:0;height:0;border-color:transparent transparent transparent currentColor;border-width:7px 0 7px 11px;margin-left:3px}
+@media(max-width:760px){.brand-strip-title{width:auto;flex:1}.brand-window{order:3;flex:0 0 100%}}
+
 /* Telemóvel e páginas de serviço (22/12/2026): menu com os serviços, provas à vista e listas alinhadas */
 .nav-tel{display:none}
 .big-list li{position:relative;padding-left:38px}
