@@ -156,6 +156,13 @@ export async function formularioPronto(page, seletor) {
 }
 export { bd };
 
+// Ficha do pedido: as ações que não são o passo seguinte (outras mudanças de estado, «Mudar a próxima ação», «Ficha do
+// cliente», «Desfazer»...) estão no menu «Mais» do cabeçalho. Abre o menu e escolhe a entrada com esse texto.
+export async function maisDaFicha(page, texto) {
+  await page.click('#sheetAcoes .mais-b');
+  await page.locator('.pop [role="menuitem"]', { hasText: texto }).first().click();
+}
+
 /* Contar os passos como uma pessoa (o teste da secretária cansada, 06/12/2026): cada toque e cada tecla contam, e cada
    diálogo do browser (confirm, alert) fica registado. contaPassos(page) liga a contagem; toca e escreve somam. */
 export function contaPassos(page) {

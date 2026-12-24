@@ -21,7 +21,7 @@
    seguinte): nada depende da hora a que corre.
    Uso: node website/tests/registo-redes.mjs (ou website/tests/registo/correr.sh). */
 import crypto from 'node:crypto';
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, formularioPronto, stub, bd, CONTAS, PED, ANO, maisDaFicha } from './registo/comum.mjs';
 
 const antes = () => { try { localStorage.setItem('registo-simples', '0'); localStorage.setItem('registo-fila', 'meus'); } catch (e) { /* sem armazenamento */ } };
 const pedido = async (id) => (await bd.json(`select id, versao, dados from pedidos where id = '${id}'`))[0] || null;
@@ -107,8 +107,8 @@ try {
   // ===== 6. Os eventos levam todas as notas da gravação =====
   // O Alfa está em Novo há 20 dias (passou o prazo): a mudança de estado escala a prioridade e escreve duas notas.
   await ep.evaluate((id) => { location.hash = '#p/' + id; }, PED(1));
-  await ep.waitForSelector('#sheetWrap button:has-text("Precisa de visita")');
-  await ep.click('#sheetWrap button:has-text("Precisa de visita")');
+  await ep.waitForSelector('#sheetWrap #fichaFalta');
+  await maisDaFicha(ep, 'Precisa de visita');
   await formularioPronto(ep, '#t-acao');
   await ep.fill('#t-acao', 'Combinar o dia da visita de teste');
   await ep.click('#t-ok');
@@ -314,8 +314,8 @@ try {
   // 8: «Aceitou: marcar a obra» não cria o rascunho «Primeiro contacto» (o pedido já foi aceite).
   ok((await ativos(ACEITOU)) === 1, 'preparação: o orçamento por aceitar tem o ciclo do orçamento ativo', await ativos(ACEITOU));
   await ep.evaluate((id) => { location.hash = '#p/' + id; }, ACEITOU);
-  await ep.waitForSelector('#sheetWrap button:has-text("Aceitou: marcar a obra")');
-  await ep.click('#sheetWrap button:has-text("Aceitou: marcar a obra")');
+  await ep.waitForSelector('#sheetWrap #fichaFalta');
+  await maisDaFicha(ep, 'Aceitou: marcar a obra');
   await formularioPronto(ep, '#t-acao');
   await ep.fill('#t-acao', 'Combinar o dia da obra de teste');
   await ep.click('#t-ok');
@@ -330,9 +330,9 @@ try {
   await ep.click('#btnClose').catch(() => {});
 
   await ep.evaluate((id) => { location.hash = '#p/' + id; }, REGISTAR);
-  await ep.waitForSelector('#sheetBody .passo-bar .mais-b', { state: 'visible' });
+  await ep.waitForSelector('#sheetAcoes .mais-b', { state: 'visible' });
   await ep.waitForSelector('#sheetBody button:has-text("O cliente respondeu")'); // os seguimentos já foram lidos
-  await ep.click('#sheetBody .passo-bar .mais-b');
+  await ep.click('#sheetAcoes .mais-b');
   await ep.click('.pop.menu button:has-text("Registar contacto com o cliente")');
   ok(await ateQue(async () => (await ativos(REGISTAR)) === 0), '1: «Registar contacto» fecha os seguimentos ativos do pedido', await bd.json(`select numero, estado, fecho from seguimentos where pedido_id = '${REGISTAR}' order by numero`));
   const segReg = await bd.json(`select numero, estado, fecho from seguimentos where pedido_id = '${REGISTAR}' order by numero`);

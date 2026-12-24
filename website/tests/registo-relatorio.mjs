@@ -95,6 +95,9 @@ try {
   await lin0.locator('input[aria-label="Fim"]').fill('11:30');
   await mat0.locator('input[aria-label="Material"]').fill('Filtro novo');
   await mat0.locator('input[aria-label="Quantidade"]').fill('2');
+  // As colunas de valores sem nenhum valor não aparecem (Bloco 4): o escritório chega a elas com «Mostrar valores».
+  ok(!(await mat0.locator('input[aria-label="Valor unitário"]').isVisible()), '1: sem valores, a coluna «Val. Unit.» não aparece');
+  await page.click('#riValBt');
   await mat0.locator('input[aria-label="Valor unitário"]').fill('10,50');
   await page.locator('canvas[aria-label="Assinatura do técnico"]').scrollIntoViewIfNeeded();
   const c = await page.locator('canvas[aria-label="Assinatura do técnico"]').boundingBox();

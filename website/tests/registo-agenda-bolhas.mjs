@@ -88,7 +88,15 @@ try {
     for (let i = 0; i < Math.abs(k); i++) await page.click(k > 0 ? '#agNext' : '#agPrev');
     await espera(300);
   }
-  const D = (await bd.json(`select to_char(inicio at time zone 'Europe/Lisbon', 'YYYY-MM-DD') as dia from public.agenda_sugerir('${P1}', 60, 'visita') order by inicio limit 1`))[0].dia;
+  // O dia de trabalho da suite: o primeiro dia com vagas de uma semana que ainda não começou e em que o dia seguinte também
+  // tem vagas. Antes era a primeira vaga sugerida (hoje ou amanhã) e a suite dependia do dia e da hora em que corria: à
+  // quinta à tarde ou à sexta a semana dessa vaga só tinha um dia por diante, a visita do ponto 2 ocupava-o e já não havia
+  // «Dia inteiro» para a obra do ponto 3 nem vaga para o ponto 4. Numa semana inteira por diante há sempre dias para os três.
+  const proxSegunda = soma(segunda(hojeLx()), 7);
+  const diasComVagas = [...new Set((await bd.json(`select to_char(inicio at time zone 'Europe/Lisbon', 'YYYY-MM-DD') as dia
+    from public.agenda_sugerir('${P1}', 60, 'visita', null, '${proxSegunda}') order by inicio`)).map((x) => x.dia))];
+  const D = diasComVagas.find((d) => diasComVagas.includes(soma(d, 1)) && segunda(soma(d, 1)) === segunda(d));
+  ok(!!D && D >= proxSegunda, 'B: há um dia com vagas numa semana por diante, com outro dia de vagas a seguir', diasComVagas);
   const vagaSel = (ini) => `#agSemana .ag-vaga[data-tec="${TEC}"][data-ini="${ini}"]`;
   const centro = async (page, sel) => {
     for (let i = 0; i < 20; i++) {
@@ -180,7 +188,9 @@ try {
   ok(await ateQue(() => E.page.$eval('#agPor', (x) => !/Cliente Fictício Alfa/.test(x.innerText)), 6000), '2: a bolha sai de «Por marcar»');
   const cartao1 = `#agSemana .ag-c[data-id="${m1 ? m1[0].id : 0}"]`;
   ok(await ateQue(() => E.page.$(cartao1).then((x) => !!x), 6000), '2: a marcação aparece na grelha');
-  const c1 = await E.page.$eval(cartao1, (x) => ({ borda: getComputedStyle(x).borderTopStyle, prov: x.classList.contains('prov'), q: !!x.querySelector('.ag-q') }));
+  // A grelha redesenha-se logo a seguir a gravar: procura-se e lê-se o cartão no mesmo passo, até vir um que está mesmo na página.
+  const leCartao = (sel, f) => ateQue(() => E.page.evaluate(([s, fn]) => { const x = document.querySelector(s); if (!x || !x.isConnected) return null; const borda = getComputedStyle(x).borderTopStyle; return borda ? Object.assign({ borda }, new Function('x', 'return (' + fn + ')(x)')(x)) : null; }, [sel, String(f)]).catch(() => null), 6000);
+  const c1 = (await leCartao(cartao1, (x) => ({ prov: x.classList.contains('prov'), q: !!x.querySelector('.ag-q') }))) || {};
   ok(c1.borda === 'solid' && !c1.prov && !c1.q, '2: a marcação firme não é tracejada nem tem «?»', c1);
   ok(await E.page.$eval('#agProvSec', (x) => x.hidden), '2: e não entra em «Por confirmar»');
 
@@ -211,7 +221,7 @@ try {
   ok(await ateQue(() => E.page.$eval('#toast', (x) => !x.hidden && /provisório/.test(x.innerText) && /Desfazer/.test(x.innerText)), 5000), '4: o aviso diz que é provisório e tem «Desfazer»', await toastTxt(E.page));
   const cartao2 = `#agSemana .ag-c[data-id="${m2 ? m2[0].id : 0}"]`;
   ok(await ateQue(() => E.page.$(cartao2).then((x) => !!x), 6000), '4: a provisória aparece na grelha');
-  const c2 = await E.page.$eval(cartao2, (x) => ({ borda: getComputedStyle(x).borderTopStyle, prov: x.classList.contains('prov'), q: (x.querySelector('.ag-q') || {}).textContent, t: x.innerText.replace(/\s+/g, ' '), svg: !!x.querySelector('.ag-ce svg') }));
+  const c2 = (await leCartao(cartao2, (x) => ({ prov: x.classList.contains('prov'), q: (x.querySelector('.ag-q') || {}).textContent, t: x.innerText.replace(/\s+/g, ' '), svg: !!x.querySelector('.ag-ce svg') }))) || {};
   ok(c2.borda === 'dashed' && c2.prov && c2.q === '?' && /Por confirmar/.test(c2.t) && c2.svg, '4: a provisória é tracejada, tem «?» e diz «Por confirmar» (texto e ícone)', c2);
   ok(await E.page.$eval('#agProvSec', (x) => !x.hidden) && /Cliente Fictício Beta/.test(await E.page.$eval('#agProv', (x) => x.innerText)), '4: a lista «Por confirmar» mostra o Beta');
   ok(await E.page.$eval('#agProvSec', (x) => x.getBoundingClientRect().bottom <= document.getElementById('agPorSec').getBoundingClientRect().top + 1), '4: e fica por cima das bolhas');
@@ -226,9 +236,9 @@ try {
   ok(await ateQue(() => E.page.$eval('#agProvSec', (x) => x.hidden), 6000), '5: a lista «Por confirmar» esvazia-se');
   // A grelha pode estar a redesenhar-se quando se lê o cartão (um cartão já fora da página não tem estilo): lê-se outra vez
   // até vir um cartão que está mesmo na página.
-  const leC2b = () => E.page.$eval(cartao2, (x) => ({ naPagina: x.isConnected, borda: getComputedStyle(x).borderTopStyle, q: !!x.querySelector('.ag-q'), t: x.innerText.replace(/\s+/g, ' ') })).catch(() => null);
-  await ateQue(async () => { const c = await leC2b(); return !!c && c.naPagina && c.borda !== ''; }, 6000);
-  const c2b = (await leC2b()) || {};
+  // Procurar e ler no mesmo passo dentro da página: entre o $eval encontrar o cartão e lê-lo, a grelha podia trocá-lo por outro.
+  const leC2b = () => E.page.evaluate((sel) => { const x = document.querySelector(sel); return x ? { naPagina: x.isConnected, borda: getComputedStyle(x).borderTopStyle, q: !!x.querySelector('.ag-q'), t: x.innerText.replace(/\s+/g, ' ') } : null; }, cartao2).catch(() => null);
+  const c2b = (await ateQue(async () => { const c = await leC2b(); return c && c.naPagina && c.borda !== '' ? c : null; }, 6000)) || (await leC2b()) || {};
   ok(c2b.borda === 'solid' && !c2b.q && /Confirmada/.test(c2b.t), '5: o cartão deixa de ser tracejado e diz «Confirmada»', c2b);
   ok(await E.page.$eval('#toast', (x) => !x.hidden && /Data confirmada/.test(x.innerText) && /Desfazer/.test(x.innerText)), '5: o aviso tem «Desfazer»');
   await E.page.click('#toast button:has-text("Desfazer")');
