@@ -520,6 +520,8 @@ try {
   // A confirmação da agenda fica por cima de tudo: com ela aberta, os atalhos não abrem o «Procurar» por trás.
   await vai(Q, 'agenda');
   await Q.waitForSelector('#agPor .ag-bolha:has-text("Cliente Fictício Alfa")', { timeout: 6000 });
+  // Na semana seguinte: da tarde de sexta a domingo, a semana de hoje já não tem vagas e o teste falhava só nesses dias.
+  await Q.click('#agNext');
   await Q.click('#agPor .ag-bolha:has-text("Cliente Fictício Alfa") .sg-meta');
   await Q.waitForSelector('#agSemana .ag-vaga:not(.indisp):not(.ocupada)', { timeout: 6000 });
   await Q.locator('#agSemana .ag-vaga:not(.indisp):not(.ocupada)').first().click();
