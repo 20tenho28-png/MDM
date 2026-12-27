@@ -28,7 +28,7 @@ const NOME_LONGO2 = 'Condomínio do Edifício Fictício Ômega Norte n.º 1234';
 
 async function entrar(conta, [largura, altura], tatil = true) {
   const ctx = await aparelho({ largura, altura, tatil, antes: () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) {} } });
-  const page = await abre(ctx);
+  const page = await abre(ctx, '#hoje');
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
   await page.waitForLoadState('networkidle');
@@ -202,6 +202,8 @@ try {
       const p = E.page;
       await abrePedido(p, 4);
       const alt = dim[1];
+      await p.waitForSelector('#sheetWrap .passo-bar');
+      await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       const noFundo = async () => { const r = await rect(p, '#sheetWrap .passo-bar'); return r && r.y >= 0 && r.b <= alt + 1 && r.b >= alt - 40; };
       ok(await noFundo(), `4: ${nome}, no início do pedido a barra do próximo passo está no fundo do ecrã`, await rect(p, '#sheetWrap .passo-bar'));
       await p.evaluate(() => { const s = document.getElementById('sheet'); s.scrollTop = s.scrollHeight; });
@@ -291,6 +293,7 @@ try {
       const p = E.page;
       if (larga) await p.addStyleTag({ content: '.fluxo-in svg{font-family:monospace!important}' });
       await vista(p, 'pipeline');
+      if (!await p.locator('#diagramaDetalhado').evaluate(el => el.open)) await p.click('#diagramaDetalhado summary');
       await p.waitForTimeout(100);
       const r = await p.evaluate(() => {
         const svg = document.querySelector('#h-fluxo').closest('section').querySelector('svg');
@@ -336,6 +339,8 @@ try {
     await C.ctx.close();
     const T = await entrar(CONTAS.tecnico, ALTO);
     await vista(T.page, 'hoje');
+    // O carregamento da agenda é assíncrono. A semente inclui uma obra e uma visita no dia.
+    await T.page.waitForFunction(() => document.querySelectorAll('#hjVis .hj-n').length >= 2, null, {timeout: 10000});
     const hoje = await T.page.evaluate(() => document.getElementById('v-hoje').innerText);
     ok(!/(^|\n)\s*obra\s/.test(hoje) && /Obra · /.test(hoje), '8: Hoje, a obra do dia diz «Obra · » antes do nome do cliente', (hoje.match(/.{0,10}[Oo]bra.{0,30}/) || [])[0]);
     await T.ctx.close();

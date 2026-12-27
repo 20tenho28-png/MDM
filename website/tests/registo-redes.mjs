@@ -37,7 +37,7 @@ async function entrar(conta, opcoes, relogio) {
   // já estaria expirada para a página e o tempo real recusava-a («Invalid value for JWT claim "exp"»), conforme a hora a que
   // a suite corre. Como em registo-poucos-toques, a sessão dura o bastante para isso não contar.
   if (relogio) { stub.validade = Math.max(stub.validade, 10 * 86400); await ctx.clock.setFixedTime(new Date(relogio)); }
-  const page = await abre(ctx);
+  const page = await abre(ctx, '#hoje');
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
   await page.waitForLoadState('networkidle');

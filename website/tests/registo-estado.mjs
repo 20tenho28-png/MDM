@@ -31,6 +31,7 @@ try {
   await page.fill('#d-contacto', '900 000 099');
   await page.fill('#d-localidade', 'Rua Inventada 99, 1000-099 Lisboa');
   await page.selectOption('#d-tipo', 'reparacao');
+  await page.fill('#d-desc','Avaria no aparelho de teste');
   // A próxima ação vem preenchida e está em «Mais dados» (Bloco 2 do plano de 09/12/2026): abre-se para a mudar.
   await page.click('#sheetBody details.mais-dados > summary');
   await page.fill('#n-acao', 'Ligar para combinar a visita');

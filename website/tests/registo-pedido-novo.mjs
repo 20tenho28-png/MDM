@@ -4,7 +4,7 @@
    1. Reconhecer pelo telefone: escrever no Contacto um telefone que já existe (pedido aberto, pedido fechado ou ficha)
       sugere o cliente ali mesmo; escolher (clique, ou Enter/Tab com a sugestão realçada) preenche nome e morada. Só os
       algarismos contam (espaços e +351 não).
-   2. Reconhecer pelo nome escrito por inteiro: com contacto e morada vazios, preenche-os; nunca escreve por cima.
+   2. Reconhecer pelo nome escrito por inteiro: mostrar a ficha para escolher e só preencher depois da escolha.
    3. Sugestões pelo teclado: setas, Enter escolhe, Esc fecha a lista sem fechar o formulário; a lista flutua.
    4. Menos campos à vista: Cliente, Contacto, Localidade ou morada, Tipo e Descrição; o resto em «Mais dados», com os
       valores por omissão e uma linha de resumo do que vai ser gravado.
@@ -204,7 +204,12 @@ try {
   // ---------- 2. Reconhecer pelo nome escrito por inteiro ----------
   await novo(P);
   await tecla(P, '#d-cliente', BETA);
-  ok((await v(P, 'd-contacto')) === '900 000 002' && (await v(P, 'd-localidade')) === 'Rua Inventada 2, 1000-002 Lisboa', '2: o nome escrito por inteiro preenche o contacto e a morada',
+  const proprio = await sugs(P, 'd-cliente');
+  ok(proprio.n===1 && proprio.t[0].includes('900 000 002') && proprio.t[0].includes('Rua Inventada 2'), '2: o nome exato mostra o telefone e a morada para confirmar',proprio);
+  ok(!await v(P,'d-contacto')&&!await v(P,'d-localidade'),'2: sem escolher, o nome exato não copia dados');
+  await P.keyboard.press('ArrowDown');await P.keyboard.press('Enter');await espera(250);
+  await P.focus('#d-cliente');await P.keyboard.press('End');
+  ok((await v(P, 'd-contacto')) === '900 000 002' && (await v(P, 'd-localidade')) === 'Rua Inventada 2, 1000-002 Lisboa', '2: a escolha explícita pelo nome preenche o contacto e a morada',
     [await v(P, 'd-contacto'), await v(P, 'd-localidade')]);
   ok((await v(P, 'd-cnome')) === 'Contacto 2', '2: e o nome nas mensagens', await v(P, 'd-cnome'));
   av = await aviso(P);
@@ -213,7 +218,9 @@ try {
   ok((await v(P, 'd-contacto')) === '' && (await v(P, 'd-localidade')) === '', '2: se o nome continua e deixa de ser esse cliente, o que foi preenchido sozinho sai',
     [await v(P, 'd-contacto'), await v(P, 'd-localidade')]);
   await P.keyboard.press('Backspace'); await espera(380);
-  ok((await v(P, 'd-contacto')) === '900 000 002', '2: e volta quando o nome volta a ser o do cliente', await v(P, 'd-contacto'));
+  ok(!await v(P,'d-contacto'),'2: repor o nome volta a pedir escolha');
+  await P.click('#d-cliente-sug .pr-l'); await espera(200);
+  ok((await v(P, 'd-contacto')) === '900 000 002', '2: a segunda escolha volta a preencher o telefone', await v(P, 'd-contacto'));
   await P.fill('#d-localidade', 'Morada corrigida à mão');
   await P.click('#d-cliente'); await P.keyboard.press('End'); await P.keyboard.type('o'); await espera(380);
   ok((await v(P, 'd-localidade')) === 'Morada corrigida à mão', '2: o que a pessoa corrigiu à mão nunca é apagado', await v(P, 'd-localidade'));
@@ -227,6 +234,7 @@ try {
   ok((await v(P, 'd-contacto')) === '' && (await v(P, 'd-localidade')) === '', '2: um nome que é só o princípio de vários clientes não preenche nada', await v(P, 'd-contacto'));
   await novo(P);
   await tecla(P, '#d-cliente', 'cliente ficticio omega');
+  await P.click('#d-cliente-sug .pr-l');await espera(180);
   ok((await v(P, 'd-contacto')) === '910 000 444' && (await v(P, 'd-localidade')) === 'Largo Inventado 4, 3000-004 Coimbra', '2: vale para um cliente só com ficha, sem contar maiúsculas nem acentos',
     [await v(P, 'd-contacto'), await v(P, 'd-localidade')]);
 
@@ -302,6 +310,7 @@ try {
   er = await erro(P);
   ok(er && er.foco === 'd-cliente' && er.dentro && (await quantos()) === N0, '7: o mesmo com Enter: nada é gravado e o erro fica à vista', er);
   await P.fill('#d-cliente', 'Cliente Erro de Teste');
+  await P.fill('#d-contacto','900 000 075'); await P.fill('#d-localidade','Rua de Teste 11'); await P.fill('#d-desc','Visita');
   await P.evaluate(() => { document.getElementById('d-unid').value = 'duas'; });
   await P.click('#t-ok'); await espera(250);
   er = await erro(P);
@@ -318,7 +327,7 @@ try {
   await P.fill('#d-cliente', 'Cliente Tecla Um');
   await P.fill('#d-contacto', '900 000 071');
   await P.fill('#d-localidade', 'Rua Inventada 71, 1000-071 Lisboa');
-  await P.press('#d-localidade', 'Enter');
+  await P.fill('#d-desc','Visita'); await P.press('#d-localidade', 'Enter');
   let p7 = await ateQue(() => pedido(PED(7)));
   ok(p7 && p7.dados.cliente === 'Cliente Tecla Um' && p7.dados.estado === 'novo', '6: Enter num campo de uma linha grava o pedido', p7 && p7.dados.cliente);
   ok(p7 && p7.dados.origem === 'telefone' && p7.dados.prioridade === 'P3' && p7.dados.dono === CONTAS.chefe.nome && p7.dados.proximaAcao === 'Marcar a visita' && /^\d{4}-/.test(p7.dados.dataProximaAcao || ''),
@@ -328,6 +337,7 @@ try {
   ok(fc.hash === '#p/' + PED(7) && fc.naFicha && fc.tag === 'BUTTON' && (fc.passo || fc.id === 'btnClose') && fc.dentro, '6: depois de gravar, o foco fica num botão útil da ficha (o passo seguinte ou o fechar), não no body', fc);
   await novo(P);
   await P.fill('#d-cliente', 'Cliente Tecla Dois');
+  await P.fill('#d-contacto','900 000 075'); await P.fill('#d-localidade','Rua de Teste 11');
   await P.click('#d-desc'); await P.keyboard.type('Primeira linha'); await P.keyboard.press('Enter'); await P.keyboard.type('segunda linha'); await espera(300);
   ok(await modoNovo(P) && (await v(P, 'd-desc')) === 'Primeira linha\nsegunda linha' && (await quantos()) === N0 + 1, '6: Enter na descrição muda de linha, não grava', await v(P, 'd-desc'));
   await P.keyboard.press('Control+Enter');
@@ -337,6 +347,7 @@ try {
   ok((await quantos()) === N0 + 2, '6: cada gravação pelo teclado cria um só pedido', await quantos());
   await novo(P);
   await P.fill('#d-cliente', 'Cliente Tecla Três');
+  await P.fill('#d-contacto','900 000 079'); await P.fill('#d-localidade','Rua de Teste 11'); await P.fill('#d-desc','Visita');
   await P.focus('#d-tipo');
   await P.keyboard.press('Control+Enter');
   const p9 = await ateQue(() => pedido(PED(9)));
@@ -350,7 +361,7 @@ try {
 
   // ---------- 8. Cliente com pedido aberto ----------
   await novo(P);
-  await tecla(P, '#d-cliente', BETA);
+  await tecla(P, '#d-cliente', BETA); await P.click('#d-cliente-sug .pr-l'); await espera(200);
   av = await aviso(P);
   ok(av && av.dentro && av.txt.includes(`Já tem ${PED(2)} aberto`) && av.bts.includes('Abrir esse pedido') && av.bts.includes('É outro trabalho: registar novo'), '8: o aviso vê-se, com as duas opções escritas', av);
   const caixa = await P.evaluate(() => { const a = document.querySelector('.ja-aberto'), s = getComputedStyle(a), f = document.querySelector('#sheetBody .fields').getBoundingClientRect(), q = a.getBoundingClientRect(); return { borda: parseFloat(s.borderTopWidth) + parseFloat(s.borderLeftWidth), larga: q.width >= f.width - 2 }; });
@@ -358,7 +369,7 @@ try {
   await P.click('.ja-aberto button:has-text("Abrir esse pedido")'); await espera(350);
   ok(P.dialogos.length === 0 && (await P.evaluate(() => location.hash)) === '#p/' + PED(2), '8: sem texto escrito, «Abrir esse pedido» abre logo o pedido', [P.dialogos, await P.evaluate(() => location.hash)]);
   await novo(P);
-  await tecla(P, '#d-cliente', BETA);
+  await tecla(P, '#d-cliente', BETA); await P.click('#d-cliente-sug .pr-l'); await espera(200);
   await P.fill('#d-desc', 'Texto que não se pode perder');
   P.aceita = false;
   await P.click('.ja-aberto button:has-text("Abrir esse pedido")'); await espera(350);
@@ -454,6 +465,8 @@ try {
   // ---------- B. Enter com a lista aberta e nada realçado grava o que está escrito ----------
   await novo(Q);
   let nB = await quantos();
+  // Fora do telefone podem faltar morada e contacto. Mantém-se o teste de não misturar clientes.
+  await Q.click('#sheetBody details.mais-dados > summary'); await Q.selectOption('#d-origem','outro'); await Q.click('#sheetBody details.mais-dados > summary');
   await Q.fill('#d-cliente', 'Maria Nova Inventada');
   await tecla(Q, '#d-contacto', '900 000 004');
   s = await sugs(Q, 'd-contacto');
@@ -465,6 +478,7 @@ try {
   await espera(400);
   await novo(Q);
   nB = await quantos();
+  await Q.click('#sheetBody details.mais-dados > summary'); await Q.selectOption('#d-origem','outro'); await Q.click('#sheetBody details.mais-dados > summary');
   await Q.click('#d-cliente'); await Q.keyboard.type('Cliente Fictício'); await Q.keyboard.press('Enter');
   ok(await ateQue(async () => (await quantos()) === nB + 1), 'B: um nome novo que é parte de nomes que já existem grava-se com um Enter', await quantos());
   ult = (await bd.json(`select dados from pedidos where dados->>'cliente' = 'Cliente Fictício'`))[0];
@@ -517,7 +531,7 @@ try {
   // ---------- E. «Abrir esse pedido» pergunta antes de deitar fora o que foi escrito à mão ----------
   const abrirPergunta = async (nome, prepara2) => {
     await novo(Q);
-    await tecla(Q, '#d-cliente', BETA);
+    await tecla(Q, '#d-cliente', BETA); await Q.click('#d-cliente-sug .pr-l'); await espera(200);
     await prepara2();
     Q.aceita = false; Q.dialogos.length = 0;
     await Q.click('.ja-aberto button:has-text("Abrir")'); await espera(350);
@@ -538,7 +552,7 @@ try {
   // ---------- N. Vários pedidos abertos do mesmo cliente: uma ligação para cada um ----------
   const abertosBeta = (await bd.json(`select id from pedidos where dados->>'cliente' = '${BETA}' and dados->>'estado' not in ('resolvido','perdido','cancelado') order by id`)).map((x) => x.id);
   await novo(Q);
-  await tecla(Q, '#d-cliente', BETA);
+  await tecla(Q, '#d-cliente', BETA); await Q.click('#d-cliente-sug .pr-l'); await espera(200);
   av = await aviso(Q);
   ok(abertosBeta.length >= 2 && av && abertosBeta.every((id) => av.bts.includes('Abrir ' + id)) && av.bts.includes('É outro trabalho: registar novo'), 'N: com vários pedidos abertos, o aviso tem um «Abrir» para cada um (com o número) e «É outro trabalho»', [abertosBeta, av]);
   ok(av && !TRAV.test(av.txt), 'N: sem travessões', av);
@@ -589,6 +603,7 @@ try {
   // ---------- L. Um segundo Enter logo depois de gravar não abre o passo seguinte ----------
   await novo(Q);
   nB = await quantos();
+  await Q.click('#sheetBody details.mais-dados > summary'); await Q.selectOption('#d-origem','outro'); await Q.click('#sheetBody details.mais-dados > summary');
   await Q.fill('#d-cliente', 'Enter Duplo Inventado');
   await Q.click('#d-contacto'); await Q.keyboard.type('915 000 222'); await Q.keyboard.press('Enter');
   await ateQue(async () => (await quantos()) === nB + 1);

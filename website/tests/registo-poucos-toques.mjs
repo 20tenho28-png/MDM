@@ -453,6 +453,8 @@ try {
   ok(n4.mais, 'F4: o que se usa pouco fica em «Mais dados», também no computador', n4);
   ok(n4.acao === 'Marcar a visita', 'F4: depois de um telefonema, a próxima ação por omissão é «Marcar a visita»', n4.acao);
   await E.page.fill('#d-cliente', 'Cliente Fictício Kapa');
+  await E.page.fill('#d-localidade','Rua de Teste 20, Lisboa');
+  await E.page.fill('#d-desc','Visita de teste');
   await E.page.fill('#d-contacto', '900 000 020');
   await E.page.click('#t-ok');
   await E.page.waitForSelector('#sheetWrap:not([hidden]) .passo-bar', { timeout: 8000 });
@@ -555,7 +557,7 @@ try {
 
   // ---------- TEC-02 RI assinado com «Obra concluída: Sim»: «Entregar ao escritório» num toque ----------
   await ateQue(async () => ((await pedido(P4)).ris || []).length === 1, 8000);
-  await bd.sql(`update public.pedidos set dados = jsonb_set(dados, '{ris,0}', (dados->'ris'->0) || '{"assCli":"data:image/png;base64,iVBORw0KGgo=","cliNome":"Cliente Delta","concluidaSim":true,"concluidaNao":false,"obs":["Montagem fictícia","","","","",""]}'::jsonb)
+  await bd.sql(`update public.pedidos set dados = jsonb_set(dados, '{ris,0}', (dados->'ris'->0) || '{"assTec":"data:image/png;base64,iVBORw0KGgo=","assCli":"data:image/png;base64,iVBORw0KGgo=","cliNome":"Cliente Delta","concluidaSim":true,"concluidaNao":false,"obs":["Montagem fictícia","","","","",""]}'::jsonb)
     || '{"estado":"em_execucao"}'::jsonb where id = '${P4}'`);
   const T3 = await entrar(CONTAS.tecnico, await instante(DIA, '19:55'), { largura: 820, altura: 1180, tatil: true });
   await hoje(T3.page);

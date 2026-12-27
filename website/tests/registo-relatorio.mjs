@@ -584,6 +584,15 @@ try {
   await W.page.fill('#fc-feito', Array.from({ length: 80 }, (_, i) => `trabalho${i}`).join(' ') + ' FIM-DO-TEXTO');
   await W.page.fill('#fc-ini', ''); await W.page.fill('#fc-fim', '');
   await W.page.check('input[name="fc-estado"][value="concluido"]');
+    {
+      const p = W.page;
+      await p.click('#t-ok');
+      ok(await p.isVisible('#fc-ass') && /assinatura do técnico/.test(await p.innerText('#t-err')), 'Fecho concluído exige assinatura do técnico');
+      await p.locator('#fc-ass').scrollIntoViewIfNeeded(); await espera(200);
+      const b=await p.locator('#fc-ass').boundingBox();
+      await p.mouse.move(b.x+10,b.y+12); await p.mouse.down();
+      await p.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:5}); await p.mouse.up();
+    }
   await W.page.click('#t-ok');
   const t14 = await esperaToast(W.page, /Trabalho fechado/);
   ok(/Trabalho fechado/.test(t14) && /mais comprido do que cabe no papel/.test(t14), '14: ao fechar, o aviso diz que o texto é mais comprido do que cabe no papel', t14);
