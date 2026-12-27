@@ -7,6 +7,20 @@
  const menu=q('.menu');qa('[data-menu]').forEach(b=>b.addEventListener('click',()=>menu.showModal()));
  q('.menu-fecha')?.addEventListener('click',()=>menu.close());qa('.menu a').forEach(a=>a.addEventListener('click',()=>menu.close()));
  const muda=el=>{el.classList.remove('muda');void el.offsetWidth;el.classList.add('muda');};
+ // topo: as fotografias passam sozinhas; param com o botão, ao escolher uma, com o separador escondido, fora do ecrã,
+ // e nem começam se o aparelho pedir menos movimento ou poupança de dados. Só a primeira pesa no arranque.
+ const carr=q('.carr');
+ if(carr){const PASSO=6500,fotos=qa('.slides picture',carr),marcas=qa('.carr-b [data-u]',carr),para=q('.carr-p',carr),leg=q('.carr-l',carr);let k=0,quer=!matchMedia('(prefers-reduced-motion:reduce)').matches&&!navigator.connection?.saveData,ve=true,parada=false,pedido=0,t=0;
+  carr.style.setProperty('--passo',PASSO+'ms');
+  const traz=i=>{const p=fotos[i];qa('[data-srcset]',p).forEach(x=>{x.srcset=x.dataset.srcset;delete x.dataset.srcset;});const m=q('img',p);if(m.dataset.src){m.src=m.dataset.src;delete m.dataset.src;}return m.decode().then(()=>true,()=>false);};
+  const vai=async(i,falhas=0)=>{const eu=++pedido;marcas.forEach((b,n)=>b.setAttribute('aria-current',String(n===i)));const veio=await traz(i);if(eu!==pedido)return;if(!veio&&falhas<fotos.length)return vai((i+1)%fotos.length,falhas+1);k=i;fotos.forEach((p,n)=>{p.classList.toggle('ativa',n===i);if(n===i)p.removeAttribute('aria-hidden');else p.setAttribute('aria-hidden','true');});leg.href=marcas[i].dataset.u;leg.textContent=marcas[i].dataset.t;traz((i+1)%fotos.length);};
+  const anda=()=>{clearTimeout(t);const sim=quer&&ve&&!parada&&!document.hidden;carr.classList.toggle('anda',sim);para.setAttribute('aria-label',quer?'Parar as fotografias':'Passar as fotografias');if(sim)t=setTimeout(async()=>{await vai((k+1)%fotos.length);anda();},PASSO);};
+  const escolhe=i=>{quer=false;anda();vai((i+fotos.length)%fotos.length);};
+  marcas.forEach((b,i)=>b.addEventListener('click',()=>escolhe(i)));para.hidden=q('.carr-b',carr).hidden=false;[['focus',1],['mouseenter',1],['blur',0],['mouseleave',0]].forEach(([e,v])=>leg.addEventListener(e,()=>{parada=!!v;anda();}));para.addEventListener('click',()=>{quer=!quer;anda();});
+  document.addEventListener('visibilitychange',anda);new IntersectionObserver(e=>{ve=e[0].isIntersecting;anda();},{threshold:.25}).observe(carr);
+  let x0=null,y0=0;carr.addEventListener('touchstart',e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY;},{passive:true});
+  carr.addEventListener('touchend',e=>{if(x0===null)return;const d=e.changedTouches[0].clientX-x0,v=e.changedTouches[0].clientY-y0;x0=null;if(Math.abs(d)>48&&Math.abs(d)>Math.abs(v)*1.5)escolhe(k+(d<0?1:-1));},{passive:true});
+  const arranca=()=>setTimeout(()=>traz(1),800);if(document.readyState==='complete')arranca();else addEventListener('load',arranca);}
  // escolha (sintomas, divisões): a resposta muda no mesmo sítio; o endereço pode trazer a escolha (#pinga-agua)
  const dados=q('#escolha-dados');
  if(dados){const S=JSON.parse(dados.textContent),caixa=q('.resp'),bots=qa('.sint button');
