@@ -239,6 +239,54 @@ CASOS[2] = async () => {
   }
 };
 
+// ---------- 3. «Fechar o trabalho» guarda o que se escreve no aparelho ----------
+CASOS[3] = async () => {
+  const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`), p = T.p, TXT = 'Troquei a sonda, limpei os filtros e medi as pressões.';
+  await toca(p, card(M) + ' .tm-chegar'); await T.relogio(`${SEG} 10:40`);
+  const escreve = async () => { await fechar(p, M); await poe(p, '#fc-feito', TXT); await poe(p, '#fc-mats .fc-md', 'Sonda'); await poe(p, '#fc-mats .fc-mq', '2'); await p.selectOption('#fc-mats .fc-mo', 'comprado'); await poe(p, '#fc-fim-texto', '1035'); };
+  const lido = async () => [await valorDe(p, '#fc-feito'), await valorDe(p, '#fc-mats .fc-md'), await valorDe(p, '#fc-mats .fc-mq'), await valorDe(p, '#fc-mats .fc-mo'), await valorDe(p, '#fc-fim')].join('|');
+  const certo = [TXT, 'Sonda', '2', 'comprado', '10:35'].join('|');
+  const saidas = [['a aplicação fechada pelo telemóvel', async () => { await espera(500); await p.reload(); await p.waitForSelector('#hjFila .td-c, #sheetWrap:not([hidden])'); await espera(600); }], ['o «voltar» do telemóvel', () => p.goBack()], ['o ✕ da ficha', () => p.locator('#btnClose').tap()], ['«Cancelar»', () => toca(p, '#fcForm button:text-matches("^(Cancelar|Voltar)$")')]];
+  for (const [nome, sai] of saidas) {
+    await escreve(); p.dlg.length = 0; await sai(); await espera(500);
+    if (nome.includes('✕')) ok(p.dlg.some((x) => /fica neste aparelho/.test(x)), '3: a pergunta ao fechar diz que o que se escreveu fica neste aparelho', p.dlg);
+    if (await p.isVisible('#sheetWrap')) { await p.locator('#btnClose').tap(); await espera(400); }
+    await fechar(p, M);
+    ok(await lido() === certo, `3: com ${nome}, volta tudo o que se escreveu`, await lido());
+    const r = await texto(p, '#fcRecuperado');
+    ok(/Recuperado/.test(r) && /às 10:40/.test(r) && /Deitar fora/.test(r), `3: com ${nome}, uma linha diz que se recuperou`, r);
+    if (nome === '«Cancelar»') break;
+    await captura(p, '3-recuperado');
+    if (await p.isVisible('#fcRecFora')) await toca(p, '#fcRecFora');
+    ok(/^\|\|\|stock\|/.test(await lido()) && !/10:35/.test(await lido()) && !(await texto(p, '#fcRecuperado')) && !(await rascunhos(p)).length, `3: com ${nome}, «Deitar fora» deixa o formulário em branco`, [await lido(), await rascunhos(p)]);
+    await toca(p, '#fcForm button:text-matches("^(Cancelar|Voltar)$")'); if (await p.isVisible('#sheetWrap')) { await p.locator('#btnClose').tap(); await espera(400); }
+  }
+  // Com a escolha e a assinatura feitas, também voltam; e guardar tira o rascunho.
+  await estado(p, 'concluido'); await risca(p, '#fc-ass'); await espera(500);
+  await p.reload(); await p.waitForSelector('#hjFila .td-c, #sheetWrap:not([hidden])'); await espera(600); if (await p.isVisible('#sheetWrap')) { await p.locator('#btnClose').tap(); await espera(400); }
+  await fechar(p, M);
+  ok(await p.isChecked('input[name="fc-estado"][value="concluido"]') && await p.isVisible('#fc-ass'), '3: a escolha de como ficou também volta');
+  const tinta = await p.$eval('#fc-ass', (c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] && d[i] < 200) n++; return n; }).catch(() => 0);
+  ok(tinta > 20, '3: e a assinatura vê-se', tinta);
+  p.dlg.length = 0; await toca(p, '#t-ok');
+  const d = await entregue(P);
+  ok(d.estado === 'por_faturar' && obsDe(d.ris[0]) === TXT && horasDe(d.ris[0]) === '10:00-10:35' && !!d.ris[0].assTec && d.ris[0].materiais[0].desc === 'Sonda', '3: um toque em «Guardar» entrega o que se recuperou', [d.estado, obsDe(d.ris?.[0]), horasDe(d.ris?.[0]), await texto(p, '#t-err')]);
+  ok(!(await rascunhos(p)).length, '3: e o rascunho sai', await rascunhos(p));
+  await T.fecha('3');
+  // O que ficou escrito em «Fechar o trabalho» não se deixa para trás quando se entrega pelo relatório: pergunta-se.
+  {
+    const Q = await cria(), N = await marca(Q, `${SEG} 14:00`, `${SEG} 15:00`), U = await entrar(`${SEG} 14:00`), q = U.p;
+    await toca(q, card(N) + ' .tm-chegar'); await fechar(q, N); await poe(q, '#fc-feito', 'A cliente quer orçamento para o quarto.'); await toca(q, '#fcForm button:text-matches("^(Cancelar|Voltar)$")'); await q.locator('#btnClose').tap(); await espera(500);
+    await toca(q, card(N) + ' .td-b button:has-text("Começar")'); await q.waitForSelector('#tmFeito'); await espera(500); await poe(q, '#tmFeito', 'Gás reposto.'); await U.relogio(`${SEG} 14:40`); await toca(q, '#tmAgora'); await assina(q);
+    q.dlg.length = 0; q.aceita = false; await toca(q, '#riEntregar'); await espera(600);
+    ok(q.dlg.some((x) => /Fechar o trabalho.*A cliente quer orçamento/.test(x)) && (await ler(Q)).estado === 'visita_marcada' && await q.isVisible('#fcForm') && /A cliente quer orçamento/.test(await texto(q, '#fcRecuperado')), '3: entregar pelo relatório pergunta pelo que ficou em «Fechar o trabalho», e dizer que não mostra-o', [q.dlg, await texto(q, '#fcRecuperado')]);
+    q.aceita = true; await toca(q, '#fcForm button:text-matches("^(Cancelar|Voltar)$")'); if (await q.isVisible('#sheetWrap')) { await q.locator('#btnClose').tap(); await espera(400); }
+    await toca(q, card(N) + ' button:has-text("Entregar ao escritório")');
+    ok((await entregue(Q)).estado === 'por_faturar' && await ateQue(async () => !(await rascunhos(q)).length, 3000), '3: dizer que sim entrega, e o rascunho sai', await rascunhos(q));
+    await U.fecha('3 (os dois caminhos)');
+  }
+};
+
 try {
   await prepara('registo-tecnico-casos');
   stub.validade = 3 * 366 * 86400;
