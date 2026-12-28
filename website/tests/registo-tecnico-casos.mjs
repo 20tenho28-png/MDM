@@ -166,6 +166,26 @@ CASOS[1] = async () => {
     ok(d.estado === 'por_faturar' && /oficina/.test(obsDe(d.ris[0])) && /Placa montada/.test(obsDe(d.ris[1])) && !!d.ris[1].assTec, '1: um toque em «Guardar» entrega os dois', [d.estado, (d.ris || []).map(obsDe), await texto(p, '#t-err')]);
     await T.fecha('1 (fechar)');
   }
+  // O escritório mexeu no mesmo entretanto: escolhe-se, e depois de guardado entrega-se com um toque.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`), p = T.p;
+    await comeca(p, M, P); await poe(p, '#tmFeito', 'Levei a placa.'); await T.relogio(`${SEG} 11:00`); await toca(p, '#tmAgora'); await espera(400); await fechaRI(p);
+    const r0 = (await ler(P)).ris[0]; await mudaPedido(P, { ris: [{ ...r0, obs: ['O cliente ligou: falta o comando.', '', '', '', '', ''], guardadoEm: `${TER}T09:00:00.000Z` }] });
+    const N = await marca(P, `${QUA} 14:00`, `${QUA} 15:00`); await T.relogio(`${QUA} 14:00`); await reabre(p);
+    await comeca(p, N, P); await poe(p, '#tmFeito', 'Placa montada.'); await T.relogio(`${QUA} 14:45`); await toca(p, '#tmAgora'); await assina(p); await toca(p, '#riEntregar'); await espera(500);
+    ok(/Antes de entregar/.test(await toast(p)) && /13\/03/.test(await toast(p)) && /mexe no mesmo/.test(await recup(p)), '1: se outra pessoa mexeu no mesmo, diz-se antes de entregar', [await toast(p), await recup(p)]);
+    if (await p.isVisible('#riRecVer')) await toca(p, '#riRecVer');
+    ok(await valorDe(p, '#tmFeito') === 'Levei a placa.' && await p.isVisible('#riRecEntrega'), '1: vê-se o que se tinha escrito', await recup(p));
+    if (await p.isVisible('#riRecEntrega')) await toca(p, '#riRecEntrega');
+    for (const b of await p.locator('#riEscolha button[data-lado="dois"]').all()) await b.tap();
+    if (await p.isVisible('#riEscolheOk')) await toca(p, '#riEscolheOk'); await espera(600);
+    ok(/está guardado/.test(await recup(p)) && (await ler(P)).estado === 'visita_marcada', '1: escolhido e guardado, falta só entregar', [await recup(p), (await ler(P)).estado]);
+    await captura(p, '1-guardado-falta-entregar');
+    if (await p.isVisible('#riRecEntrega')) await toca(p, '#riRecEntrega');
+    const d = await entregue(P);
+    ok(d.estado === 'por_faturar' && /Levei a placa/.test(obsDe(d.ris[0])) && /falta o comando/.test(obsDe(d.ris[0])) && d.entregaTecnica?.ri === d.ris[1].id, '1: e um toque entrega, com o texto dos dois', [d.estado, d.ris.map(obsDe)]);
+    await T.fecha('1 (os dois mexeram)');
+  }
   // «Deitar fora» o que ficou de segunda: volta ao relatório que se ia entregar.
   {
     const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`), p = T.p;
