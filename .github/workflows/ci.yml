@@ -46,6 +46,23 @@ jobs:
         run: python3 website/build.py --check
       - name: Publish the new visual (site/) and check forms and links
         run: python3 website/publica.py
+      # Só precisam do Node: o Apps Script da folha de pedidos.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run the Apps Script tests
+        run: node website/tests/apps-script.mjs
+      # O Playwright fica fora do package.json: instala-se só neste trabalho, numa pasta à parte.
+      - name: Install Playwright and Chromium
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y > /dev/null
+          npm i --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Run the published site browser tests (forms, languages, widths)
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+        run: node website/tests/site-novo.mjs
 
   faturacao-tests:
     name: Faturação (função do servidor, respostas simuladas)

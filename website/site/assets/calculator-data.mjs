@@ -14,13 +14,21 @@ export function cleanState(raw){
  return base;
 }
 export function contextFor(state){const place=postalInfo(state.postal);return {building:state.building,heating:state.heating,zone:state.zone==='auto'?(place.zone||'V2'):state.zone,winter:state.winter==='auto'?(place.winter||'I1'):state.winter,diversity:false,prices:null};}
+// Palavras curtas do resumo que segue no pedido (o email, o WhatsApp e o registo aceitam 1500 caracteres ao todo).
+const WORDS={
+ orientation:{N:['norte','north'],NE:['nordeste','north-east'],E:['este','east'],SE:['sudeste','south-east'],S:['sul','south'],SO:['sudoeste','south-west'],O:['oeste','west'],NO:['noroeste','north-west']},
+ shading:{none:['sem sombra','no shading'],curtains:['cortinas','curtains'],blinds_in:['estores interiores','indoor blinds'],blinds_out:['estores exteriores','outdoor blinds']},
+ equipment:{none:['',''],office:['escritório','office'],kitchen:['cozinha','kitchen']},
+ building:{unknown:['não sabe (assumido pouco)','unknown (low assumed)'],old:['antes de 1990','before 1990'],mid:['1990 a 2006','1990 to 2006'],new:['depois de 2006','after 2006']}
+};
 export function quoteFromCalculation(state,language='pt'){
  const en=language==='en',p=sizeProject(state.rooms,contextFor(state)),place=postalInfo(state.postal);
  if(!p.allValid||!place.valid)throw Error('invalid_calculation');
- const n=(v,d=1)=>Number(v).toFixed(d).replace('.',en?'.':',');
+ const n=(v,d=1)=>Number(v).toLocaleString(en?'en-GB':'pt-PT',{maximumFractionDigits:d,minimumFractionDigits:d,useGrouping:false});
+ const w=(k,v)=>WORDS[k][v][en?1:0];
  const lines=[en?'Indicative AC calculation — subject to technical assessment.':'Estimativa de ar condicionado — sujeita a avaliação técnica.',(en?'Postal code: ':'Código postal: ')+place.formatted];
- p.rooms.forEach((r,i)=>{const name=state.rooms[i].name||(en?'Room ':'Divisão ')+(i+1);lines.push(`${name}: ${n(r.room.area)} m²; ${n(r.room.height,0)} cm; ${en?'glass':'vidro'} ${n(r.room.windows)} m²; ${r.room.orientation}/${r.room.shading}; ${r.room.people??2} ${en?'people':'pessoas'}; ${r.room.equipment}; ${en?'top floor':'último andar'} ${r.room.topFloor?(en?'yes':'sim'):(en?'no':'não')}. ${en?'Load':'Carga'} ${n(r.loadW/1000)} kW → ${r.units} × ${r.unit.btu} BTU/h.`);});
- lines.push((en?'Insulation: ':'Isolamento: ')+state.building+'; '+(en?'heating: ':'aquecimento: ')+(state.heating?(en?'yes':'sim'):(en?'no':'não'))+'; '+contextFor(state).zone+'/'+contextFor(state).winter+'.');
+ p.rooms.forEach((r,i)=>{const name=state.rooms[i].name||(en?'Room ':'Divisão ')+(i+1);lines.push(`${name}: ${n(r.room.area)} m²; ${n(r.room.height,0)} cm; ${en?'glass':'vidro'} ${n(r.room.windows)} m²; ${w('orientation',r.room.orientation)}, ${w('shading',r.room.shading)}; ${r.room.people??2} ${en?'people':'pessoas'}${r.room.equipment==='none'?'':'; '+w('equipment',r.room.equipment)}${r.room.topFloor?(en?'; top floor':'; último andar'):''}. ${en?'Load':'Carga'} ${n(r.loadW/1000)} kW → ${r.units} × ${r.unit.btu} BTU/h.`);});
+ lines.push((en?'Insulation: ':'Isolamento: ')+w('building',state.building)+'; '+(en?'heating: ':'aquecimento: ')+(state.heating?(en?'yes':'sim'):(en?'no':'não'))+(en?'; climate zone ':'; zona climática ')+contextFor(state).zone+'/'+contextFor(state).winter+'.');
  lines.push(`${en?'Total estimated load':'Carga total estimada'}: ${n(p.totalLoadW/1000)} kW. ${en?'Indoor capacity':'Capacidade interior'}: ${n(p.totalUnitKW)} kW / ${p.totalUnitBTU} BTU/h.`);
  if(p.rooms.some(r=>r.heating&&!r.heating.ok))lines.push(en?'Heating capacity requires technical review.':'A potência de aquecimento requer revisão técnica.');
  lines.push(en?'Price on request.':'Preço sob orçamento.');

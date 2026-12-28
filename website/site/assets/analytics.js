@@ -80,7 +80,7 @@
       if (!b) return;
       set(b.dataset.consent);
       box.remove();
-      if (b.dataset.consent === 'yes') load();
+      if (b.dataset.consent === 'yes') load(); else clearCookies();
     });
     document.body.appendChild(box);
   }
@@ -90,11 +90,12 @@
     if (!a) return;
     const href = a.getAttribute('href') || '';
     if (href.startsWith('tel:')) track('call_click', { location: a.closest('header, footer, .mobile-actions, main')?.tagName?.toLowerCase() || '' });
+    // os botões do pedido também são ligações wa.me e mailto: têm de vir antes das regras gerais
+    else if (a.id === 'send-whatsapp') track('quote_whatsapp');
+    else if (a.id === 'send-email') track('quote_email');
     else if (href.includes('wa.me')) track('whatsapp_click');
     else if (href.startsWith('mailto:')) track('email_click');
     else if (a.hasAttribute('data-quote')) track('quote_open');
-    else if (a.id === 'send-whatsapp') track('quote_whatsapp');
-    else if (a.id === 'send-email') track('quote_email');
   }, true);
 
   const result = document.getElementById('delivery-result');
@@ -107,10 +108,29 @@
   document.addEventListener('click', e => {
     if (!e.target.closest('#cookies-mudar')) return;
     try { localStorage.removeItem(KEY); } catch {}
+    stop();
     location.reload();
   });
 
+  // Recusar, ou mudar a escolha, desliga a medição e apaga os cookies de estatística já criados neste domínio.
+  function clearCookies() {
+    const parts = location.hostname.split('.');
+    const domains = [''].concat(parts.map((_, i) => '; domain=.' + parts.slice(i).join('.')).filter(d => d.split('.').length > 2));
+    document.cookie.split(';').map(c => c.split('=')[0].trim()).filter(n => /^(_ga|_gid|_gat|_clck|_clsk)/.test(n))
+      .forEach(n => domains.forEach(d => { document.cookie = n + '=; Max-Age=0; path=/' + d; }));
+  }
+  function stop() {
+    if (ready) window.gtag('consent', 'update', { analytics_storage: 'denied' });
+    ready = false;
+    clearCookies();
+  }
+  // A escolha mudou noutro separador: este também pára (e = null quando se apaga tudo).
+  window.addEventListener('storage', e => {
+    if ((e.key === KEY || e.key === null) && e.newValue !== 'yes') stop();
+  });
+
   const choice = get();
+  if (choice !== 'yes') clearCookies();
   if (choice === 'yes') load();
   else if (choice !== 'no') {
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', banner);

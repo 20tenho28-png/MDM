@@ -13,6 +13,11 @@
   command = "python3 publica.py"
   publish = "public"
 
+# Os endereços do site são os que acabam em .html (canónicas, hreflang e sitemap). Sem isto, o Netlify reescreve as
+# ligações das páginas para a forma sem .html e o Google vê dois endereços para cada página.
+[build.processing.html]
+  pretty_urls = false
+
 # Imagens e letras não mudam de nome nem de conteúdo. CSS e JS levam ?v=<versão> no HTML (build.py, pelo conteúdo do
 # ficheiro): uma versão nova é um endereço novo, por isso também podem ficar um ano em cache.
 [[headers]]
@@ -41,6 +46,9 @@
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
     Permissions-Policy = "camera=(), microphone=(), geolocation=()"
+    # nenhum outro site pode mostrar estas páginas (nem o registo) dentro de uma moldura, nem mudar a base das ligações
+    X-Frame-Options = "SAMEORIGIN"
+    Content-Security-Policy = "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; form-action 'self'"
 
 # Assistente de propostas da equipa (equipa/, uso interno): fora dos motores de busca e sem cache (o CSS e o JS de
 # equipa/ não levam ?v=, por isso o browser tem de confirmar sempre se mudaram).
