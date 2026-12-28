@@ -615,15 +615,15 @@ try {
     const botao = (t) => p.locator('#sheetBody .passo-bar button').filter({ hasText: t }).first().click();
     await fecha(p); await relê(p); await vaiPedido(p, id);
     await botao('Fatura emitida'); await p.waitForSelector('#t-fat-n'); await espera(200); p.dialogos.length = 0;
-    // Um colega grava no mesmo instante: a mensagem diz o botão, e basta tocar outra vez.
+    // Um colega grava sempre primeiro: as mudanças não chegam a juntar-se sozinhas, a mensagem diz o botão, e basta tocar outra vez.
     let bate = 0;
-    await p.route('**/rest/v1/rpc/guardar_pedido', async (r) => { if (!bate++) await colega(id, `dados || '{"notas":"Nota do colega"}'`); await r.fallback(); });
+    await p.route('**/rest/v1/rpc/guardar_pedido', async (r) => { if (bate >= 0) await colega(id, `dados || '{"notas":"Nota do colega ${++bate}"}'`); await r.fallback(); });
     await p.locator('#t-fat-n').click(); await p.keyboard.type('TESTE 01/77'); await p.keyboard.press('Enter');
-    const m = await ateQue(async () => await p.isVisible('#t-err') && texto(p, '#t-err'), 5000);
+    const m = await ateQue(async () => await p.isVisible('#t-err') && texto(p, '#t-err'), 9000), ultima = `Nota do colega ${bate}`; bate = -1;
     ok(/toca outra vez em «Registar fatura»/.test(m || '') && !TRAV.test(m) && await p.inputValue('#t-fat-n') === 'TESTE 01/77', 'L: com um colega a gravar ao mesmo tempo, diz em que botão tocar', m);
     await espera(500); await p.click('#t-ok');
     const d = await ateQue(async () => { const x = await dados(id); return x.estado === 'faturado' ? x : null; }, 5000);
-    ok(d && d.fatura === 'TESTE 01/77' && d.notas === 'Nota do colega', 'L: e ao segundo toque grava, com a nota do colega', d && [d.fatura, d.notas]);
+    ok(d && d.fatura === 'TESTE 01/77' && d.notas === ultima, 'L: e ao segundo toque grava, com a nota do colega', d && [d.fatura, d.notas]);
     await p.unroute('**/rest/v1/rpc/guardar_pedido'); await espera(300);
     await vaiPedido(p, id); await botao('Pagamento recebido'); await p.waitForSelector('#t-pag-texto'); await espera(200);
     await p.locator('#t-pag-texto').click(); await p.keyboard.press('Control+a'); await p.keyboard.type('07032028'); await p.keyboard.press('Enter');
@@ -664,7 +664,7 @@ try {
     await fecha(p); await relê(p); await vaiPedido(p, fatu); await p.locator('#sheetBody .passo-bar button').filter({ hasText: 'Pagamento recebido' }).first().click(); await p.waitForSelector('#t-pag-texto'); await espera(200);
     await p.fill('#t-pag-texto', '30/12'); ok(await texto(p, '#t-pag-lido') === 'quinta-feira, 30 de dezembro de 2027', 'M: num pagamento, «30/12» é o último 30 de dezembro, e di-lo enquanto se escreve', await texto(p, '#t-pag-lido'));
     await p.fill('#t-pag-texto', 'ontem à noite'); await p.press('#t-pag-texto', 'Tab');
-    ok(/Escreve por exemplo 14\/02/.test(await texto(p, '#t-pag-aviso')) && !await p.isVisible('#t-pag-lido'), 'M: o que não se percebe diz como se escreve', await texto(p, '#t-pag-aviso'));
+    ok(/Escreve 14\/02, 14\/02\/2027 ou amanhã/.test(await texto(p, '#t-pag-aviso')) && !await p.isVisible('#t-pag-lido'), 'M: o que não se percebe diz como se escreve', await texto(p, '#t-pag-aviso'));
     await p.fill('#t-pag-texto', '7/3'); await p.press('#t-pag-texto', 'Enter');
     await ateQue(async () => (await dados(fatu)).estado === 'resolvido', 4000);
     ok((await dados(fatu)).dataPagamento === '2028-03-07', 'M: e grava-se a data certa', (await dados(fatu)).dataPagamento);

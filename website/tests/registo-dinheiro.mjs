@@ -8,6 +8,8 @@
       escolhe-se com um toque. O que já se faturou desse orçamento desconta-se; um adiantamento de que não se sabe o valor diz-se.
    D. O valor da fatura escreve-se sem IVA e vê-se ao lado o total com IVA, à taxa do orçamento ou a 23 %. A mensagem de
       cobrança leva esse total; uma fatura antiga sem taxa não leva valor nenhum. Uma fatura sem valor pergunta.
+   E. Duas pessoas no mesmo pedido: o valor, a taxa e o total de uma fatura andam juntos, e reabrir junta-se com o que o
+      colega escreveu sem perder a fatura antiga.
    O relógio da página está fixo numa quarta-feira às 11:00.
    Uso: node website/tests/registo-dinheiro.mjs (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
@@ -390,6 +392,23 @@ try {
     ok(p.dialogos.length === 1 && /sem valor/.test(p.dialogos[0]) && !TRAV.test(p.dialogos[0]) && (await dados(id)).estado === 'por_faturar', 'D4: uma fatura sem valor pergunta, e cancelar não a regista', [p.dialogos, (await dados(id)).estado]);
     p.recusa = false; await p.click('#t-ok'); await ateQue(async () => (await dados(id)).estado === 'faturado', 5000);
     ok((await dados(id)).fatura === 'FT TESTE/850' && (await dados(id)).valorFatura == null, 'D4: quem confirma regista-a sem valor');
+  });
+
+  // ---------- E. Com um colega a mexer no mesmo pedido ----------
+  await parte('E', async () => {
+    const bloco = /\/\/ juntar:inicio[^\n]*\n([\s\S]*?)\/\/ juntar:fim/.exec(fs.readFileSync(path.join(REGISTO, 'index.html'), 'utf8'));
+    const JT = new Function(`${bloco[1]}\nreturn JT;`)(), junta = (a, m, d) => JT.junta(JT.resumo(a), m, d, { hoje: DIA, perguntar: true });
+    const antes = { estado: 'faturado', fatura: 'FT TESTE/860', valorFatura: 100, faturaIva: 23, faturaTotal: 123, notas: '' };
+    let j = junta(antes, { ...antes, valorFatura: 200, faturaTotal: 246 }, { ...antes, notas: 'Nota do colega' });
+    ok(!j.conflitos.length && j.doc.valorFatura === 200 && j.doc.faturaTotal === 246 && j.doc.notas === 'Nota do colega', 'E: corrigir o valor junta-se com a nota do colega', j);
+    j = junta(antes, { ...antes, valorFatura: 200, faturaTotal: 246 }, { ...antes, faturaIva: 6, faturaTotal: 106 });
+    ok(j.conflitos.length === 1 && j.doc.valorFatura === 100 && j.doc.faturaIva === 6 && j.doc.faturaTotal === 106, 'E: o valor de um nunca fica com o total do outro: escolhe-se tudo junto', j);
+    // Na página: o colega escreve uma nota enquanto se reabre um pedido pago.
+    const id = await poe('Cliente Fictício Junto', { estado: 'resolvido', motivo: 'Pago', dataFecho: DIA, fatura: 'FT TESTE/861', dataFatura: DIA, valorFatura: 90, faturaIva: 23, faturaTotal: 110.7, dataPagamento: DIA, ris: [relatorio('riV', [[T, '09:00', '10:00']])], entregaTecnica: CONF('riV'), folha: folhaFeita(`111/${ANO}`, [L('mo', 'Mão de obra: técnico', 1, 90)], { totalDebito: 90 }) });
+    await vai(p, id); await maisDaFicha(p, 'Reabrir: marcar visita'); await p.waitForSelector('#t-acao'); await espera(200);
+    await muda(id, { notas: 'O cliente prefere de manhã' }); await p.click('#t-ok'); await ateQue(async () => (await dados(id)).estado === 'visita_por_marcar', 5000);
+    const d = await dados(id), f = (d.fechosAnteriores || [])[0] || {};
+    ok(d.notas === 'O cliente prefere de manhã' && !d.fatura && !d.folha && d.faturaTotal == null && f.fatura === 'FT TESTE/861' && f.faturaTotal === 110.7 && f.dataPagamento === DIA && f.folha.num === `111/${ANO}`, 'E: reabrir junta-se com a nota do colega, com a fatura antiga guardada', [d.estado, d.notas, d.fatura, f]);
   });
 
   ok(p.context().erros.length === 0, 'sem erros de JavaScript', p.context().erros);

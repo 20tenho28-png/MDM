@@ -216,8 +216,8 @@ begin
     'acumuladoH', 0, 'seguimentos', 0, 'escalado', false, 'porConfirmar', false,
     'num', null, 'valor', null, 'dataImposta', false,
     'atualizado', v_agora, 'atualizadoPor', 'site',
-    'historico', jsonb_build_array(jsonb_build_object('em', v_agora, 'texto', v_texto || ': entrou em Novo, ' || coalesce('dono ' || v_dono, 'sem dono')))
-      || case when v_dup is null then '[]'::jsonb else jsonb_build_array(jsonb_build_object('em', v_agora, 'texto',
+    'historico', jsonb_build_array(jsonb_build_object('em', v_agora, 'por', 'site', 'texto', v_texto || ': entrou em Novo, ' || coalesce('dono ' || v_dono, 'sem dono')))
+      || case when v_dup is null then '[]'::jsonb else jsonb_build_array(jsonb_build_object('em', v_agora, 'por', 'site', 'texto',
            'Possível duplicado: já há ' || v_dup || ' aberto com o mesmo ' || v_dup_por || '. Nada foi juntado; ver os dois antes de responder.')) end
   ) || case when v_dup is null then '{}'::jsonb else jsonb_build_object('possivelDuplicado', jsonb_build_object('de', v_dup, 'por', v_dup_por)) end,
   1, now(), 'site');

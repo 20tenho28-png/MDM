@@ -619,6 +619,8 @@ begin
 end $$;
 
 -- ---------- Escrever no pedido (com versão, histórico e evento, como a página) ----------
+-- A nota do histórico leva quem a fez («por», como as notas da página): o nome de quem tocou no botão, «motor» na tarefa
+-- diária (a ficha mostra «automático») ou «cliente» quando foi ele que usou a ligação de marcação.
 create or replace function public.seg_patch(p_id text, patch jsonb, p_nota text, p_por text)
 returns void language plpgsql security definer set search_path = public as $$
 declare v_agora text := public.seg_iso(public.seg_agora());
@@ -628,7 +630,7 @@ begin
       || jsonb_build_object('historico',
            coalesce((select jsonb_agg(e order by o) from jsonb_array_elements(case when jsonb_typeof(p.dados -> 'historico') = 'array' then p.dados -> 'historico' else '[]'::jsonb end)
                      with ordinality h(e, o) where o > jsonb_array_length(case when jsonb_typeof(p.dados -> 'historico') = 'array' then p.dados -> 'historico' else '[]'::jsonb end) - 60), '[]'::jsonb)
-           || case when p_nota is null then '[]'::jsonb else jsonb_build_array(jsonb_build_object('em', v_agora, 'texto', p_nota)) end),
+           || case when p_nota is null then '[]'::jsonb else jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('em', v_agora, 'texto', p_nota, 'por', p_por))) end),
     versao = p.versao + 1, atualizado = now(), atualizado_por = p_por
   where p.id = p_id;
   if p_nota is not null then

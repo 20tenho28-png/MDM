@@ -4,7 +4,7 @@
    - o chefe passa-o a «Visita por marcar»: versão 2 na base de dados;
    - o escritório, ainda com a leitura antiga (o stub não manda mudanças pelo tempo real), muda a próxima ação a partir
      da versão 1: a base de dados recusa (o RPC responde 400 com «conflito»), nada do escritório fica gravado nem nos
-     eventos, o formulário diz «Alguém alterou este pedido entretanto. Recarrega e repete.» e fica aberto, e a página
+     eventos, o formulário diz quem alterou o pedido entretanto e o que lá está agora, e fica aberto, e a página
      relê os pedidos: a folha passa a mostrar «Visita por marcar»;
    - depois de reler, a mesma mudança do escritório grava por cima da versão 2 (versão 3), com o evento dele.
    Ainda: chamar o guardar_pedido com uma versão antiga diretamente na base de dados (com as claims do escritório) dá o
@@ -49,7 +49,8 @@ try {
   await b.click('#t-ok');
   await b.waitForFunction(() => { const e = document.getElementById('t-err'); return e && !e.hidden && e.textContent.trim() !== ''; }, null, { timeout: 8000 }).catch(() => {});
   const erro = await b.$eval('#t-err', (x) => x.textContent).catch(() => '');
-  ok(erro === 'Alguém alterou este pedido entretanto. Recarrega e repete.', '2: o formulário diz que alguém alterou o pedido entretanto', erro);
+  // Os dois mudaram a próxima ação: não há como juntar. (O que não é o mesmo campo junta-se sozinho: registo-juntar.)
+  ok(erro.startsWith('Chefe Teste mudou este pedido entretanto. Próxima ação: «' + p.dados.proximaAcao + '»') && /Confere, e grava outra vez/.test(erro), '2: o formulário diz que alguém alterou o pedido entretanto, o quê e o que fazer', erro);
   const rpc = stub.registo.find((r) => r.caminho === '/rest/v1/rpc/guardar_pedido');
   ok(rpc && rpc.status === 400 && /conflito/.test(rpc.erro || ''), '2: a base de dados recusou a versão antiga com «conflito»', rpc);
   p = await pedido();

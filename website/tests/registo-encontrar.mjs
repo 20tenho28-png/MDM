@@ -440,15 +440,20 @@ try {
   await arruma();
   ok(await fichaAberta(Q) === null, 'R: (arrumação) a ficha fechou');
 
-  // Enter abre o único resultado mesmo quando o grupo dele está fechado.
+  // Um grupo fechado abre-se durante a procura (28/12/2026), para o resultado se ver; fechado outra vez a meio dela, o Enter
+  // continua a abrir o único resultado.
   await Q.selectOption('#tbAgrupar', 'estado'); await espera(300);
   await Q.evaluate((id) => document.querySelector(`#tabela tr[data-id="${id}"]`).closest('tbody').querySelector('.tb-gt').click(), PED(3)); await espera(300);
   await Q.focus('#q'); await Q.keyboard.type('gama'); await espera(380);
+  ok((await nomes(Q)).length === 1 && /^1 pedido/.test(await Q.$eval('#listaCount', (x) => x.textContent)), 'R: um resultado dentro de um grupo fechado vê-se: a procura abre o grupo', await nomes(Q));
+  await Q.click('#tabela .tb-gt'); await espera(300); await Q.focus('#q');
   ok((await nomes(Q)).length === 0 && /^1 pedido/.test(await Q.$eval('#listaCount', (x) => x.textContent)), 'R: (preparação) um resultado, dentro de um grupo fechado');
   await Q.keyboard.press('Enter'); await espera(300);
   ok(await fichaAberta(Q) === PED(3), 'R: Enter abre o único resultado mesmo com o grupo fechado', await fichaAberta(Q));
   await arruma();
+  await pesquisa(Q, '');
   await Q.evaluate(() => { const b = document.querySelector('#tabela .tb-gt[aria-expanded="false"]'); if (b) b.click(); }); await espera(300);
+  ok(await Q.evaluate(() => !document.querySelector('#tabela .tb-gt[aria-expanded="false"]')), 'R: (arrumação) sem procura, o grupo estava fechado como ficou, e reabriu-se');
 
   // Esc duas vezes seguidas fecha a ficha e não apaga a pesquisa.
   await pesquisa(Q, 'fict');

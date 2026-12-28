@@ -11,19 +11,26 @@
       as quatro funções da página; repor não é possível por ninguém da API.
    6. O Admin descarrega o ficheiro (em várias partes, com assinaturas) e ele repõe uma base vazia igual, linha a linha e
       tabela a tabela, com as sequências acertadas, sem seguimentos nem eventos a mais e com os gatilhos ligados no fim.
-      Um ficheiro cortado ou mudado é recusado, e repor tudo recusa uma base com dados.
+      Um ficheiro cortado ou mudado é recusado, e repor tudo recusa uma base com dados. O ficheiro não leva os códigos dos
+      calendários nem as ligações dos clientes. Depois de comparar, os seguimentos recomeçam a contar de hoje: a primeira
+      tarefa diária não perde pedidos nem faz rascunhos em atraso.
    7. Repor um pedido apagado (com os seguimentos, as marcações, a ligação do cliente, a visita do contrato e as mensagens),
-      um mudado, um número que já é de outro pedido e uma mudança em massa; ver o que mudou.
+      um mudado, um número que já é de outro pedido e uma mudança em massa; ver o que mudou. Um pedido perdido por silêncio que
+      se repõe espera outra vez a contar de hoje, e a resposta diz até quando. As cópias de antes de repor ficam 30 dias.
    8. O aviso em Hoje: só ao fim de 7 dias, só ao Admin, e sai depois de guardar. Sem rede (ou com ela a falhar a meio) a
-      página di-lo e nada fica dado como guardado. Uma cópia que demora não é cortada aos 12 s das outras leituras.
-   9. REPOR.md: os comandos correm tal como estão escritos, e o ficheiro não vai para o site publicado.
+      página di-lo e nada fica dado como guardado. Uma cópia que demora não é cortada aos 12 s das outras leituras. Depois de
+      descarregar pergunta-se se o ficheiro ficou guardado, e só o «Sim» conta. A cópia da semana que nunca correu, ou com mais
+      de 8 dias, também se avisa. Um erro que não seja a falta da função não esconde nada: diz que não conseguiu ler.
+   9. REPOR.md: um comando por bloco, com palavras no lugar dos números; correm tal como estão escritos, e o ficheiro não vai
+      para o site publicado.
    Uso: node website/tests/registo-copias.mjs (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera, ateQue, stub, bd, W, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, contextoSemRotas, tentativas, abre, entra, esperaPronto, ok, fim, rebentou, espera, ateQue, stub, bd, W, CONTAS, PED } from './registo/comum.mjs';
+import { SUPABASE_HOST } from './registo/stub-supabase.mjs';
 
 const COPIAS_SQL = path.join(W, 'registo/supabase/copias.sql');
 const REPOR = fs.readFileSync(path.join(W, 'registo/supabase/REPOR.md'), 'utf8');
@@ -36,7 +43,7 @@ const como = (papel, email, s) => bd.sql(`begin; set local role ${papel}; set lo
 const recusa = async (papel, email, s) => { try { await como(papel, email, s); return null; } catch (e) { return e.code; } };
 // As tabelas do esquema public lidas do catálogo, à parte da lista do próprio copias.sql.
 const tabelas = async (b) => (await bd.json(`select tablename as nome from pg_tables where schemaname = 'public' order by 1`, b)).map((x) => x.nome).filter((t) => !FORA.includes(t));
-const linhas = async (t, b) => (await bd.json(`select to_jsonb(x.*)::text as l from public.${t} x`, b)).map((x) => x.l).sort();
+const linhas = async (t, b, sem = []) => (await bd.json(`select (to_jsonb(x.*) - '{${sem.join(',')}}'::text[])::text as l from public.${t} x`, b)).map((x) => x.l).sort();
 const ultima = async (tipo) => Number(await q(`select max(id) from copias.copias where tipo = '${tipo}'`));
 const conta = async (de) => Number(await q(`select count(*) from ${de}`));
 const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -53,8 +60,22 @@ async function entrar(conta, opts) {
   return { ctx, page };
 }
 const aviso = (page) => page.$eval('#hjCopia', (e) => (e.hidden ? null : e.textContent)).catch(() => 'sem o elemento');
+const semana = (page) => page.$eval('#hjCopiaSem', (e) => (e.hidden ? null : e.textContent)).catch(() => 'sem o elemento');
+const responde = async (page, caixa, resposta) => { await page.waitForSelector(`${caixa} .cop-perg`, { state: 'visible', timeout: 10000 }).catch(() => {}); await page.locator(`${caixa} .cop-perg button`, { hasText: resposta }).click({ timeout: 3000 }).catch(() => {}); };
 const cartao = (page) => page.$eval('#copSec', (e) => !e.hidden).catch(() => 'sem o elemento');
 const chamadas = (nome) => stub.registo.filter((r) => r.caminho.includes('/rpc/' + nome));
+
+// Um orçamento enviado há «dias» dias, sem resposta, com «feitos» seguimentos já enviados (o último há «ultimo» dias).
+const calado = (id, { dias = 30, feitos = 0, ultimo = 20, acao = 'Ligar ao cliente de teste' } = {}) => `insert into public.pedidos (id, dados) values ('${id}', jsonb_build_object('cliente', 'Cliente Fictício Calado ${id}', 'contacto', '900 000 050',
+    'estado', 'espera_cliente', 'esperaMotivo', 'decisao', 'esperaDe', 'cliente', 'prioridade', 'P3', 'dono', 'Escritório Teste', 'num', 'ORC${id.slice(3)}', 'valor', 1000, 'criado', to_char(now() - interval '${dias} days', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+    'entrouNoEstado', to_char(now() - interval '${dias} days', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'dataEnvio', (public.seg_hoje() - ${dias})::text, 'proximaAcao', '${acao}', 'dataProximaAcao', (public.seg_hoje() - 3)::text, 'historico', '[]'::jsonb));
+  insert into public.seguimentos (pedido_id, sequencia, ciclo, numero, entrada, devido_em, canal, rascunho, estado, enviado_em, enviado_por, resultado)
+    select pedido_id, 'C', 1, n, entrada, public.seg_hoje() - ${ultimo} - 2 * (${feitos} - n), 'whatsapp', 'Rascunho de teste ' || n, 'enviado', now() - make_interval(days => ${ultimo} + 2 * (${feitos} - n)), 'Escritório Teste', 'enviado'
+    from public.seguimentos, generate_series(1, ${feitos}) n where pedido_id = '${id}' and numero = 0;`;
+const PEDC = (n) => `PED${String(n).padStart(4, '0')}_2026`;
+const CALADOS = [601, 602, 603].map(PEDC), ATRASADOS = [611, 612, 613, 614, 615, 616].map(PEDC), FATURA = PEDC(621), RASCUNHO = PEDC(622), LIGACAO = PEDC(623);
+const TOKEN = 'ab12'.repeat(16);
+const ACAO_MOTOR = 'Aguardar resposta; sem resposta fica perdido a 01/12';
 
 // Mais dados inventados: uma linha pelo menos em cada tabela, e relatórios com assinaturas que pesam (várias partes).
 const img = () => 'data:image/jpeg;base64,' + crypto.randomBytes(16000).toString('base64');
@@ -73,10 +94,28 @@ async function enche() {
     insert into public.contratos (cliente_id, dados) select id, '{"inicio":"2026-01-01","visitasAno":2}' from public.clientes limit 1;
     insert into public.contrato_visitas (contrato_id, ano, n, data_alvo, janela_fim, pedido_id) select id, 2026, 1, '2026-06-01', '2026-06-30', '${PED(2)}' from public.contratos;
     insert into public.mensagens_whatsapp (id_mensagem, pedido_id, tipo, texto, quando) values ('wamid.1', '${PED(2)}', 'text', 'Olá', '2026-05-05 10:00+00');`);
+  // Para a primeira tarefa diária depois de repor: três orçamentos que ela daria como perdidos, seis com o seguimento em atraso,
+  // uma fatura que passou os 30 dias depois da cópia, um rascunho por enviar há dias e uma mensagem já enviada com a ligação.
+  await bd.sql(CALADOS.map((id, i) => calado(id, { feitos: 3, acao: i ? undefined : ACAO_MOTOR })).join('\n') + ATRASADOS.map((id) => calado(id, { dias: 15 })).join('\n')
+    + `insert into public.pedidos (id, dados) values ('${FATURA}', jsonb_build_object('cliente', 'Empresa Fictícia Fatura', 'estado', 'faturado', 'prioridade', 'P3', 'dono', 'Escritório Teste', 'fatura', 'FT 50/2026', 'dataFatura', (public.seg_hoje() - 33)::text, 'valorFatura', 100, 'historico', '[]'::jsonb)),
+        ('${RASCUNHO}', jsonb_build_object('cliente', 'Cliente Fictício Rascunho', 'estado', 'novo', 'prioridade', 'P3', 'dono', 'Escritório Teste', 'criado', '2026-01-03T10:00:00.000Z', 'historico', '[]'::jsonb)),
+        ('${LIGACAO}', jsonb_build_object('cliente', 'Cliente Fictício Ligação', 'estado', 'visita_por_marcar', 'prioridade', 'P3', 'dono', 'Escritório Teste', 'criado', '2026-01-04T10:00:00.000Z', 'historico', '[]'::jsonb));
+      update public.seguimentos set devido_em = public.seg_hoje() - 9 where pedido_id = '${RASCUNHO}';
+      insert into public.agenda_links (token, pedido_id, opcoes, expira_em) values ('${TOKEN}', '${LIGACAO}', '[]', now() + interval '5 days');
+      update public.seguimentos set estado = 'enviado', enviado_em = now(), ancora = public.seg_hoje(), rascunho = 'Olá. Pode escolher já o dia e a hora aqui: https://www.mdmassist.pt/marcar/?t=${TOKEN}' where pedido_id = '${LIGACAO}';`);
 }
 
 try {
   await prepara('registo-copias');
+
+  // ---------- 0. Nenhum teste chega ao Supabase verdadeiro, nem sem o stub ----------
+  {
+    const ctx = await contextoSemRotas(), page = await ctx.newPage();
+    const erro = await page.goto(`https://${SUPABASE_HOST}/rest/v1/pedidos`).then(() => 'abriu', (x) => x.message.split('\n')[0]);
+    ok(/ERR_NAME_NOT_RESOLVED/.test(erro) && tentativas.length === 0, '0: sem o stub, o browser nem o nome resolve, e o proxy do ambiente não é usado', [erro, tentativas]);
+    tentativas.length = 0;
+    await ctx.close();
+  }
 
   // ---------- 1. A página nova com a base sem copias.sql ----------
   await bd.sql(`drop schema copias cascade;
@@ -84,7 +123,7 @@ try {
   {
     const { ctx, page } = await entrar(CONTAS.chefe);
     ok(chamadas('copia_computador_estado').length > 0 && chamadas('copia_computador_estado').every((r) => r.status === 404), '1: a página pergunta à base e a base responde que não tem a função', chamadas('copia_computador_estado'));
-    ok(await aviso(page) === null, '1: sem copias.sql, o Admin não vê o aviso em Hoje', await aviso(page));
+    ok(await aviso(page) === null && await semana(page) === null, '1: sem copias.sql, o Admin não vê avisos das cópias em Hoje', [await aviso(page), await semana(page)]);
     await page.evaluate(() => document.getElementById('tab-prazos').click());
     ok(await cartao(page) === false && await page.isVisible('#export .btn'), '1: em Definições não há cartão nem botão, e o resto está lá');
     ok(ctx.erros.length === 0, '1: sem erros na página', ctx.erros);
@@ -206,6 +245,12 @@ try {
   const [desc] = await Promise.all([A.page.waitForEvent('download', { timeout: 30000 }), A.page.click('#copia .btn')]);
   const nome = desc.suggestedFilename(), ficheiro = path.join(pasta, 'copia.json');
   await desc.saveAs(ficheiro);
+  // O browser não diz à página se a pessoa cancelou o descarregamento: pergunta-se, e só o «Sim» conta.
+  await A.page.waitForSelector('#copia .cop-perg', { state: 'visible', timeout: 5000 }).catch(() => {});
+  ok(/^O ficheiro ficou guardado\?/.test(await A.page.textContent('#copia .cop-perg').catch(() => '')) && await A.page.evaluate(() => !!document.activeElement.closest('#copia .cop-perg')), '6: depois de descarregar, o cartão pergunta «O ficheiro ficou guardado?», com o foco lá', await A.page.textContent('#copia'));
+  await espera(300);
+  ok(await conta('copias.descargas') === 0 && chamadas('copia_computador_feita').length === 0 && /Ainda não há nenhuma cópia num computador/.test(await A.page.textContent('#copUltima')), '6: antes da resposta, nada fica dado como guardado');
+  await responde(A.page, '#copia', 'Sim');
   const dia = await A.page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; });
   ok(nome === `registo-mdm-copia-${dia}.json`, '6: um só ficheiro JSON, com a data no nome', nome);
   await ateQue(async () => (await conta('copias.descargas')) > 0);
@@ -215,10 +260,14 @@ try {
   ok(await aviso(A.page) === null, '6: o aviso em Hoje sai depois de guardar');
   ok(A.ctx.erros.length === 0, '6: sem erros na página', A.ctx.erros);
   await A.ctx.close();
-  const cComp = await ultima('computador');
+  const cComp = await ultima('computador'), noFicheiro = todas.filter((t) => t !== 'agenda_links');
   const bruto = fs.readFileSync(ficheiro, 'utf8'), json = JSON.parse(bruto);
-  ok(json.formato === 'registo-copia-1' && json.dados.length === json.linhas && igual(json.tabelas.map((t) => t.tabela).sort(), todas), '6: o ficheiro é um JSON válido, com todas as tabelas e linhas', json.tabelas);
-  ok(!/resumo-de-teste|acesso-de-teste|renovacao-de-teste/.test(bruto) && igual(json.fora, FORA), '6: sem segredos dentro');
+  ok(json.formato === 'registo-copia-1' && json.dados.length === json.linhas && igual(json.tabelas.map((t) => t.tabela).sort(), noFicheiro), '6: o ficheiro é um JSON válido, com todas as tabelas (menos as ligações dos clientes) e todas as linhas', json.tabelas.map((t) => t.tabela));
+  ok(!/resumo-de-teste|acesso-de-teste|renovacao-de-teste/.test(bruto) && igual(json.fora, [...FORA, 'agenda_links'].sort()), '6: sem segredos dentro, e o cabeçalho diz o que ficou de fora', json.fora);
+  const codigos = (await bd.json('select ical_token as c from public.tecnicos union select token from public.agenda_links')).map((x) => x.c);
+  ok(codigos.length >= 3 && codigos.every((c) => !bruto.includes(c)) && !/ical_token|marcar\/\?t=[0-9a-f]/.test(bruto), '6: nem os códigos dos calendários nem as ligações dos clientes, nem dentro dos textos enviados', codigos.filter((c) => bruto.includes(c)));
+  ok(bruto.includes('marcar/?t=(ligação retirada da cópia)'), '6: o texto enviado fica, com a ligação tirada');
+  ok((await q(`select bool_and(c.linha ? 'ical_token') from copias.tabelas t cross join unnest(t.resumos) u(r) join copias.conteudo c on c.resumo = u.r where t.tabela = 'tecnicos' and t.copia = ${await ultima('semanal')}`)) === 't', '6: as cópias de dentro da base continuam a tê-los');
   ok(await conta(`copias.mudancas(${cComp})`) === 0, '6: nada mudou na base desde a cópia (a comparação que se segue é justa)');
 
   // Uma base nova: os SQL de produção, sem dados.
@@ -244,15 +293,48 @@ try {
   msg = await q('select copias.ler_ficheiro()', VAZIA);
   ok(/é a cópia (\d+), com \d+ linhas/.test(msg), '6: o ficheiro certo lê-se e confere-se', msg);
   const cFich = Number(/cópia (\d+)/.exec(msg)[1]);
+  // O projeto perdeu-se dez dias depois da cópia.
+  await q(`update copias.copias set em = now() - interval '10 days' where id = ${cFich}`, VAZIA);
   const res = await bd.json(`select * from copias.repor_tudo(${cFich})`, VAZIA);
-  ok(res.length === todas.length && res.every((r) => r.igual && r.na_copia === r.na_base), '6: repor tudo diz que ficou igual em todas as tabelas', res.filter((r) => !r.igual));
-  for (const t of todas) { const a = await linhas(t), b = await linhas(t, VAZIA); ok(igual(a, b), `6: ${t}: a base reposta é igual, linha a linha`, [a.length, b.length]); }
+  ok(res.length === noFicheiro.length && res.every((r) => r.igual && r.na_copia === r.na_base), '6: repor tudo diz que ficou igual em todas as tabelas', res.filter((r) => !r.igual));
+  // As únicas diferenças: o código do calendário (novo), a ligação tirada do texto e as datas dos seguimentos, que recomeçam a
+  // contar de hoje (com a próxima ação que o motor escreveu). Cada uma confere-se à parte, a seguir.
+  const MUDA = { tecnicos: ['ical_token'], seguimentos: ['ancora', 'devido_em', 'rascunho'] };
+  for (const t of noFicheiro) {
+    let a = await linhas(t, 'registo', MUDA[t]), b = await linhas(t, VAZIA, MUDA[t]);
+    if (t === 'pedidos') { const fora = (l) => l.filter((x) => JSON.parse(x).id !== CALADOS[0]); a = fora(a); b = fora(b); }
+    ok(a.length > 0 && igual(a, b), `6: ${t}: a base reposta é igual, linha a linha`, [a.length, b.length]);
+  }
+  const semTok = `select id, regexp_replace(rascunho, '[0-9a-f]{64}', '(ligação retirada da cópia)') as r from public.seguimentos order by id`;
+  ok(igual(await bd.json(semTok), await bd.json(semTok, VAZIA)), '6: os textos dos seguimentos voltam iguais, só sem a ligação');
+  ok(await conta('public.agenda_links') > 0 && await q('select count(*) from public.agenda_links', VAZIA) === '0', '6: as ligações dos clientes não voltam: a página faz outras');
+  const novoTok = await q('select ical_token from public.tecnicos limit 1', VAZIA);
+  ok(/^[0-9a-f]{64}$/.test(novoTok) && !codigos.includes(novoTok), '6: cada técnico fica com um endereço de calendário novo');
   ok(await q('select (select count(*) from public.segredos) + (select count(*) from public.faturacao_ligacao)', VAZIA) === '0', '6: os segredos não vão: põem-se outra vez à mão');
   ok(await q(`select count(*) from pg_trigger where not tgisinternal and tgenabled <> 'O' and tgrelid::regclass::text not like 'cron%'`, VAZIA) === '0', '6: os gatilhos ficam ligados outra vez');
   for (const t of ['eventos', 'seguimentos', 'marcacoes', 'ausencias', 'contrato_visitas']) {
     const max = Number(await q(`select max(id) from public.${t}`, VAZIA)), seg = Number(await q(`select nextval(pg_get_serial_sequence('public.${t}', 'id'))`, VAZIA));
     ok(seg === max + 1, `6: a sequência de ${t} continua a seguir à última linha`, [max, seg]);
   }
+  // Os seguimentos recomeçam a contar de hoje (só mudam as datas de onde se conta; as de envio são as da cópia, já comparadas).
+  const diaUtil = async (n, b = VAZIA) => q(`select public.seg_dia_envio(public.seg_hoje() + ${n}, true)`, b);
+  const prox = async (id, b = VAZIA) => (await bd.json(`select tipo, devido::text as devido from public.seg_proximo('${id}')`, b))[0] || {};
+  for (const id of CALADOS) { const p = await prox(id); ok(p.tipo === 'perdido' && p.devido === await diaUtil(7), '6: um orçamento à beira de se perder espera outra vez 7 dias, a contar de hoje', [id, p, await diaUtil(7)]); }
+  for (const id of ATRASADOS.slice(0, 2)) { const p = await prox(id); ok(p.tipo === 'passo' && p.devido === await diaUtil(3), '6: um seguimento que já ia em atraso fica à distância de sempre, a contar de hoje', [id, p]); }
+  const pf = await prox(FATURA), diasF = await diaUtil(-33 + 10 + 30);
+  ok(pf.tipo === 'passo' && pf.devido === diasF, '6: o lembrete da fatura anda para a frente os dias que passaram desde a cópia', [pf, diasF]);
+  ok(await q(`select devido_em from public.seguimentos where pedido_id = '${RASCUNHO}'`, VAZIA) === await diaUtil(0), '6: um rascunho por enviar há dias fica para hoje');
+  const acao = (await bd.json(`select dados ->> 'proximaAcao' as a, dados ->> 'dataProximaAcao' as d from public.pedidos where id = '${CALADOS[0]}'`, VAZIA))[0];
+  ok(acao.d === await diaUtil(7) && acao.a === `Aguardar resposta; sem resposta fica perdido a ${acao.d.slice(8)}/${acao.d.slice(5, 7)}`, '6: e a próxima ação que o motor tinha escrito diz a data nova', acao);
+  // A primeira tarefa diária no projeto reposto, hoje e no dia útil seguinte. Corre numa transação que volta atrás.
+  const motor = async (d) => JSON.parse((await q(`begin; select public.seg_diario('${d}'); rollback;`, VAZIA)).split('\n').pop());
+  let mo = await motor(await q('select public.seg_hoje()', VAZIA));
+  ok(mo.perdidos === 0 && mo.rascunhos === 0, '6: a tarefa de hoje, no projeto reposto, não perde pedidos nem faz rascunhos', mo);
+  mo = await motor(await diaUtil(1));
+  ok(mo.perdidos === 0, '6: a do dia útil seguinte também não perde nenhum', mo);
+  ok(await q(`begin; select public.seg_diario('${await diaUtil(1)}'); select count(*) from public.seguimentos where estado = 'pendente' and fechado_em is null and criado_em = now() and devido_em < '${await diaUtil(1)}'; rollback;`, VAZIA).then((x) => x.split('\n').pop()) === '0', '6: nem faz rascunhos já atrasados');
+  mo = await motor(await diaUtil(7));
+  ok(mo.perdidos === 3, '6: e o motor continua a trabalhar: sem resposta, perdem-se ao fim da espera', mo);
   await como('authenticated', CONTAS.escritorio.email, `select 1`); // a base de origem continua a responder
   ok(/^\d+$/.test((await bd.sql(`begin; set local role authenticated; set local request.jwt.claims to '{"role":"authenticated","email":"${CONTAS.escritorio.email}"}'; select public.guardar_pedido('PED9000_2026', '{"estado":"novo","cliente":"Depois"}', 0, 'criado'); commit;`, { bd: VAZIA })).trim()), '6: na base reposta o escritório entra e grava como sempre');
   ok(await q(`select count(*) from public.seguimentos where pedido_id = 'PED9000_2026'`, VAZIA) === '1', '6: e o motor de seguimentos volta a trabalhar');
@@ -305,7 +387,10 @@ try {
   await q(`select copias.repor(${c7}, 'pedidos', '${id3}')`);
   ok((await pedido(id3)).dados === ped3.dados && (await pedido(id3)).versao > vMau, '7: um pedido mudado volta ao que era, com a versão a subir');
   const volta3 = await retrato(id3);
-  ok(igual(volta3.seguimentos, lig3.seguimentos) && volta3.marcacoes.includes(lig3.marcacoes[0]), '7: com os seguimentos outra vez a correr e a marcação de pé', volta3);
+  // Os seguimentos voltam como estavam, menos o dia de onde se conta, que passa a ser hoje.
+  const semAnc = (xs) => xs.map((x) => { const o = JSON.parse(x); delete o.ancora; return o; });
+  ok(igual(semAnc(volta3.seguimentos), semAnc(lig3.seguimentos)) && volta3.marcacoes.includes(lig3.marcacoes[0]), '7: com os seguimentos outra vez a correr e a marcação de pé', volta3);
+  ok(JSON.parse(volta3.seguimentos[0]).ancora === await q('select public.seg_hoje()'), '7: e a contar de hoje', volta3.seguimentos);
   ok(volta3.marcacoes.length === 2, '7: o que nasceu depois da cópia não se apaga', volta3.marcacoes);
   // A tarefa da manhã pode preparar o rascunho seguinte do mesmo ciclo (é o que se quer), mas não abre outro.
   const ciclos = () => q(`select string_agg(distinct sequencia || ciclo || (fechado_em is null), ',') from public.seguimentos where pedido_id = '${id3}'`);
@@ -335,12 +420,53 @@ try {
   ok(e && /Não há a cópia 99999/.test(e.message), '7: uma cópia que não existe também', e);
 
   // Uma mudança em massa: tudo de volta num só comando, com uma só cópia de antes.
-  await q(`select copias.guardar('antes da massa')`);
+  // Com os seguimentos já a contar de hoje, repor não tem datas a acertar: a comparação é exata, letra a letra.
+  await q('select copias.recomecar()'); await q(`select copias.guardar('antes da massa')`);
   const cM = await ultima('manual'), rep0 = await conta(`copias.copias where tipo = 'reposicao'`), todos = await q(`select md5(string_agg(id || dados::text, '' order by id)) from public.pedidos`);
   await bd.sql(`update public.pedidos set dados = dados || '{"dono": "Engano"}'`);
   const n = Number(await q(`select count(copias.repor(${cM}, 'pedidos', chave)) from copias.mudancas(${cM}, 'pedidos') where mudanca = 'mudada'`));
   ok(n > 60 && await q(`select md5(string_agg(id || dados::text, '' order by id)) from public.pedidos`) === todos, '7: uma mudança em massa volta atrás num só comando', n);
   ok(await conta(`copias.copias where tipo = 'reposicao'`) === rep0 + 1, '7: com uma só cópia do estado de antes');
+
+  // Um pedido «perdido por silêncio» que se repõe não se pode perder outra vez na manhã seguinte.
+  const util = async (n) => q(`select public.seg_dia_envio(public.seg_hoje() + ${n}, true)`), pt = (d) => d.split('-').reverse().join('/');
+  const PERDIDO = PEDC(701), MEIO = PEDC(702), POR_ENVIAR = PEDC(703), estado = (id) => q(`select dados ->> 'estado' from public.pedidos where id = '${id}'`);
+  await bd.sql(calado(PERDIDO, { feitos: 3, acao: ACAO_MOTOR }) + calado(MEIO, { dias: 12, feitos: 1, ultimo: 8 })
+    + `insert into public.pedidos (id, dados) values ('${POR_ENVIAR}', '{"cliente":"Cliente Fictício Por Enviar","estado":"novo","prioridade":"P3","criado":"2026-01-05T10:00:00.000Z","historico":[]}');
+       update public.seguimentos set devido_em = public.seg_hoje() - 5 where pedido_id = '${POR_ENVIAR}';`);
+  await q(`select copias.guardar('antes do motor')`);
+  const cP = await ultima('manual'), envios = () => q(`select string_agg(numero || ' ' || enviado_em, ',' order by numero) from public.seguimentos where pedido_id = '${PERDIDO}'`), env0 = await envios();
+  await bd.sql(`update public.pedidos set dados = dados || '{"notas":"engano"}' where id in ('${MEIO}', '${POR_ENVIAR}')`);
+  msg = await q(`select copias.repor(${cP}, 'pedidos', '${MEIO}')`);
+  ok(msg.endsWith(`recomeçam a contar de hoje: o próximo é a ${pt(await util(2))}.`), '7: com seguimentos por fazer, diz o dia do próximo', msg);
+  msg = await q(`select copias.repor(${cP}, 'pedidos', '${POR_ENVIAR}')`);
+  ok(msg.endsWith('recomeçam a contar de hoje: há um por enviar.') && await q(`select devido_em from public.seguimentos where pedido_id = '${POR_ENVIAR}'`) === await util(0), '7: e um rascunho em atraso fica para hoje', msg);
+  await bd.sql(`select public.seg_diario('${await util(1)}')`);
+  ok(await estado(PERDIDO) === 'perdido', '7: (preparação) a tarefa da manhã dá o pedido por perdido');
+  msg = await q(`select copias.repor(${cP}, 'pedidos', '${PERDIDO}')`);
+  ok(await estado(PERDIDO) === 'espera_cliente' && msg.endsWith(`Os seguimentos recomeçam a contar de hoje: sem resposta, fica perdido a ${pt(await util(7))}.`), '7: repor um pedido perdido por silêncio reabre-o, e a resposta diz até quando espera', [msg, pt(await util(7))]);
+  ok(await envios() === env0, '7: os dias em que cada mensagem foi enviada não mudam', [env0, await envios()]);
+  ok((await pedido(PERDIDO)).dados.includes(`Aguardar resposta; sem resposta fica perdido a ${pt(await util(7)).slice(0, 5)}`), '7: a próxima ação do motor diz a mesma data', (await pedido(PERDIDO)).dados);
+  ok(await conta(`public.eventos where pedido_id = '${PERDIDO}' and texto like 'Pedido reposto%recomeçam a contar de hoje'`) === 1, '7: e fica escrito nos eventos');
+  ok(/nada mudou/.test(await q(`select copias.repor(${cP}, 'pedidos', '${PERDIDO}')`)), '7: repor outra vez não faz nada');
+  await bd.sql(`select public.seg_diario('${await util(1)}')`);
+  ok(await estado(PERDIDO) === 'espera_cliente', '7: na manhã seguinte continua aberto', await estado(PERDIDO));
+  await bd.sql(`select public.seg_diario('${await util(7)}')`);
+  ok(await estado(PERDIDO) === 'perdido', '7: e só se perde quando a espera nova acaba');
+  e = await erroDe(`select copias.repor(${cP}, 'pedidos', '${MEIO}', 'NUMERO_LIVRE')`);
+  ok(e && /não é um número de pedido/.test(e.message), '7: a palavra por trocar no lugar do número livre não cria um pedido com esse nome', e);
+
+  // Repor muitos pedidos um a um: a cópia de antes do primeiro continua cá, para o desfazer.
+  const DOZE = Array.from({ length: 12 }, (_, i) => PEDC(520 + i)), rAntes = await ultima('reposicao');
+  await bd.sql(`update public.pedidos set dados = dados || '{"notas":"nota do dia"}' where id = any ('{${DOZE.join(',')}}')`);
+  for (const x of DOZE) await q(`select copias.repor(${cP}, 'pedidos', '${x}')`);
+  const r1 = Number(await q(`select min(id) from copias.copias where tipo = 'reposicao' and id > ${rAntes || 0}`));
+  ok(await conta(`copias.copias where tipo = 'reposicao' and id > ${rAntes || 0}`) === 12, '7: repor 12 pedidos um a um deixa as 12 cópias de antes', r1);
+  await q(`select copias.repor(${r1}, 'pedidos', '${DOZE[0]}')`);
+  ok(/nota do dia/.test((await pedido(DOZE[0])).dados), '7: e a primeira reposição ainda se desfaz');
+  await bd.sql(`update copias.copias set em = now() - interval '31 days' where id = ${r1}; update copias.copias set em = now() - interval '29 days' where id = ${r1 + 1}`);
+  await q(`select copias.guardar('para limpar')`);
+  ok(await conta(`copias.copias where id = ${r1}`) === 0 && await conta(`copias.copias where id = ${r1 + 1}`) === 1, '7: ao fim de 30 dias saem, antes não');
 
   // ---------- 8. O aviso em Hoje ----------
   const marca = (dias) => bd.sql(`delete from copias.descargas; insert into copias.descargas (em) values (now() - interval '${dias}')`);
@@ -377,7 +503,13 @@ try {
   // Um toque resolve.
   await X.page.evaluate(() => window.dispatchEvent(new Event('online'))); await espera(500);
   const [d8] = await Promise.all([X.page.waitForEvent('download', { timeout: 30000 }), X.page.click('#hjCopia .btn')]);
-  ok(/^registo-mdm-copia-/.test(d8.suggestedFilename()), '8: um toque no aviso guarda a cópia');
+  ok(/^registo-mdm-copia-/.test(d8.suggestedFilename()), '8: um toque no aviso descarrega a cópia');
+  // «Não» (o descarregamento foi cancelado): não conta, o aviso fica e dá para repetir.
+  await responde(X.page, '#hjCopia', 'Não');
+  await espera(300);
+  ok(/Esta cópia não conta/.test(await X.page.textContent('#toast')) && /tem 9 dias/.test(await aviso(X.page) || '') && await q(`select max(em) > now() - interval '1 minute' from copias.descargas`) === 'f', '8: com «Não», nada fica dado como guardado e o aviso continua', [await X.page.textContent('#toast'), await aviso(X.page)]);
+  await Promise.all([X.page.waitForEvent('download', { timeout: 30000 }), X.page.click('#hjCopia .btn')]);
+  await responde(X.page, '#hjCopia', 'Sim');
   await ateQue(async () => (await aviso(X.page)) === null);
   ok(await aviso(X.page) === null && await q(`select max(em) > now() - interval '1 minute' from copias.descargas`) === 't', '8: e o aviso sai, com a data na base');
   // No mesmo aparelho, sem recarregar: sai o Admin e entra o técnico.
@@ -403,16 +535,76 @@ try {
   ok(await descarga !== null, '8: uma cópia que demora 20 s a preparar chega na mesma');
   await X.close();
 
+  // A cópia da semana: nunca correu, ou tem mais de 8 dias. Só para o Admin, em Hoje e no cartão, com o que fazer.
+  await marca('1 hour');
+  const semanaHa = (d) => bd.sql(d === null ? `delete from copias.copias where tipo = 'semanal'` : `update copias.copias set em = now() - interval '${d}' where tipo = 'semanal'`);
+  const comErro = async (corpo) => {
+    const ctx = await aparelho();
+    if (corpo) await ctx.route(/rpc\/copia_computador_estado/, (r) => r.fulfill({ status: corpo.status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, body: r.request().method() === 'OPTIONS' ? '' : JSON.stringify(corpo.erro) }));
+    const page = await abre(ctx), lido = page.waitForResponse((r) => /rpc\/copia_computador_estado/.test(r.url()) && r.request().method() === 'POST', { timeout: 20000 });
+    await entra(page, CONTAS.chefe); await esperaPronto(page); await lido; await espera(300);
+    return { ctx, page };
+  };
+  await semanaHa('7 days 20 hours');
+  X = await entrar(CONTAS.chefe);
+  ok(await semana(X.page) === null && await aviso(X.page) === null, '8: com a cópia da semana em dia, nenhum aviso', await semana(X.page));
+  await X.ctx.close();
+  await semanaHa('29 days 1 hour');
+  X = await entrar(CONTAS.chefe);
+  await X.page.click('#rail-hoje');
+  ok(/cópia automática dos dados tem 29 dias/.test(await semana(X.page) || '') && /avisa quem trata do registo/.test(await semana(X.page) || '') && await X.page.isVisible('#hjCopiaSem .btn'), '8: a cópia da semana parada há 29 dias avisa-se em Hoje, com o que fazer', await semana(X.page));
+  await X.page.evaluate(() => document.getElementById('tab-prazos').click());
+  ok(/tem 29 dias/.test(await X.page.textContent('#copia')) && !/Dentro dela fica também/.test(await X.page.textContent('#copia')), '8: e no cartão das Definições', await X.page.textContent('#copia'));
+  await X.ctx.close();
+  X = await entrar(CONTAS.escritorio);
+  ok(await semana(X.page) === null, '8: o escritório não vê o aviso da cópia da semana', await semana(X.page));
+  await X.ctx.close();
+  await semanaHa(null);
+  X = await entrar(CONTAS.chefe);
+  ok(/ainda não correu nenhuma vez/.test(await semana(X.page) || '') && /segunda-feira/.test(await semana(X.page) || ''), '8: a cópia da semana que nunca correu também se avisa', await semana(X.page));
+  ok(X.ctx.erros.length === 0, '8: sem erros na página', X.ctx.erros);
+  await X.ctx.close();
+  // Um erro que não é a falta da função: nada se esconde.
+  for (const [nome, corpo] of [['403', { status: 403, erro: { code: '42501', message: 'permission denied for schema copias' } }], ['500', { status: 500, erro: { code: 'XX000', message: 'erro interno' } }]]) {
+    X = await comErro(corpo);
+    ok(/Não consegui ler o estado das cópias/.test(await semana(X.page) || ''), `8: com um erro ${nome}, Hoje diz que não conseguiu ler o estado`, await semana(X.page));
+    ok(await cartao(X.page) === true && /Não consegui ler o estado/.test(await X.page.textContent('#copia')) && (await X.page.textContent('#copia .btn')) === 'Guardar uma cópia neste computador', `8: e o cartão continua lá, com o botão (${nome})`, await X.page.textContent('#copia'));
+    await X.ctx.close();
+  }
+  // Com o que se sabia da última leitura: o aviso dos 40 dias não desaparece por causa do erro.
+  await marca('40 days 1 hour'); await semanaHa(null);
+  X = await entrar(CONTAS.chefe);
+  await X.ctx.route(/rpc\/copia_computador_estado/, (r) => r.fulfill({ status: 403, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, body: '{"code":"42501","message":"permission denied"}' }));
+  const outra = X.page.waitForResponse(/rpc\/copia_computador_estado/, { timeout: 20000 });
+  await X.page.reload(); await outra; await espera(400);
+  ok(/tem 40 dias/.test(await aviso(X.page) || '') && /Não consegui ler/.test(await semana(X.page) || ''), '8: com um erro, o aviso dos 40 dias sem cópia continua', [await aviso(X.page), await semana(X.page)]);
+  await X.ctx.close();
+
   // ---------- 9. REPOR.md ----------
   await q(`select copias.guardar('para os comandos de REPOR.md')`);
-  const c9 = await ultima('manual'), blocos = [...REPOR.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]).filter((b) => !/repor_tudo/.test(b));
-  ok(blocos.length >= 4, '9: REPOR.md tem os comandos', blocos.length);
-  for (const b of blocos) {
-    // Só o número da cópia e o ano do pedido mudam; a consulta ao pg_cron fica de fora (não existe no Postgres de teste).
-    const s = b.split('\n').filter((l) => !/cron\./.test(l)).join('\n').replace(/\(12\b/g, `(${c9}`).replace(/PED0004_2026/g, PED(4));
-    e = await erroDe(s);
-    ok(e === null, '9: o comando de REPOR.md corre', [s.slice(0, 120), e]);
+  const c9 = await ultima('manual'), blocos = [...REPOR.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1].trim());
+  ok(blocos.length >= 10, '9: REPOR.md tem os comandos', blocos.length);
+  ok(blocos.every((b) => b.split(';').filter((x) => x.trim()).length === 1 && !/^\s*--/m.test(b)), '9: um só comando por bloco', blocos.filter((b) => b.split(';').filter((x) => x.trim()).length !== 1));
+  ok(blocos.every((b) => !/copias\.(repor|repor_tudo|mudancas)\(\s*\d/.test(b) && !/PED\d{4}/.test(b)), '9: palavras em maiúsculas no lugar dos números: colar sem ler não repõe nada', blocos.filter((b) => /\(\s*\d/.test(b)));
+  ok(blocos.filter((b) => /copias\.repor/.test(b)).every((b) => !/limit/i.test(b)) && blocos.filter((b) => /copias\.repor\(/.test(b) && /mudancas/.test(b)).every((b) => /^select count\(copias\.repor\(/.test(b)), '9: a reposição em massa responde com um só número (o corte das 100 linhas do SQL Editor não deixa nenhum por repor)');
+  const secao = (t) => (REPOR.split(new RegExp(`^#+ ${t}.*$`, 'm'))[1] || '').split(/^#+ /m)[0];
+  ok(/\*\*Atenção:\*\*/.test(secao('Outra linha')) && /'config'/.test(secao('Outra linha')) && !/'config'/.test(secao('2\\. Repor um pedido')), '9: o exemplo da config está à parte, com um aviso');
+  // Por trocar, dão erro ou não encontram nada, e nada muda.
+  const antes9 = await q(`select md5(string_agg(id || dados::text, '' order by id)) from public.pedidos`);
+  for (const b of blocos.filter((x) => /NUMERO_DA_COPIA/.test(x))) ok(await erroDe(b) !== null, '9: um comando com a palavra por trocar dá erro', b.slice(0, 90));
+  ok(await q(`select md5(string_agg(id || dados::text, '' order by id)) from public.pedidos`) === antes9, '9: e não muda nenhum pedido');
+  await bd.sql(`update public.pedidos set dados = dados || '{"dono": "Engano"}'`);
+  const total9 = await conta(`copias.mudancas(${c9}, 'pedidos') where mudanca = 'mudada' and detalhe like '%dados.dono:%'`);
+  for (const b of blocos.filter((x) => !/repor_tudo/.test(x) && !/cron\./.test(x))) {
+    // A consulta ao pg_cron fica de fora (não existe no Postgres de teste), e repor tudo já se provou no ponto 6.
+    const c = b.replace(/NUMERO_DA_COPIA/g, String(c9)).replace(/NUMERO_DO_PEDIDO/g, PED(4)).replace(/NUMERO_LIVRE/g, 'PED0990_2026').replace(/CAMPO/g, 'dono').replace(/;$/, '');
+    let r = null; e = null;
+    try { r = await bd.json(c); } catch (x) { e = { code: x.code, message: x.message }; }
+    ok(e === null, '9: o comando de REPOR.md corre', [c.slice(0, 120), e]);
+    if (/as repostos/.test(c)) ok(r && r.length === 1 && Number(r[0].repostos) > 60 && Number(r[0].repostos) === total9 - 1, '9: a reposição em massa repõe todos e diz quantos (menos o que já se repôs sozinho)', [r, total9]);
+    if (/detalhe like/.test(c) && /as total/.test(c)) ok(r && r.length > 60 && Number(r[0].total) === r.length, '9: a lista diz o total ao lado', r && r[0]);
   }
+  ok(await conta(`public.pedidos where dados ->> 'dono' = 'Engano'`) === 0, '9: no fim, nenhum pedido ficou por repor', await conta(`public.pedidos where dados ->> 'dono' = 'Engano'`));
   const fora = path.join(pasta, 'site'), pub = spawnSync('python3', [path.join(W, 'publica.py')], { cwd: W, env: { ...process.env, MDM_OUT: fora }, encoding: 'utf8' });
   const publicados = fs.readdirSync(path.join(fora, 'registo'), { recursive: true }).map(String);
   ok(pub.status === 0 && publicados.includes('index.html') && !publicados.some((f) => /REPOR\.md$|\.sql$/i.test(f)), '9: nem REPOR.md nem o SQL vão para o site', publicados);
