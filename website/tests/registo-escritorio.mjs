@@ -131,12 +131,14 @@ try {
   ok(await p.inputValue('#f-dataExecucao')!=='','Escape repõe a data de execução recebida do técnico');
   ok(!(await ped())[0].dados.folha,'Abrir não grava nem fatura');
   const numero=p.locator('#folha input[aria-label="Número da folha"]');
-  if(!(await numero.inputValue())) await numero.fill('111/'+new Date().getFullYear());
+  const primeira=!(await numero.inputValue()), anoF=new Date().getFullYear();
+  if(primeira) await numero.fill('111');
   await p.click('#folhaGuardar');
   await espera(350);
   if(await p.isVisible('#folhaSemPrecoOk')) await p.click('#folhaSemPrecoOk');
   await espera(700); await foto(p,'folha');
   ok(await ateQue(async()=> (await ped())[0].dados.entregaTecnica?.conferidaEm), 'Guardar a folha confirma a conferência');
+  ok(primeira && (await ped())[0].dados.folha?.num==='111/'+anoF && await numero.inputValue()==='111/'+anoF,'Na primeira folha do ano basta escrever o número: a página junta o ano',[primeira,(await ped())[0].dados.folha?.num]);
   ok((await ped())[0].dados.folha?.trabalhos.includes('Reparação de teste concluída'),'Notas transferidas mesmo sem horas ou materiais');
   ok(await rejeita('escritorio',`dados || '{"estado":"resolvido"}'`,/pagamento/),'Sem garantia ou pagamento o pedido continua aberto');
   const garantia='PED0879_'+new Date().getFullYear();

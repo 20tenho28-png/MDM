@@ -2015,7 +2015,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
   .sheet-h{align-items:center}
   .sheet-h .x{min-width:40px;min-height:40px}
   .ficha-lado{background:#f8fafc}
-  .ficha-topo .acao.falta{display:flex;flex-direction:column;gap:2px}
+  .ficha-topo .acao.falta{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
   #sheetBody .ag-acao .sg-b .btn{min-height:42px}
   .ri-wrap .folha-palco,.folha-wrap .folha-palco{min-height:0;overscroll-behavior:contain}
   .folha-wrap .folha-bar{min-width:0;gap:8px 14px}
@@ -10964,6 +10964,9 @@ if (!Element.prototype.replaceChildren) {
     const mau = folhaValida(r); // o orçamento e o PAT têm de existir no registo (vazio pode)
     if (mau) { toast(mau === 'pat' ? 'Esse PAT não existe no registo.' : 'Esse orçamento não existe no registo.'); const el = document.getElementById('f-' + mau); if (el) foca(el, true); return; }
     let num = String(fol.num || '').trim(), prov = !!fol.numProv;
+    // «160» ou «160/27» chegam: o ano junta-se aqui.
+    const soNum = /^(\d+)(?:\s*\/\s*(\d\d)?)?$/.exec(num);
+    if (soNum) { num = `${soNum[1]}/${soNum[2] ? '20' + soNum[2] : new Date().getFullYear()}`; fol.num = num; const el = F('folha').querySelector('input[aria-label="Número da folha"]'); if (el) el.value = num; }
     if (!/^\d+\/\d{4}$/.test(num)) { toast('Indica o número seguinte da série, por exemplo 160/'+new Date().getFullYear()+'.'); foca(F('folha').querySelector('input[aria-label="Número da folha"]')); return; }
     // O provisório desta folha (o sugerido, ou o que já se guardou sem rede e pode estar no papel) não se compara com os
     // outros pedidos: com rede dá lugar ao definitivo. Um número escrito à mão tem de estar livre.
