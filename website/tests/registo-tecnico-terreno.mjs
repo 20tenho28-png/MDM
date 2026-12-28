@@ -181,16 +181,18 @@ try {
     ok(d.agora && d.agora.txt.includes(X.cliente) && /09:30/.test(d.agora.txt) && /Reparação/.test(d.agora.txt) && /Ar condicionado da sala não arrefece/.test(d.agora.txt),
       `${N} 4: com o cliente, a hora e o que é para fazer`, d.agora && d.agora.txt);
     ok(d.agora && /google\.com\/maps/.test(d.agora.mapa) && d.agora.mapa.includes(encodeURIComponent(X.rua)) && d.agora.txt.includes(X.rua), `${N} 4: e a morada com ligação para o mapa`, d.agora && d.agora.mapa);
-    ok(d.agora && d.agora.cheios.length === 1 && d.agora.cheios[0] === 'Começar', `${N} 4: um só botão cheio no cartão, o passo seguinte («Começar» abre o relatório)`, d.agora && d.agora.cheios);
+    ok(d.agora && d.agora.cheios.length === 1 && d.agora.cheios[0] === 'Cheguei', `${N} 4: um só botão cheio no cartão, o passo seguinte (antes de chegar é «Cheguei», 28/12/2026)`, d.agora && d.agora.cheios);
     ok(d.cheiosFila.length === 1, `${N} 4: e nenhum outro botão cheio nos cartões do dia`, d.cheiosFila);
     ok(d.agora && d.agora.botaoLivre, `${N} 4: o botão do passo seguinte vê-se ao entrar, sem deslizar e sem nada por cima`, d.agora && [d.agora.botaoFundo, d.alt]);
-    ok(d.agora && d.kpis != null && d.agora.topo < d.kpis && d.filaFundo <= d.kpis, `${N} 4: os números ficam por baixo do dia`, [d.agora && d.agora.topo, d.filaFundo, d.kpis]);
+    ok(d.agora && d.kpis === null && !/Para enviar|Atrasados|Alertas/i.test(d.texto.replace('Atrasados ou para hoje', '')), `${N} 4: os números do escritório não aparecem ao técnico (28/12/2026; antes ficavam por baixo do dia)`, [d.agora && d.agora.topo, d.filaFundo, d.kpis]);
     ok(d.alvos.length >= 4 && d.alvos.every((a) => a.h >= 44 && a.w >= 44), `${N} 5: no cartão de agora, todos os alvos têm 44 px ou mais`, d.alvos.filter((a) => a.h < 44 || a.w < 44));
     ok(d.largura <= d.janela, `${N} 5: «O meu dia» não transborda para o lado`, [d.largura, d.janela]);
     ok(!d.texto.includes('€') && semTravessao(d.texto), `${N} 4: sem euros nem travessões no ecrã do técnico`);
 
     // ---------- O percurso: começar, preencher, assinar ----------
-    await toca(pg, '#hjFila .td-agora .td-b .btn:not(.btn-ghost)');
+    await toca(pg, '#hjFila .td-agora .td-b .btn:has-text("Começar")');
+    // No telemóvel abre o registo rápido (28/12/2026); este percurso é o do relatório completo.
+    if (N === 'telemovel') { await pg.waitForSelector('#tmFeito'); await espera(500); await toca(pg, '#tmModo'); }
     await pg.waitForSelector('#riWrap:not([hidden]) #riPg input');
     await espera(600);
     // 2. O nome de quem assina já vem.
@@ -209,14 +211,14 @@ try {
     const cab0 = await cabecalhos(pg, '#riPg .ri-wrap-mat');
     ok(!cab0.includes('Val. Unit.') && !cab0.includes('Valor Total') && cab0.includes('Quant.') && cab0[0] === 'Materiais Utilizados - Designação', `${N} 3: no RI do técnico, a tabela de materiais não tem as colunas de valores`, cab0);
     ok(v0.vun === 0 && v0.vtot === 0 && !v0.total && !v0.euro && !v0.botao, `${N} 3: nem campos de valor, nem total, nem euros, nem maneira de os mostrar`, v0);
-    await toca(pg, '#riAjuda button:has-text("Preencher horas")');
-    await espera(300);
+    // As horas não pedem mais nenhum toque: as de «Das» e «às» contam ao assinar (28/12/2026).
     await toca(pg, '#riPg .ri-tipo input[type=checkbox]');
     await escreve(pg, '#riPg input[aria-label="Material"]', 'Condensador 35 uF');
     await toca(pg, '#riPg input[aria-label="Stock"]');
     await escreve(pg, '#riPg input[aria-label="Quantidade"]', '1');
     await escreve(pg, '#riPg input[aria-label="Observações 1"]', 'Substituído o condensador da unidade exterior e testado.');
-    ok(!(await faixa(pg)).visivel, `${N} 1: antes de o cliente assinar, a faixa de entrega não aparece`);
+    const f0 = await faixa(pg);
+    ok(f0.visivel && f0.dentro && /falta só assinar/i.test(f0.txt) && !f0.botao, `${N} 1: antes de assinar, a faixa diz o que falta (28/12/2026: diz sempre) e não oferece a entrega`, f0);
 
     if (N === 'alto') {
       // Falta «Obra concluída: Sim»: a faixa diz o que falta, ali mesmo, e não entrega. Este desvio não entra na medida
@@ -233,7 +235,8 @@ try {
       await pg.locator('#riPg .ri-limpar[data-campo="assCli"]').scrollIntoViewIfNeeded();
       await pg.click('#riPg .ri-limpar[data-campo="assCli"]');
       await espera(200);
-      ok(!(await faixa(pg)).visivel, 'alto 1: limpar a assinatura do cliente tira a faixa');
+      const fl = await faixa(pg);
+      ok(!fl.botao && /ficou concluída\?/.test(fl.txt), 'alto 1: limpar a assinatura do cliente continua sem oferecer a entrega, e a faixa pergunta se a obra ficou concluída', fl);
       pg.__m = { ...m0, gestos: mTec.gestos, deslizes: mTec.deslizes };
       await toca(pg, '#riPg input[aria-label="Obra concluída: sim"]');
       await assina(pg, 'canvas[aria-label="Assinatura do cliente"]');
@@ -298,6 +301,9 @@ try {
       ok(dep && dep.dados.ris.length === 1 && !!ri.assCli && ri.concluidaSim === true && ri.obs[0] === 'Substituído o condensador da unidade exterior e testado.' && ri.materiais[0].desc === 'Condensador 35 uF',
         `${N} 1: o mesmo toque guardou o relatório assinado, com o que o técnico escreveu`, ri && [ri.obs[0], ri.materiais[0]]);
       ok(dep && dep.dados.historico.filter((h) => /^Trabalho fechado por /.test(h.texto)).length === 1, `${N} 1: uma só entrega no histórico`, dep && dep.dados.historico.slice(-3).map((h) => h.texto));
+      // No telemóvel começou-se às 10:00 sem «Cheguei»: é a hora de início (28/12/2026).
+      const hs = N === 'telemovel' ? ['10:00-11:00', 60] : ['09:30-11:00', 90];
+      ok(ri && ri.linhas.filter((l) => l.ini).map((l) => `${l.ini}-${l.fim}`).join() === hs[0] && ri.totalMin === hs[1], `${N} 1: com as horas que estavam em «Das» e «às», sem «Preencher horas»`, ri && [ri.totalMin, ri.linhas[0]]);
       ok(ri && ri.cliNome === (N === 'deitado' ? 'Sr. Outro Fictício' : X.contacto), `${N} 2: o nome de quem assinou é o que estava no campo${N === 'deitado' ? ' (o que o técnico escreveu, não o do pedido)' : ''}`, ri && ri.cliNome);
       ok(await ateQue(async () => (await marcEstado(mAgora)) === 'feita', 8000), `${N} 1: a marcação fica feita`, await marcEstado(mAgora));
       await espera(400);
@@ -392,7 +398,7 @@ try {
     ok(/Hoje não tens trabalhos marcados/.test(d.vazio), `${N} 4: sem trabalhos hoje, a página diz isso`, d.vazio);
     ok(d.proximo && /Próximo dia com trabalho/.test(d.proximo.txt) && /qui/i.test(d.proximo.txt) && /09\/03/.test(d.proximo.txt), `${N} 4: e mostra o próximo dia com trabalho (quinta, 09/03), que não é amanhã`, d.proximo && d.proximo.txt.slice(0, 80));
     ok(d.proximo && d.proximo.n === 1 && /Condomínio Fictício Delta/.test(d.proximo.txt) && /09:00/.test(d.proximo.txt) && /google\.com\/maps/.test(d.proximo.mapa), `${N} 4: com o cliente, a hora e a morada com mapa desse trabalho, à vista (sem abrir nada)`, d.proximo);
-    ok(d.proximo && d.kpis != null && d.proximo.topo < d.kpis, `${N} 4: por cima dos números`, [d.proximo && d.proximo.topo, d.kpis]);
+    ok(d.proximo && d.kpis === null, `${N} 4: sem os números do escritório`, [d.proximo && d.proximo.topo, d.kpis]);
     ok(!d.agora && d.cheiosFila.length === 0, `${N} 4: sem trabalho de hoje não há botão cheio de começar`, d.cheiosFila);
     ok(d.largura <= d.janela && semTravessao(d.texto) && !d.texto.includes('€'), `${N} 5: sem transbordar, sem travessões, sem euros`);
     ok(T.ctx.erros.length === 0, `${N} 4: nenhum erro de JavaScript`, T.ctx.erros);
@@ -427,7 +433,7 @@ try {
     ok(/Sem rede/.test(t.txt) && t.bts.includes('Desfazer'), 'rede: entregar sem rede também tem «Desfazer» no aviso', t);
     let cA = await cartao(pg, mA), cB = await cartao(pg, mB);
     ok(cA && cA.feita && !cA.agora && /Feita/.test(cA.est) && cA.cheios.length === 0, 'rede: sem rede, o trabalho entregue fica logo como feito em «O meu dia» (já não é o de agora nem está «Em curso»)', cA);
-    ok(cB && cB.agora && cB.cheios.join() === 'Começar' && /A seguir/i.test(cB.quando), 'rede: e o destaque, com o botão cheio, passa para o trabalho seguinte', cB);
+    ok(cB && cB.agora && cB.cheios.join() === 'Cheguei' && /A seguir/i.test(cB.quando), 'rede: e o destaque, com o botão cheio, passa para o trabalho seguinte', cB);
     ok((await filaAparelho(pg)) === 1 && (await pedido(PA)).versao === v0, 'rede: a entrega está na fila do aparelho e nada chegou à base de dados');
     // «Desfazer» sem rede: volta tudo ao que era, no aparelho.
     if (t.bts.includes('Desfazer')) await pg.click('#toast button:has-text("Desfazer")');
@@ -611,7 +617,8 @@ try {
     await espera(400);
     ok((await pg.$eval('#riPg input[aria-label="Nome do cliente"]', (e) => e.value)) === 'Sr. Zeferino Fictício', 'fecho sem assinatura: ao pedir a assinatura, o nome de quem assina aparece preenchido (o contacto do pedido)', await pg.$eval('#riPg input[aria-label="Nome do cliente"]', (e) => e.value));
     await pg.evaluate(() => document.getElementById('riFechar').click());
-    ok(pg.__dialogos.length === 0, 'faixa e fechos: sem diálogos do browser', pg.__dialogos);
+    // «Cheguei» às 10:00 na visita das 16:00 pergunta se é mesmo esse cliente (28/12/2026); mais nenhuma pergunta.
+    ok(pg.__dialogos.length === 1 && /16:00.*10:00.*este cliente/.test(pg.__dialogos[0]), 'faixa e fechos: sem diálogos do browser, além da pergunta de chegar seis horas antes', pg.__dialogos);
     ok(T.ctx.erros.length === 0, 'faixa e fechos: nenhum erro de JavaScript', T.ctx.erros);
     await T.ctx.close();
 
@@ -662,7 +669,7 @@ try {
     await reler(pg);
     await ateQue(async () => { const x = await dia(pg); return x.agora && Number(x.agora.marc) !== mA; }, 8000);
     d = await dia(pg);
-    ok(d.agora && Number(d.agora.marc) === mR && d.agora.cheios.join() === 'Começar' && d.ordemEcra[0] === String(mR), 'agora: às 16:05, a reparação das 16:00 é a de agora e vem primeiro, à frente da obra de vários dias por começar', d.agora && [d.agora.marc, mR, mO, d.ordemEcra]);
+    ok(d.agora && Number(d.agora.marc) === mR && d.agora.cheios.join() === 'Cheguei' && d.ordemEcra[0] === String(mR), 'agora: às 16:05, a reparação das 16:00 é a de agora e vem primeiro, à frente da obra de vários dias por começar', d.agora && [d.agora.marc, mR, mO, d.ordemEcra]);
     // Tudo feito hoje: diz-se isso e o próximo dia com trabalho aparece aberto, por cima dos feitos.
     await bd.sql(`update public.marcacoes set estado = 'feita'`);
     await poe(PQ, { estado: 'visita_marcada', tipo: 'reparacao' });

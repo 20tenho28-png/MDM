@@ -133,15 +133,22 @@ try {
   ok(!/[\u2014\u2013]/.test(await T.page.$eval('#hjFila', (x) => x.innerText)), '1: sem travessões');
 
   // ---------- 2. Começar numa reparação: o relatório de intervenção, preenchido e ligado ----------
+  // No telemóvel, «Começar» abre o registo rápido mesmo sem «Cheguei» (28/12/2026): daqui passa-se ao relatório completo.
+  const completo = async () => { await T.page.waitForSelector('#riWrap:not([hidden]) #tmFeito', { timeout: 6000 }); await espera(500); await T.page.click('#tmModo'); await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 }); };
+  const minLx = () => { const [a, b] = new Date().toLocaleTimeString('pt-PT', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit', hour12: false }).split(':').map(Number); return a * 60 + b; };
+  const comecou = minLx();
   await cartao(T.page, 'Cliente Fictício Beta').locator('.td-b button:has-text("Começar")').click();
-  await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
+  await completo();
   await espera(300);
   const riEcra = await T.page.evaluate(() => {
     const v = (l) => { const e = document.querySelector(`#riPg input[aria-label="${l}"]`); return e ? e.value : null; };
     return { cliente: v('Cliente'), morada: v('Morada'), das: (document.getElementById('riIni') || {}).value, as: (document.getElementById('riFim') || {}).value };
   });
   ok(riEcra.cliente === 'Cliente Fictício Beta' && /Rua Inventada 2/.test(riEcra.morada || ''), '2: «Começar» numa reparação abre o relatório com o cliente e a morada', riEcra);
-  ok(riEcra.das === '15:00' && riEcra.as === '16:30', '2: as horas da marcação vêm em «Das» e «às»', riEcra);
+  // «Das» é a hora da marcação; quem começa perto dela sem ter tocado em «Cheguei» começa à hora de agora (o relógio é o real).
+  const dasMin = Number(riEcra.das.slice(0, 2)) * 60 + Number(riEcra.das.slice(3)), perto = comecou >= 780 && comecou <= 930;
+  ok((riEcra.das === '15:00' && !(comecou >= 785 && comecou <= 925)) || (perto && Math.abs(dasMin - comecou) <= 6), '2: a hora da marcação (ou a de agora, perto dela) vem em «Das»', [riEcra, comecou]);
+  ok(riEcra.as === '16:30', '2: e a hora de fim da marcação em «às»', riEcra);
   const d2 = await ateQue(async () => { const d = await pedido(P2); return (d.ris || []).length ? d : null; }, 8000);
   const ri2 = d2 && d2.ris[0];
   ok(ri2 && Number(ri2.marcacao) === mRep, '2: o relatório fica gravado no pedido, ligado à marcação', ri2 && ri2.marcacao);
@@ -154,7 +161,7 @@ try {
   ok(/Continuar/.test(tB) && !/Começar/.test(tB), '2: depois de começar, o botão diz «Continuar»', tB);
   ok(/Em curso/.test(await cartao(T.page, 'Cliente Fictício Beta').locator('.td-est').innerText()), '2: e a marcação mostra «Em curso»', tB);
   await cartao(T.page, 'Cliente Fictício Beta').locator('.td-b button:has-text("Continuar")').click();
-  await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
+  await T.page.waitForSelector('#riWrap:not([hidden])', { timeout: 6000 }); await espera(300);
   ok(/Guardado/.test(await T.page.$eval('#riBarEstado', (x) => x.textContent)), '2: «Continuar» abre o relatório já guardado', await T.page.$eval('#riBarEstado', (x) => x.textContent));
   await fechaRI(T.page);
   ok(((await pedido(P2)).ris || []).length === 1, '2: «Continuar» não cria outro relatório');
@@ -164,7 +171,7 @@ try {
   // folha de obra, que agora o escritório prepara; ver a secção 9) e «Folha de obra» abre a folha para ler.
   const riAntes3 = ((await pedido(P4)).ris || []).length;
   await cartao(T.page, 'Condomínio Fictício Delta').locator('.td-b button:has-text("Começar")').click();
-  await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
+  await completo();
   const d3 = await ateQue(async () => { const d = await pedido(P4); return (d.ris || []).length > riAntes3 ? d : null; }, 8000);
   const r3 = d3 && d3.ris[d3.ris.length - 1];
   ok(r3 && Number(r3.marcacao) === mObra, '3: «Começar» numa instalação abre o relatório de intervenção, gravado e ligado à marcação', r3 && r3.marcacao);
@@ -175,7 +182,7 @@ try {
   await ateQue(async () => (await cartao(T.page, 'Condomínio Fictício Delta').innerText()).includes('Continuar'), 5000);
   ok(/Continuar/.test(await cartao(T.page, 'Condomínio Fictício Delta').innerText()), '3: a segunda vez diz «Continuar»');
   await cartao(T.page, 'Condomínio Fictício Delta').locator('.td-b button:has-text("Continuar")').click();
-  await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
+  await T.page.waitForSelector('#riWrap:not([hidden])', { timeout: 6000 }); await espera(300);
   const ver3 = (await bd.json(`select versao from public.pedidos where id = '${P4}'`))[0].versao;
   await fechaRI(T.page);
   await espera(400);

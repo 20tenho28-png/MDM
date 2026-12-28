@@ -582,7 +582,8 @@ try {
   await abrePedido(W.page, 4);
   await W.page.click('#btnFecharT');
   await W.page.fill('#fc-feito', Array.from({ length: 80 }, (_, i) => `trabalho${i}`).join(' ') + ' FIM-DO-TEXTO');
-  await W.page.fill('#fc-ini', ''); await W.page.fill('#fc-fim', '');
+  // Com horas: sem elas, desde 28/12/2026, entregar pergunta primeiro (registo-visita-semana, 3).
+  await W.page.fill('#fc-ini', '09:00'); await W.page.fill('#fc-fim', '10:00');
   await W.page.check('input[name="fc-estado"][value="concluido"]');
     {
       const p = W.page;

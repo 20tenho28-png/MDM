@@ -17,6 +17,8 @@
    15. Só um mudou o estado: a próxima ação é a dele, sem perguntas; a do outro vai para o histórico, com o nome e a hora, e uma
        mensagem do WhatsApp por responder continua a ver-se.
    16. Fechar um pedido a que o outro deu uma próxima ação: pergunta-se ao escritório (data para a frente), nunca ao técnico.
+   17. Um relatório por dentro, sem browser: o que cada um mudou junta-se, o que os dois mudaram escolhe-se, com os dois
+       textos, e as horas dos aparelhos não contam.
    Uso: node website/tests/registo-juntar.mjs [n.º do caso ...] (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,6 +50,9 @@ CASOS[0] = async () => {
   ok(!r.conflitos.length && igual(r.doc.obra, { equipa: 'Zé', fornecedor: 'Outro', dataInstalacao: '2028-03-09' }) && igual(r.doc.chegadas, { 7: H(9), 8: H(8) }), '0: a obra e as chegadas juntam-se campo a campo', r.doc);
   r = junta(base, com({ ris: [{ id: 'ri1', obs: ['minha'] }] }), com({ ris: [{ id: 'ri1', obs: ['dele'] }] }));
   ok(r.conflitos.length === 1 && r.conflitos[0].k === 'ris.ri1' && r.doc.ris[0].obs[0] === 'dele' && !r.mudou, '0: o mesmo relatório mudado pelos dois é conflito, e fica o que lá está', r.conflitos);
+  const comPdf = { caminho: 'p/a.pdf', em: H(4), de: H(5) };
+  r = junta(base, com({ ris: [{ id: 'ri1', obs: ['a'], morada: 'M', guardadoEm: H(3) }] }), com({ ris: [{ id: 'ri1', obs: ['dele'], pdf: comPdf, guardadoEm: H(5) }] }));
+  ok(!r.conflitos.length && igual(r.doc.ris[0].pdf, comPdf) && r.doc.ris[0].guardadoEm !== comPdf.de, '0: o PDF de um deles não passa por ser o do relatório junto', r.doc.ris[0]);
   r = junta(base, com({ proximaAcao: 'Minha' }), com({ dataProximaAcao: '2028-03-20' }));
   ok(r.conflitos.length === 1 && r.conflitos[0].k === 'proximaAcao' && r.doc.proximaAcao === 'Seguir' && r.doc.dataProximaAcao === '2028-03-20', '0: a próxima ação e a data andam juntas', r);
   r = junta(base, com({ dono: 'Ana' }), com({ dono: 'Ana', notas: 'x' }));
@@ -66,8 +71,12 @@ CASOS[0] = async () => {
   ok(r.doc.ris[0].assTec && r.mudou, '0: e o relatório assinado entra na mesma');
   r = junta(base, com(FEITO), com({ estado: 'por_faturar', entrouNoEstado: H(25), proximaAcao: 'Conferir', dataProximaAcao: '2028-03-07', acumuladoH: 0 }));
   ok(!r.conflitos.length && r.doc.entrouNoEstado === H(25) && r.doc.entregaTecnica.ri === 'ri1', '0: os dois passaram ao mesmo estado: não se pergunta', [r.conflitos, r.doc.entrouNoEstado]);
-  r = junta(base, com(FEITO), com({ ris: [{ id: 'ri1', obs: ['dele'] }] }));
+  // Desde 28/12/2026 o relatório junta-se por dentro: só está em conflito se os dois mudaram a mesma parte dele.
+  r = junta(base, com({ ...FEITO, ris: [{ ...FEITO.ris[0], obs: ['minha'] }] }), com({ ris: [{ id: 'ri1', obs: ['dele'] }] }));
   ok(r.conflitos.length === 1 && r.conflitos[0].k === 'estado' && r.conflitos[0].partes.includes('ris.ri1') && r.doc.estado === 'em_execucao', '0: a entrega não se separa do relatório que está em conflito', r.conflitos);
+  ok(r.doc.ris[0].obs[0] === 'dele' && !r.doc.ris[0].assTec, '0: e a assinatura não fica no texto do outro antes de se escolher', r.doc.ris[0]);
+  r = junta(base, com(FEITO), com({ ris: [{ id: 'ri1', obs: ['dele'], guardadoEm: H(40) }] }));
+  ok(!r.conflitos.length && r.doc.estado === 'por_faturar' && r.doc.entregaTecnica.ri === 'ri1' && r.doc.ris[0].obs[0] === 'dele' && r.doc.ris[0].assTec === FEITO.ris[0].assTec && r.doc.ris[0].guardadoEm > H(40), '0: a entrega de um e o texto que só o outro mudou juntam-se', [r.conflitos, r.doc.ris]);
   // Só um mudou o estado: a próxima ação é a dele, sem perguntar, e a do outro não se perde.
   const HOJE = '2028-03-06', escr = { hoje: HOJE, perguntar: true }, tec = { hoje: HOJE, perguntar: false }, dele = { proximaAcao: 'Ligar ao cliente', dataProximaAcao: '2028-03-08' };
   for (const [quem, o] of [['escritório', escr], ['técnico', tec]]) {
@@ -204,6 +213,15 @@ CASOS[0] = async () => {
       if (ha === hb && hc !== hb && hx !== hc) falhou('perdeu-se o que só o outro mudou', [i, k, h]);
       if (hc === hb && ha !== hb && hx !== ha) falhou('perdeu-se o que só eu mudei', [i, k, h]);
       if (ha === hc && hx !== ha) falhou('perdeu-se o que os dois escreveram igual', [i, k, h]);
+      if (/^ris\./.test(k) && ha !== hb && hc !== hb && ha !== hc) {
+        // Juntou-se por dentro: cada parte do relatório cumpre a mesma regra, e o que os dois mudaram tinha de se perguntar.
+        const de = (d) => JT.ri.resumo((d.ris || []).find((z) => 'ris.' + z.id === k)), [rb, ra, rc, rx] = [b, a, c, x.doc].map(de);
+        for (const q of new Set([rb, ra, rc, rx].flatMap((z) => Object.keys(z)))) {
+          if (ra[q] !== rb[q] && rc[q] !== rb[q] && ra[q] !== rc[q]) falhou('os dois mudaram a mesma parte do relatório e ninguém perguntou', [i, k, q]);
+          else if (rx[q] !== (ra[q] !== rb[q] ? ra[q] : rc[q])) falhou('perdeu-se uma parte do relatório que só um mudou', [i, k, q]);
+        }
+        continue;
+      }
       if (ha !== hb && hc !== hb && ha !== hc && !/^(relogio|ultimoContacto|contactoCliente|whatsappNovo|escaladoEm|prioridade|estado|chegadas\..*)$/.test(k)) falhou('os dois mudaram e ninguém perguntou', [i, k, h]);
     }
     if (!igual(x.conflitos.map((z) => z.partes.slice().sort()), y.conflitos.map((z) => z.partes.slice().sort()))) falhou('os conflitos dependem da ordem', [i, x.conflitos, y.conflitos]);
@@ -316,6 +334,63 @@ const ri = (id, extra = {}) => ({ id, grupo: id, num: '', pag: '1', de: '1', dat
   linhas: Array.from({ length: 10 }, (_, i) => (i ? { desc: '', tec: '', data: '', ini: '', fim: '' } : { desc: 'Montagem', tec: 'Técnico Teste', data: '06/03', ini: '09:00', fim: '11:00' })), horasNormais: '2:00', horasExtras: '0:00', horasMao: false,
   materiais: Array.from({ length: 12 }, () => ({ desc: '', adq: false, stk: false, cli: false, qtd: '', vun: '', vtot: '' })), obs: ['Aparelho montado', '', '', '', '', ''], concluidaSim: true, concluidaNao: false, assTec: ASS, cliNome: '', assCli: '', cliObs: ['', '', ''],
   descricao: 'Montagem', equip: [], guardadoEm: iso('08:30'), totalMin: 120, ...extra });
+
+// ---------- 17. Um relatório por dentro, sem browser ----------
+CASOS[17] = async () => {
+  const bloco = /\/\/ juntar:inicio[^\n]*\n([\s\S]*?)\/\/ juntar:fim/.exec(fs.readFileSync(path.join(REGISTO, 'index.html'), 'utf8')), JT = new Function(`${bloco[1]}\nreturn JT;`)();
+  if (!ok(!!JT.ri, '17: o bloco junta um relatório por dentro')) return;
+  const base = { id: 'r1', dataInicio: '2028-03-06', morada: 'Rua Inventada 1', guardadoEm: 'x', linhas: [{ tec: 'Rui', data: '2028-03-06', ini: '10:00', fim: '11:00', desc: '' }, {}, {}], materiais: [{ desc: 'Placa', qtd: '1', vun: '', vtot: '' }, {}, {}], obs: ['Montado.', '', '', ''], assTec: '', assCli: '', cliNome: '', cliObs: ['', '', ''] };
+  const com = (f) => { const d = copia(base); f(d); return d; }, junta = (a, c, o) => JT.ri.junta(JT.ri.resumo(base), a, c, o), ks = (r) => r.conflitos.map((z) => z.k).join();
+  let r = junta(com((d) => { d.materiais[0].vun = '10,50'; d.guardadoEm = 'a'; }), com((d) => { d.materiais[0].qtd = '2'; d.obs[1] = 'Fuga.'; d.assTec = 'png'; d.guardadoEm = 'z'; }));
+  ok(!ks(r) && r.doc.materiais[0].vun === '10,50' && r.doc.materiais[0].qtd === '2' && r.doc.obs[1] === 'Fuga.' && r.doc.assTec === 'png', '17: preço, quantidade, texto e assinatura juntam-se', r);
+  r = junta(com((d) => { d.obs[0] = 'Meu.'; d.morada = 'M'; }), com((d) => { d.obs[0] = 'Dele.'; d.linhas[0].fim = '12:00'; }));
+  ok(ks(r) === 'obs.0' && r.conflitos[0].meu === 'Meu.' && r.conflitos[0].dele === 'Dele.' && r.doc.obs[0] === 'Dele.' && r.meu.obs[0] === 'Meu.' && r.doc.morada === 'M' && r.meu.linhas[0].fim === '12:00', '17: a mesma linha escolhe-se, com os dois textos, e o resto junta-se', r);
+  r = junta(com((d) => { d.linhas[1] = { tec: 'Rui', data: '2028-03-06', ini: '14:00', fim: '15:00' }; }), com((d) => { d.linhas[1] = { tec: 'Rui', data: '2028-03-06', ini: '16:00', fim: '17:00' }; }));
+  ok(!ks(r) && r.doc.linhas.map((l) => l.ini).join() === '10:00,16:00,14:00', '17: duas linhas de horas novas ficam as duas', r.doc.linhas);
+  r = junta(com((d) => { d.linhas[1] = { tec: 'Rui', data: '2028-03-06', ini: '14:00', fim: '15:00' }; }), com((d) => { d.linhas[1] = { tec: 'Rui', data: '2028-03-06', ini: '14:00', fim: '15:30' }; }));
+  ok(ks(r) === 'linhas.1' && r.doc.linhas.filter((l) => l.ini).length === 2, '17: a mesma visita escrita duas vezes não fica a dobrar: escolhe-se', r);
+  r = junta(com((d) => { d.assCli = 'png'; d.cliNome = 'Sr. Fictício'; }), com((d) => { d.cliObs[0] = 'Ligar antes.'; }));
+  ok(!ks(r) && r.doc.assCli === 'png' && r.doc.cliNome === 'Sr. Fictício' && r.doc.cliObs[0] === 'Ligar antes.', '17: a assinatura do cliente nunca se perde', r);
+  const mandei = JT.ri.marca({}, JT.ri.resumo(base), com((d) => { d.obs[0] = 'Meu.'; }));
+  r = junta(com((d) => { d.obs[0] = 'Meu, depois.'; }), com((d) => { d.obs[0] = 'Meu.'; }), { enviado: mandei });
+  ok(!ks(r) && r.doc.obs[0] === 'Meu, depois.' && !r.outros.length, '17: o que este aparelho já mandou não conta como do outro', r);
+  r = junta(com((d) => { d.materiais[0].qtd = '3'; d.materiais[0].vtot = '30'; }), com((d) => { d.materiais[0].vun = '5'; d.materiais[0].vtot = '5'; }));
+  ok(ks(r) === 'materiais.0', '17: um total escrito à mão pelos dois não se deita fora', r);
+
+  // Relatórios ao acaso (semente fixa): nenhum texto dos dois desaparece, e o resultado não depende das horas nem de quem chega primeiro.
+  let s = 20281229, n = 0; const acaso = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const um = (l) => l[Math.floor(acaso() * l.length)], conta = {}, falhou = (k, x) => { conta[k] = conta[k] || x; };
+  const mexe = (b, q) => {
+    const d = copia(b), t = () => `${q}${++n}_`;
+    for (let i = 1 + Math.floor(acaso() * 5); i > 0; i--) {
+      const op = um(['obs', 'obs', 'mat', 'matTudo', 'hora', 'horaDesc', 'morada', 'cli', 'tec', 'fim']);
+      if (op === 'obs') d.obs[Math.floor(acaso() * 4)] = t();
+      if (op === 'mat') d.materiais[Math.floor(acaso() * 3)][um(['desc', 'qtd', 'vun'])] = t();
+      if (op === 'matTudo') d.materiais[Math.floor(acaso() * 3)] = { desc: t(), qtd: t(), vun: '', vtot: '' };
+      if (op === 'hora') { const h = 8 + Math.floor(acaso() * 9); d.linhas[1 + Math.floor(acaso() * 2)] = { tec: um(['Rui', 'Zé']), data: '2028-03-06', ini: `${String(h).padStart(2, '0')}:00`, fim: `${String(h + 1).padStart(2, '0')}:00`, desc: t() }; }
+      if (op === 'horaDesc') d.linhas[0].desc = t();
+      if (op === 'morada') d.morada = t();
+      if (op === 'cli') d.cliObs[0] = t();
+      if (op === 'tec') d.assTec = 'ass';
+      if (op === 'fim') Object.assign(d, { concluidaSim: false, concluidaNao: true, pecaPendente: t() });
+    }
+    d.guardadoEm = String(Math.floor(acaso() * 1e6)); return d;
+  };
+  const textos = (d) => new Set(JSON.stringify(d).match(/[AB]\d+_/g) || []);
+  let comConf = 0;
+  for (let i = 0; i < 1500; i++) {
+    const a = mexe(base, 'A'), c = mexe(base, 'B'), antes = JSON.stringify([a, c]), x = junta(a, c), y = junta(c, a), l = (z) => z.conflitos.map((w) => w.k).sort().join();
+    if (JSON.stringify([a, c]) !== antes) falhou('mexeu no que recebeu', i);
+    if (x.conflitos.length) comConf++;
+    if (l(x) !== l(y)) falhou('os conflitos dependem de quem chega primeiro', [i, l(x), l(y)]);
+    const nMeu = textos([x.meu, x.conflitos.map((z) => z.meu)]), nDele = textos([x.doc, x.conflitos.map((z) => z.dele)]);
+    if ([...textos(a)].some((t) => !nMeu.has(t))) falhou('perdeu-se um texto meu sem se dizer', [i, l(x), a, x.meu]);
+    if ([...textos(c)].some((t) => !nDele.has(t))) falhou('perdeu-se um texto do outro sem se dizer', [i, l(x), c, x.doc]);
+    if (!x.conflitos.length) { const f = textos(x.doc); if ([...textos(a), ...textos(c)].some((t) => !f.has(t))) falhou('juntou sem perguntar e perdeu texto', [i, a, c, x.doc]); }
+    const z = junta({ ...a, guardadoEm: '9' }, { ...c, guardadoEm: '1' }); if (l(z) !== l(x) || !JT.ri.igual(z.doc, x.doc)) falhou('as horas dos aparelhos mudaram o resultado', i);
+  }
+  ok(!Object.keys(conta).length && comConf > 200 && comConf < 1300, `17: 1500 relatórios ao acaso (${comConf} com escolha), sem perder um texto`, conta);
+};
 
 // ---------- 1. O dia de cave: entrega sem rede, com o escritório a mexer pelo meio ----------
 CASOS[1] = async () => {
