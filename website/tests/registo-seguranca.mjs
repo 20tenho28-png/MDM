@@ -116,6 +116,51 @@ const abreLista = async (p) => { await sai(p); await p.click('#offVer'); await p
 
 const CASOS = {};
 
+/* ---------- 13. Um pedido novo feito sem rede, com um número que entretanto é de outro ---------- */
+CASOS['13'] = async () => {
+  const E = await sessao('escritorio'), p = E.p;
+  const cli = async (nome) => (await bd.json(`select id, dados, versao from public.pedidos where dados->>'cliente' = '${nome}'`));
+  const titulo = () => p.evaluate(() => [document.querySelector('#sheet h2').innerText.trim(), document.getElementById('sheetSub').innerText.trim(), location.hash]);
+  const regista = async (nome, desc) => { await sai(p); await p.click('#btnNovoTab'); await p.waitForSelector('#d-cliente'); await espera(150); await p.fill('#d-cliente', nome); await p.fill('#d-contacto', '900 000 0' + (10 + nome.length)); await p.fill('#d-localidade', 'Rua Inventada 7, Lisboa'); await p.fill('#d-desc', desc); await p.click('#t-ok'); await espera(600); return (await titulo())[1].slice(0, 12); };
+  const deOutro = async (id, nome) => { await cria({ cliente: nome, criado: iso('09:01'), estado: 'novo', proximaAcao: 'Marcar a visita' }, id); };
+  // 13.1 A ficha da chamada está aberta quando a rede volta, e o número já é de um pedido do site.
+  await E.rede(false);
+  const n1 = await regista('Cliente Fictício da Chamada', 'Pinga água'); ok(/^PED\d{4}_\d{4}$/.test(n1), '13: a chamada regista-se sem rede', n1);
+  await deOutro(n1, 'Cliente Fictício do Site');
+  await E.rede(true); await vazia(p);
+  const c1 = await ateQue(async () => { const l = await cli('Cliente Fictício da Chamada'); return l.length ? l : null; }) || []; await espera(400);
+  ok(c1.length === 1 && c1[0].id !== n1 && (await ler(n1)).cliente === 'Cliente Fictício do Site', '13: a chamada entra com outro número e o pedido do site fica como estava', [c1.map((x) => x.id), n1]);
+  const t1 = await titulo();
+  ok(/da Chamada/.test(t1[0]) && t1[1].startsWith(c1[0]?.id) && t1[2] === '#p/' + c1[0]?.id, '13: a ficha aberta continua a ser a da chamada, já com o número novo', t1);
+  ok((await aviso(p)).includes(c1[0]?.id) && (await aviso(p)).includes(n1) && /da Chamada/.test(await aviso(p)), '13: e o aviso diz que número ficou', await aviso(p));
+  ok(!(await local(p, 'conflitos')).length && !(await p.isVisible('#offVer')), '13: sem nada para a pessoa resolver', await barra(p));
+  ok(textos(c1[0].dados).some((x) => x.includes(n1)), '13: o histórico diz o número que tinha', textos(c1[0].dados));
+  // O que se faz a seguir nessa ficha fica nela.
+  await acao(p, c1[0].id, 'Ligar de manhã'); await ateQue(async () => (await ler(c1[0].id)).proximaAcao === 'Ligar de manhã');
+  ok((await ler(c1[0].id)).proximaAcao === 'Ligar de manhã' && (await ler(n1)).proximaAcao === 'Marcar a visita', '13: o que se faz a seguir fica no cliente certo', [(await ler(c1[0].id)).proximaAcao, (await ler(n1)).proximaAcao]);
+  // 13.2 Um formulário a meio, quando a rede volta.
+  await E.rede(false);
+  const n2 = await regista('Cliente Fictício a Meio', 'Não liga'); await deOutro(n2, 'Cliente Fictício do Colega');
+  if (!(await p.$eval('#sheetWrap details.dados', (d) => d.open))) await p.click('#sheetWrap details.dados summary');
+  await p.fill('#d-notas', 'Tem cão');
+  await E.rede(true); const c2 = await ateQue(async () => { const l = await cli('Cliente Fictício a Meio'); return l.length ? l : null; }) || []; await espera(400);
+  ok(c2.length === 1 && c2[0].id !== n2 && await p.inputValue('#d-notas') === 'Tem cão', '13: com um formulário a meio, o que se estava a escrever fica', [c2.map((x) => x.id), await p.inputValue('#d-notas').catch(() => null)]);
+  await p.click('#sheetWrap button:has-text("Guardar dados")'); await ateQue(async () => (await ler(c2[0].id)).notas === 'Tem cão');
+  ok((await ler(c2[0].id)).notas === 'Tem cão' && !(await ler(n2)).notas, '13: e grava-se no cliente certo', [(await ler(c2[0].id)).notas, (await ler(n2)).notas]);
+  // 13.3 Dois pedidos novos seguidos, com os dois números já ocupados, e a rede a cair a meio.
+  await E.rede(false);
+  const n3 = await regista('Cliente Fictício Terceiro', 'Barulho'), n4 = await regista('Cliente Fictício Quarto Lda', 'Cheiro');
+  await deOutro(n3, 'Cliente Fictício do Site B'); await deOutro(n4, 'Cliente Fictício do Site C');
+  let perdidas = 0; stub.perdeResposta = (r) => /rpc\/guardar_pedido/.test(r.caminho) && r.status === 200 && ++perdidas === 1;
+  await E.rede(true); await espera(1500); stub.perdeResposta = null; await p.evaluate(() => window.dispatchEvent(new Event('online'))); await vazia(p); await espera(400);
+  const c3 = await cli('Cliente Fictício Terceiro'), c4 = await cli('Cliente Fictício Quarto Lda');
+  ok(c3.length === 1 && c4.length === 1 && new Set([n3, n4, c3[0]?.id, c4[0]?.id]).size === 4 && perdidas >= 1, '13: dois seguidos ficam cada um com o seu número, uma só vez, mesmo com uma resposta perdida', [n3, n4, c3.map((x) => x.id), c4.map((x) => x.id), perdidas]);
+  ok((await ler(n3)).cliente === 'Cliente Fictício do Site B' && (await ler(n4)).cliente === 'Cliente Fictício do Site C', '13: e os dos outros ficam como estavam');
+  ok(!(await local(p, 'conflitos')).length && !(await local(p, 'fila')).length, '13: sem nada por resolver', await local(p, 'conflitos'));
+  await foto(p, '13-numeros');
+  await E.fecha('13');
+};
+
 /* ---------- 1. O número de um pedido apagado ---------- */
 CASOS['1'] = async () => {
   const velho = { cliente: 'Cliente Antigo', contacto: '900 000 071', estado: 'em_execucao', criado: iso('08:00'), proximaAcao: 'Fazer o trabalho', dataProximaAcao: DIA, prioridade: 'P3', historico: [{ em: iso('08:00'), texto: 'Pedido registado', por: 'Chefe Teste' }] };

@@ -19269,6 +19269,25 @@ if (!Element.prototype.replaceChildren) {
   }
   // O registo de eventos da base de dados (tabela eventos) põe a hora da gravação: vão todas as mudanças da fila, e as
   // que ficaram à espera levam a hora a que foram feitas.
+  // O pedido «de» passou a ter o número «para»: tudo o que está aberto neste ecrã continua a ser dele. Sem isto, a ficha, o relatório
+  // ou a folha abertos passavam a mostrar o pedido de outro cliente, que é quem tem agora o número antigo (28/12/2026).
+  function pedidoMudaNumero(de, para, y) {
+    const i = rows.findIndex(r => r.id === de), linha = {id: para, ...y.doc, _versao: y.versao, _pendente: true, _escrita: ++escritas};
+    if (i >= 0) rows[i] = linha; else rows.push(linha);
+    if (dadosDe && dadosDe.id === de) dadosDe = Object.assign({}, dadosDe, {id: para});
+    if (fechoFeito && fechoFeito.id === de) fechoFeito.id = para;
+    if (retomarId === de) retomarId = para;
+    if (riId === de) riId = para;
+    if (folId === de) folId = para;
+    if (orcId === de) orcId = para;
+    if (ULTIMA_MUDANCA[de]) { ULTIMA_MUDANCA[para] = ULTIMA_MUDANCA[de]; delete ULTIMA_MUDANCA[de]; }
+    rascTodos().forEach(x => { if (x.p === de) localGuarda('rasc-' + x.doc.id, Object.assign(x, {p: para})); });
+    if (recentes().indexOf(de) >= 0) lembraRecente(para);
+    if (currentId === de) {
+      currentId = para; if (location.hash === '#p/' + de) enderecoPara('#p/' + para);
+      const sub = F('sheetSub'); if (sub.textContent.indexOf(de) >= 0) sub.textContent = sub.textContent.replace(de, para);
+    }
+  }
   function eventoDe(x) {
     const evs = (x.eventos || []).map(e => typeof e === 'string' ? {texto: e} : e).filter(e => e && e.texto);
     if (!evs.length) return null;
@@ -19457,7 +19476,7 @@ if (!Element.prototype.replaceChildren) {
   let filaAEnviar = false;
   async function filaEnvia() {
     if (filaAEnviar || !sb || !sessao || semRede() || !filaLe().length) return;
-    filaAEnviar = true; let feitos = 0, conf = 0, recusadas = 0, outros = 0, abertos = 0, presas = 0; const coms = [], porEscolher = [];
+    filaAEnviar = true; let feitos = 0, conf = 0, recusadas = 0, outros = 0, abertos = 0, presas = 0; const coms = [], porEscolher = [], trocados = [];
     try {
       const est = await sessaoPronta(6000);
       if (est === 'saiu') { sessaoAcabou(); return; }
@@ -19503,7 +19522,18 @@ if (!Element.prototype.replaceChildren) {
         if (error) {
           // Não entra repetindo (outra pessoa mudou o pedido, ou a base de dados recusou-a): passa para «não entrou», com a
           // razão, e a fila segue. O que estava lá deste pedido fica: são alterações diferentes.
-          if (/duplicate/.test(String(error.message || ''))) pedUsado(x.id, error.hint);
+          const repetido = /duplicate/.test(String(error.message || ''));
+          if (repetido) pedUsado(x.id, error.hint);
+          // Um pedido novo feito sem rede cujo número já é de outro (do site, de um colega): segue com o número seguinte, sem perguntar.
+          if (repetido && !x.versao && !apagado && j >= 0 && trocados.length < 40) {
+            const y = vivo[j], para = nextPedido(), t = trocados.find(z => z.para === x.id);
+            y.doc.historico = (y.doc.historico || []).slice(-59).concat([nota(`Ficou com o número ${para}: o ${x.id} já era de outro pedido`)]);
+            y.id = para; delete y.enviado;
+            if (!guardaFila('fila', vivo)) break;
+            if (t) t.para = para; else trocados.push({de: x.id, para, cliente: y.doc.cliente || 'o pedido novo'});
+            pedidoMudaNumero(x.id, para, y);
+            continue;
+          }
           const y = j >= 0 ? vivo[j] : x, erro = apagado ? {erro: 'apagado'} : porque === 'recusa' ? {erro: 'recusado', razao: razaoRecusa(error)} : {erro: /duplicate/.test(String(error.message || '')) ? 'duplicado' : 'conflito'};
           if (!guardaFila('conflitos', conflitosLe().filter(z => !(z.id === x.id && z.em === y.em)).concat([Object.assign({}, y, erro)]))) break;
           if (j >= 0) { vivo.splice(j, 1); guardaFila('fila', vivo); }
@@ -19539,7 +19569,8 @@ if (!Element.prototype.replaceChildren) {
     renderOff();
     if (feitos || conf) {
       const de = coms.filter((c, i) => coms.indexOf(c) === i);
-      if (feitos || recusadas) toast([feitos ? `${feitos} ${feitos === 1 ? 'alteração feita sem rede enviada' : 'alterações feitas sem rede enviadas'}${de.length ? `, ${feitos === 1 ? 'junta' : 'juntas'} com a mudança ${de.join(' e ')}` : ''}` : null,
+      const ditos = trocados.filter(t => !filaLe().some(y => y.id === t.para)), outrosF = feitos - ditos.length;
+      if (feitos || recusadas) toast([ditos.length ? ditos.map(t => `${t.cliente} ficou com o número ${t.para}: o ${t.de} já era de outro pedido`).join('. ') : null, outrosF > 0 ? `${outrosF} ${outrosF === 1 ? 'alteração feita sem rede enviada' : 'alterações feitas sem rede enviadas'}${de.length ? `, ${outrosF === 1 ? 'junta' : 'juntas'} com a mudança ${de.join(' e ')}` : ''}` : null,
         abertos ? 'O pedido que fechaste ficou aberto: há uma mensagem do cliente por responder' : null, presas ? 'O escritório já tinha faturado ou fechado o pedido: o estado fica o dele, e o teu trabalho ficou guardado' : null, porEscolher.length ? 'Os dois mudaram o mesmo: escolhe o que fica, na barra de cima' : null, recusadas ? `${recusadas} ${recusadas === 1 ? 'não entrou' : 'não entraram'}: abre «Ver», na barra de cima` : null].filter(Boolean).join('. '));
       carregar();
     }
