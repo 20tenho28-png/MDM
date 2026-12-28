@@ -345,8 +345,10 @@ CASOS[2] = async () => {
     await poeRis(P, [{ ...doc, obs: ['Escrito no tablet.', '', '', '', '', ''], guardadoEm: `${DIA}T14:20:00.000Z` }]);
     await p.click('#riGuardar'); await espera(1500);
     ok(obsDe((await ler(P)).ris[0]) === 'Escrito no tablet.' && await valorDe(p, '#tmFeito') === 'Escrito no telemóvel.', '2: o relatório mudado noutro aparelho não se apaga em silêncio, e o texto deste fica no ecrã', obsDe((await ler(P)).ris[0]));
-    await p.click('#riGuardar');
-    ok(await ateQue(async () => obsDe((await ler(P)).ris[0]) === 'Escrito no telemóvel.', 5000), '2: tocar outra vez em «Guardar» fica com o deste telemóvel');
+    // Desde 28/12/2026 mostra os dois textos e escolhe-se (registo-visita-semana, R); o que não fica vai para o histórico.
+    ok(/Escrito no telemóvel\./.test(await p.innerText('#riEscolha')) && /Escrito no tablet\./.test(await p.innerText('#riEscolha')), '2: mostra-se o que é de cada um', await p.innerText('#riEscolha').catch(() => ''));
+    await p.click('#riEscolha [data-lado=meu]'); await p.click('#riEscolheOk');
+    ok(await ateQue(async () => obsDe((await ler(P)).ris[0]) === 'Escrito no telemóvel.', 5000) && /Escrito no tablet/.test(JSON.stringify((await ler(P)).historico)), '2: escolher o deste telemóvel fica com ele, e o outro texto fica no histórico');
     await fecha('2 (dois aparelhos)');
   }
 };
