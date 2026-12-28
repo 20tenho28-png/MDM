@@ -10172,13 +10172,16 @@ if (!Element.prototype.replaceChildren) {
       const presa = semSair && eu('estado') && dif('estado') && comFatura(a.estado) && (m.estado || {}).estado !== a.estado.estado ? {estado: (m.estado || {}).estado, fica: a.estado.estado} : null;
       const mexi = !presa && eu('estado'), mexeu = !presa && ele('estado');
       if (presa) ['estado'].concat(COM_ESTADO, ['escalado', 'escaladoEm']).forEach(k => { if (dif(k)) { escolha[k] = 'a'; conf.delete(k); } });
+      // Os dois já entregaram o trabalho, cada um com o seu relatório (dois técnicos sem rede na mesma visita, 28/12/2026): fica a
+      // entrega que lá está, com o que a página escreveu com ela, sem perguntar. O relatório de cada um entra na mesma.
+      const entrega = u => u.estado && u.estado.entregaTecnica && u.estado.entregaTecnica.ri, doisEntregues = mexi && mexeu && !!entrega(m) && !!entrega(a) && entrega(m) !== entrega(a);
+      if (doisEntregues) ['estado', 'dono', 'obra.riEm', 'obra.riNum', 'escalado', 'prioridade'].concat(COM_ESTADO).forEach(k => { if (conf.has(k)) { escolha[k] = 'a'; conf.delete(k); } });
       if (conf.has('estado')) { const v = mesmoEstado(m.estado, a.estado); if (v) { escolha.estado = {v}; conf.delete('estado'); } }
       const quem = mexi !== mexeu && dif('estado') ? (mexi ? 'm' : 'a') : '';
       if (quem && dif('relogio')) escolha.relogio = (quem === 'm' ? eu : ele)('relogio') ? quem : quem === 'm' ? 'a' : 'm';
       // Um relatório, uma folha ou um orçamento em conflito não se separa da mudança de estado que se fez com ele.
-      const entrega = u => u.estado && u.estado.entregaTecnica && u.estado.entregaTecnica.ri;
       const presos = ['folha', 'orcamento'].concat(mexi && entrega(m) ? 'ris.' + entrega(m) : [], mexeu && entrega(a) ? 'ris.' + entrega(a) : []).filter((k, i, l) => conf.has(k) && l.indexOf(k) === i);
-      if ((mexi || mexeu) && dif('estado') && presos.length) conf.add('estado');
+      if ((mexi || mexeu) && dif('estado') && presos.length && !doisEntregues) conf.add('estado');
       const valor = k => escolha[k] === 'a' ? a[k] : escolha[k] === 'm' ? m[k] : escolha[k].v;
       const comEstado = COM_ESTADO.concat(escalou.m || escalou.a ? ['escalado', 'escaladoEm', 'prioridade'] : [], presos), doEstado = [];
       // Só um mudou o estado: a próxima ação é a dele, porque é a consequência dessa mudança. A do outro não se pergunta nem se

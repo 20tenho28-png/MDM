@@ -359,6 +359,26 @@ CASOS[4] = async () => {
   }
 };
 
+// ---------- 5. Dois técnicos entregam sem rede ----------
+CASOS[5] = async () => {
+  const P = await cria({ dono: '' }), M = await marca(P, `${SEG} 10:00`, `${SEG} 12:00`, 'reparacao', true), A = await entrar(`${SEG} 10:00`), B = await entrar(`${SEG} 10:00`, { conta: CAJU });
+  stub.cortado = true; await corta(A.p, true); await corta(B.p, true);
+  for (const [T, t, h] of [[A, 'Compressor trocado.', '11:50'], [B, 'Tubagem soldada.', '11:55']]) {
+    await comeca(T.p, M); await T.relogio(`${SEG} ${h}`); await poe(T.p, '#tmFeito', t); await toca(T.p, '#tmAgora'); await assina(T.p); await toca(T.p, '#riEntregar'); await espera(500);
+  }
+  // O segundo só volta a ter rede no dia seguinte: as datas da próxima ação são outras.
+  stub.cortado = false; await corta(A.p, false); const a = await entregue(P, 9000);
+  await B.relogio(`${TER} 08:00`); await corta(B.p, false); await ateQue(async () => ((await ler(P)).ris || []).length === 2, 9000); await espera(800);
+  const d = await ler(P);
+  ok(d.estado === 'por_faturar' && d.ris.length === 2 && /Compressor/.test(JSON.stringify(d.ris)) && /Tubagem/.test(JSON.stringify(d.ris)), '5: entram os dois relatórios', [d.estado, d.ris.map(obsDe)]);
+  ok(!!a.entregaTecnica && d.entregaTecnica.ri === a.entregaTecnica.ri && d.entregaTecnica.em === a.entregaTecnica.em, '5: fica a entrega que lá estava', [a.entregaTecnica, d.entregaTecnica]);
+  ok(!(await B.p.isVisible('#offVer')) && !(await B.p.evaluate(() => Object.keys(localStorage).some((k) => /^registo-conflitos:/.test(k) && localStorage.getItem(k) !== '[]'))), '5: sem perguntar nada ao segundo técnico', await texto(B.p, '#offTxt'));
+  await captura(B.p, '5-segundo');
+  const E = await escritorio(`${TER} 09:00`), f = await folhaDe(E, P);
+  ok(f.h === '1,83 1,92' || f.h === '1,92 1,92', '5: e as horas de cada um contam uma vez', f.mo);
+  await A.fecha('5 A'); await B.fecha('5 B'); await E.fecha('5 E');
+};
+
 try {
   await prepara('registo-tecnico-casos');
   stub.validade = 3 * 366 * 86400;
