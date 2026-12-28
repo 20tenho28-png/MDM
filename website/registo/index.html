@@ -6420,11 +6420,20 @@ if (!Element.prototype.replaceChildren) {
   // vistos: {campo: valor que a pessoa via}. Um campo que já tem o valor novo não conta como mudado (uma gravação feita
   // sem rede que entrou, mas cuja resposta se perdeu, não volta como conflito). linha: o texto do histórico, ou uma
   // lista [{texto, em}] com a hora a que cada mudança foi feita (a fila sem rede). Devolve true, 'conflito' ou lança o erro.
-  async function gravarCliente(k, patch, vistos, linha) {
-    const mudou = base => { const p = typeof patch === 'function' ? null : patch || {};
-      return Object.keys(vistos || {}).some(c => cliNorm(cliPega(base, c)) !== cliNorm(vistos[c]) && !(p && c in p && cliNorm(cliPega(base, c)) === cliNorm(p[c]))); };
+  // porCampo (a fila sem rede): os campos que um colega também mudou não travam os outros; ficam em porCampo.campos, com o
+  // que lá está agora, e o resto grava-se.
+  async function gravarCliente(k, patch, vistos, linha, porCampo) {
+    const mudados = base => { const p = typeof patch === 'function' ? null : patch || {};
+      return Object.keys(vistos || {}).filter(c => cliNorm(cliPega(base, c)) !== cliNorm(vistos[c]) && !(p && c in p && cliNorm(cliPega(base, c)) === cliNorm(p[c]))); };
+    const mudou = base => {
+      const l = mudados(base);
+      if (!porCampo || l.some(c => !(c in patch))) return l.length > 0;
+      porCampo.campos = l.map(c => ({k: c, agora: cliPega(base, c)})); porCampo.por = base.por;
+      return false;
+    };
     const monta = base => {
-      const p = typeof patch === 'function' ? patch(base) : patch;
+      const fora = porCampo ? porCampo.campos.map(c => c.k) : [];
+      const p = typeof patch === 'function' ? patch(base) : Object.keys(patch || {}).filter(c => fora.indexOf(c) < 0).reduce((o, c) => { o[c] = patch[c]; return o; }, {});
       if (!p || !Object.keys(p).length) return null;
       const doc = cliAplica(JSON.parse(JSON.stringify(base)), p);
       const velho = cfgClientes[k] || {};
@@ -18181,8 +18190,8 @@ if (!Element.prototype.replaceChildren) {
         const x = cliFilaLe().find(y => (vezes[y.k] || 0) < 3);
         if (!x) break;
         vezes[x.k] = (vezes[x.k] || 0) + 1;
-        let r;
-        try { r = await gravarCliente(x.k, x.patch, x.vistos, x.linhas); }
+        const junta = {campos: []}; let r;
+        try { r = await gravarCliente(x.k, x.patch, x.vistos, x.linhas, junta); }
         catch (e) {
           // Como nos pedidos: sem rede ou sem sessão fica tudo; uma recusa sai para «não entrou»; o resto não prende a fila.
           const porque = filaPorque(e);
@@ -18198,11 +18207,19 @@ if (!Element.prototype.replaceChildren) {
           if (j >= 0) { vivo.splice(j, 1); guardaFila('fila-clientes', vivo); }
           conf++; continue;
         }
-        feitos++;
+        // Os campos que um colega também mudou: o resto da ficha já entrou, e estes ficam para escolher, como nos pedidos.
+        if (junta.campos.length) {
+          const quem = mudouQuem({atualizadoPor: junta.por}), nova = {tipo: 'ficha', id: 'cli:' + x.k, k: x.k, nome: (fichas[x.k] && fichas[x.k].nome) || x.patch.nome || x.k, erro: 'campos', em: x.em, quem,
+            campos: junta.campos.map(c => ({k: c.k, minha: {[c.k]: x.patch[c.k]}, dele: {[c.k]: cliNorm(c.agora)}}))};
+          if (!guardaFila('conflitos', comEscolha(conflitosLe(), nova))) break;
+          conf++;
+        }
+        if (junta.campos.length < Object.keys(x.patch).length) feitos++;
         if (j < 0) continue;
         if (mudou) {
           // O que acabou de entrar passa a ser o valor que a mudança seguinte via; as linhas já gravadas saem.
           const ja = (x.linhas || []).map(l => JSON.stringify(l));
+          junta.campos.forEach(c => { if (cliNorm(vivo[j].patch[c.k]) === cliNorm(x.patch[c.k])) { delete vivo[j].patch[c.k]; delete vivo[j].vistos[c.k]; } }); // já está por escolher
           Object.keys(x.patch).forEach(p => { if (p in vivo[j].vistos) vivo[j].vistos[p] = x.patch[p]; });
           vivo[j].linhas = (vivo[j].linhas || []).filter(l => ja.indexOf(JSON.stringify(l)) < 0);
         } else vivo.splice(j, 1);
