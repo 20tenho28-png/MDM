@@ -8955,13 +8955,14 @@ if (!Element.prototype.replaceChildren) {
       || (paga && !r.adiantamento && String(r.dataAceite || '') <= String(r.dataFatura || r.dataPagamento)); // reaberto antes de os fechos se guardarem à parte
     // Sem orçamento, contam os adiantamentos depois do último trabalho faturado.
     const adiant = gasto ? [] : antes.slice(antes.map(f => !f.adiantamento).lastIndexOf(true) + 1).concat(r.adiantamento && r.fatura && !corrige ? r : []).filter(f => f.fatura || f.valorFatura != null);
+    const todos = fechosDe(r), outros = gasto ? [] : todos.slice(todos.map(f => !f.adiantamento).lastIndexOf(true) + 1).filter(f => !antes.includes(f) && f.fatura);
     const jaAd = num2(adiant.reduce((t, f) => t + (Number(f.valorFatura) || 0), 0));
     const aceite = r.dataAceite && valor > 0 && !gasto ? valor : null, minhas = faturasDe(r).map(f => f.fatura).filter(Boolean);
     const docs = aceite != null && r.num ? mesesOrd().flatMap(m => faturacao[m].docs).filter(d => d.orc === r.num && docConta(d) && !minhas.some(n => mesmaFatura(n, d.n))) : [];
     const base = aceite != null ? aceite : folha != null ? folha : gasto ? null : r.valor, coberto = jaAd > 0 && base != null && jaAd > base - 0.005;
     const ja = num2(docs.reduce((t, d) => t + docConta(d) * d.liquido, 0)), saf = !coberto && ja > 0 && ja < (aceite || 0) - jaAd - 0.005, tira = num2(jaAd + (saf ? ja : 0));
     const orc = aceite == null || coberto ? null : num2(aceite - tira), resto = folha == null ? null : num2(folha - tira);
-    return {aceite, orc, ja, saf, parte: tira > 0, docs: docs.map(d => d.n), adiant, jaAd, coberto, base, folha, resto, dif: orc != null && resto > 0 ? num2(folha - aceite) : 0,
+    return {aceite, orc, ja, saf, parte: tira > 0, docs: docs.map(d => d.n), adiant, outros, jaAd, coberto, base, folha, resto, dif: orc != null && resto > 0 ? num2(folha - aceite) : 0,
       v: coberto ? null : orc != null ? orc : folha != null ? resto : base != null && jaAd ? num2(base - jaAd) : base};
   }
   // Porque é que a fatura final não propõe o valor todo: os adiantamentos já faturados, por palavras.
@@ -9023,6 +9024,7 @@ if (!Element.prototype.replaceChildren) {
       chips ? h('div',{class:'f full fat-escolha', id:'t-fat-escolha'}, h('span',{class:'lbl', id:'t-fat-esc-l'}, `O orçamento aceite e a folha não dão o mesmo: a folha dá ${x.dif > 0 ? 'mais' : 'menos'} ${eur2(Math.abs(x.dif))}. Escolhe o que se faturou.`),
         h('div',{class:'chips', role:'group', 'aria-labelledby':'t-fat-esc-l'}, chips)) : null,
       x.adiant.length ? h('p',{class:'hint alert', id:'t-fat-adiantado'}, adiantadoTxt(r, x)) : null,
+      x.outros.length ? h('p',{class:'hint alert', id:'t-fat-adiant-outro'}, `Antes deste orçamento já se faturou um adiantamento: ${listaE(x.outros.map(f => [f.fatura, f.valorFatura != null ? eur2(f.valorFatura) : ''].filter(Boolean).join(', ')))}. Se é deste trabalho, desconta-o ao valor desta.`) : null,
       x.ja > 0 ? h('p',{class:'hint alert', id:'t-fat-ja'}, x.saf ? `Já se faturaram ${eur2(x.ja)} deste orçamento (${x.docs.join(', ')}): faltam ${eur2(x.orc)} dos ${eur2(x.aceite)} aceites.`
         : `Os ficheiros SAF-T já têm ${x.docs.join(', ')} deste orçamento, com ${eur2(x.ja)}. Se não é esta fatura, confere se ainda há alguma coisa a cobrar.`) : null,
       r.fatura && r.dataPagamento && !x.adiant.includes(r) ? h('p',{class:'hint alert'}, `A fatura ${r.fatura}${r.valorFatura != null ? ` (${eur2(r.valorFatura)})` : ''} já está paga e fica guardada à parte. Confere se o valor desta não leva trabalho que já foi cobrado.`) : null,
@@ -9074,7 +9076,7 @@ if (!Element.prototype.replaceChildren) {
       const texto=t.semFatura?'Custo interno '+eur2(r.folha?.totalCustos||0)+' · Sem fatura nem pagamento.':t.pago?[r.fatura,faturaTxt(r), 'O pedido será fechado.'].filter(Boolean).join(' · '):'Confere o total com IVA na fatura emitida. O pedido fica aberto até ao pagamento.';
       els.push(h('div',{class:'md-etapa'},h('strong',null,base),h('span',null,texto)));
     }
-    if (t.fatura) els.push(h('div',{class:'fields'}, campo('t-fat-n','N.º da fatura', inp('t-fat-n', temFatura(r) ? r.fatura : '', {placeholder:'FT 2600/000082'}), temFatura(r) ? 'É a fatura que este pedido já tem, por receber.' : null), campo('t-fat-d','Data da fatura', inp('t-fat-d', !r.dataPagamento && r.dataFatura || today(), {type:'date'})),
+    if (t.fatura) els.push(h('div',{class:'fields'}, campo('t-fat-n','N.º da fatura', inp('t-fat-n', temFatura(r) ? r.fatura : '', {placeholder:'FT 2600/000082'}), temFatura(r) ? `Este pedido já tem a ${r.fatura}, por receber.` : null), campo('t-fat-d','Data da fatura', inp('t-fat-d', !r.dataPagamento && r.dataFatura || today(), {type:'date'})),
       // Um valor de fatura já escrito pelo escritório fica; senão propõe-se (faturaProposta) e muda-se aqui.
       camposFatura(r)));
     // Um pedido dado por perdido com a fatura por pagar: ao reabrir, ela continua no pedido (arquivaFecho não lhe toca).

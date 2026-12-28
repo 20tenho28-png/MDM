@@ -151,6 +151,7 @@ try {
     const novo = await conferido('Cliente Fictício Outro Aceite', 'riF', folha(`308/${ANO}`, 900), { ...ACEITE(74, 900, { dataAceite: '2028-03-05' }), fechosAnteriores: [fecho('FT TESTE/54', 500)] });
     await abreFatura(p, novo);
     ok((await form(p)).v === '900' && !await p.isVisible('#t-fat-adiantado'), 'A3: o adiantamento de outro orçamento não se desconta deste', await form(p));
+    ok(/já se faturou um adiantamento: FT TESTE\/54, 500,00 €\. Se é deste trabalho, desconta-o/.test(await texto(p, '#t-fat-adiant-outro')), 'A3: mas avisa que ele existe (o orçamento pode ter sido revisto)', await texto(p, '#t-fat-adiant-outro'));
     // Sem orçamento no registo: a folha também não volta a cobrar o adiantamento.
     const semOrc = await conferido('Cliente Fictício Sem Orçamento', 'riG', folha(`309/${ANO}`, 1000), { fechosAnteriores: [fecho('FT TESTE/55', 300, { aceite: undefined })] });
     await abreFatura(p, semOrc);
