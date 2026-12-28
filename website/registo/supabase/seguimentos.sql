@@ -1,6 +1,6 @@
 -- Motor de seguimentos do registo da MDM (23/10/2026)
 -- Cada cliente é seguido do primeiro contacto até a fatura estar paga, e nenhum pedido aberto fica esquecido.
--- Corre depois de migracao.sql, no SQL Editor do projeto. Só acrescenta: uma tabela nova (seguimentos), colunas
+-- Corre depois de migracao.sql e de papeis.sql, no SQL Editor do projeto. Só acrescenta: uma tabela nova (seguimentos), colunas
 -- calculadas da fatura em pedidos (lidas do JSON, não se escrevem), funções, vistas, uma chave em config e a tarefa
 -- diária das 07:00 (pg_cron). Pode correr-se outra vez sem estragar nada: a configuração já gravada não é substituída.
 --
@@ -27,6 +27,11 @@
 --   (dados.primeiraRespostaAtraso). A vista v_escalados_hoje (site.sql) mostra-os no Painel. Não há resumo por email.
 -- Os textos do primeiro contacto (A) levam {link_marcacao}: com a agenda (agenda.sql), a página troca-o pela ligação
 -- para o cliente escolher o dia da visita; sem a agenda, desaparece.
+
+do $$
+begin
+  if to_regprocedure('public.papel()') is null then raise exception 'Corra primeiro supabase/papeis.sql: o motor distingue o contacto do técnico do do escritório.'; end if;
+end $$;
 
 -- ---------- Leituras seguras (o JSON vem da página: nunca rebenta com uma data mal escrita) ----------
 
@@ -454,12 +459,14 @@ end $$;
 
 -- Fecha os ciclos ativos de um pedido porque o cliente respondeu: o último passo enviado fica «respondido», os
 -- rascunhos por enviar ficam cancelados e o ciclo fecha com «respondeu». Devolve quantos ciclos fechou.
--- Usam-na «Respondeu» (seg_respondeu) e o contacto registado na página (seg_gatilho).
+-- Usam-na «Respondeu» (seg_respondeu) e o contacto registado na página (seg_gatilho). A cobrança (D) não é do técnico: um
+-- contacto dele nunca a fecha, nem quando o registou sem rede e a fatura saiu entretanto.
 create or replace function public.seg_fecha_resposta(p_pedido text, p_resposta text, p_cancelado text)
 returns int language plpgsql security definer set search_path = public as $$
 declare c record; n int := 0;
 begin
-  for c in select distinct sequencia, ciclo from public.seguimentos where pedido_id = p_pedido and fechado_em is null loop
+  for c in select distinct sequencia, ciclo from public.seguimentos where pedido_id = p_pedido and fechado_em is null
+           and (sequencia <> 'D' or public.papel() is distinct from 'tecnico') loop
     update public.seguimentos set estado = 'respondido', resultado = p_resposta
       where id = (select id from public.seguimentos where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo
                   and estado = 'enviado' order by numero desc limit 1);

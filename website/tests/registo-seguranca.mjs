@@ -11,6 +11,7 @@
       técnico não lê o código do calendário dos outros.
    5. O fluxo.sql corre outra vez sem mudar nada, o bloco «VOLTAR» dele tira as regras sem tocar nos pedidos, e uma página de antes dele,
       aberta no escritório, responde «Recarrega e repete».
+   6. Um contacto registado pelo técnico nunca mexe na cobrança, também quando o registou sem rede e a fatura saiu entretanto.
    Uso: node website/tests/registo-seguranca.mjs [caso ...] (ou website/tests/registo/correr.sh). MDM_CAPTURAS=pasta guarda ecrãs. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -475,6 +476,37 @@ CASOS['5'] = async () => {
   ok(!(await guarda('escritorio', P, { ...(await ler(P)), ...FAT }, (await linhaBd(P)).versao)).erro && (await ler(Q)).entregaTecnica.conferidaEm, '5: sem as regras, o escritório fatura como antes delas');
   bd.sqlFicheiro(FLUXO, 'registo');
   ok(await foto0() === antes, '5: e correr outra vez o ficheiro volta a pô-las');
+};
+
+/* ---------- 6. O contacto do técnico e a cobrança ---------- */
+CASOS['6'] = async () => {
+  const seg = (P, q = 'D') => bd.json(`select numero, estado, fecho from public.seguimentos where pedido_id = '${P}' and sequencia = '${q}' order by ciclo, numero`), aberta = async (P) => { const x = await seg(P); return x.length > 0 && x.every((y) => !y.fecho); };
+  // Na base, por cada caminho.
+  const P = await cria({ estado: 'por_faturar' }); await outro(P, { ...FAT, dataFatura: DIA });
+  ok(await aberta(P), '6: a fatura abre a cobrança', await seg(P));
+  await mudaTec(P, (d) => { d.contactoCliente = iso('10:00'); d.ultimoContacto = iso('10:00'); });
+  ok(await aberta(P) && (await ler(P)).contactoCliente === iso('10:00'), '6: o contacto do técnico fica no pedido e a cobrança continua', await seg(P));
+  const antes = await ler(P), r = await tenta('tecnico', `select public.seg_respondeu('${P}', 'disse que paga')`);
+  ok(!!r.erro && await aberta(P) && igual(await ler(P), antes), '6: «O cliente respondeu», pedido pela API, também não lhe toca', r);
+  await outro(P, { contactoCliente: iso('11:00') });
+  ok(!(await aberta(P)), '6: um contacto do escritório continua a parar os lembretes');
+  // O primeiro contacto (A) continua a parar com o contacto do técnico.
+  const Q = await cria({ estado: 'novo', entrouNoEstado: iso('08:00') });
+  ok((await seg(Q, 'A')).some((x) => !x.fecho), '6: um pedido novo abre o primeiro contacto');
+  await mudaTec(Q, (d) => { d.contactoCliente = iso('10:00'); });
+  ok((await seg(Q, 'A')).every((x) => x.fecho === 'respondeu'), '6: e o contacto do técnico fecha-o, como sempre', await seg(Q, 'A'));
+
+  // Na página: o contacto registado sem rede, com a fatura a sair pelo meio.
+  const R = await cria({ estado: 'por_faturar', proximaAcao: 'Emitir a fatura' }), T = await tecnico();
+  await T.rede(false); await vai(T.p, R); await maisDaFicha(T.p, 'Registar contacto'); await espera(400); await sai(T.p);
+  ok((await local(T.p, 'fila')).length === 1, '6: o contacto fica na fila do telemóvel');
+  await outro(R, { ...FAT, proximaAcao: 'Aguardar o pagamento; a seguir Pagamento 1/3 a 05/04' }, { as: '09:20', diz: 'Por faturar → Faturado, à espera do pagamento' });
+  await T.as('10:00'); await T.rede(true); await vazia(T.p); await espera(500);
+  const d = await ler(R);
+  ok(textos(d).includes('Contacto com o cliente') && d.estado === 'faturado' && d.proximaAcao === 'Aguardar o pagamento; a seguir Pagamento 1/3 a 05/04' && await aberta(R), '6: o contacto entra, e a cobrança e a próxima ação ficam', [d.estado, d.proximaAcao, await seg(R)]);
+  await bd.sql('select public.seg_diario(public.seg_hoje() + 40)');
+  ok((await seg(R)).some((x) => x.numero === 1 && x.estado === 'pendente'), '6: e passados os dias o lembrete aparece', await seg(R));
+  await T.fecha('6');
 };
 
 try {
