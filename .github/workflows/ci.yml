@@ -95,6 +95,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        # O histórico todo: a suite registo-valores-versoes abre a página de um commit antigo com a base de dados nova.
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
