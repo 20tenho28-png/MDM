@@ -13,6 +13,8 @@
       aberta no escritório, responde «Recarrega e repete».
    6. Um contacto registado pelo técnico nunca mexe na cobrança, também quando o registou sem rede e a fatura saiu entretanto.
    7. O preço que o escritório pôs num material não passa para outro nem fica numa linha vazia quando o técnico mexe nas linhas.
+   8. A data da próxima ação de cobrança não chega ao técnico (dava a data da fatura), nem o motivo e a data do fecho de um pedido pago
+      que foi reaberto. O que ele grava não lhes mexe, e a página não diz que falta uma data.
    Uso: node website/tests/registo-seguranca.mjs [caso ...] (ou website/tests/registo/correr.sh). MDM_CAPTURAS=pasta guarda ecrãs. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -558,6 +560,44 @@ CASOS['7'] = async () => {
   const E = await sessao('escritorio', '09:30'); await abreRI(E.p);
   ok(/^312,00$/.test(await E.p.$eval('#riMatTotal', (x) => x.value.trim())), '7: e o total que o escritório vê é o dos materiais que lá estão', await E.p.$eval('#riMatTotal', (x) => x.value)); if (CAP) await E.p.locator('.ri-wrap-mat').screenshot({ path: path.join(CAP, '7-materiais.png') });
   await T.fecha('7 (técnico)'); await E.fecha('7 (escritório)');
+};
+
+/* ---------- 8. A data da cobrança ---------- */
+CASOS['8'] = async () => {
+  const ACOES = ['Aguardar o pagamento', 'Aguardar o pagamento; passa à gerência a 05/04', 'Enviar Pagamento 1/3 por WhatsApp', 'Aguardar resposta; a seguir Pagamento 2/3 a 05/04', 'Cobrança em atraso: fatura FT TESTE/9001 com 70 dias'];
+  for (const acao0 of ACOES) {
+    const P = await cria(conferido({ ...FAT, proximaAcao: acao0, dataProximaAcao: '2028-04-05' })), antes = await ler(P), v = await doTec(P);
+    ok(v.dados.proximaAcao === 'Com o escritório' && !v.dados.dataProximaAcao && !/2028-04-05/.test(JSON.stringify(v)), `8: o técnico não lê a data de «${acao0}»`, [v.dados.proximaAcao, v.dados.dataProximaAcao]);
+    const leve = await como('tecnico', `select dados::text from public.v_pedidos_leve where id = '${P}'`);
+    ok(leve.includes('Com o escritório') && !leve.includes('2028-04-05'), `8: nem pela vista da agenda («${acao0}»)`);
+    await mudaTec(P, (d) => { d.notas = 'x'; }); let d = await ler(P);
+    ok(d.dataProximaAcao === '2028-04-05' && d.proximaAcao === acao0 && igual({ ...d, notas: 0 }, { ...antes, notas: 0 }), `8: e o que ele grava não lhe mexe («${acao0}»)`, [d.proximaAcao, d.dataProximaAcao]);
+  }
+  // Uma ação dele, com data, continua a entrar; e uma ação que não é da cobrança lê-se com a data.
+  const P = await cria(conferido(FAT)); await mudaTec(P, (d) => { d.proximaAcao = 'Ligar ao cliente'; d.dataProximaAcao = '2028-03-08'; });
+  ok((await ler(P)).proximaAcao === 'Ligar ao cliente' && (await ler(P)).dataProximaAcao === '2028-03-08' && (await doTec(P)).dados.dataProximaAcao === '2028-03-08', '8: uma ação nova do técnico entra com a data, e lê-se');
+  ok((await bd.json(`select 1 from public.v_violacoes where pedido_id = '${P}' and tipo = 'sem_data'`)).length === 0, '8: o escritório não vê uma falta que não há');
+  // Um pedido pago que o escritório reabriu: o motivo («Pago») e a data do fecho antigos ficam escondidos.
+  const Q = await cria(conferido(PAGO)); await outro(Q, { estado: 'em_execucao', entregaTecnica: undefined });
+  const q = (await doTec(Q)).dados;
+  ok(!q.motivo && !q.dataFecho && !/Pago/.test(JSON.stringify(q)), '8: num pedido pago e reaberto, o técnico não lê o motivo nem a data do fecho', [q.motivo, q.dataFecho]);
+  await mudaTec(Q, (d) => { d.notas = 'x'; }); ok((await ler(Q)).motivo === 'Pago' && (await ler(Q)).dataFecho === DIA, '8: e gravar não os apaga');
+  await mudaTec(Q, (d) => { Object.assign(d, { estado: 'perdido', motivo: 'Desistiu', dataFecho: DIA }); }); ok((await ler(Q)).motivo === 'Desistiu', '8: mas um fecho dele leva o motivo dele');
+
+  // Na página do técnico.
+  const R = await cria(conferido({ ...FAT, dono: 'Técnico Teste' })), T = await tecnico();
+  await vai(T.p, R); const falta = await T.p.innerText('#fichaFalta'); await foto(T.p, '8-ficha');
+  ok(/Com o escritório/.test(falta) && !/05\/04|sem data|Sem data/.test(falta), '8: a ficha diz «Com o escritório», sem data e sem dizer que falta', falta);
+  await maisDaFicha(T.p, 'Mudar a próxima ação'); await formularioPronto(T.p, '#t-acao');
+  ok(!(await T.p.inputValue('#t-data')) && (await T.p.inputValue('#t-acao')) === 'Com o escritório', '8: «Mudar a próxima ação» não propõe uma data por cima da que ele não vê', [await T.p.inputValue('#t-data'), await T.p.inputValue('#t-acao')]);
+  await T.p.fill('#t-dono', 'Escritório Teste'); await T.p.click('#t-ok');
+  const d = await ateQue(async () => { const x = await ler(R); return x.dono === 'Escritório Teste' && x; }, 6000) || await ler(R);
+  ok(d.dono === 'Escritório Teste' && d.dataProximaAcao === '2028-04-05' && d.proximaAcao === FAT.proximaAcao, '8: mudar só o dono deixa a data e a ação da cobrança', [d.dono, d.dataProximaAcao, d.proximaAcao, await aviso(T.p)]);
+  ok(/^Próxima ação: Aguardar o pagamento \(Escritório Teste\)$/.test(d.historico.at(-1).texto), '8: e a linha do histórico lê-se bem no escritório', d.historico.at(-1));
+  await T.p.evaluate(() => { location.hash = '#gerir'; }); await espera(400);
+  const seg = await T.p.evaluate((id) => [...document.querySelectorAll('[data-id="' + id + '"]')].map((x) => x.innerText).join(' '), R);
+  ok(!/05\/04|Falta dono/.test(seg), '8: na lista também não', seg);
+  await T.fecha('8');
 };
 
 try {

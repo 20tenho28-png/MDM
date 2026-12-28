@@ -4161,6 +4161,11 @@ if (!Element.prototype.replaceChildren) {
   // os textos limpos (supabase/valores.sql): quem muda um lado muda o outro (a suite registo-valores compara os dois).
   const COBRANCA_TXT = /Cobrança em atraso|Aguardar o pagamento|\bPagamento(?: \d+\/\d+|: fatura emitida)|^Próxima ação: Com o escritório \(/;
   const acaoTxt = t => { t = t == null ? '' : String(t); return !souTecnico() ? t : COBRANCA_TXT.test(t) ? 'Com o escritório' : semValores(t); };
+  // A data de uma ação da cobrança também não chega ao técnico (menos os 30 dias do lembrete, dava a data da fatura): a base de dados tira-a
+  // (valores.sql) e volta a pô-la quando ele grava. Não ter data não é, por isso, uma falta do pedido.
+  const ACAO_ESC_DATA = 'A data desta ação é do escritório: em branco, fica como está.';
+  const dtTxt = dt => dt ? ', ' + ddmm(dt) : '';
+  const acaoDoEscritorio = r => souTecnico() && !!r && !r.dataProximaAcao && acaoTxt(r.proximaAcao) === 'Com o escritório';
   // «Mudar ação»: o campo do técnico vem com o «Com o escritório» de acaoTxt. Se ele o deixar assim (mudou só o dono ou a
   // data), grava-se a ação verdadeira, não esse texto.
   const acaoGravar = (a, r) => a && a === acaoTxt(r.proximaAcao).trim() && a !== String(r.proximaAcao == null ? '' : r.proximaAcao).trim() ? r.proximaAcao : a;
@@ -4476,7 +4481,7 @@ if (!Element.prototype.replaceChildren) {
     ['alertas', 'Alertas', (mais => x => x.sem === 'vermelho' || !!mais[x.r.id])(alertasAMais())],
     ['hoje', 'Vencem hoje', x => x.sem === 'amarelo'],
     ['confirmar', 'Por confirmar', x => ABERTOS.includes(x.r.estado) && x.r.porConfirmar],
-    ['semdados', 'Sem dono, ação ou data', x => ABERTOS.includes(x.r.estado) && (!x.r.dono || !x.r.proximaAcao || !x.r.dataProximaAcao)],
+    ['semdados', 'Sem dono, ação ou data', x => ABERTOS.includes(x.r.estado) && (!x.r.dono || !x.r.proximaAcao || (!x.r.dataProximaAcao && !acaoDoEscritorio(x.r)))],
     ['visita_sem_data', 'Visita sem data', x => x.r.estado === 'visita_marcada' && !x.r.dataVisita],
     ['acao_atrasada', 'Ação com a data passada', x => ABERTOS.includes(x.r.estado) && x.r.dataProximaAcao && x.r.dataProximaAcao < today()],
     ['seg_vencido', 'Seguimento em atraso', x => x.r.estado === 'espera_cliente' && x.rel && x.rel.vence && x.rel.atrasoH > 0],
@@ -8231,7 +8236,7 @@ if (!Element.prototype.replaceChildren) {
 
   function campo(id, label, input, aux, full) {
     if(input && ['date','time'].includes(input.type)){
-      input=entradaRapida(input,label,['ag-f-dia','ag-f-hora','n-data','cf-ini','ag-a-de','t-fat-d','t-pag','t-data'].includes(id));
+      input=entradaRapida(input,label,['ag-f-dia','ag-f-hora','n-data','cf-ini','ag-a-de','t-fat-d','t-pag','t-data'].includes(id) && !input.dataset.livre);
       return h('div',{class:'f'+(full?' full':'')},h('label',{for:id+'-texto'},label),input,aux?h('span',{class:'aux',id:id+'-aux'},aux):null);
     }
     return h('div',{class:'f' + (full ? ' full' : '')}, h('label',{for:id}, label), input, aux ? h('span',{class:'aux', id: id + '-aux'}, aux) : null);
@@ -8517,7 +8522,7 @@ if (!Element.prototype.replaceChildren) {
     const acao=seguimento?'Aguardar o pagamento · Próximo contacto de cobrança a '+ddmm(quando):acaoTxt(r.proximaAcao);
     return h('div',{class:`acao falta s-${sem}`, id:'fichaFalta'},
       h('div',{class:'what'}, (acao||'Sem próxima ação').replace(/Pagamento (\d+)[/](\d+)/g,'contacto de cobrança $1 de $2')),
-      h('div',{class:'who'}, h('b',{class:'bola-de'}, bola), ` · Acompanhamento por ${r.dono || 'definir'} · ${quando ? (quando<today() ? 'devia ser a ' : 'até ') + ddmm(quando) : 'sem data'}`));
+      h('div',{class:'who'}, h('b',{class:'bola-de'}, bola), ` · Acompanhamento por ${r.dono || 'definir'}${acaoDoEscritorio(r) ? '' : ` · ${quando ? (quando<today() ? 'devia ser a ' : 'até ') + ddmm(quando) : 'sem data'}`}`));
   }
   function fichaTopo(r, fp) {
     const bts = [];
@@ -8677,7 +8682,7 @@ if (!Element.prototype.replaceChildren) {
   const T_OBRIG = ['fc-feito', 't-dev', 't-semfat', 't-ri', 't-fat-n', 't-fat-d', 't-pag', 't-vis', 't-num', 't-valor', 't-denv', 't-epor', 't-motivo', 't-dono', 't-data', 't-acao'];
   function focaForm() {
     const form = F('sheetBody').querySelector('.tform'); if (!form) return;
-    const vazio = T_OBRIG.map(F).find(x => x && form.contains(x) && !x.readOnly && !x.disabled && !String(x.value || '').trim());
+    const vazio = T_OBRIG.map(F).find(x => x && form.contains(x) && !x.readOnly && !x.disabled && !x.dataset.livre && !String(x.value || '').trim());
     const ok = [F('t-ok')].concat(Array.prototype.slice.call(form.querySelectorAll('.t-cab .btn:not(.btn-ghost)'))).find(x => x && x.offsetParent !== null);
     // As escolhas obrigatórias que não são campos de texto: o que falta (na pausa com o cliente) e como ficou o trabalho.
     const faltas = Array.prototype.slice.call(form.querySelectorAll('input[type=checkbox][id^="t-falta-"]'));
@@ -8812,7 +8817,7 @@ if (!Element.prototype.replaceChildren) {
       const dflt = transPadrao(r, t);
       els.push(h('div',{class:'fields'},
         campo('t-dono','Dono', donoInput('t-dono', r.dono || meuNome())),
-        campo('t-data','Data da próxima ação', inp('t-data', dflt.data, {type:'date'})),
+        t.soAcao && acaoDoEscritorio(r) ? campo('t-data','Data da próxima ação', inp('t-data', '', {type:'date', 'data-livre':'1'}), ACAO_ESC_DATA) : campo('t-data','Data da próxima ação', inp('t-data', dflt.data, {type:'date'})),
         campo('t-acao','Próxima ação', inp('t-acao', dflt.acao, {placeholder:'O quê, por exemplo «Ligar a confirmar a visita»'}), null, true)));
       // Tablet: dono e data num toque (os campos continuam lá para o que não está nos chips).
       const poe = (id, v) => { F(id).value = v; F(id)._atualiza?.(); sheetSujo = true; };
@@ -9310,11 +9315,11 @@ if (!Element.prototype.replaceChildren) {
       const cd = rap ? null : F('t-dono'), a = val('t-acao'), dt = val('t-data');
       // O dono que o formulário já trazia e em que não se mexeu fica o de agora (outra pessoa pode tê-lo mudado entretanto).
       const d = cd && r.dono && val('t-dono') === cd.defaultValue.trim() ? r.dono : val('t-dono');
-      if (!d || !a || !dt) return erroT('Cada mudança precisa de dono, próxima ação e data.');
-      novo.dono = d; novo.proximaAcao = t.soAcao ? acaoGravar(a, r) : a; novo.dataProximaAcao = dt;
+      if (!d || !a || (!dt && !(t.soAcao && acaoDoEscritorio(r) && a === acaoTxt(r.proximaAcao)))) return erroT('Cada mudança precisa de dono, próxima ação e data.');
+      novo.dono = d; novo.proximaAcao = t.soAcao ? acaoGravar(a, r) : a; novo.dataProximaAcao = dt || null;
     }
     if (t.soAcao) {
-      hist.push(nota(`Próxima ação: ${novo.proximaAcao} (${novo.dono}, ${ddmm(novo.dataProximaAcao)})`));
+      hist.push(nota(`Próxima ação: ${novo.proximaAcao} (${novo.dono}${dtTxt(novo.dataProximaAcao)})`));
       return gravar(r.id, novo, 'Ação atualizada');
     }
     if (t.seguimento) {
@@ -14066,7 +14071,7 @@ if (!Element.prototype.replaceChildren) {
       // Um fecho sem fatura (garantia ou contrato) não tem data de pagamento, e está certo: não é uma falha.
       const semFat = x => x.tipo === 'fechado_sem_pagamento' && !!semCobranca(rows.find(r => r.id === x.pedido_id));
       const grupo = lista => { const o = {}; sem(lista).forEach(x => { (o[x.pedido_id] = o[x.pedido_id] || []).push(x); }); return o; };
-      sg = {todos: grupo(s.data), hoje: sem(res[1].data), prox: grupo(res[2].data), viol: sem(res[3].data).filter(x => !semFat(x)), taxa: sem(res[4].data), perd: sem(res[5].data), pag: souTecnico() ? [] : res[6].data || []};
+      sg = {todos: grupo(s.data), hoje: sem(res[1].data), prox: grupo(res[2].data), viol: sem(res[3].data).filter(x => !semFat(x) && !(x.tipo === 'sem_data' && acaoDoEscritorio(rows.find(r => r.id === x.pedido_id)))), taxa: sem(res[4].data), perd: sem(res[5].data), pag: souTecnico() ? [] : res[6].data || []};
       renderSeg(); renderSegCfg(); renderInicio(enriquecidos()); renderLeads(); if (pn) renderPnFollow(); setTab(tab);
       envEnviaFila();
       if (currentId && !F('sheetWrap').hidden && !modo && !trans && !sheetSujo) renderSheet();
@@ -16292,19 +16297,20 @@ if (!Element.prototype.replaceChildren) {
       h('label',{class:'lbl', for:'mr-acao', style:'display:block;margin-top:10px'}, 'Próxima ação'), inp('mr-acao', acaoTxt(r.proximaAcao)),
       h('div',{class:'chips', role:'group', 'aria-label':'Data'}, [['Hoje', today()], ['Amanhã', addDays(today(), 1)], ['+2 úteis', addUteis(today(), 2)]]
         .map(([l, d]) => h('button',{class:'chip', type:'button', onclick:() => poe('mr-data', d)}, l))),
-      entradaRapida(inp('mr-data', r.dataProximaAcao || today(), {type:'date'}),'Data da próxima ação',true),
+      entradaRapida(inp('mr-data', r.dataProximaAcao || (acaoDoEscritorio(r) ? '' : today()), {type:'date'}),'Data da próxima ação',!acaoDoEscritorio(r)),
+      acaoDoEscritorio(r) ? h('p',{class:'hint'}, ACAO_ESC_DATA) : null,
       h('label',{class:'check'}, h('input',{type:'checkbox', id:'mr-falei'}), 'Falei agora com o cliente'),
       err,
       h('div',{class:'row-end'}, h('button',{class:'btn btn-ghost', type:'button', onclick:fechaPop}, 'Cancelar'),
         h('button',{class:'btn', type:'button', onclick: async () => {
           if(!validaGrupo('mr-data','mr-'))return;
           const d = val('mr-dono'), a = acaoGravar(val('mr-acao'), r), dt = val('mr-data');
-          if (!d || !a || !dt) { err.textContent = 'Precisa de dono, próxima ação e data.'; err.hidden = false; return; }
+          if (!d || !a || (!dt && !(acaoDoEscritorio(r) && a === r.proximaAcao))) { err.textContent = 'Precisa de dono, próxima ação e data.'; err.hidden = false; return; }
           const atual = rows.find(x => x.id === r.id) || r, novo = JSON.parse(JSON.stringify(atual)); delete novo.id;
           if (F('mr-falei').checked) marcaContacto(atual, novo);
           const hist = novo.historico = (novo.historico || []).slice(-60);
-          novo.dono = d; novo.proximaAcao = a; novo.dataProximaAcao = dt;
-          hist.push(nota(`Próxima ação: ${a} (${d}, ${ddmm(dt)})`));
+          novo.dono = d; novo.proximaAcao = a; novo.dataProximaAcao = dt || null;
+          hist.push(nota(`Próxima ação: ${a} (${d}${dtTxt(dt)})`));
           if (await gravar(r.id, novo, 'Ação atualizada', {manter: true, erro: m => { err.textContent = m; err.hidden = false; }})) fechaPop();
         }}, 'Guardar'))];
     abrePop(botao, conteudo, 'mudar');
@@ -16539,7 +16545,7 @@ if (!Element.prototype.replaceChildren) {
   function paraDecidir(all) {
     const out = [], visto = {};
     const poe = (x, porque) => { if (!visto[x.r.id]) { visto[x.r.id] = 1; out.push({x, porque}); } };
-    all.forEach(x => { if (ABERTOS.includes(x.r.estado) && (!x.r.dono || !x.r.proximaAcao || !x.r.dataProximaAcao)) poe(x, 'Falta dono, ação ou data'); });
+    all.forEach(x => { if (ABERTOS.includes(x.r.estado) && (!x.r.dono || !x.r.proximaAcao || (!x.r.dataProximaAcao && !acaoDoEscritorio(x.r)))) poe(x, 'Falta dono, ação ou data'); });
     all.forEach(x => { if (ABERTOS.includes(x.r.estado) && x.r.porConfirmar) poe(x, 'Dados por confirmar'); });
     all.forEach(x => { if (x.r.estado === 'espera_cliente' && x.r.esperaMotivo === 'decisao' && (x.r.seguimentos || 0) >= 3) poe(x, '3 seguimentos sem resposta: perdido?'); });
     all.forEach(x => { if (semContacto30(x.r)) poe(x, 'Sem contacto há 30 dias'); });

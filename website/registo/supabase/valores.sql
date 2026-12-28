@@ -17,7 +17,8 @@
 -- * O que sai do documento do técnico: os campos de val_campos(), a qualquer profundidade; da folha de obra só ficam o
 --   cabeçalho, os textos e as linhas com referência, designação e quantidade; do orçamento só ficam o número, a revisão, as
 --   datas e as opções com a letra, o título e a marca (para dizer qual o cliente aceitou); os preços dos materiais do
---   relatório ficam em branco; a próxima ação e o histórico passam pelas regras que a página já usava (val_acao, val_hist).
+--   relatório ficam em branco; a próxima ação e o histórico passam pelas regras que a página já usava (val_acao, val_hist), e uma
+--   ação da cobrança vai sem data (menos os dias do lembrete, dava a data da fatura).
 -- * Os textos que uma pessoa escreve para o técnico ler (descrição, notas do pedido e da ficha, notas da marcação, o texto do
 --   relatório, as colunas da equipa) passam como estão: se alguém lá escrever um valor, o técnico lê-o, como até aqui.
 -- * Fichas de cliente: o mesmo, com v_clientes e guardar_cliente (o que se esconde é o valor do contrato).
@@ -191,12 +192,14 @@ begin
 end $$;
 
 -- O que sobra do pedido depois de tirar os campos de dinheiro e as partes com regra própria. Um pedido resolvido fechou-se com o
--- pagamento: o motivo («Pago») e a data do fecho também saem, como na página.
+-- pagamento: o motivo («Pago») e a data do fecho também saem, como na página, e continuam escondidos se o escritório o reabrir. A
+-- data de uma ação da cobrança também: menos os 30 dias do lembrete, dava a data da fatura.
 create or replace function public.val_resto(d jsonb, fora text[])
 returns jsonb language plpgsql immutable set search_path = public as $$
 declare r jsonb := d - (public.val_campos() || fora || array['folha', 'orcamento', 'historico', 'proximaAcao']
-  || case when d ->> 'estado' = 'resolvido' then array['motivo', 'dataFecho'] else '{}'::text[] end);
+  || case when d ->> 'estado' = 'resolvido' or coalesce(d ->> 'dataPagamento', '') <> '' then array['motivo', 'dataFecho'] else '{}'::text[] end);
 begin
+  if d ? 'dataProximaAcao' and public.val_cobranca(d ->> 'proximaAcao') then r := r || '{"dataProximaAcao": null}'::jsonb; end if;
   return case when public.val_tem(r) then public.val_tira(r) else r end;
 end $$;
 
@@ -418,9 +421,10 @@ declare
   fora text[] := array['ris', 'ri', 'historico', 'proximaAcao', 'primeiroContacto'];
 begin
   g := case when jsonb_typeof(g) = 'object' then g else '{}'::jsonb end;
-  -- O motivo e a data do fecho de um pedido resolvido ele não os lê, por isso ficam. Só saem se desfizer um fecho sem pagamento, que
-  -- é o que ele próprio pode ter feito («Desfazer»).
-  if g ->> 'estado' = 'resolvido' and (p ->> 'estado' = 'resolvido' or coalesce(g ->> 'dataPagamento', '') <> '') then do_escritorio := do_escritorio || array['motivo', 'dataFecho']; end if;
+  -- O motivo e a data do fecho de um pedido resolvido ou já pago ele não os lê, por isso ficam. Um pedido pago que o escritório reabriu
+  -- e que o técnico dá por perdido leva o motivo dele.
+  if (g ->> 'estado' = 'resolvido' and p ->> 'estado' = 'resolvido') or (coalesce(g ->> 'dataPagamento', '') <> '' and (p ->> 'estado' is distinct from 'perdido' or coalesce(p ->> 'motivo', '') = ''))
+    then do_escritorio := do_escritorio || array['motivo', 'dataFecho']; end if;
   fora := fora || do_escritorio;
   -- Os textos dos seguimentos trocam {fatura}, {valor_fatura} e os outros pelos dados do pedido (seg_texto). Um nome escrito com
   -- essas chavetas fazia o motor escrever os valores num rascunho que o técnico lê: num pedido gravado por ele não ficam.
@@ -447,6 +451,10 @@ begin
   -- A ação que ele deixou como a leu é a guardada (a da cobrança, ou a que tinha um valor).
   if p ? 'proximaAcao' then r := r || jsonb_build_object('proximaAcao',
     case when g ->> 'proximaAcao' is not null and btrim(public.val_acao(p ->> 'proximaAcao')) = btrim(public.val_acao(g ->> 'proximaAcao')) then g -> 'proximaAcao' else p -> 'proximaAcao' end); end if;
+  -- A data de uma ação da cobrança também não lhe chega: se ele não escreveu outra, é a guardada.
+  if public.val_cobranca(g ->> 'proximaAcao') and r ->> 'proximaAcao' is not distinct from g ->> 'proximaAcao' and coalesce(p ->> 'dataProximaAcao', '') = '' and g ? 'dataProximaAcao' then
+    r := r || jsonb_build_object('dataProximaAcao', g -> 'dataProximaAcao');
+  end if;
   -- O primeiro contacto grava-se uma vez e nunca muda (seg_primeiro_contacto).
   if coalesce(btrim(g ->> 'primeiroContacto'), '') <> '' then r := r || jsonb_build_object('primeiroContacto', g -> 'primeiroContacto');
   elsif p ? 'primeiroContacto' then r := r || jsonb_build_object('primeiroContacto', p -> 'primeiroContacto'); end if;
