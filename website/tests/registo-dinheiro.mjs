@@ -89,7 +89,7 @@ async function exporta(p) {
   await fecha(p); await p.evaluate(() => { location.hash = '#prazos'; }); await p.waitForSelector('#export button');
   const [dl] = await Promise.all([p.waitForEvent('download'), p.locator('#export button', { hasText: 'Exportar CSV' }).click()]);
   const t = fs.readFileSync(await dl.path(), 'utf8').replace(/^\ufeff/, '');
-  const le = (l) => [...l.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((m) => (m[1] != null ? m[1].replace(/""/g, '"') : m[2]));
+  const le = (l) => [...l.matchAll(/(?:^|;)(?:"((?:[^"]|"")*)"|([^;]*))/g)].map((m) => (m[1] != null ? m[1].replace(/""/g, '"') : m[2]));
   const ls = t.trim().split('\n'), cab = le(ls[0]);
   return ls.slice(1).map((l) => Object.fromEntries(le(l).map((v, i) => [cab[i], v])));
 }
@@ -198,7 +198,7 @@ try {
     await vai(p, id); await pagamento(p, id);
     ok(/125 €/.test(await faturadoDoMes(p)), 'B1: os Números somam as duas', await faturadoDoMes(p));
     const x = (await exporta(p)).find((r) => r.Pedido === id);
-    ok(x && x.Fatura === 'FT TESTE/701' && x['Valor da fatura s/IVA'] === '50,00' && x['Data do pagamento'] === DIA && /FT TESTE\/700/.test(x['Faturas anteriores']) && x['Valor das faturas anteriores s/IVA'] === '75,00', 'B1: a exportação leva as duas', x && [x.Fatura, x['Valor da fatura s/IVA'], x['Faturas anteriores'], x['Valor das faturas anteriores s/IVA']]);
+    ok(x && x.Fatura === 'FT TESTE/701' && x['Valor da fatura s/IVA'] === '50,00' && x['Data do pagamento'] === DIA.split('-').reverse().join('/') && /FT TESTE\/700/.test(x['Faturas anteriores']) && x['Valor das faturas anteriores s/IVA'] === '75,00', 'B1: a exportação leva as duas', x && [x.Fatura, x['Valor da fatura s/IVA'], x['Faturas anteriores'], x['Valor das faturas anteriores s/IVA']]);
     await p.evaluate(() => { location.hash = '#gerir'; }); await p.selectOption('#fVista', 'todos').catch(() => {});
     await p.fill('#q', 'TESTE/700'); await espera(500);
     ok(await p.evaluate((i) => !!document.querySelector(`#v-gerir [data-id="${i}"]`), id), 'B1: e a procura pela fatura antiga encontra o pedido');
