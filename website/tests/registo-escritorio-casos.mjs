@@ -261,7 +261,7 @@ try {
     await p.keyboard.press('e'); await p.waitForSelector('#d-valor');
     ok(await p.inputValue('#d-valor') === '1234,56' && await p.inputValue('#d-fat-v') === '62,80', 'C: o valor do orçamento e o da fatura vêm com dois decimais', [await p.inputValue('#d-valor'), await p.inputValue('#d-fat-v')]);
     await p.fill('#d-notas', 'Nota de teste'); await p.locator('#sheetBody button').filter({ hasText: 'Guardar dados' }).click();
-    ok(await ateQue(async () => (await dados(idC)).notas === 'Nota de teste', 12000), 'C: e «Guardar dados» aceita-os');
+    ok(await ateQue(async () => (await dados(idC)).notas === 'Nota de teste', 12000), 'C: e «Guardar dados» aceita-os', await p.evaluate(() => [(document.querySelector('.toast') || {}).innerText, (document.getElementById('d-err') || {}).textContent, (document.getElementById('d-notas') || {}).value]));
     await fecha(p);
     await bd.sql(`update public.pedidos set dados = dados || '{"cliente":"Cliente Fictício Tau"}'::jsonb where id = '${idC}'`);
     await relê(p); await vaiPedido(p, idC);

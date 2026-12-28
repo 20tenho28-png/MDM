@@ -144,15 +144,19 @@ try {
 
   // ---------- 4. O escritório e o Admin, como antes ----------
   {
+    let porque = null;
     const valorNaFicha = async (page, id, v) => {
       await abrePedido(page, id);
       if (!(await page.$eval('#sheetWrap details.dados', (d) => d.open))) await page.click('#sheetWrap details.dados summary');
       const antes = await page.inputValue('#d-valor');
-      await page.fill('#d-valor', v); await page.click('#sheetWrap button:has-text("Guardar dados")'); await espera(300); await fechaPedido(page);
+      await page.fill('#d-valor', v); await page.click('#sheetWrap button:has-text("Guardar dados")'); await espera(300);
+      // Falhou uma vez no CI sem se perceber porquê: se voltar a acontecer, a mensagem do ecrã diz o que a página respondeu.
+      porque = await page.evaluate(() => [(document.querySelector('.toast') || {}).innerText, (document.getElementById('d-err') || {}).textContent, (document.getElementById('d-valor') || {}).value, document.activeElement && document.activeElement.id]);
+      await fechaPedido(page);
       return antes;
     };
     const p = E.page;
-    ok(/7031,31/.test(await valorNaFicha(p, P1, '7032,32')) && await ateQue(async () => (await inteiro(P1)).dados.valor === 7032.32), '4: o escritório lê o valor e muda-o', (await inteiro(P1)).dados.valor);
+    ok(/7031,31/.test(await valorNaFicha(p, P1, '7032,32')) && await ateQue(async () => (await inteiro(P1)).dados.valor === 7032.32), '4: o escritório lê o valor e muda-o', [(await inteiro(P1)).dados.valor, porque]);
     await E.ctx.setOffline(true); await espera(200);
     await valorNaFicha(p, P1, '7033,33');
     ok(/7033\.33/.test(await guardado(p)) && (await inteiro(P1)).dados.valor === 7032.32, '4: sem rede, fica na fila do aparelho dele, com o valor');
