@@ -7940,6 +7940,12 @@ if (!Element.prototype.replaceChildren) {
     if (riLista(novo).length) { novo.ris = riLista(novo); delete novo.ri; } // cada relatório fica com o id escrito, para se saber de que trabalho é
     novo.fechosAnteriores = fechosDe(novo).concat([f]);
   }
+  // Outra fatura é outra cobrança, do princípio: o aviso de atraso ao Admin, e a prioridade P1 que veio com ele, eram da anterior.
+  function cobrancaDoZero(novo, hist) {
+    const p = novo.prioridadeAntesCobranca;
+    if (novo.cobrancaEscalada && novo.prioridade === 'P1' && PRIOS.includes(p) && p !== 'P1') { novo.prioridade = p; hist.push(nota(`Prioridade de volta a ${p}: a cobrança em atraso era da fatura anterior`)); }
+    delete novo.cobrancaEscalada; delete novo.prioridadeAntesCobranca;
+  }
   // O relatório da última intervenção, se está concluído e assinado pelo técnico. Os de visitas anteriores não contam.
   function riAssinadoAgora(r) {
     const l = risDeAgora(r), g = l.length ? l[l.length - 1].grupo || l[l.length - 1].id : null;
@@ -9679,6 +9685,7 @@ if (!Element.prototype.replaceChildren) {
       if (!v && !confirm('A fatura fica sem valor: não conta nos Números e a mensagem de cobrança não diz quanto falta pagar.\n\nRegistar mesmo assim?')) { foca(F('t-fat-v')); return false; }
       Object.assign(novo, {fatura: n, dataFatura: d, valorFatura: v, ...leIva('t-fat', v), adiantamento: F('t-fat-a').checked, dataPagamento: null}); // uma fatura nova está por pagar
       if (novo.entregaTecnica?.conferidaEm && novo.folha) Object.assign(novo.folha,{fatura:n,estado:'faturada'});
+      cobrancaDoZero(novo, hist);
     }
     if (t.pago) {
       const d = val('t-pag'); if (!d) return erroT('Indica a data do pagamento: só fica concluído com ela.');
@@ -9723,7 +9730,8 @@ if (!Element.prototype.replaceChildren) {
     if (t.reabrir) { novo.reaberturas = (r.reaberturas || 0) + 1; 
       // Um trabalho fechado (pago, em garantia ou em contrato) fica à parte. Um pedido perdido retoma o que estava por acabar.
       if (r.estado === 'resolvido' || r.dataPagamento || semCobranca(r)) arquivaFecho(novo);
-      novo.motivo = null; novo.dataFecho = null; delete novo.entregaTecnica; }
+      novo.motivo = null; novo.dataFecho = null; delete novo.entregaTecnica;
+      cobrancaDoZero(novo, hist); }
     if (t.ganho) novo.dataAceite = today();
     if (t.ganho) novo.revisaoPendente = false;
     if (t.ganho && t.revVista != null && (orcTemPdf(novo) ? orcRevCliente(novo.orcamento) || 0 : 0) !== t.revVista) return erroT('O orçamento mudou depois de abrires este passo: volta atrás e confere a opção.');

@@ -712,11 +712,12 @@ end $$;
 -- ---------- Seguimentos: o orçamento enviado (C) e a cobrança (D) só o escritório os envia, edita e desfaz ----------
 -- As funções seg_enviar, seg_editar e seg_desfazer correm com os direitos do dono e recebem o número de um seguimento qualquer: esta
 -- regra recusa-as ao técnico nessas sequências (seg_enviar devolvia-lhe a data do lembrete seguinte da fatura). Fechar e
--- cancelar, que é o que acontece quando ele muda o pedido de passo, continuam a passar.
+-- cancelar, que é o que acontece quando ele muda o pedido de passo, continuam a passar. E também o que o gatilho do pedido
+-- faz sozinho (pg_trigger_depth maior do que 1): refazer o rascunho com um nome corrigido, ou repor o que estava ao desfazer.
 create or replace function public.val_guarda_seguimento()
 returns trigger language plpgsql set search_path = public as $$
 begin
-  if old.sequencia in ('C', 'D') and public.papel() = 'tecnico'
+  if old.sequencia in ('C', 'D') and pg_trigger_depth() = 1 and public.papel() = 'tecnico'
      and (new.rascunho is distinct from old.rascunho or new.assunto is distinct from old.assunto or new.canal is distinct from old.canal
           or (new.estado is distinct from old.estado and (new.estado in ('enviado', 'pendente')))) then
     raise exception 'sem permissão: este seguimento é do escritório' using errcode = '42501';

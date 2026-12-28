@@ -499,6 +499,29 @@ begin
   return n;
 end $$;
 
+-- «Desfazer»: o pedido volta à mesma entrada no estado de onde tinha saído (a página repõe entrouNoEstado), e os lembretes
+-- ficam como estavam antes do passo. Só reabre o último ciclo dessa sequência e só se foi a mudança de estado que o fechou:
+-- o que acabou porque o cliente respondeu, por decisão ou na perda automática fica como está. Devolve se reabriu.
+create or replace function public.seg_volta(p_id text, antes jsonb, depois jsonb)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare v_seq text := public.seg_sequencia_de(depois); v_entrada text := coalesce(depois ->> 'entrouNoEstado', depois ->> 'criado', ''); c record;
+begin
+  if v_seq is null or v_seq is not distinct from public.seg_sequencia_de(antes) then return false; end if;
+  select s.ciclo, s.entrada, s.fecho, s.fechado_em into c from public.seguimentos s
+    where s.pedido_id = p_id and s.sequencia = v_seq order by s.ciclo desc, s.numero limit 1;
+  if not found or c.fechado_em is null then return false; end if;
+  -- Uma entrada nova no estado é depois do fecho do ciclo e da entrada anterior: essa começa um ciclo novo (seg_sincronizar).
+  if c.entrada <> v_entrada and not coalesce(public.instante_de(v_entrada) <= least(c.fechado_em, public.instante_de(antes ->> 'entrouNoEstado')), false) then return false; end if;
+  if not (c.fecho = 'mudou_estado' or (c.fecho = 'perdido' and antes ->> 'estado' = 'perdido'
+      and (jsonb_typeof(antes -> 'perdidoSilencio') is distinct from 'object' or antes #>> '{perdidoSilencio,reabertoEm}' is not null))) then return false; end if;
+  update public.seguimentos s set fechado_em = null, fecho = null,
+      estado = case s.estado when 'cancelado' then 'pendente' when 'respondido' then 'enviado' else s.estado end,
+      resultado = case s.estado when 'cancelado' then nullif(nullif(s.resultado, 'mudou de estado'), 'pago')
+                    when 'respondido' then nullif(regexp_replace(s.resultado, '(; )?(mudou para [a-z_?]+|pago)$', ''), '') else s.resultado end
+    where s.pedido_id = p_id and s.sequencia = v_seq and s.ciclo = c.ciclo;
+  return true;
+end $$;
+
 -- Em cada gravação do pedido. Um contacto com o cliente registado na página («Registar contacto com o cliente», «Falei
 -- agora com o cliente») muda dados.contactoCliente: trava os seguimentos ativos como «Respondeu», para o pedido não
 -- ficar perdido por silêncio depois de um contacto registado. Vale também para o que foi gravado sem rede (a fila do
@@ -511,6 +534,7 @@ begin
        and (new.dados ->> 'contactoCliente') is distinct from (old.dados ->> 'contactoCliente') then
       perform public.seg_fecha_resposta(new.id, 'contacto registado', 'contacto registado');
     end if;
+    perform public.seg_volta(new.id, old.dados, new.dados);
   end if;
   perform public.seg_sincronizar(new.id, new.dados);
   return null;
@@ -1028,7 +1052,8 @@ declare f text;
 begin
   -- Internas: só o gatilho, a tarefa diária e as outras funções as chamam.
   foreach f in array array['seg_sincronizar(text, jsonb, date)', 'seg_gatilho()', 'seg_patch(text, jsonb, text, text)', 'seg_diario(date)',
-                           'seg_cron()', 'seg_novo_ciclo(text, text, text, text)', 'seg_fecha_resposta(text, text, text)'] loop
+                           'seg_cron()', 'seg_novo_ciclo(text, text, text, text)', 'seg_fecha_resposta(text, text, text)',
+                           'seg_volta(text, jsonb, jsonb)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   -- O que a página chama (cada uma confirma que a conta está em colaboradores) e as três regras que seg_proximo lê
