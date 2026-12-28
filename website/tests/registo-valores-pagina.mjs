@@ -121,8 +121,9 @@ try {
     await escritorio(P1, { notas: 'A do escritório', valor: 7031.31 });
     await T.ctx.setOffline(false); await volta(p);
     ok(await ateQue(async () => (await conflitos()).length === 1, 15000) && (await inteiro(P1)).dados.notas === 'A do escritório', '3: um pedido mudado pelo escritório dá conflito e não se perde nada', await conflitos());
-    await p.click('#offVer'); await p.click('.pop button:has-text("Gravar a minha por cima")');
-    ok(await ateQue(async () => (await inteiro(P1)).dados.notas === 'A do técnico') && (await inteiro(P1)).dados.valor === 7031.31, '3: «Gravar a minha por cima» grava a dele e deixa o valor do escritório', (await inteiro(P1)).dados.valor);
+    ok((await inteiro(P1)).dados.valor === 7031.31 && !onde(JSON.stringify(await conflitos())), '3: e o que fica por escolher não leva valores');
+    await p.click('#offVer'); await p.click('.pop button:has-text("Ficar com a minha")');
+    ok(await ateQue(async () => (await inteiro(P1)).dados.notas === 'A do técnico') && (await inteiro(P1)).dados.valor === 7031.31, '3: «Ficar com a minha» grava a dele e deixa o valor do escritório', (await inteiro(P1)).dados.valor);
     ok(await ateQue(async () => (await conflitos()).length === 0), '3: e o conflito sai');
 
     // A ficha do cliente, com e sem rede.
