@@ -27,7 +27,7 @@ import { prepara, aparelho, abre, entra, esperaPronto, ok, fim, rebentou, espera
 
 const COPIAS_SQL = path.join(W, 'registo/supabase/copias.sql');
 const REPOR = fs.readFileSync(path.join(W, 'registo/supabase/REPOR.md'), 'utf8');
-const FORA = ['faturacao_ligacao', 'segredos'];
+const FORA = ['clientes_sinal', 'faturacao_ligacao', 'pedidos_sinal', 'segredos'];
 const VAZIA = 'registo_copias_vazia';
 const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'mdm-copias-'));
 const q = async (s, b) => (await bd.sql(s, { bd: b || 'registo' })).trim();
@@ -121,7 +121,7 @@ try {
   await q(`select copias.guardar('com uma tabela nova')`);
   const c2 = await ultima('manual');
   ok((await q(`select linhas from copias.tabelas where copia = ${c2} and tabela = 'tabela_nova_teste'`)) === '2', '2: uma tabela nova entra sozinha na cópia seguinte');
-  ok(igual((await bd.json(`select fora from copias.copias where id = ${c2}`))[0].fora, ['backup_clientes', 'faturacao_ligacao', 'pedidos_copia_20261201', 'segredos']), '2: as cópias antigas ficam de fora, e isso fica escrito');
+  ok(igual((await bd.json(`select fora from copias.copias where id = ${c2}`))[0].fora, ['backup_clientes', 'clientes_sinal', 'faturacao_ligacao', 'pedidos_copia_20261201', 'pedidos_sinal', 'segredos']), '2: as cópias antigas ficam de fora, e isso fica escrito');
   await bd.sql('drop table public.tabela_nova_teste, public.pedidos_copia_20261201, public.backup_clientes');
   ok(/pedido/i.test((await erroDe(`select copias.guardar('')`) || {}).message || '') || (await erroDe(`select copias.guardar(' ')`)) !== null, '2: guardar à mão pede um motivo');
 

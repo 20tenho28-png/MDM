@@ -17,6 +17,7 @@
 --   Ficam de fora os segredos (segredos, com os resumos das chaves, e faturacao_ligacao, com o acesso ao programa de
 --   faturação), as tabelas das extensões e as cópias antigas (com «copia», «backup» ou «bak» no nome). Cada cópia escreve
 --   em «fora» o que não levou. Uma tabela nova com segredos tem de se juntar à lista em copias.lista.
+--   Também não levam pedidos_sinal e clientes_sinal (valores.sql): só dizem que linha mudou, e os gatilhos refazem-nos.
 -- * O que não entra: as contas de entrada (Authentication) e os PDF dos relatórios (Storage), que não são tabelas de public.
 -- * Tamanho: cada linha guarda-se uma só vez (copias.conteudo, pela chave md5), e uma cópia é a lista das linhas que
 --   tinha. Um pedido que não mudou não ocupa outra vez, e são as assinaturas em imagem dos relatórios que pesam.
@@ -87,7 +88,7 @@ create or replace function copias.lista(p_dentro boolean default true)
 returns setof text language sql stable set search_path = '' as $$
   select c.relname::text from pg_class c
   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and not c.relispartition
-    and p_dentro = (c.relname not in ('segredos', 'faturacao_ligacao')
+    and p_dentro = (c.relname not in ('segredos', 'faturacao_ligacao', 'pedidos_sinal', 'clientes_sinal')
       and c.relname !~* '(^|_)(copias?|backups?|bak)(_|[0-9]|$)'
       and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e'))
   order by 1;

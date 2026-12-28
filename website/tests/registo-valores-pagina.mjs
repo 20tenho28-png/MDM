@@ -159,7 +159,7 @@ try {
     ok(await ateQue(async () => (await inteiro(P1)).dados.valor === 7033.33, 15000), '4: e entra quando a rede volta', (await inteiro(P1)).dados.valor);
     ok(onde(await guardado(p)) && !stub.registo.some((x) => x.email === CONTAS.escritorio.email && /v_pedidos|v_clientes|guardar_cliente/.test(x.caminho)), '4: o escritório continua a ler e a gravar pelas tabelas de sempre, com a cópia completa no aparelho');
     await p.click('#rail-clientes'); await p.click('#sub-contactos'); await espera(300); await p.click('#cliTabela button:has-text("Fictício Alfa")'); await p.waitForSelector('#ct-valor');
-    ok((await p.inputValue('#ct-valor')) === '7020,2', '4: o escritório lê o valor do contrato na ficha', await p.inputValue('#ct-valor'));
+    ok((await p.inputValue('#ct-valor')) === '7020,20', '4: o escritório lê o valor do contrato na ficha', await p.inputValue('#ct-valor'));
     await p.fill('#ct-valor', '7021,21'); await p.click('#sheetWrap button:has-text("Guardar ficha")');
     ok(await ateQue(async () => (await bd.json(`select dados from public.clientes where id = 'cliente ficticio alfa'`))[0].dados.contrato.valor === 7021.21), '4: e muda-o');
     await fechaPedido(p);
