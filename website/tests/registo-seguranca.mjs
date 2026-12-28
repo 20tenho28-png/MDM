@@ -15,6 +15,7 @@
    7. O preço que o escritório pôs num material não passa para outro nem fica numa linha vazia quando o técnico mexe nas linhas.
    8. A data da próxima ação de cobrança não chega ao técnico (dava a data da fatura), nem o motivo e a data do fecho de um pedido pago
       que foi reaberto. O que ele grava não lhes mexe, e a página não diz que falta uma data.
+   9. «Sem contrato», escolhido pelo técnico na ficha do cliente, fica gravado, com e sem rede.
    Uso: node website/tests/registo-seguranca.mjs [caso ...] (ou website/tests/registo/correr.sh). MDM_CAPTURAS=pasta guarda ecrãs. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -598,6 +599,25 @@ CASOS['8'] = async () => {
   const seg = await T.p.evaluate((id) => [...document.querySelectorAll('[data-id="' + id + '"]')].map((x) => x.innerText).join(' '), R);
   ok(!/05\/04|Falta dono/.test(seg), '8: na lista também não', seg);
   await T.fecha('8');
+};
+
+/* ---------- 9. «Sem contrato» ---------- */
+CASOS['9'] = async () => {
+  const cli = async () => (await bd.json(`select dados from public.clientes where id = 'cliente ficticio alfa'`))[0].dados;
+  const poe = () => bd.sql(`update public.clientes set versao = versao + 1, dados = dados || '{"contrato": {"tipo": "preventiva", "valor": 7050.5, "periodicidade": 6, "inicio": "2028-01-01"}}' where id = 'cliente ficticio alfa'`);
+  for (const rede of [true, false]) {
+    await poe(); const T = await tecnico(), p = T.p, nome = `9 (${rede ? 'com' : 'sem'} rede)`;
+    const abreFicha = async () => { await p.evaluate(() => { location.hash = '#contactos'; }); await p.locator('button:has-text("Cliente Fictício Alfa")').locator('visible=true').first().click(); await p.waitForSelector('#ct-tipo'); };
+    await T.rede(rede); await abreFicha();
+    ok((await p.inputValue('#ct-tipo')) === 'preventiva' && !(await p.$('#ct-valor')), `${nome}: o técnico vê o contrato, sem o valor`);
+    await p.selectOption('#ct-tipo', 'nenhum'); await p.click('#sheetWrap button:has-text("Guardar ficha")'); await espera(400);
+    await T.rede(true);
+    const c = await ateQue(async () => { const x = (await cli()).contrato; return x && x.tipo === 'nenhum' && x; }, 8000) || (await cli()).contrato;
+    ok(c && c.tipo === 'nenhum' && c.valor === 7050.5, `${nome}: «Sem contrato» fica gravado, e o valor que ele não vê também`, [c, await aviso(p)]);
+    ok(!(await local(p, 'conflitos')).length, `${nome}: sem nada por resolver`);
+    await sai(p); await abreFicha(); ok((await p.inputValue('#ct-tipo')) === 'nenhum', `${nome}: e lê-se assim ao abrir outra vez`);
+    await T.fecha(nome);
+  }
 };
 
 try {
