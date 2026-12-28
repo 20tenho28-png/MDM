@@ -352,7 +352,7 @@ begin
     'acumuladoH', 0, 'seguimentos', 0, 'escalado', false, 'porConfirmar', false,
     'num', null, 'valor', null,
     'atualizado', v_agora, 'atualizadoPor', v_quem,
-    'historico', jsonb_build_array(jsonb_build_object('em', v_agora, 'texto', v_txt))
+    'historico', jsonb_build_array(jsonb_build_object('em', v_agora, 'texto', v_txt, 'por', v_quem))
   ), 1, now(), coalesce(auth.jwt() ->> 'email', v_quem));
   insert into public.eventos (pedido_id, por, texto, estado, prioridade) values (v_id, v_quem, v_txt, 'visita_por_marcar', 'P3');
   update public.contrato_visitas set pedido_id = v_id where id = v.id;
