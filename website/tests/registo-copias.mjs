@@ -107,6 +107,10 @@ async function enche() {
 
 try {
   await prepara('registo-copias');
+  // A tarefa de hoje dos seguimentos já correu: a partir das 07:00 a página do Admin mandava-a correr, e ela mudava os pedidos
+  // antes de a cópia se tirar (a suite passava de noite e falhava de dia).
+  const motorDeHoje = () => bd.sql(`insert into public.config (chave, valor) values ('seguimentos_motor', jsonb_build_object('dia', public.seg_hoje()::text)) on conflict (chave) do update set valor = excluded.valor`);
+  await motorDeHoje();
 
   // ---------- 0. Nenhum teste chega ao Supabase verdadeiro, nem sem o stub ----------
   {
@@ -131,7 +135,7 @@ try {
     await ctx.close();
   }
   stub.limpa();
-  bd.repoe();
+  bd.repoe(); await motorDeHoje();
   await enche();
 
   // ---------- 2. Todas as tabelas e linhas, pela lista do catálogo ----------
