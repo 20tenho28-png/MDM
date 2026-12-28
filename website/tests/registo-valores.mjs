@@ -252,7 +252,10 @@ try {
     // Um filtro por qualquer coluna de qualquer tabela ou vista: nenhuma linha se deixa encontrar por um valor.
     const padrao = '7[ .,\u00a0\u202f]?0[0-9]{2}[.,]?[0-9]{2}|TESTE/900|2025-0[345]-(17|19|21)|(17|19|21)/0[345]/2025', campos = (await bd.json('select unnest(public.val_campos()) as c')).map((x) => x.c);
     const cols = await bd.json(`select format('%I.%I', n.nspname, c.relname) as rel, quote_ident(a.attname) as col, format_type(a.atttypid, null) as tipo from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
-      where c.oid in (select oid from (${CATALOGO}) k) and a.attnum > 0 and not a.attisdropped`);
+      where c.oid in (select oid from (${CATALOGO}) k) and a.attnum > 0 and not a.attisdropped`)
+      // As horas (os microssegundos de agora) e o endereço secreto do calendário (ao acaso) dão de vez em quando um «70 12 34» que
+      // não é valor nenhum. A parte 1 já procurou neles os valores exatos, que não se confundem.
+      .then((xs) => xs.filter((x) => !/^timestamp/.test(x.tipo) && x.col !== 'ical_token'));
     // Um filtro por coluna nas que têm documentos e textos; nas outras contam-se todas as colunas numa só passagem.
     const alvo = /\.(v_)?(pedidos|clientes|pedidos_leve|seguimentos|eventos|config)$/;
     const cont = await ler('tecnico', cols.filter((x) => alvo.test(x.rel)).map((x) => `select ${lit(x.rel + '.' + x.col)} as onde, count(*)::int as n from ${x.rel} where (${x.col})::text ~ ${lit(padrao)}`).join(' union all '));

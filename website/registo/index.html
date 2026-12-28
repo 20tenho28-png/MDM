@@ -8693,7 +8693,7 @@ if (!Element.prototype.replaceChildren) {
       const d = r.estado === 'em_execucao' ? riAssinadoAgora(r) : null;
       if (d) return encaminhaGarantia(r,d);
     }
-    if (r && t?.remarcar && agPronto()) return remarcarPelaAgenda(r);
+    if (r && t?.remarcar && agPronto() && !souTecnico()) return remarcarPelaAgenda(r);
     if (r && souTecnico() && devolvidoDe(r) && t?.para==='por_faturar') return corrigeRelatorio(r.id);
     if (r && souTecnico() && fecharPode(r) && t?.para==='por_faturar') return abrirFechar(r.id);
     if (r && t) t.deEstado = r.estado;
@@ -8806,7 +8806,8 @@ if (!Element.prototype.replaceChildren) {
      provável que seja esta mesma fatura, e só se avisa. O orçamento de um trabalho já fechado não se cobra outra vez. */
   function faturaProposta(r) {
     const folha = r.folha && Number(r.folha.totalDebito) > 0 ? num2(r.folha.totalDebito) : null, valor = num2(r.valor);
-    const gasto = fechosDe(r).some(f => f.aceite && f.aceite.dataAceite === r.dataAceite && (f.aceite.num || null) === (r.num || null) && num2(f.aceite.valor) === valor);
+    const gasto = fechosDe(r).some(f => f.aceite && f.aceite.dataAceite === r.dataAceite && (f.aceite.num || null) === (r.num || null) && num2(f.aceite.valor) === valor)
+      || !!(r.fatura && r.dataPagamento && String(r.dataAceite || '') <= String(r.dataFatura || r.dataPagamento)); // reaberto antes de os fechos se guardarem à parte
     const aceite = r.dataAceite && valor > 0 && !gasto ? valor : null, minhas = new Set(faturasDe(r).map(f => f.fatura).filter(Boolean));
     const docs = aceite != null && r.num ? mesesOrd().flatMap(m => faturacao[m].docs).filter(d => d.orc === r.num && docConta(d) && !minhas.has(d.n)) : [];
     const ja = num2(docs.reduce((t, d) => t + docConta(d) * d.liquido, 0)), parte = ja > 0 && ja < (aceite || 0) - 0.005;
@@ -12134,12 +12135,12 @@ if (!Element.prototype.replaceChildren) {
       novo.ris = lista;
       novo.historico = (novo.historico || []).slice(-60);
       novo.historico.push(nota(`PDF do relatório de intervenção de ${dmaDe(x.dataInicio)}${pgn.de > 1 ? ` (pág. ${pgn.pag})` : ''} guardado`));
-      let mudou = false;
-      if (await gravar(r.id, novo, 'PDF do relatório guardado', {manter: true, proprio: true, erro: m => { mudou = /alterou este pedido/.test(m); }})) {
+      const o = {manter: true, proprio: true, erro: () => {}};
+      if (await gravar(r.id, novo, 'PDF do relatório guardado', o)) {
         if (riId === e.pedido && riD && riD.id === e.ri) riD.pdf = pdf;
         return true;
       }
-      if (!mudou) break;
+      if (!o.conflito) break; // só se repete quando outra pessoa gravou entretanto
       await carregar();
     }
     toast(PDF_SEM_LIGAR);
@@ -16051,7 +16052,7 @@ if (!Element.prototype.replaceChildren) {
     agGuardaForm();
     const agora = new Date();
     // As de ontem para a frente e, enquanto o pedido espera por essa visita, também uma de antes que não ficou feita.
-    const espera = m => m.estado !== 'feita' && m.estado !== 'cancelada' && (m.tipo === 'instalacao' ? r.estado === 'em_execucao' : r.estado === 'visita_marcada');
+    const espera = m => !souTecnico() && m.estado !== 'feita' && m.estado !== 'cancelada' && (m.tipo === 'instalacao' ? r.estado === 'em_execucao' : r.estado === 'visita_marcada');
     const marcs = agDoPedido(r).filter(m => new Date(m.fim) > new Date(agora.getTime() - 86400000) || espera(m));
     const tipo = r.estado === 'em_execucao' ? 'instalacao' : r.tipo === 'manutencao' || r.tipo === 'reparacao' ? r.tipo : 'visita';
     const falta = !r.porConfirmar && !devolvidoDe(r) && (r.estado === 'novo' || r.estado === 'visita_por_marcar' || (r.estado === 'em_execucao' && !(r.obra && r.obra.dataInstalacao)))

@@ -321,6 +321,10 @@ try {
     ok(await valorF(p) === '50' && !await p.isVisible('#t-fat-escolha'), 'C4: o orçamento que já se cobrou não volta a propor-se', await valorF(p));
     await muda(id, { valor: 900, dataAceite: DIA }); await abreFatura(p, id);
     ok(await valorF(p) === '900', 'C4: um orçamento aceite depois de reabrir propõe-se', await valorF(p));
+    // Reaberto numa versão antiga, com a fatura desse orçamento já paga e ainda no pedido: também não se cobra outra vez.
+    const velho = await conferido('Cliente Fictício Reaberto Antigo', 'riP3', `112/${ANO}`, [L('mo', 'Mão de obra: técnico', 2, 25)], ACEITE(`ORC0063_${ANO}`, 700, { fatura: 'FT TESTE/811', dataFatura: '2028-02-28', valorFatura: 700, dataPagamento: '2028-03-01', reaberturas: 1 }));
+    await abreFatura(p, velho);
+    ok(await valorF(p) === '50' && !await p.isVisible('#t-fat-escolha'), 'C4: nem num pedido reaberto numa versão antiga', await valorF(p));
   });
 
   // ---------- D. Com e sem IVA ----------
