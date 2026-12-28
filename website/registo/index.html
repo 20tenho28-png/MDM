@@ -3588,10 +3588,13 @@ if (!Element.prototype.replaceChildren) {
   }
   // Pôr o cursor num campo no próprio toque: o iPad só abre o teclado quando o foco chega dentro do gesto, não depois de
   // uma espera. Se o campo ainda não estiver pronto, tenta outra vez logo a seguir (sem teclado, mas com o cursor).
+  const noutroCampo = el => { const a = document.activeElement; return !!a && a !== el && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
   function foca(el, selecionar) {
     if (!el) return;
     try { el.focus(); if (selecionar && el.select) el.select(); } catch (e) {}
-    setTimeout(() => { if (document.activeElement !== el && document.body.contains(el)) try { el.focus(); } catch (e) {} }, 40);
+    // Insiste uma vez (um menu a fechar devolve o foco a quem o abriu), mas nunca o tira a quem entretanto passou a outro campo: num
+    // aparelho lento, o que se escrevia ia parar ao campo errado (28/12/2026).
+    setTimeout(() => { if (document.activeElement !== el && !noutroCampo(el) && document.body.contains(el)) try { el.focus(); } catch (e) {} }, 40);
   }
   function posicionaPop() {
     if (!popEl || !popDe) return;
@@ -3727,7 +3730,7 @@ if (!Element.prototype.replaceChildren) {
   let cfgPrazos = null, cfgPrazosVersao = 0, ligado = false;
   let dono = '', query = '', fCli = null;
   let currentId = null, modo = null, trans = null, saving = false;
-  let sheetSujo = false, dadosAberto = false, prazosSujos = false, novoBase = null, novoAuto = null, novoEscolher = false, cfgRi = null;
+  let sheetSujo = false, dadosSujo = 0, dadosAberto = false, prazosSujos = false, novoBase = null, novoAuto = null, novoEscolher = false, cfgRi = null;
 
   const prazosAtuais = () => (cfgPrazos && cfgPrazos.valores) || PRAZOS_PADRAO;
   const limiteDono = () => (cfgPrazos && Number(cfgPrazos.limiteDono)) || LIMITE_PADRAO;
@@ -6980,7 +6983,7 @@ if (!Element.prototype.replaceChildren) {
   function openFicha(k, nomeNovo, base) {
     fichaBase = base || null; fichaKey = k || null; currentId = null; modo = 'ficha'; trans = null; dadosAberto = false;
     if (k && !fichas[k] && nomeNovo) fichas[k] = {nome: nomeNovo, _novo: true};
-    mostraSheet(true); renderSheet(); setTimeout(() => F('btnClose').focus(), 30);
+    mostraSheet(true); renderSheet(); setTimeout(() => { if (!noutroCampo()) F('btnClose').focus(); }, 30);
   }
   function renderFicha() {
     F('sheetAcoes').replaceChildren(); // o «⋯» do cabeçalho é só do pedido aberto
@@ -7853,7 +7856,7 @@ if (!Element.prototype.replaceChildren) {
     if (fechoFeito && fechoFeito.id !== id) fechoFeito = null;
     if (id !== currentId || F('sheetWrap').hidden) fichaDesenhada = null;
     enderecoPara('#p/' + id, true); currentId = id; modo = null; trans = null; dadosAberto = false; sheetSujo = false; mostraSheet(true); renderSheet(); lembraRecente(id); agLePedido(id);
-    F('sheet').scrollTop = 0; setTimeout(() => { if (currentId === id && !modo) focaPrincipal(); }, 30); return true;
+    F('sheet').scrollTop = 0; setTimeout(() => { if (currentId === id && !modo && !noutroCampo()) focaPrincipal(); }, 30); return true;
   }
   // O foco da ficha: o botão do passo seguinte; sem ele, o botão discreto do passo, o menu «Mais» e por fim o «Fechar».
   // Nunca um «Passar já» (muda o estado num toque: um Enter dado sem olhar não pode mandar o pedido para outro estado).
@@ -7920,8 +7923,12 @@ if (!Element.prototype.replaceChildren) {
   // Fechar a folha com o × , um toque ao lado ou Esc nunca perde o que se escreveu sem perguntar.
   function fecharSheetPedido() { if (sheetSujo && canWrite && !confirm(sujoDiz('Há alterações por guardar. Fechar mesmo assim?'))) return; closeSheet(); }
   F('btnClose').addEventListener('click', fecharSheetPedido);
-  F('sheetBody').addEventListener('input', () => { sheetSujo = true; });
-  F('sheetBody').addEventListener('change', () => { sheetSujo = true; });
+  // dadosSujo: quantas vezes se mexeu em «Dados do pedido» desde que se desenhou. Com alguma, um redesenho da ficha (as horas da agenda
+  // que chegam, uma marcação, um passo) deixa esse bloco como está, com o que se escreveu; antes apagava-o, e «Guardar dados» gravava
+  // os valores antigos a dizer que tinha guardado (28/12/2026).
+  const sujaSheet = ev => { sheetSujo = true; if (!modo && ev.target.closest && ev.target.closest('details.dados')) dadosSujo++; };
+  F('sheetBody').addEventListener('input', sujaSheet);
+  F('sheetBody').addEventListener('change', sujaSheet);
   F('sheetWrap').addEventListener('click', e => { if (e.target === F('sheetWrap')) fecharSheetPedido(); });
   // Esc fecha primeiro o formulário de mudança ou de fecho que estiver aberto (como «Voltar»), ou as horas da agenda
   // abertas na ficha; à segunda fecha a ficha. Com alguma coisa escrita, pergunta sempre antes de a deitar fora.
@@ -8467,7 +8474,8 @@ if (!Element.prototype.replaceChildren) {
     if (modo === 'contrato') return renderContratoForm();
     const r = cur();
     if (!r) { closeSheet(); return; }
-    const focoAnt = fichaFocoAntes();
+    const focoAnt = fichaFocoAntes(), dadosFicam = dadosSujo && fichaDesenhada && fichaDesenhada.id === r.id ? body.querySelector('details.dados') : null;
+    if (!dadosFicam) dadosSujo = 0;
     ultimoPedido(r);
     F('sheetAcoes').replaceChildren();
     const e = ESTADOS[r.estado] || ESTADOS.novo;
@@ -8541,7 +8549,7 @@ if (!Element.prototype.replaceChildren) {
     if (!folhaJa && r.estado !== 'novo') blocos.push(blocoFolha(r)); // num pedido Novo ainda não há visita para a folha
     const bri = blocoRI(r); if (bri) blocos.push(bri);
     if (r.estado === 'em_execucao' || (r.estado === 'espera_fornecedor' && r.esperaDe === 'em_execucao')) blocos.push(formObra(r));
-    blocos.push(formDados(r));
+    blocos.push(dadosFicam || formDados(r));
     // Pela hora: as linhas de quem esteve sem rede chegam depois de outras mais novas (a base de dados põe as do técnico no fim).
     const hist = JT.porHora(histVisivel(r.historico)).reverse();
     // As mensagens recebidas pelo WhatsApp (whatsapp.sql, tarefa 4.4) levam canal «whatsapp»: aparecem com o ícone.
@@ -8550,7 +8558,7 @@ if (!Element.prototype.replaceChildren) {
     fichaHistEl = hist.length ? h('ul',{class:'hist hist-ped'}, hist.map(x => h('li',x.canal === 'whatsapp' ? {class:'hist-wa'} : null, h('span',{class:'when'}, x.em ? quando(new Date(x.em)) : ''),
       h('span',null, x.canal === 'whatsapp' ? waIco() : null, histTexto(x.texto), h('span',{class:'hist-por'}, histPor(x)))))) : null;
     body.replaceChildren(...blocos.filter(Boolean));
-    sheetSujo = false; // o campo que tinha o cursor e acabou de sair do ecrã (gravou-se com Enter) ainda diz «mudei»
+    sheetSujo = !!dadosFicam; // o campo que tinha o cursor e acabou de sair do ecrã (gravou-se com Enter) ainda diz «mudei»
     fichaHistPoe();
     fichaCab();
     fichaFocoRepoe(focoAnt, r.id, r.estado);
@@ -17153,7 +17161,7 @@ if (!Element.prototype.replaceChildren) {
     const d = c ? JSON.parse(JSON.stringify(c.dados || {})) : {inicio: today(), renovaAnual: true, visitasAno: 2};
     ctEd = {id: c ? c.id : null, versao: c ? c.versao : 0, cliente_id: c ? c.cliente_id : null, d, meses: (d.mesesPreferidos || []).slice()};
     currentId = null; modo = 'contrato'; trans = null; sheetSujo = false; mostraSheet(true); renderContratoForm();
-    setTimeout(() => F('btnClose').focus(), 30);
+    setTimeout(() => { if (!noutroCampo()) F('btnClose').focus(); }, 30);
   }
   function ctEqLista() {
     const e = ctEd; if (!e) return [];
@@ -18307,9 +18315,12 @@ if (!Element.prototype.replaceChildren) {
     if (r.porConfirmar && doc.porConfirmar === false) doc.historico.push(nota('Dados confirmados; o relógio passa a contar'));
     // A data do pagamento escrita aqui, num pedido faturado, é o passo «Pagamento recebido»: o mesmo caminho, com essa data. O
     // «Desfazer» volta a Faturado e deixa o resto do que se escreveu.
+    const mexidas = dadosSujo;
     const pago = doc.estado === 'faturado' && doc.dataPagamento ? transicoes({...doc, id: r.id, dataPagamento: null}).find(x => x.pago) : null;
     const feito = pago ? await confirmarTrans({r: {...doc, id: r.id, dataPagamento: r.dataPagamento || null}, t: pago, v: Object.assign({'t-pag': doc.dataPagamento, 't-motivo': pago.motivo}, pago.fecho ? null : (x => ({'t-dono': doc.dono || meuNome(), 't-acao': x.acao, 't-data': x.data}))(transPadrao(doc, pago))),
       msg: `Dados guardados. Com a data do ${pago.sinal ? 'adiantamento' : 'pagamento'}, o pedido passou a ${ESTADOS[pago.para].l}`}) : await gravar(r.id, doc, 'Dados guardados');
+    // Guardado: o bloco volta a desenhar-se com o que está no pedido, a não ser que se tenha escrito mais entretanto.
+    if (feito && currentId === r.id && dadosSujo === mexidas) { dadosSujo = 0; sheetSujo = false; if (!F('sheetWrap').hidden && !modo && !trans) renderSheet(); }
     if (feito && segLigado()) carregarSeg(); // a base de dados refaz os lembretes por enviar com os dados novos (seg_refaz)
   }
   /* ---------- Apagar pedidos ----------
@@ -19671,6 +19682,7 @@ if (!Element.prototype.replaceChildren) {
     });
     const fc = F('fcForm'); if (fc && fc._rasc && fc._rasc.p === de) Object.assign(fc._rasc, {p: para, id: fc._rasc.id.replace(de, para)});
     if (recentes().indexOf(de) >= 0) lembraRecente(para);
+    if (fichaDesenhada && fichaDesenhada.id === de) fichaDesenhada.id = para;
     if (currentId === de) {
       currentId = para; if (location.hash === '#p/' + de) enderecoPara('#p/' + para);
       const sub = F('sheetSub'); if (sub.textContent.indexOf(de) >= 0) sub.textContent = sub.textContent.replace(de, para);

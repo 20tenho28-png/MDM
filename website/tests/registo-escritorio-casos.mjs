@@ -263,6 +263,31 @@ try {
 
   });
 
+  // ---------- N. Escrever em «Dados do pedido» enquanto a ficha se redesenha ----------
+  await parte('N', async () => {
+    await fecha(p); const idN = `PED0${n--}_${ANO}`;
+    await bd.sql(`insert into public.pedidos (id, dados, versao, atualizado, atualizado_por) select '${idN}', (dados - 'ris' - 'folha' - 'fatura') || ${js({ cliente: 'Cliente Fictício Redesenha', contacto: '900 000 071', estado: 'visita_por_marcar', tipo: 'reparacao', notas: '', criado: DIA + 'T08:11:00.000Z', dataVisita: null })}, 1, now(), atualizado_por from public.pedidos order by id limit 1`);
+    await relê(p); await vaiPedido(p, idN);
+    // As horas sugeridas chegam com a pessoa já a escrever noutro sítio da ficha.
+    stub.atraso = 1200;
+    await p.locator('#sheetBody .passo-bar button').filter({ hasText: 'Marcar a visita' }).first().click(); await espera(150);
+    await p.evaluate(() => { document.querySelector('#sheetWrap details.dados').open = true; }); await p.click('#d-notas'); await p.keyboard.type('Tocar à campainha', { delay: 15 });
+    await p.waitForSelector('#sheetBody .bloco-agenda .ag-s', { timeout: 8000 }); stub.atraso = 0; await espera(200);
+    ok(await p.inputValue('#d-notas') === 'Tocar à campainha' && await p.evaluate(() => document.activeElement.id) === 'd-notas', 'N: as horas da agenda chegam e o que se estava a escrever fica, com o cursor no sítio', [await p.inputValue('#d-notas'), await p.evaluate(() => document.activeElement.id)]);
+    await p.keyboard.type(' de baixo'); ok(await p.inputValue('#d-notas') === 'Tocar à campainha de baixo', 'N: e continua-se a escrever', await p.inputValue('#d-notas'));
+    // Marcar a visita com isso por guardar: a visita marca-se e o texto continua lá, por guardar.
+    await p.locator('#sheetBody .bloco-agenda .ag-s').first().click(); await ateQue(async () => (await dados(idN)).estado === 'visita_marcada', 6000); await espera(500);
+    ok((await dados(idN)).estado === 'visita_marcada' && await p.inputValue('#d-notas') === 'Tocar à campainha de baixo', 'N: marcar a visita não o apaga', [(await dados(idN)).estado, await p.inputValue('#d-notas')]);
+    await p.locator('#sheetBody button').filter({ hasText: 'Guardar dados' }).click(); await ateQue(async () => (await dados(idN)).notas === 'Tocar à campainha de baixo', 5000);
+    const dN = await dados(idN); ok(dN.notas === 'Tocar à campainha de baixo' && dN.estado === 'visita_marcada' && !!dN.dataVisita, 'N: e «Guardar dados» grava-o, com a visita marcada', [dN.notas, dN.estado, dN.dataVisita]);
+    await espera(300); const nD = p.dialogos.length; await p.click('#btnClose'); await espera(200); ok(await p.evaluate(() => document.getElementById('sheetWrap').hidden) && p.dialogos.length === nD, 'N: depois de guardar, fechar não pergunta nada', p.dialogos.slice(nD));
+    // O cursor posto pela página não se tira a quem já passou a outro campo.
+    await vaiPedido(p, idN); await p.evaluate(() => document.activeElement && document.activeElement.blur());
+    const foco = await p.evaluate(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true })); const n = document.getElementById('d-notas'); n.focus(); await new Promise((r) => setTimeout(r, 150)); return document.activeElement.id; });
+    ok(foco === 'd-notas', 'N: a tecla E põe o cursor no primeiro campo, mas não o tira de outro onde já se está', foco);
+    await fecha(p);
+  });
+
   // ---------- C (fim). Os outros montantes que a página propõe ----------
   await parte('C (fim)', async () => {
     const idC = await entregue('Cliente Fictício Montantes', [relatorio('riM', [['Técnico Teste', '09:00', '11:00']])], null, { estado: 'faturado', fatura: 'TESTE 01/3', dataFatura: DIA });
