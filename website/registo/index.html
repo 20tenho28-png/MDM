@@ -1673,6 +1673,7 @@ html[data-disp=largo] .ri-eq input,html[data-disp=estreito] .ri-eq input,html[da
 .ri-dias{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px max(14px,env(safe-area-inset-right,0px)) 6px max(14px,env(safe-area-inset-left,0px));background:#fff;border-bottom:1px solid var(--line);font-size:14px}
 .ri-dias .chip{min-height:44px;font-variant-numeric:tabular-nums}
 @media (max-width:640px){.ri-dias{flex-wrap:nowrap;overflow-x:auto}.ri-dias b,.ri-dias .chip{flex:none;white-space:nowrap}}
+.ri-recup{max-height:34vh;overflow:auto}
 .ri-recup span{flex:1 1 180px;min-width:0;padding:6px 0;overflow-wrap:anywhere}
 .ri-recup:has(.ri-recup-b + .ri-recup-b) span{flex-basis:100%}
 .ri-recup-b{min-height:44px;padding:0 6px;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
@@ -9267,6 +9268,8 @@ if (!Element.prototype.replaceChildren) {
       const k = fecharRIHoje(r, marc, doc), rel = k >= 0 ? riLista(r)[k] : null;
       if ((!rel || riSemHoras(r, rel).length) && !confirm('Este trabalho não tem horas. Entregar assim mesmo?')) { foca(F('fc-ini-texto')); return erroT('Indica o início e o fim.'); }
     }
+    // O formulário fica aberto por baixo, tal como está: depois de guardar o relatório que tem coisas por entrar, volta-se a ele.
+    if (est === 'concluido' && rascAntesDeEntregar(r, {id: r.id, fecho: true})) return false;
     // Se o pedido mudou pelo meio (uma nota do escritório, por exemplo), lê-se outra vez e repete-se uma vez, com o que está escrito.
     const grava = async (y, repete) => {
       const op = {proprio: true, erro: m => { if (!op.conflito) erroT(m); else if (repete) erroT(RI_CONFLITO); }};
@@ -9316,7 +9319,7 @@ if (!Element.prototype.replaceChildren) {
     if (!d.tecResp) d.tecResp = (meuTecnico() || {}).nome || meuNome();
     const livresM = d.materiais.map((m, k) => !m.desc && !m.qtd ? k : -1).filter(k => k >= 0);
     if (mats.length > livresM.length) return erroT(`O relatório de hoje só leva mais ${livresM.length} ${livresM.length === 1 ? 'material' : 'materiais'}: junta o resto em «O que foi feito».`);
-    if (ini) {
+    if (ini && !riComHoras(d).some(l => l.ini && l.fim && riCruza(l, {ini, fim}))) { // o relatório pode ter ganhado estas horas entretanto
       const hor = riHorario(d);
       const novas = riLinhasCurtas(d, riPeriodos(ini, fim, hor), feito), vazias = d.linhas.map((l, k) => riLinhaVazia(l) ? k : -1).filter(k => k >= 0);
       if (novas.length > vazias.length) return erroT('O relatório de hoje já não tem linhas livres para estas horas: abre o relatório e continua numa página seguinte.');
@@ -9422,6 +9425,7 @@ if (!Element.prototype.replaceChildren) {
     if (d && riId !== id && rascDe(d)) {
       abrirRI(id, riLista(r).findIndex(x => x.id === d.id)); toast('Tinhas coisas por guardar neste relatório. Confere e entrega aqui.'); return false;
     }
+    if (!repete && rascAntesDeEntregar(r, {id, ri}, riId === id && riD ? riD.id : null)) return false;
     if (d && !repete && !riSemHorasOk(r, d)) return false;
     const op = {proprio: true, erro: m => { if (!op.conflito) toast(m); else if (repete) tmDiz(RI_CONFLITO); }};
     const ok = await fecharGrava(r, {est: 'concluido', feito: '', mats: [], ini: '', fim: '', entregar: true, ri: ri || null, op}, m => toast(m));
@@ -11820,28 +11824,98 @@ if (!Element.prototype.replaceChildren) {
     rascVolta = {em: x.em};
     return x;
   }
+  /* Nada do que se escreveu fica para trás numa entrega (28/12/2026). Antes de entregar procura-se, neste aparelho, um rascunho em
+     qualquer relatório deste trabalho que ainda se possa mudar (outra visita, outro dia da obra). Se houver, abre-se esse
+     relatório com o texto recuperado, diz-se de que dia é e o que falta, e um toque guarda-o e segue com o que se ia fazer
+     (rascEspera). O que o relatório já não aceita (o cliente assinou-o) não prende a entrega. */
+  let rascEspera = null; // {id, ri}: a entrega que espera por este relatório; {id, fecho}: o «Fechar o trabalho» que ficou por baixo
+  // O rascunho x, se tem alguma coisa que o pedido ainda não tem. O que a página escreve sozinha não conta.
+  function rascMexe(r, x) {
+    if (!x || !x.doc) return null;
+    const g = riLista(r).find(d => d.id === x.doc.id);
+    if (x.das || (x.tm && (x.tm.iniMeio || x.tm.fimMeio))) return x;
+    return (g ? rascMudou(x, g).length : riTemFeito(x.doc)) ? x : null;
+  }
+  const rascMudou = (x, g) => JT.ri.outros(JT.ri.resumo(g), x.doc, {}).filter(k => ['visitaRapida', 'inicioVisita', 'longaOk', 'cliNomeAuto'].indexOf(k) < 0 && !(k === '*horas' && !x.doc.horasMao));
+  function rascPorEntrar(r, fora) {
+    const deAgora = risDeAgora(r), lista = riLista(r);
+    return rascTodos().filter(x => { const g = lista.find(d => d.id === x.doc.id);
+      return x.p === r.id && x.doc.id !== fora && (!g || (deAgora.indexOf(g) >= 0 || deAgora.some(d => d.id === g.id)) && !g.assCli) && rascMexe(r, x); })
+      .sort((a, b) => String(a.doc.dataInicio).localeCompare(String(b.doc.dataInicio)) || a.em.localeCompare(b.em))[0] || null;
+  }
+  // true: há um relatório para acabar primeiro, e abre-se. fora: o que está à frente (acabou de se guardar).
+  function rascAntesDeEntregar(r, espera, fora) {
+    const x = rascPorEntrar(r, fora); if (!x) return false;
+    setTimeout(() => { // depois de o botão que pediu a entrega acabar
+      const k = riLista(rows.find(y => y.id === r.id)).findIndex(d => d.id === x.doc.id);
+      abrirRI(r.id, k >= 0 ? k : 'novo');
+      if (riId !== r.id || !riD) return;
+      rascEspera = espera;
+      if (riD.id !== x.doc.id) { rascVolta = {em: x.em}; rascAbreDoc(x); } else rascDiz();
+    }, 0);
+    return true;
+  }
+  // «Guardar e entregar»: guarda este relatório e volta ao que se ia fazer.
+  async function rascSegue() {
+    const e = rascEspera, d = riD; if (!e || riId !== e.id || riEntregando) return;
+    riEntregando = true;
+    try {
+      if (saving && !await esperaGravacao()) { toast('A alteração anterior ainda não acabou de guardar. Tenta outra vez daqui a pouco.'); return; }
+      if (!tmAtivo() && !riHorasAuto('entregar')) return;
+      if (riPode() && !rascTem().horas && !confirm(`O relatório de ${ddmm(d.dataInicio)} não tem horas. Entregar assim mesmo?`)) { if (tmAtivo()) F(F('tmIni').value ? 'tmFim-texto' : 'tmIni-texto').focus(); else riIrHoras(); return; }
+      if (!riEmDia() && !(await guardarRI(false, true))) return;
+      if (riD !== d || riSujo || rascEspera !== e) return;
+      if (e.fecho) { fecharRI(); foca(F('t-ok')); return; }
+      if (await entregarAoEscritorio(e.id, e.ri) && riId === e.id && riD && !riSujo) { fecharRI(); setTimeout(tdFocaDia, 60); }
+    } finally { riEntregando = false; }
+  }
+  // O que o relatório do ecrã já tem, com o que está nos campos do registo rápido.
+  function rascTem() {
+    const c = tmAtivo() && F('tmFeito') ? tmLe() : null;
+    return c ? {feito: !!tmLimpo(c.feito), horas: !!(c.ini && c.fim)} : {feito: fecharFeito([riD]), horas: !!riHorasContam(riD)};
+  }
+  function rascEsperaDiz() {
+    const v = rascVolta, tem = rascTem(), falta = [tem.feito ? '' : 'escrever o que fizeste', tem.horas ? '' : 'pôr as horas'].filter(Boolean), dia = ddmm(riD.dataInicio), fecho = rascEspera.fecho;
+    return [v || riSujo ? `Este é o relatório de ${dia}.${v ? ` Recuperado o que tinhas escrito ${rascHora(v)}, que ainda não estava guardado.` : ''}${falta.length ? ` Falta ${listaE(falta)}.` : ''} Guarda-o, e ${fecho ? 'voltas a «Fechar o trabalho»' : 'a entrega segue'}.`
+      : `O relatório de ${dia} está guardado. Falta só ${fecho ? 'acabar em «Fechar o trabalho»' : 'entregar ao escritório'}.`,
+      v || riSujo ? (fecho ? 'Guardar e voltar' : 'Guardar e entregar') : fecho ? 'Voltar' : 'Entregar ao escritório'];
+  }
+  // O que um rascunho dizia e o relatório não tem: o texto, as horas e os materiais, numa linha.
+  function rascDizia(x) {
+    const g = riLista(rows.find(y => y.id === x.p)).find(d => d.id === x.doc.id), ks = g ? rascMudou(x, g) : null, tem = t => !ks || ks.some(k => k.indexOf(t) === 0);
+    return [tem('obs') ? tmTexto(x.doc) : '', tem('linhas') ? x.doc.linhas.filter(l => l.ini && l.fim).map(l => `${l.ini} a ${l.fim}`).filter((t, i, a) => a.indexOf(t) === i).join(', ') : '',
+      tem('materiais') ? x.doc.materiais.filter(m => m.desc).map(m => `${m.qtd ? m.qtd + ' × ' : ''}${m.desc}`).join('; ') : ''].filter(Boolean).join(' · ');
+  }
   function rascPoeNoEcra(x) {
     if (x.tm) tmRepoe(x.tm);
     if (x.das && F('riIni')) { F('riIni').value = x.das.ini; F('riFim').value = x.das.fim; F('riIni')._atualiza?.(); F('riFim')._atualiza?.(); riDasDiz(); }
   }
   // A linha do rascunho, por baixo da barra do relatório.
   function rascDiz() {
-    const box = F('riRecuperado'), v = riD && !riVista ? rascVolta : null;
-    if (!v) { box.hidden = true; fill(box); return; }
+    const box = F('riRecuperado'), v = riD && !riVista ? rascVolta : null, segue = riD && !riVista && rascEspera && riId === rascEspera.id && !(v && v.velho) ? rascEspera : null;
+    if (!segue) delete box.dataset.diz;
+    if (!v && !segue) { box.hidden = true; fill(box); return; }
     const bt = (id, rot, fn) => h('button',{class:'ri-recup-b', type:'button', id, onclick:fn}, rot);
     const fora = () => {
       if (!confirm(v.velho ? 'Deitar fora o que ficou neste rascunho? O relatório guardado fica como está.' : 'Deitar fora o que recuperámos e voltar ao relatório como estava guardado?')) return;
       const id = riId, doc = v.velho ? v.velho.doc.id : riD.id; rascTira(doc);
       if (v.velho) { rascVolta = null; rascDiz(); return; }
       const r = rows.find(x => x.id === id), k = riLista(r).findIndex(x => x.id === doc), marc = (agMarc || []).find(m => Number(m.id) === Number(riD.marcacao)) || null;
-      riSujo = false; abrirRI(id, k >= 0 ? k : 'novo', null, k >= 0 ? null : marc);
+      riSujo = false;
+      if (segue) { if (segue.fecho) { fecharRI(); foca(F('t-ok')); } else abrirRI(id, riLista(r).findIndex(x => x.id === segue.ri)); return; } // volta ao que se ia fazer
+      abrirRI(id, k >= 0 ? k : 'novo', null, k >= 0 ? null : marc);
     };
+    if (segue) {
+      // Só se redesenha quando muda o que diz: acompanha o que se escreve, e um toque no botão nunca se perde.
+      const [txt, rot] = rascEsperaDiz(), diz = txt + rot + !!v; if (!box.hidden && box.dataset.diz === diz) return;
+      box.dataset.diz = diz; fill(box, h('span',null, txt), h('button',{class:'btn btn-sm', type:'button', id:'riRecEntrega', onclick:rascSegue}, rot), v ? bt('riRecFora', 'Deitar fora', fora) : null); box.hidden = false; return;
+    }
     if (!v.velho) { fill(box, h('span',null, `Recuperado o que tinhas escrito ${rascHora(v)}${v.junto ? `, junto com o que ${v.junto} mudou depois` : ''}.`), bt('riRecFora', 'Deitar fora', fora)); box.hidden = false; return; }
-    const hora = rascHora(v.velho), diz = tmTexto(v.velho.doc);
+    const hora = rascHora(v.velho), diz = v.fechado ? rascDizia(v.velho) : '';
     fill(box, h('span',null, v.pagina ? `Tens uma página seguinte por guardar, escrita ${hora}.`
-        : v.fechado ? `O que escreveste neste aparelho ${hora} não chegou a entrar, e este relatório já não se muda.${diz ? ` Dizia: «${diz.length > 160 ? diz.slice(0, 157) + '…' : diz}».` : ''}`
+        : v.fechado ? `O que escreveste neste aparelho ${hora} não chegou a entrar, e este relatório já não se muda.${diz ? ` Dizia: «${diz}» Copia-o e fala com o escritório.` : ''}`
         : `${v.velho && v.quem ? v.quem.nome.charAt(0).toUpperCase() + v.quem.nome.slice(1) : 'Outra pessoa'} mudou este relatório depois de o abrires. Neste aparelho ficou um rascunho, escrito ${hora}, que mexe no mesmo.`),
-      v.fechado ? null : bt('riRecVer', v.pagina ? 'Abrir' : 'Ver o rascunho', () => { const x = v.velho; rascVolta = {em: x.em}; rascAbreDoc(x); }),
+      v.fechado ? (diz ? bt('riRecCopiar', 'Copiar', () => copiar(diz)) : null) : bt('riRecVer', v.pagina ? 'Abrir' : 'Ver o rascunho', () => { const x = v.velho; rascVolta = {em: x.em}; rascAbreDoc(x); }),
       bt('riRecFora', 'Deitar fora', fora));
     box.hidden = false;
   }
@@ -11881,6 +11955,7 @@ if (!Element.prototype.replaceChildren) {
   function abrirRI(id, qual, base, marc) {
     const r = rows.find(x => x.id === id); if (!r) return;
     if (rascT) rascGuarda();
+    rascEspera = null;
     const lista = riLista(r);
     if (qual == null) qual = lista.length ? lista.length - 1 : 'novo';
     riId = id; riVista = null; riValMostra = false; riValViu = {};
@@ -11911,7 +11986,7 @@ if (!Element.prototype.replaceChildren) {
     if(!forcar&&tmOcupado)return false;
     if (rascT) rascGuarda(); // também a sair da conta: se a gravação que já vai a caminho entrar, é ela que o tira
     if (!forcar && riSujo && canWrite && !confirm('O relatório tem alterações por guardar. Fechar mesmo assim?' + (riD && rascLe(riD.id) ? ' O que escreveste fica neste aparelho.' : ''))) return false;
-    clearTimeout(rascT); rascT = null; rascVolta = null;
+    clearTimeout(rascT); rascT = null; rascVolta = null; rascEspera = null;
     if(telaModal.open)telaModal.close();
     if(F('riEscolha').open)F('riEscolha').close();
     tmFechar();
@@ -11932,7 +12007,7 @@ if (!Element.prototype.replaceChildren) {
       : naFila ? 'Guardado neste aparelho · envia quando houver rede' : (g && g.guardadoEm ? `Guardado a ${quando(new Date(g.guardadoEm))}` : '');
   }
   const riPorGravar = () => { if (riPode() && riDas()?.mexeu) { riSujo = true; riVer++; riEstado(); rascMarca(); } };
-  const riMuda = () => { riSujo = true; riVer++; rascMarca(); riEstado(); if ((riD?.assTec && !riD.assCli) || souTecnico()) renderRiEntrega(); };
+  const riMuda = () => { riSujo = true; riVer++; rascMarca(); riEstado(); if (rascEspera) rascDiz(); if ((riD?.assTec && !riD.assCli) || souTecnico()) renderRiEntrega(); };
   /* Dois toques seguidos no mesmo sítio (28/12/2026): o primeiro muda de ecrã, e o segundo acertava no botão que apareceu por
      baixo («Começar relatório» abria «É preciso voltar»; «Usar assinatura» pedia para a retirar). Um segundo toque com o
      dedo, no mesmo sítio e em menos de meio segundo, só conta se for no mesmo botão. */
@@ -17620,8 +17695,11 @@ if (!Element.prototype.replaceChildren) {
     const tmReal=tmLinhas.length&&!obraDias&&tmRel.dataInicio===agDiaDe(m.inicio);
     const tmEspera=tmRel?.concluidaNao&&r.estado==='espera_fornecedor';
     const avaria = String(r.descricao || '').split(/\n+/).map(x => x.trim()).filter(Boolean)[0] || '';
+    // A visita está feita e o que se escreveu neste aparelho não chegou a entrar (o colega entregou primeiro, por exemplo).
+    const porEntrar = feita && deHoje && doc.tipo === 'ri' && doc.existe ? riDaMarc(r, m).find(k => rascMexe(r, rascLe(riLista(r)[k].id))) : null;
     const porChegar = canWrite && !feita && !ch, chegar = !!quando && porChegar && !doc.existe && !porEntregar;
     const acoes = deHoje ? [
+      porEntrar != null ? h('button',{class:'btn btn-ghost', type:'button', onclick:() => abrirRI(r.id, porEntrar)}, 'Ver o que escreveste') : null,
       agComecarBt(m, quando && !porEntregar && !chegar ? 'btn' : 'btn btn-ghost'),
       // O técnico abre a folha de obra para ler (o escritório prepara-a); preenche o relatório com «Começar».
       souTecnico() && agPedDe(m) ? h('button',{class:'btn btn-ghost', type:'button', onclick:() => abrirFolha(m.pedido_id, m)}, 'Folha de obra') : null,
@@ -17644,6 +17722,7 @@ if (!Element.prototype.replaceChildren) {
       c.tel ? h('a',{class:'td-ln td-tel', href:`tel:+${c.tel}`}, ico('telefone'), c.telTxt) : null,
       (agConf[m.id] || []).map(t => h('p',{class:'hint alert'}, t)),
       doc.tipo === 'ri' && doc.existe && !feita ? rascAvisoTd(riLista(r)[doc.i]) : null,
+      porEntrar != null ? h('p',{class:'hint alert td-rasc'}, `O que escreveste ${rascHora(rascLe(riLista(r)[porEntrar].id))} neste relatório não chegou a entrar.`) : null,
       guardado ? h('p',{class:'hint alert td-segue'}, `O dia de hoje está guardado. A obra continua ${riSegueQuando(riLista(r)[doc.i])}.`) : null,
       porEntregar ? h('p',{class:'hint alert td-entregar'}, 'Relatório assinado. Falta entregar ao escritório.') : null,
       acoes.length ? h('div',{class:'td-b'}, acoes) : null);
