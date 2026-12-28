@@ -4,6 +4,7 @@
    3. Um rascunho por enviar segue os dados do pedido (fatura, data, valor, taxa, orçamento, nomes). O que alguém editou à mão
       fica como está e a página avisa; o que já foi enviado nunca muda.
    7. «Desfazer» deixa os lembretes como estavam. Reabrir e faturar outra vez começa uma cobrança nova, com o aviso ao Admin.
+   8. Vários «Enviar» seguidos ficam todos à espera de resposta, também depois de mudar de separador e de recarregar.
    O relógio da página e o do motor estão fixos em 28/12/2026.
    Uso: node website/tests/registo-cobranca.mjs (ou website/tests/registo/correr.sh). */
 import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, ok, bd, fim, rebentou, stub } from './registo/comum.mjs';
@@ -222,5 +223,45 @@ try {
   });
   await relogioBd(HOJE + 'T09:30:00Z');
 
+  // ---------- 8. Vários «Enviar» seguidos ----------
+  await parte('8', async () => {
+  const nomes = ['Lembra Um', 'Lembra Dois', 'Lembra Três', 'Lembra Quatro'], ids = {};
+  for (const [i, n] of nomes.entries()) ids[n] = await poe('Cliente Fictício ' + n, fatura(80 + i, { contacto: `912 000 08${i}` }));
+  await motor(HOJE); await fecha(p); await rele(p);
+  const estadoDe = async (n) => (await segs(ids[n], 'D')).find((x) => x.numero === 1).estado;
+  const chamadas = () => stub.registo.filter((x) => x.caminho.startsWith('/rest/v1/rpc/seg_enviar')).length, antes8 = chamadas();
+  await p.evaluate(() => { location.hash = '#seguimentos'; }); await espera(500);
+  for (const n of nomes) {
+    await p.locator('#sgHoje .sg', { hasText: 'Cliente Fictício ' + n }).locator('button', { hasText: 'Enviar' }).click(); await espera(150);
+    ok(limpo(await p.innerText('#envieiTxt')).includes('Cliente Fictício ' + n), `8: depois de «Enviar» pergunta por ${n}`, await p.innerText('#envieiTxt'));
+  }
+  const barra = async () => await p.isVisible('#enviei') ? limpo(await p.innerText('#enviei')) : '';
+  const pergunta = async () => limpo(await p.innerText('#envieiTxt'));
+  // Responde ao que está escrito na pergunta de cima e devolve o nome que lá estava.
+  const responde = async (botao) => { const t = await pergunta(), n = nomes.find((x) => t.includes(x)); await p.click(botao); await ateQue(async () => !(await barra()).includes(n), 4000); await espera(300); return n; };
+  let dito = await barra(); ok(nomes.every((n) => dito.includes('Cliente Fictício ' + n)), '8: os quatro ficam à espera de resposta, em lista', dito); await foto(p, 'cobranca-8-lista');
+  ok(chamadas() === antes8, '8: até lá a aplicação não marca nada como enviado');
+  // Mudar de separador e recarregar: nada se perde.
+  await p.evaluate(() => { location.hash = '#gerir'; }); await espera(400); dito = await barra(); ok(nomes.every((n) => dito.includes(n)), '8: noutro separador continuam lá', dito);
+  await p.reload(); await esperaPronto(p); await espera(700); dito = await barra(); ok(nomes.every((n) => dito.includes(n)), '8: depois de recarregar também', dito);
+  ok(chamadas() === antes8, '8: e recarregar não responde por ninguém');
+  const sim = await responde('#envieiSim'); ok(await ateQue(async () => await estadoDe(sim) === 'enviado', 3000), `8: «Sim» marca o que está escrito (${sim})`, await estadoDe(sim));
+  ok((await Promise.all(nomes.filter((n) => n !== sim).map(estadoDe))).every((e) => e === 'pendente'), '8: e só esse');
+  await foto(p, 'cobranca-8-aviso');
+  const nao = await responde('#envieiNao'); ok(nao !== sim && await estadoDe(nao) === 'pendente', `8: «Ainda não» deixa por enviar o que está escrito (${nao})`, await estadoDe(nao));
+  // Os outros respondem-se na própria linha, pela ordem que se quiser.
+  const resta = nomes.filter((n) => n !== sim && n !== nao), topo = await pergunta(), baixo = resta.find((n) => !topo.includes(n));
+  await p.locator('#enviei .enviei-l', { hasText: baixo }).locator('button', { hasText: 'Sim' }).click(); await ateQue(async () => await estadoDe(baixo) === 'enviado', 3000); await espera(600);
+  ok(await estadoDe(baixo) === 'enviado' && (await pergunta()).includes(resta.find((n) => n !== baixo)), `8: responde-se a qualquer um da lista (${baixo})`, await barra());
+  // Um que outra pessoa marcou entretanto sai da lista; o último responde-se sem rede e grava-se quando ela volta.
+  const ultimo = resta.find((n) => n !== baixo);
+  await p.context().setOffline(true); await espera(200); await p.click('#envieiSim'); await espera(400);
+  ok(await barra() === '' && await estadoDe(ultimo) === 'pendente', '8: sem rede, o «Sim» fica guardado neste aparelho', await barra());
+  await p.context().setOffline(false); ok(await ateQue(async () => await estadoDe(ultimo) === 'enviado', 8000), '8: e grava-se quando a rede volta', await estadoDe(ultimo)); await espera(600);
+  await p.evaluate(() => { location.hash = '#seguimentos'; }); await espera(400);
+  await p.locator('#sgHoje .sg', { hasText: 'Cliente Fictício ' + nao }).locator('button', { hasText: 'Enviar' }).click(); await espera(200); ok((await barra()).includes(nao), '8: o que ficou por enviar pode voltar a enviar-se');
+  await comoConta(CONTAS.chefe, `select public.seg_enviar(${(await porEnviar(ids[nao]))[0].id})`); await rele(p); await espera(400);
+  ok(await barra() === '', '8: a pergunta sai quando outra pessoa já o marcou', await barra());
+  });
   ok(p.context().erros.length === 0, 'sem erros de JavaScript', p.context().erros);
 } catch (e) { rebentou(e); } finally { await fim(); }
