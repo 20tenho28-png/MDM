@@ -4100,6 +4100,10 @@ if (!Element.prototype.replaceChildren) {
   // Decisão do dono de 06/12/2026: o técnico também não orçamenta, por isso nenhum valor em euros lhe aparece. As notas
   // de outros com valores («Orçamento ORC0002_2026 emitido (rev. 1, 1 opção: 2 500,00 € s/IVA)») perdem-nos no ecrã dele.
   function histTexto(t) { t = String(t == null ? '' : t); return souTecnico() ? semValores(t.replace(/\s*\(Pago\)/g, '')) : t; }
+  // Quem fez cada entrada: o nome guardado na nota. O que não foi uma pessoa da equipa diz-se pelo que é (seg_patch, site.sql,
+  // whatsapp.sql); as entradas antigas não têm autor e dizem-no, sem inventar.
+  const HIST_POR = {motor: 'automático', site: 'site', cliente: 'pelo cliente', whatsapp: 'pelo WhatsApp'};
+  const histPor = x => x.canal === 'whatsapp' ? 'recebida pelo WhatsApp' : !x.por ? 'autor não registado' : Object.prototype.hasOwnProperty.call(HIST_POR, x.por) ? HIST_POR[x.por] : 'por ' + x.por;
   // Tira de um texto os valores em euros: os parênteses que os têm e os valores soltos («, no valor de 1 000,00 € + IVA»).
   const semValores = t => String(t == null ? '' : t).replace(/\s*\([^()]*€[^()]*\)/g, '')
     .replace(/,?\s*(?:no valor de\s+)?-?\d[\d\s.\u00a0\u202f]*(?:,\d+)?\s*k?€(?:\s*(?:\+\s*IVA|[sc]\/\s*IVA|com IVA|sem IVA))?/g, '').replace(/\s+·\s*$/, '');
@@ -8105,7 +8109,7 @@ if (!Element.prototype.replaceChildren) {
     const waIco = () => { const i = ico('whatsapp'); i.setAttribute('role', 'img'); i.setAttribute('aria-label', 'WhatsApp'); return i; };
     // Cada entrada: quando, o que mudou e quem (o nome guardado na nota; as antigas não o têm e dizem-no, sem inventar).
     fichaHistEl = hist.length ? h('ul',{class:'hist hist-ped'}, hist.map(x => h('li',x.canal === 'whatsapp' ? {class:'hist-wa'} : null, h('span',{class:'when'}, x.em ? quando(new Date(x.em)) : ''),
-      h('span',null, x.canal === 'whatsapp' ? waIco() : null, histTexto(x.texto), h('span',{class:'hist-por'}, x.por ? 'por ' + x.por : x.canal === 'whatsapp' ? 'recebida pelo WhatsApp' : 'autor não registado'))))) : null;
+      h('span',null, x.canal === 'whatsapp' ? waIco() : null, histTexto(x.texto), h('span',{class:'hist-por'}, histPor(x)))))) : null;
     body.replaceChildren(...blocos.filter(Boolean));
     fichaHistPoe();
     fichaCab();
