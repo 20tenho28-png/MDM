@@ -27,7 +27,8 @@ try {
   ok(!await p.isVisible('#regrasEditor'), 'O escritório não altera as regras da empresa');
   await p.click('#btnNovoTab'); await espera(200);
   for(const [id,txt] of [['cliente','Cliente Simulado Oficina'],['contacto','900 000 099'],['localidade','Rua de Teste 90, Lisboa'],['desc','O aparelho não liga']]) {
-    if(id==='contacto') await p.fill('#d-contacto','email@exemplo.invalid');
+    // Um email passa sozinho a origem para «Email»; dito à mão que foi uma chamada, continua a faltar o telefone.
+    if(id==='contacto'){await p.fill('#d-contacto','email@exemplo.invalid');await p.click('.origem-novo [data-origem=telefone]');}
     await p.click('#t-ok'); await espera(160);
     ok(await p.getAttribute('#d-'+id,'aria-invalid')==='true','Não deixa passar sem '+id);
     await p.fill('#d-'+id,txt);

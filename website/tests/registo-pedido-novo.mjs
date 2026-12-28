@@ -6,7 +6,8 @@
       algarismos contam (espaços e +351 não).
    2. Reconhecer pelo nome escrito por inteiro: mostrar a ficha para escolher e só preencher depois da escolha.
    3. Sugestões pelo teclado: setas, Enter escolhe, Esc fecha a lista sem fechar o formulário; a lista flutua.
-   4. Menos campos à vista: Cliente, Contacto, Localidade ou morada, Tipo e Descrição; o resto em «Mais dados», com os
+   4. Menos campos à vista: a origem (num toque, no cimo), Cliente, Contacto, Localidade ou morada, Tipo e Descrição; o
+      resto em «Mais dados», com os
       valores por omissão e uma linha de resumo do que vai ser gravado.
    5. Tipo: opcional, mas o formulário diz que a prioridade depende dele e propõe-o pela descrição, com um toque.
    6. Gravar pelo teclado: Enter nos campos de uma linha, Ctrl+Enter em qualquer campo; depois o foco fica na ficha.
@@ -124,15 +125,15 @@ try {
   // ---------- 4. Menos campos à vista ----------
   await novo(P);
   let vis = await aVista(P);
-  ok(vis.join(',') === 'd-cliente,d-contacto,d-localidade,d-tipo,d-desc', '4: ao abrir veem-se só Cliente, Contacto, Localidade ou morada, Tipo e Descrição', vis);
+  ok(vis.join(',') === 'd-origem,d-cliente,d-contacto,d-localidade,d-tipo,d-desc', '4: ao abrir veem-se só a Origem, Cliente, Contacto, Localidade ou morada, Tipo e Descrição', vis);
   const md = await P.evaluate(() => {
     const d = document.querySelector('#sheetBody details.mais-dados');
     const dentro = (id) => { const e = document.getElementById(id); return !!(e && d && d.contains(e)); };
-    const ids = ['d-origem', 'd-unid', 'd-prio', 'n-dono', 'n-data', 'n-acao', 'd-canal', 'd-cnome', 'd-dimp', 'd-dped', 'd-pasta', 'd-notas'];
+    const ids = ['d-unid', 'd-prio', 'n-dono', 'n-data', 'n-acao', 'd-canal', 'd-cnome', 'd-dimp', 'd-dped', 'd-pasta', 'd-notas'];
     const g = (id) => document.getElementById(id).value;
     return { existe: !!d, aberto: d && d.open, fora: ids.filter((i) => !dentro(i)), origem: g('d-origem'), prio: g('d-prio'), dono: g('n-dono'), data: g('n-data'), acao: g('n-acao'), dped: g('d-dped') };
   });
-  ok(md.existe && !md.aberto && md.fora.length === 0, '4: Origem, Unidades, Prioridade, Dono, Data e Próxima ação estão dentro de «Mais dados», fechado', md);
+  ok(md.existe && !md.aberto && md.fora.length === 0, '4: Unidades, Prioridade, Dono, Data e Próxima ação estão dentro de «Mais dados», fechado', md);
   ok(md.origem === 'telefone' && md.prio === 'P3' && md.dono === CONTAS.chefe.nome && md.acao === 'Marcar a visita' && /^\d{4}-\d{2}-\d{2}$/.test(md.data),
     '4: com os valores por omissão de sempre (Telefone, P3, o próprio, Marcar a visita, data proposta)', md);
   const resumo = (page) => page.evaluate(() => { const e = document.getElementById('novoResumo'); if (!e || !e.offsetParent) return null; const q = e.getBoundingClientRect(); return { txt: e.innerText.replace(/\s+/g, ' ').trim(), dentro: q.top >= 0 && q.bottom <= window.innerHeight }; });
@@ -678,7 +679,7 @@ try {
     }
     await p.waitForSelector('#d-cliente', { state: 'visible' }); await espera(200);
     vis = await aVista(p);
-    ok(vis.join(',') === 'd-cliente,d-contacto,d-localidade,d-tipo,d-desc', `${nome}: os mesmos cinco campos à vista`, vis);
+    ok(vis.join(',') === 'd-origem,d-cliente,d-contacto,d-localidade,d-tipo,d-desc', `${nome}: os mesmos campos à vista`, vis);
     await p.fill('#d-contacto', '900 000 002'); await espera(380);
     s = await sugs(p, 'd-contacto');
     const alvo = await p.evaluate(() => { const b = document.querySelector('#d-contacto ~ .sug-cli .pr-l'); if (!b) return null; const q = b.getBoundingClientRect(); return { h: q.height, dentro: q.left >= 0 && q.right <= window.innerWidth + 1 }; });
