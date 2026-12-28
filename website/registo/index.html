@@ -9176,7 +9176,9 @@ if (!Element.prototype.replaceChildren) {
     const hist = novo.historico = (novo.historico || []).slice(-60);
     const p = r.prioridade || 'P3';
     if (!t.fecho) {
-      const d = val('t-dono'), a = val('t-acao'), dt = val('t-data');
+      const cd = rap ? null : F('t-dono'), a = val('t-acao'), dt = val('t-data');
+      // O dono que o formulário já trazia e em que não se mexeu fica o de agora (outra pessoa pode tê-lo mudado entretanto).
+      const d = cd && r.dono && val('t-dono') === cd.defaultValue.trim() ? r.dono : val('t-dono');
       if (!d || !a || !dt) return erroT('Cada mudança precisa de dono, próxima ação e data.');
       novo.dono = d; novo.proximaAcao = t.soAcao ? acaoGravar(a, r) : a; novo.dataProximaAcao = dt;
     }
@@ -9616,7 +9618,9 @@ if (!Element.prototype.replaceChildren) {
     ['confirmadoVespera', 'Confirmado com o cliente na véspera', '', 'check'],
   ];
   const obraFalta = r => OBRA_PASSOS.find(([k]) => !(r.obra && r.obra[k]));
+  let obraDe = null; // o pedido de onde se desenhou o formulário da obra
   function formObra(r) {
+    obraDe = r;
     const o = r.obra || {};
     const falta = obraFalta(r);
     const linhas = OBRA_PASSOS.map(([k, l, aux, tipo]) => h('div',{class:'f'},
@@ -9631,16 +9635,18 @@ if (!Element.prototype.replaceChildren) {
   async function guardarObra() {
     if(!validarEntradas(F('sheetBody'),'o-'))return;
     const r = cur(); if (!r) return;
-    const novo = JSON.parse(JSON.stringify(r)); delete novo.id;
-    const o = {...(r.obra || {})};
+    const o = {...((obraDe && obraDe.id === r.id ? obraDe : r).obra || {})};
     for (const [k, , , tipo] of OBRA_PASSOS) o[k] = tipo === 'check' ? (F('o-' + k).checked ? today() : null) : (val('o-' + k) || null);
     o.equipa = val('o-equipa') || null; o.fornecedor = val('o-fornecedor') || null;
-    novo.obra = o;
-    const antes = obraFalta(r), depois = obraFalta({obra: o});
+    const meu = JSON.parse(JSON.stringify(obraDe && obraDe.id === r.id ? obraDe : r)); delete meu.id; meu.obra = o;
+    const {doc: novo, aviso} = doFormulario(obraDe, r, meu);
+    if (aviso) { toast(aviso, null, 9000); return; }
+    const antes = obraFalta(r), depois = obraFalta(novo);
     novo.historico = (novo.historico || []).slice(-60);
     if (antes && antes !== depois) novo.historico.push(nota(depois ? `Obra: ${antes[1].toLowerCase()} feito; falta ${depois[1].toLowerCase()}` : 'Obra: tudo pronto para a instalação'));
     // A data da instalação passa a ser a próxima ação, para o pedido ficar amarelo nesse dia.
-    if (o.dataInstalacao && o.dataInstalacao !== (r.obra || {}).dataInstalacao) { novo.proximaAcao = 'Instalar e trazer o RI assinado'; novo.dataProximaAcao = o.dataInstalacao; }
+    const marcada = (novo.obra || {}).dataInstalacao;
+    if (marcada && marcada !== (r.obra || {}).dataInstalacao) { novo.proximaAcao = 'Instalar e trazer o RI assinado'; novo.dataProximaAcao = marcada; }
     await gravar(r.id, novo, 'Obra guardada');
   }
 
@@ -16619,7 +16625,9 @@ if (!Element.prototype.replaceChildren) {
       ...(F('d-num') ? Object.assign(doOrc ? {} : {num: n || null, seq: m ? Number(m[1]) : null, ano: m ? Number(m[2]) : null}, valorDoOrc || !temValor ? {} : {valor: v}, {dataEnvio: val('d-denv') || null, porConfirmar: F('d-conf').checked}) : {}),
     });
   }
+  let dadosDe = null; // o pedido de onde se desenhou o formulário «Dados do pedido»
   function formDados(r) {
+    dadosDe = r;
     const d = h('details',{class:'dados', open: dadosAberto ? true : null, ontoggle: ev => { dadosAberto = ev.currentTarget.open; }}, h('summary',{title:'Abrir os dados do pedido (tecla E)', 'aria-keyshortcuts':'e'}, 'Dados do pedido', h('kbd',{class:'tecla', 'aria-hidden':'true'}, 'E')),
       h('fieldset',{id:'fsDados', disabled: !canWrite}, camposDados(r, false)),
       h('p',{class:'err', id:'d-err', hidden:true}),
@@ -16632,9 +16640,9 @@ if (!Element.prototype.replaceChildren) {
     if(!validarMontantes('d-fat-v','d-valor'))return;
     if(!validarEntradas(F('sheetBody'),'d-'))return;
     const r = cur(); if (!r) return;
-    const base = JSON.parse(JSON.stringify(r)); delete base.id;
-    const doc = lerDados(base);
-    if (doc.erro) { const el = F('d-err'); el.textContent = doc.erro; el.hidden = false; return; }
+    const base = JSON.parse(JSON.stringify(dadosDe && dadosDe.id === r.id ? dadosDe : r)); delete base.id;
+    const lidos = lerDados(base), {doc, aviso} = lidos.erro ? {aviso: lidos.erro} : doFormulario(dadosDe, r, lidos);
+    if (aviso) { const el = F('d-err'); el.textContent = aviso; el.hidden = false; return; }
     if (doc.num && numUsado(doc.num, r.id)) { const el = F('d-err'); el.textContent = `O ${doc.num} já está noutro pedido.`; el.hidden = false; return; }
     doc.historico = (doc.historico || []).slice(-60);
     if (doc.prioridade !== r.prioridade) doc.historico.push(nota(r.prioridade ? `P corrigido de ${r.prioridade} para ${doc.prioridade}` : `P definido: ${doc.prioridade}`));
