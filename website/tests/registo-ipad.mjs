@@ -101,8 +101,9 @@ try {
     const p = E.page;
     await vista(p, 'hoje');
     await p.waitForSelector('#hjAl .hj-n, #hjEnv .hj-n, #hjVis .hj-n');
-    await p.click('#hjAl .hj-n >> nth=0').catch(async () => { await p.click('#hjVis .hj-n >> nth=0'); });
-    // O primeiro alerta muda com o dia da semana e nem todos os pedidos têm um cartão de ação: basta a ficha estar aberta.
+    // O que há em «Alertas», «Visitas» e «Enviar hoje» muda com o dia da semana (numa segunda a seguir a um feriado não há
+    // alertas): serve o primeiro pedido de qualquer das três listas, e basta a ficha estar aberta.
+    await p.locator('#hjAl .hj-n, #hjVis .hj-n, #hjEnv .hj-n').first().click();
     await p.waitForSelector('#sheetWrap .passo-bar');
     await espera(500);
     const larg = await p.evaluate(() => ['hjEnv', 'hjVis', 'hjAl'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().width)));
