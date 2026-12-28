@@ -393,6 +393,133 @@ CASOS[9] = async () => {
   }
 };
 
+// ---------- 2. O que se escreve não se perde, e o «voltar» ----------
+const rascunhos = (p) => p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('registo-rasc-')));
+const recup = (p) => texto(p, '#riRecuperado');
+const abreCartao = async (p, n) => { await p.click(card(n) + ' .td-b button:has-text("Continuar")'); await p.waitForSelector('#riWrap:not([hidden])'); await espera(350); };
+CASOS[2] = async () => {
+  // No registo rápido: o texto, as horas, o material e a peça, com e sem rede.
+  for (const rede of [true, false]) {
+    const onde = `2: registo rápido ${rede ? 'com' : 'sem'} rede`;
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`);
+    await comeca(T.p, M, P); await T.relogio(`${SEG} 10:42`); if (!rede) await T.ctx.setOffline(true);
+    await T.p.fill('#tmFim-texto', '1040'); await T.p.fill('#tmFeito', 'Diagnóstico da sonda, sem tocar em guardar.');
+    await T.p.click('#tmMais'); await T.p.fill('#tmMaterial', 'Fita isoladora'); await T.p.fill('#tmQtd', '2'); await T.p.click('#tmMateriais input[value=adq]');
+    await T.p.click('#tmPendente'); await T.p.fill('#tmFalta', 'Sonda de temperatura'); await espera(500);
+    if (!rede) await T.ctx.setOffline(false);
+    ok(!(await ler(P)).ris[0].obs.some(Boolean), `${onde}: nada foi para o pedido`);
+    await reabre(T.p);
+    ok(/por guardar neste relatório, escritas às 10:42/.test(await texto(T.p, card(M))), `${onde}: a aplicação aberta outra vez diz no cartão que há coisas por guardar`, await texto(T.p, card(M)));
+    if (rede) await captura(T.p, '2-cartao');
+    await abreCartao(T.p, M);
+    const v = [await valorDe(T.p, '#tmIni'), await valorDe(T.p, '#tmFim'), await valorDe(T.p, '#tmFeito'), await valorDe(T.p, '#tmMaterial'), await valorDe(T.p, '#tmQtd'), await T.p.isChecked('#tmMateriais input[value=adq]').catch(() => false), await valorDe(T.p, '#tmFalta'), await T.p.isVisible('#tmConfirmar')];
+    ok(JSON.stringify(v) === JSON.stringify(['10:00', '10:40', 'Diagnóstico da sonda, sem tocar em guardar.', 'Fita isoladora', '2', true, 'Sonda de temperatura', true]), `${onde}: ao abrir o relatório volta tudo como estava`, v);
+    ok(/Recuperado o que tinhas escrito às 10:42/.test(await recup(T.p)), `${onde}: e diz que o recuperou`, await recup(T.p));
+    ok(!(await T.p.isVisible('#riEntrega')), `${onde}: sem a faixa do relatório completo por baixo`, await texto(T.p, '#riEntrega'));
+    if (rede) await captura(T.p, '2-recuperado');
+    await T.p.click('#riGuardar');
+    ok(await ateQue(async () => (await ler(P)).ris[0].pecaRascunho === 'Sonda de temperatura') && await ateQue(async () => !(await rascunhos(T.p)).length, 3000) && !(await recup(T.p)), `${onde}: guardado, o rascunho sai`, await rascunhos(T.p));
+    await T.fecha(onde);
+  }
+  // A assinatura também: recarrega logo a seguir a «Usar assinatura», e entrega-se.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`);
+    await escreve(T.p, T.relogio, M, P, `${SEG} 10:50`, 'Condensador trocado.'); await assina(T.p);
+    await reabre(T.p); await abreCartao(T.p, M);
+    ok(await T.p.isVisible('.tm-resumo img') && await T.p.isVisible('#riEntregar'), '2: a assinatura feita antes de a aplicação fechar continua lá', await texto(T.p, '#riWrap'));
+    await T.p.click('#riEntregar').catch(() => {});
+    const d = await entregue(P);
+    ok(d.estado === 'por_faturar' && !!d.ris[0].assTec && horasDe(d.ris[0]) === '10:00-10:50' && !(await rascunhos(T.p)).length, '2: e entrega-se, sem deixar rascunho', [d.estado, await rascunhos(T.p)]);
+    await T.fecha('2 (assinatura)');
+  }
+  // No relatório completo: as observações, «às», o cliente. E «Deitar fora» volta ao que estava guardado.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 14:00`, `${SEG} 15:00`), T = await entrar(`${SEG} 14:10`, { largura: 820, altura: 1180 });
+    await comecaCompleto(T.p, M, P);
+    await T.p.fill(obs1, 'Gás reposto.'); await T.p.fill('#riFim-texto', '1535'); await T.p.fill('#riPg input[aria-label="Km"]', '12'); await espera(500);
+    await reabre(T.p); await abreCartao(T.p, M);
+    const v = [await valorDe(T.p, obs1), await valorDe(T.p, '#riFim'), await valorDe(T.p, '#riPg input[aria-label="Km"]')];
+    ok(JSON.stringify(v) === JSON.stringify(['Gás reposto.', '15:35', '12']) && /Recuperado/.test(await recup(T.p)), '2: no relatório completo também volta tudo', v);
+    ok(/14:00 a 15:35/.test(await faixa(T.p)), '2: e as horas mudadas contam', await faixa(T.p));
+    await captura(T.p, '2-recuperado-completo');
+    await T.p.click('#riRecFora'); await espera(300);
+    ok(await T.p.isVisible('#riWrap') && await valorDe(T.p, obs1) === '' && await valorDe(T.p, '#riFim') === '15:00' && !(await rascunhos(T.p)).length && !(await recup(T.p)), '2: «Deitar fora» volta ao relatório guardado', [await valorDe(T.p, obs1), await valorDe(T.p, '#riFim'), await rascunhos(T.p)]);
+    await T.fecha('2 (completo)');
+  }
+  // O relatório do pedido é mais novo do que o rascunho: não se tapa, diz-se.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`);
+    await comeca(T.p, M, P); await T.relogio(`${SEG} 10:20`); await T.p.fill('#tmFeito', 'Escrito no telemóvel.'); await espera(500);
+    const doc = (await ler(P)).ris[0]; await mudaPedido(P, { ris: [{ ...doc, obs: ['Escrito no tablet, mais tarde.', '', '', '', '', ''], guardadoEm: `${SEG}T10:30:00.000Z` }] });
+    await T.relogio(`${SEG} 10:40`); await reabre(T.p);
+    ok(!/por guardar/.test(await texto(T.p, card(M))), '2: com um relatório mais novo no pedido, o cartão não fala do rascunho velho');
+    await abreCartao(T.p, M);
+    const visto = await texto(T.p, '#riWrap') + ' ' + (await valorDe(T.p, obs1) || '') + ' ' + (await valorDe(T.p, '#tmFeito') || '');
+    ok(/tablet, mais tarde/.test(visto) && /guardado depois/.test(await recup(T.p)) && /rascunho mais antigo, escrito às 10:20/.test(await recup(T.p)), '2: abre o mais novo, e diz que há um rascunho mais antigo', await recup(T.p));
+    await captura(T.p, '2-mais-novo');
+    await T.p.click('#riRecVer').catch(() => {}); await espera(300);
+    ok(await valorDe(T.p, '#tmFeito') === 'Escrito no telemóvel.', '2: que se pode ver', await valorDe(T.p, '#tmFeito'));
+    ok(obsDe((await ler(P)).ris[0]) === 'Escrito no tablet, mais tarde.', '2: sem mexer no que está guardado');
+    await T.fecha('2 (mais novo)');
+  }
+  // Duas pessoas no mesmo aparelho: cada uma com os seus rascunhos.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`, { largura: 820, altura: 1180 });
+    await comecaCompleto(T.p, M, P); await T.p.fill(obs1, 'Só do técnico.'); await espera(500);
+    const outra = async (c) => { await T.p.evaluate(() => { Object.keys(localStorage).filter((k) => /auth-token/.test(k)).forEach((k) => localStorage.removeItem(k)); }); await T.p.reload(); await entra(T.p, c); await T.p.waitForFunction((n) => document.getElementById('userTxt').textContent === n, c.nome); await T.p.waitForLoadState('networkidle'); await espera(400); };
+    await outra(CONTAS.escritorio);
+    await T.p.evaluate((h) => { location.hash = h; }, '#p/' + P); await T.p.waitForSelector('#sheetWrap:not([hidden]) .ri-lst button'); await T.p.click('.ri-lst button:has-text("Abrir")'); await T.p.waitForSelector('#riPg input'); await espera(300);
+    ok(await valorDe(T.p, obs1) === '' && !(await recup(T.p)), '2: outra pessoa no mesmo aparelho não vê o rascunho do técnico', await valorDe(T.p, obs1));
+    await fechaRI(T.p); await T.p.evaluate(() => { location.hash = '#hoje'; }); await outra(CONTAS.tecnico);
+    await T.p.evaluate(() => { const b = document.getElementById('btnClose'); if (!document.getElementById('sheetWrap').hidden) b.click(); document.getElementById('rail-hoje').click(); }); await espera(300);
+    await abreCartao(T.p, M);
+    ok(await valorDe(T.p, obs1) === 'Só do técnico.', '2: e o técnico encontra-o quando volta a entrar', await valorDe(T.p, obs1));
+    await T.fecha('2 (duas pessoas)');
+  }
+  // Aparelho sem espaço: a cópia de leitura de outra conta dá lugar ao rascunho.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`);
+    await comeca(T.p, M, P);
+    // Um aparelho cheio: a partir daqui só cabe o que lá está (e a cópia de outra conta ocupa 100 000 letras).
+    await T.p.evaluate(() => { localStorage.setItem('registo-cache-base:outra@registo-teste.invalid', 'x'.repeat(100000));
+      const usado = () => Object.keys(localStorage).reduce((n, k) => n + k.length + localStorage.getItem(k).length, 0), max = usado() + 200, poe = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) { const antes = (this.getItem(k) || '').length; if (this === localStorage && usado() - antes + String(v).length > max) throw new DOMException('cheio', 'QuotaExceededError'); return poe.call(this, k, v); }; });
+    await T.p.fill('#tmFeito', 'Escrito sem espaço no aparelho.'); await espera(600);
+    ok((await rascunhos(T.p)).length === 1, '2: sem espaço, a cópia de leitura de outra conta sai para o rascunho entrar', await rascunhos(T.p));
+    ok(!(await T.p.evaluate(() => localStorage.getItem('registo-cache-base:outra@registo-teste.invalid'))), '2: (só essa cópia, que se volta a ler com rede)');
+    await T.fecha('2 (sem espaço)');
+  }
+  // O «voltar» do telemóvel fecha o relatório, com a pergunta de sempre, e fica-se na aplicação.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`);
+    await comeca(T.p, M, P);
+    await T.p.goBack(); await espera(300);
+    ok(!(await T.p.isVisible('#riWrap')) && await T.p.isVisible('#hjFila') && T.p.dlg.length === 0, '2: sem nada por guardar, o «voltar» fecha o relatório e volta a «O meu dia»', [T.p.url(), T.p.dlg]);
+    await abreCartao(T.p, M); await T.p.fill('#tmFeito', 'A meio.'); await espera(100);
+    T.p.aceita = false; await T.p.goBack(); await espera(300);
+    ok(await T.p.isVisible('#riWrap') && await valorDe(T.p, '#tmFeito') === 'A meio.' && T.p.dlg.length === 1 && /por guardar/.test(T.p.dlg[0]), '2: com alterações pergunta, e dizendo que não fica tudo como estava', T.p.dlg);
+    T.p.aceita = true; await T.p.goBack(); await espera(300);
+    ok(!(await T.p.isVisible('#riWrap')) && await T.p.isVisible('#hjFila'), '2: dizendo que sim, fecha e continua na aplicação', T.p.url());
+    await abreCartao(T.p, M);
+    ok(await valorDe(T.p, '#tmFeito') === 'A meio.', '2: e o que se tinha escrito ficou no aparelho', await valorDe(T.p, '#tmFeito'));
+    // Fechar pelo botão não deixa passos a mais: a seguir abre-se a ficha, e o «voltar» fecha-a.
+    await fechaRI(T.p); await espera(200);
+    await T.p.click(card(M) + ' .td-cli'); await T.p.waitForSelector('#sheetWrap:not([hidden])'); await espera(200);
+    await T.p.goBack(); await espera(300);
+    ok(!(await T.p.isVisible('#sheetWrap')) && await T.p.isVisible('#hjFila'), '2: depois de fechar pelo botão, o «voltar» da ficha continua a fechar a ficha', T.p.url());
+    await T.fecha('2 (voltar)');
+  }
+  // No escritório, a folha de obra e o relatório por cima da ficha: o «voltar» fecha só o que está à frente.
+  {
+    const P = await cria({ estado: 'por_faturar' }), E = await entrar(`${SEG} 12:00`, { largura: 1366, altura: 800, tatil: false, conta: CONTAS.escritorio });
+    await E.p.evaluate((id) => { const b = [...document.querySelectorAll('button')].find((x) => x.id === 'rail-gerir'); b.click(); location.hash = '#p/' + id; }, P); await E.p.waitForSelector('#sheetWrap:not([hidden]) .folha-bloco button');
+    await E.p.click('#sheetWrap .folha-bloco button'); await E.p.waitForSelector('#folhaWrap:not([hidden])'); await espera(200);
+    await E.p.goBack(); await espera(300);
+    ok(!(await E.p.isVisible('#folhaWrap')) && await E.p.isVisible('#sheetWrap'), '2: no escritório, o «voltar» fecha a folha de obra e fica a ficha', E.p.url());
+    await E.fecha('2 (folha)');
+  }
+};
+
 // CASOS-SEGUINTES
 
 try {
