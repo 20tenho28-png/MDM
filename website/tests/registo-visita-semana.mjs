@@ -68,7 +68,9 @@ async function entrar(t, { largura = 390, altura = 844, conta = CONTAS.tecnico, 
   p.on('dialog', (d) => { p.dlg.push(d.message()); (p.aceita ? d.accept() : d.dismiss()).catch(() => {}); });
   await entra(p, conta);
   await p.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
-  await p.waitForLoadState('networkidle'); await espera(250);
+  await p.waitForLoadState('networkidle');
+  if (conta === CONTAS.tecnico) await p.waitForSelector('#hjFila .td-c, #hjFila .td-vazio'); // a agenda já chegou
+  await espera(250);
   p.dlg.length = 0;
   return { ctx, p, relogio: (h) => ctx.clock.setFixedTime(quando(h)), fecha: async (quem) => { ok(ctx.erros.length === 0, quem + ': sem erros de JavaScript', ctx.erros); await ctx.close(); } };
 }
@@ -517,6 +519,81 @@ CASOS[2] = async () => {
     await E.p.goBack(); await espera(300);
     ok(!(await E.p.isVisible('#folhaWrap')) && await E.p.isVisible('#sheetWrap'), '2: no escritório, o «voltar» fecha a folha de obra e fica a ficha', E.p.url());
     await E.fecha('2 (folha)');
+  }
+};
+
+// ---------- 5. A obra de vários dias ----------
+CASOS[5] = async () => {
+  // No telemóvel: quarta e quinta. «Continuo amanhã», e na quinta um relatório novo, com o de ontem à vista.
+  {
+    const P = await cria({ estado: 'em_execucao', tipo: 'instalacao', descricao: 'Instalar duas máquinas', dataAceite: '2028-03-01' }), M = await marca(P, `${QUA} 08:00`, `${QUI} 17:00`, 'instalacao');
+    let T = await entrar(`${QUA} 09:00`);
+    ok(/dia 1 de 2/.test(await texto(T.p, card(M))), '5: o cartão diz em que dia da obra se vai', await texto(T.p, card(M)));
+    await escreve(T.p, T.relogio, M, P, `${QUA} 17:00`, 'Tubagem passada e suportes montados.');
+    const bs = await botoes(T.p, '#tmFimVisita');
+    ok(bs[0]?.t === 'Continuo amanhã' && bs[0].cheio && bs.filter((b) => b.cheio).length === 1 && bs.some((b) => /Já está concluída/.test(b.t)), '5: no primeiro dia o botão principal é «Continuo amanhã»', bs);
+    await captura(T.p, '5-dia1');
+    await T.p.click('#tmContinua').catch(() => {}); await T.p.waitForSelector('#riWrap', { state: 'hidden', timeout: 4000 }).catch(() => {});
+    let d = await ateQue(async () => { const x = await ler(P); return x.ris?.[0]?.continua ? x : null; }, 5000) || await ler(P);
+    ok(d.estado === 'em_execucao' && d.ris.length === 1 && horasDe(d.ris[0]) === '09:00-12:00 13:00-17:00' && !d.ris[0].assTec && await estadoMarc(M) === 'confirmada', '5: guarda o dia sem assinar, sem fechar a marcação nem mudar o estado', [d.estado, d.ris.length, horasDe(d.ris[0]), await estadoMarc(M)]);
+    const dia = await texto(T.p, '#hjFila');
+    ok(/trabalhos de hoje estão feitos/.test(dia) && /continua amanhã/.test(dia) && /Próximo dia com trabalho: amanhã/.test(dia), '5: «O meu dia» diz que o dia está guardado e que a obra é o trabalho de amanhã', dia.slice(0, 500));
+    await captura(T.p, '5-dia1-guardado');
+    await T.ctx.close();
+    T = await entrar(`${QUI} 08:55`);
+    ok(!(await T.p.$(porEntregar(P))) && /dia 2 de 2/.test(await texto(T.p, card(M))) && await cheios(T.p, card(M) + ' .td-b') === 'Cheguei', '5: no segundo dia o cartão recomeça em «Cheguei», e o de ontem não conta como por entregar', await texto(T.p, '#hjFila'));
+    await captura(T.p, '5-dia2');
+    await comeca(T.p, M, P);
+    ok(await valorDe(T.p, '#tmFeito') === '' && await valorDe(T.p, '#tmIni') === '08:55', '5: e abre um relatório novo, com a chegada de hoje', [await valorDe(T.p, '#tmFeito'), await valorDe(T.p, '#tmIni')]);
+    ok(/Dia anterior · 15\/03 · 09:00 a 17:00/.test(await texto(T.p, '#tmVisita summary')) && (await botoes(T.p, '#riDias')).length === 2, '5: com o de ontem à vista', [await texto(T.p, '#tmVisita summary'), await texto(T.p, '#riDias')]);
+    ok((await botoes(T.p, '#tmFimVisita'))[0]?.t === 'Concluir e assinar', '5: no último dia, o botão principal é «Concluir e assinar»');
+    await captura(T.p, '5-dia2-relatorio');
+    await T.relogio(`${QUI} 15:30`); await T.p.click('#tmAgora'); await T.p.fill('#tmFeito', 'Máquinas ligadas e testadas.'); await assina(T.p); await T.p.click('#riEntregar');
+    d = await entregue(P);
+    ok(d.estado === 'por_faturar' && d.ris.length === 2 && d.entregaTecnica?.ri === d.ris[1].id && d.ris[1].dataInicio === QUI && horasDe(d.ris[1]) === '08:55-12:00 13:00-15:30' && /2 relatórios da obra/.test(d.proximaAcao), '5: a entrega leva os dois relatórios, e a próxima ação di-lo', [d.estado, d.ris.map((x) => [x.dataInicio, horasDe(x)]), d.proximaAcao]);
+    ok(await ateQue(async () => (await estadoMarc(M)) === 'feita'), '5: e a marcação fica feita');
+    ok(T.p.dlg.length === 0, '5: sem perguntas', T.p.dlg);
+    await T.fecha('5 (telemóvel)');
+    // O escritório confere: vê os dois dias, e a folha leva as horas dos dois.
+    const E = await entrar(`${QUI} 16:30`, { largura: 1366, altura: 800, tatil: false, conta: CONTAS.escritorio });
+    await E.p.evaluate((h) => { location.hash = h; }, '#p/' + P); await E.p.waitForSelector('#btnPrincipal'); await E.p.click('#btnPrincipal'); await E.p.waitForSelector('#riDias:not([hidden])', { timeout: 4000 }).catch(() => {}); await espera(250);
+    ok(/Dias desta obra 15\/03 · 7:00 16\/03 · 5:35/.test(await texto(E.p, '#riDias')) && /mais relatórios/.test(await texto(E.p, '#mdObra')), '5: o escritório que confere vê os dois relatórios da obra, com as horas', [await texto(E.p, '#riDias'), await texto(E.p, '#mdObra')]);
+    await captura(E.p, '5-escritorio');
+    await E.p.click('#riDias button:has-text("15/03")').catch(() => {}); await espera(300);
+    ok(await valorDe(E.p, obs1) === 'Tubagem passada e suportes montados.', '5: e abre o do primeiro dia com um toque', await valorDe(E.p, obs1));
+    await E.p.click('#riDias button:has-text("16/03")').catch(() => {}); await espera(300); await E.p.click('#riPrepararFolha'); await E.p.waitForSelector('#folhaWrap:not([hidden])'); await espera(300);
+    const q = await E.p.$$eval('#folha tr', (trs) => trs.filter((t) => /Mão de obra: técnico/.test((t.querySelector('input[aria-label="Designação"]') || {}).value || '')).map((t) => t.querySelector('input[aria-label="Quantidade"]').value));
+    ok(q.join() === '12,58', '5: e a folha de obra traz as horas dos dois dias (12,58)', q);
+    await E.fecha('5 (escritório)');
+  }
+  // No tablet: a faixa oferece «Continuo a 20/03» numa obra de sexta a segunda; «Guardar» sem mais nada também não estraga o
+  // segundo dia, e o que falta ao primeiro diz-se.
+  {
+    const P = await cria({ estado: 'em_execucao', tipo: 'instalacao', descricao: 'Instalar duas máquinas' }), M = await marca(P, `${SEX} 08:00`, '2028-03-20 17:00', 'instalacao');
+    let T = await entrar(`${SEX} 16:45`, { largura: 820, altura: 1180 });
+    await comecaCompleto(T.p, M, P); await T.p.fill(obs1, 'Suportes montados.');
+    ok(await cheios(T.p, '#riEntrega') === 'Continuo a 20/03', '5: no tablet, à sexta-feira, a faixa oferece «Continuo a 20/03» (segunda)', [await faixa(T.p), await botoes(T.p, '#riEntrega')]);
+    await captura(T.p, '5-tablet');
+    await T.p.click('#riContinua').catch(() => {}); await T.p.waitForSelector('#riWrap', { state: 'hidden', timeout: 4000 }).catch(() => {});
+    let d = await ler(P);
+    ok(d.estado === 'em_execucao' && d.ris[0]?.continua && horasDe(d.ris[0]) === '09:00-12:00 13:00-17:00', '5: e guarda o dia, com as horas de «Das» e «às»', [d.estado, horasDe(d.ris[0])]);
+    // Como se na sexta só se tivesse guardado, sem horas.
+    const r0 = d.ris[0]; await mudaPedido(P, { ris: [{ ...r0, continua: undefined, totalMin: 0, linhas: r0.linhas.map((l) => ({ ...l, ini: '', fim: '', desc: '', tec: '', data: '' })), guardadoEm: `${SEX}T17:10:00.000Z` }] });
+    await T.ctx.close(); T = await entrar('2028-03-20 09:00', { largura: 820, altura: 1180 });
+    ok(/17\/03 por acabar/.test(await texto(T.p, porEntregar(P))) && /Faltam as horas\./.test(await texto(T.p, porEntregar(P))), '5: na segunda, o relatório de sexta sem horas está no cimo, por acabar', await texto(T.p, porEntregar(P)));
+    await T.p.click(porEntregar(P) + ' button:has-text("Acabar o relatório")').catch(() => {}); await T.p.waitForSelector('#riIni-texto'); await espera(300);
+    await T.p.fill('#riIni-texto', '0900'); await T.p.fill('#riFim-texto', '1645'); await espera(100);
+    ok(await cheios(T.p, '#riEntrega') === 'Guardar este dia', '5: aí o botão é «Guardar este dia»', await botoes(T.p, '#riEntrega'));
+    await T.p.click('#riContinua').catch(() => {}); await T.p.waitForSelector('#riWrap', { state: 'hidden', timeout: 4000 }).catch(() => {}); await espera(300);
+    ok(!(await T.p.$(porEntregar(P))) && horasDe((await ler(P)).ris[0]) === '09:00-12:00 13:00-16:45', '5: e o dia fica completo', horasDe((await ler(P)).ris[0]));
+    // Na segunda, «Começar» abre um relatório novo; «Preencher horas» já não choca com as de sexta, e a entrega entra.
+    await T.p.click(card(M) + ' .td-b button:has-text("Começar")'); await T.p.waitForSelector('#riIni-texto'); await ateQue(async () => (await ler(P)).ris.length === 2); await espera(400);
+    await T.p.click('#riAjuda button:has-text("Preencher horas")'); await espera(200);
+    ok(await valorDe(T.p, '#riDurTotal') === '7:00', '5: no segundo dia «Preencher horas» aceita o mesmo horário', [await valorDe(T.p, '#riDurTotal'), await toast(T.p)]);
+    await T.p.fill(obs1, 'Máquinas ligadas.'); await assina(T.p, '#riIrAssinar'); await T.p.click('#riEntregar').catch(() => {});
+    d = await entregue(P);
+    ok(d.estado === 'por_faturar' && d.ris.length === 2, '5: e entrega-se no último dia', [d.estado, d.ris.length]);
+    await T.fecha('5 (tablet)');
   }
 };
 

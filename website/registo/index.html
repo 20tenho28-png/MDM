@@ -1629,7 +1629,10 @@ html[data-disp=largo] .ri-eq input,html[data-disp=estreito] .ri-eq input,html[da
 .ri-eq .ri-eq-nota{grid-column:1/-1}
 .ri-bloq{font-weight:600;color:var(--ink)}
 .ri-recup{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;padding:4px max(14px,env(safe-area-inset-right,0px)) 4px max(14px,env(safe-area-inset-left,0px));background:#e6f4f0;color:#124e47;font-size:14px;line-height:1.35;border-bottom:1px solid #b5d8d1}
-.ri-recup[hidden]{display:none}
+.ri-recup[hidden],.ri-dias[hidden]{display:none}
+.ri-dias{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px max(14px,env(safe-area-inset-right,0px)) 6px max(14px,env(safe-area-inset-left,0px));background:#fff;border-bottom:1px solid var(--line);font-size:14px}
+.ri-dias .chip{min-height:44px;font-variant-numeric:tabular-nums}
+@media (max-width:640px){.ri-dias{flex-wrap:nowrap;overflow-x:auto}.ri-dias b,.ri-dias .chip{flex:none;white-space:nowrap}}
 .ri-recup span{flex:1 1 180px;min-width:0;padding:6px 0;overflow-wrap:anywhere}
 .ri-recup:has(.ri-recup-b + .ri-recup-b) span{flex-basis:100%}
 .ri-recup-b{min-height:44px;padding:0 6px;border:0;background:none;color:inherit;font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
@@ -1782,7 +1785,7 @@ html body.a-imprimir .folha textarea{font-size:inherit!important;min-height:0}
   body.a-imprimir-ri .ri-pg *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body.a-imprimir-ri > *:not(#riWrap){display:none!important}
   body.a-imprimir-ri #riWrap{position:static;display:block;background:#fff}
-  body.a-imprimir-ri #riWrap .folha-bar,body.a-imprimir-ri #riWrap .ri-recup,body.a-imprimir-ri #riWrap .ri-ajuda,body.a-imprimir-ri #riWrap .ri-equip,body.a-imprimir-ri #riWrap .ri-entrega,body.a-imprimir-ri .ri-limpar{display:none!important}
+  body.a-imprimir-ri #riWrap .folha-bar,body.a-imprimir-ri #riWrap .ri-recup,body.a-imprimir-ri #riWrap .ri-dias,body.a-imprimir-ri #riWrap .ri-ajuda,body.a-imprimir-ri #riWrap .ri-equip,body.a-imprimir-ri #riWrap .ri-entrega,body.a-imprimir-ri .ri-limpar{display:none!important}
   body.a-imprimir-ri #riWrap .folha-palco{padding:0;overflow:visible}
   body.a-imprimir-ri .ri-pg{box-shadow:none;margin:0;zoom:1!important}
   body.a-imprimir-ri .ri-pg input.rf{background:transparent!important}
@@ -3197,6 +3200,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
     </div>
   </div>
   <div class="ri-recup no-print" id="riRecuperado" role="status" hidden></div>
+  <div class="ri-dias no-print" id="riDias" role="group" aria-label="Os relatórios desta obra" hidden></div>
   <div class="folha-palco">
     <section class="no-print" id="tmVisita" aria-label="Registo da visita" hidden></section>
     <nav id="riAtalhos" class="atalhos-doc no-print" aria-label="Ir para uma parte do relatório"></nav>
@@ -4018,7 +4022,7 @@ if (!Element.prototype.replaceChildren) {
       const escala=Math.min((o.width-20)/w,(o.height-12)/hh);
       c.drawImage(papel,ini,alto,w,hh,(o.width-w*escala)/2,(o.height-hh*escala)/2,w*escala,hh*escala);
       if(tecnico && d.assCli)riTecDepois=true;
-      if(tecnico&&(tmAtivo()||concluida)){d.concluidaSim=true;d.concluidaNao=false;}
+      if(tecnico&&(tmAtivo()||concluida)){d.concluidaSim=true;d.concluidaNao=false;delete d.continua;}
       d[campo]=o.toDataURL('image/jpeg',.78);
       if(!tecnico)d.assinadoEm=new Date().toISOString();
       telaModal.close();
@@ -7905,6 +7909,7 @@ if (!Element.prototype.replaceChildren) {
     const ico=typeof d.assTec==='string'&&/^data:image\/(?:jpeg|png|gif);base64,/.test(d.assTec)?h('img',{src:d.assTec,alt:'Assinatura do técnico'}):null;
     fill(box,h('div',null,h('strong',null,(d.cliente||r.cliente)+' · '+(d.dataInicio?d.dataInicio.split('-').reverse().join('/'):'Intervenção')),
       h('p',null,feito||tarefas||'Consulta as linhas do relatório.'),
+      riOutrosDias(r,d).length?h('p',{id:'mdObra'},'Esta obra tem mais relatórios: vê os outros dias em cima. As horas de todos vão para a folha de obra.'):null,
       h('span',null,[d.tecResp,horas?'Horas '+horas:'',d.concluidaSim?'Trabalho concluído':'Ver estado da obra'].filter(Boolean).join(' · ')),
       divergente?h('p',{class:'md-alerta'},'O contacto, o nome ou a morada diferem da ficha. Confere os dados antes de continuar.'):null),
       h('div',{class:'md-assinado'},ico,h('b',null,d.assTec?'Técnico assinou':'Falta a assinatura do técnico')));
@@ -8958,7 +8963,7 @@ if (!Element.prototype.replaceChildren) {
     }
     mats.forEach((m, k) => { d.materiais[livresM[k]] = {desc: m.desc, adq: m.origem === 'comprado', stk: m.origem === 'stock', cli: false, qtd: m.qtd, vun: '', vtot: ''}; });
     if(est==='falta')d.pecaPendente=falta;
-    delete d.pecaRascunho; delete d.voltarRascunho; // o escritório fica a saber agora
+    delete d.pecaRascunho; delete d.voltarRascunho; delete d.continua; // o escritório fica a saber agora
     const juntar = ((feito || '') + (est === 'falta' ? ` Falta: ${falta}.` : est === 'voltar' ? ` É preciso voltar: ${porque}.` : '')).trim();
     const obsLongas = juntar ? riPoeObs(d, juntar) : false;
     d.concluidaSim = est === 'concluido'; d.concluidaNao = est !== 'concluido';
@@ -9000,8 +9005,10 @@ if (!Element.prototype.replaceChildren) {
     if (est === 'concluido' && para === 'por_faturar' && (souTecnico() || x.entregar)) {
       if (!d.assTec) { erroT('Falta a assinatura do técnico.'); return false; }
       novo.entregaTecnica={ri:d.id,em:agora.toISOString()};
-      novo.proximaAcao=aceiteFalta?'Conferir o relatório e confirmar o orçamento aceite pelo cliente':'Conferir o relatório e preparar a folha de obra';
-      hist.push(nota('Entregue ao escritório para conferência do relatório e preparação da folha de obra.'+(aceiteFalta?' Falta confirmar o orçamento aceite pelo cliente.':'')));
+      // Uma obra de vários dias entrega-se no fim: o escritório confere os relatórios de todos os dias.
+      const outros=riOutrosDias(novo,d).filter(x=>(x.grupo||x.id)===x.id),dias=outros.map(x=>x.dataInicio).concat(d.dataInicio).sort(),conferir=outros.length?`Conferir os ${dias.length} relatórios da obra`:'Conferir o relatório';
+      novo.proximaAcao=conferir+(aceiteFalta?' e confirmar o orçamento aceite pelo cliente':' e preparar a folha de obra');
+      hist.push(nota('Entregue ao escritório para conferência do relatório e preparação da folha de obra.'+(outros.length?` Relatórios da obra: ${listaE(dias.map(ddmm))}.`:'')+(aceiteFalta?' Falta confirmar o orçamento aceite pelo cliente.':'')));
     }
     fechoFeito = {id: r.id, ri: d.id};
     // A entrega num toque leva «Desfazer», como os outros passos de um toque: o pedido volta ao que era e as marcações
@@ -9016,16 +9023,18 @@ if (!Element.prototype.replaceChildren) {
   const riPorEntregar = (r, d) => !!(r && d && canWrite && d.assTec && riTemFeito(d) && d.concluidaSim && fecharPode(r));
   // Depois de um conflito de versão: o pedido lido outra vez (gravar já o pediu) e, se a visita ainda se pode fechar, a agenda.
   async function relePedido(id) { await carregarUltima; if (fecharPode(rows.find(x => x.id === id))) await carregarAgenda(); }
-  // Os dias que seguem numa entrega sem uma única hora escrita (as páginas do mesmo dia contam juntas).
+  // Os dias que seguem numa entrega sem uma única hora escrita (as páginas do mesmo dia contam juntas, e os outros dias da
+  // mesma obra seguem com o último).
   function riSemHoras(r, d) {
-    const g = d.grupo || d.id, dele = riLista(r).filter(x => (x.grupo || x.id) === g);
-    return dele.some(x => riTotalMin(x) > 0) ? [] : [d.dataInicio];
+    const horas = {}; [d].concat(riLista(r).filter(x => (x.grupo || x.id) === (d.grupo || d.id)), riOutrosDias(r, d)).forEach(x => { horas[x.dataInicio] = (horas[x.dataInicio] || 0) + riTotalMin(x); });
+    return Object.keys(horas).filter(k => !horas[k]).sort();
   }
   // Nunca se entrega um relatório com zero horas sem uma pergunta clara. Quem diz que não fica a olhar para o sítio das horas.
   function riSemHorasOk(r, d) {
     const dias = riSemHoras(r, d); if (!dias.length) return true;
-    if (confirm(`O relatório de ${listaE(dias.map(ddmm))} não tem horas. Entregar assim mesmo?`)) return true;
-    if (riId !== r.id || !riD) { const k = riLista(r).findIndex(x => x.id === d.id); if (k >= 0) abrirRI(r.id, k); }
+    if (confirm(dias.length > 1 ? `Os relatórios de ${listaE(dias.map(ddmm))} não têm horas. Entregar assim mesmo?` : `O relatório de ${ddmm(dias[0])} não tem horas. Entregar assim mesmo?`)) return true;
+    const alvo = [d].concat(riOutrosDias(r, d)).find(x => x.dataInicio === dias[0]) || d;
+    if (riId !== r.id || !riD || riD.id !== alvo.id) { const k = riLista(r).findIndex(x => x.id === alvo.id); if (k >= 0) abrirRI(r.id, k); }
     riIrHoras(); return false;
   }
   function riIrHoras() {
@@ -9082,6 +9091,36 @@ if (!Element.prototype.replaceChildren) {
     if (!riTemFeito(d)) falta.push('escrever o que foi feito (horas, materiais ou observações)');
     return falta;
   }
+  /* Uma obra de vários dias (28/12/2026): «Continuo amanhã» guarda o relatório do dia, sem assinar, sem fechar a marcação e
+     sem mudar o estado do pedido; no dia seguinte começa-se outro, com o anterior à vista. No último dia conclui-se e
+     entrega-se, e o escritório vê os relatórios de todos os dias. */
+  const riMarcDe = d => d && d.marcacao != null ? (agMarc || []).find(m => Number(m.id) === Number(d.marcacao)) || null : null;
+  // O dia deste relatório não é o último da obra, e ela ainda decorre.
+  const riObraSegue = d => { const m = riMarcDe(d); return !!m && agVariosDias(m) && m.estado !== 'feita' && m.estado !== 'cancelada' && d.dataInicio < agDiaDe(m.fim) && today() <= agDiaDe(m.fim); };
+  // Os relatórios dos outros dias da mesma obra: seguem com o último.
+  const riOutrosDias = (r, d) => d.marcacao == null ? [] : riLista(r).filter(x => Number(x.marcacao) === Number(d.marcacao) && (x.grupo || x.id) !== (d.grupo || d.id));
+  // Um dia que não é o último: a obra ainda decorre, ou já há um relatório de um dia posterior (é esse que se assina e entrega).
+  const riDiaDoMeio = (r, d) => riObraSegue(d) || riOutrosDias(r, d).some(x => x.dataInicio > d.dataInicio);
+  // «amanhã», «a 20/03» (depois do fim de semana), ou '' quando esse dia já chegou.
+  function riSegueQuando(d) {
+    const m = riMarcDe(d), fim = agDiaDe(m.fim), seg = agMaisUm(d.dataInicio, agCfg().sabado), dia = seg > fim ? fim : seg;
+    return dia <= today() ? '' : dia === addDays(today(), 1) ? 'amanhã' : 'a ' + ddmm(dia);
+  }
+  const riSegueRot = d => { const q = riSegueQuando(d); return q ? 'Continuo ' + q : 'Guardar este dia'; };
+  async function riContinuaObra() {
+    if (saving || tmOcupado || riEntregando) { toast('Aguarda que a gravação termine.'); return; }
+    const d = riD, r = rows.find(x => x.id === riId); if (!d || !r || !riPode()) return;
+    const mudou = tmMudou(r, d);
+    if (mudou) { if (tmAtivo()) tmParou(mudou); else toast(mudou + '. Guarda o relatório e fala com o escritório.'); return; }
+    if (tmAtivo()) { if (!tmAplicar('continua')) return; }
+    else {
+      if (!riHorasAuto('assinar')) return;
+      if (!fecharFeito([d])) { riIrEscrever(); toast('Escreve o que fizeste neste dia.'); return; }
+      if (!riTotalMin(d) && !confirm('Este dia não tem horas. Guardar assim mesmo?')) { riIrHoras(); return; }
+      d.continua = true; d.concluidaSim = false; d.concluidaNao = false; riMuda();
+    }
+    if (await guardarRI(false, true) && riD === d && !riSujo) { fecharRI(); setTimeout(tdFocaDia, 60); }
+  }
   let riEntregando = false;
   /* A faixa do técnico no relatório completo (28/12/2026): sempre à vista enquanto o relatório se pode mudar, com o que ainda
      falta para o entregar e um botão que resolve o que vem a seguir (escrever, as horas, «Concluir e assinar», entregar).
@@ -9093,9 +9132,14 @@ if (!Element.prototype.replaceChildren) {
     const horas = riHorasContam(d), hs = horas ? ` Horas: ${horas}.` : '', feito = fecharFeito(docs), marca = sim => { d.concluidaSim = sim; d.concluidaNao = !sim; riMuda(); renderRI(); };
     const naoFicou = cheio => bt('riNaoFicou', 'Não ficou concluída', () => { marca(false); riFecharTrabalho(); }, cheio);
     if (d.concluidaNao && !d.concluidaSim) return [diz('A obra não ficou concluída: diz ao escritório como ficou.' + hs), bt('riFecharT', 'Fechar o trabalho', riFecharTrabalho)];
-    const falta = [feito ? '' : 'escrever o que fizeste', horas ? '' : 'pôr as horas', d.assTec ? '' : 'assinar'].filter(Boolean);
-    if (falta.length && falta[0] !== 'assinar' && !(d.assTec && riTemFeito(d))) return [diz(`Para entregar falta ${listaE(falta)}.` + hs),
+    const falta = [feito ? '' : 'escrever o que fizeste', horas ? '' : 'pôr as horas', d.assTec ? '' : riDiaDoMeio(r, d) ? 'guardar o dia' : 'assinar'].filter(Boolean);
+    if (falta.length && !['assinar', 'guardar o dia'].includes(falta[0]) && !(d.assTec && riTemFeito(d))) return [diz(`${falta.includes('guardar o dia') ? 'Falta' : 'Para entregar falta'} ${listaE(falta)}.` + hs),
       !feito ? bt('riIrEscrever', 'Escrever', riIrEscrever) : bt('riIrHoras', 'Pôr as horas', riIrHoras)];
+    if (!d.assTec && riDiaDoMeio(r, d)) {
+      const segue = riObraSegue(d), q = segue ? riSegueQuando(d) : '', ja = d.continua && riEmDia();
+      return [diz((ja ? 'Este dia está guardado.' : 'Falta só guardar o dia.') + (q ? ` A obra continua ${q}.` : segue ? '' : ' Assina-se e entrega-se no relatório do último dia.') + hs), ja ? null : bt('riContinua', riSegueRot(d), riContinuaObra),
+        segue ? bt('riIrAssinar', 'Já está concluída', () => ampliarAssinatura('assTec', true), false) : null].filter(Boolean);
+    }
     if (!d.assTec) return [diz('Falta só assinar.' + hs), bt('riIrAssinar', 'Concluir e assinar', () => ampliarAssinatura('assTec', true)), naoFicou(false)];
     if (!d.concluidaSim) return [diz('Assinado. A obra ficou concluída?' + hs), bt('riFicou', 'Ficou concluída', () => marca(true)), naoFicou(false)];
     if (!horas) return [diz('Assinado, mas este relatório não tem horas.'), bt('riIrHoras', 'Pôr as horas', riIrHoras), bt('riEntregar', 'Entregar ao escritório', riEntregarJa, false)];
@@ -10489,7 +10533,8 @@ if (!Element.prototype.replaceChildren) {
   const riEmDia = () => { const g = riGuardado(); return !!g && !riSujo && !((g.guardadoEm || '') < (riD.guardadoEm || '')); };
   const riMaisNovo = () => { const g = riGuardado(); return !!g && (g.guardadoEm || '') > (riD.guardadoEm || '') ? g.guardadoEm : null; };
   // Campos e assinatura do técnico: só com o RI aberto à escrita e sem a assinatura do cliente (assinado, fica fechado).
-  const riEntregue = () => !!(riD && riId && (e => e && e.ri === riD.id)(entregaViva(rows.find(x=>x.id===riId))));
+  // O relatório entregue, e os dos outros dias da mesma obra, que seguiram com ele.
+  const riEntregue = () => { const r = riD && riId ? rows.find(x=>x.id===riId) : null, e = r && entregaViva(r); return !!e && (e.ri === riD.id || (!!e.ri && riOutrosDias(r, riD).some(x => x.id === e.ri))); };
   const riPode = () => !!(canWrite && riD && !riVista && !riD.assCli && !riEntregue());
   // A validação pelo cliente (nome, assinatura, observações): até o RI ficar guardado assinado (depois só com «Desbloquear»).
   // Depois de entregue ao escritório, o cliente ainda pode assinar (só isso, e uma vez): o que o técnico escreveu e assinou
@@ -10563,25 +10608,27 @@ if (!Element.prototype.replaceChildren) {
   const tmFaltava=d=>d.pecaPendente||tmTexto(d).match(/(?:^|[. ])Falta:\s*([^.\n]+)/i)?.[1]?.trim()||'';
   // A última visita que ficou por acabar. Uma visita concluída depois dela fecha o assunto. A peça só está em falta se
   // nenhuma visita posterior a usou (pode ser de uma visita mais antiga do que a última).
-  function tmAnterior(r,m){
-    const lista=riLista(r),idx=lista.findIndex(d=>Number(d.marcacao)===Number(m.id)),ls=lista.slice(0,idx<0?undefined:idx);
+  // Numa obra de vários dias, os dias anteriores dela também contam (dia: o do relatório que se está a ver).
+  function tmAnterior(r,m,dia){
+    const daObra=d=>Number(d.marcacao)===Number(m.id);
+    const lista=riLista(r),idx=lista.findIndex(d=>daObra(d)&&(!dia||d.dataInicio>=dia)),ls=lista.slice(0,idx<0?undefined:idx);
     const abertas=ls.slice(ls.map(d=>!!d.concluidaSim).lastIndexOf(true)+1)
-      .filter(d=>d.concluidaNao&&d.marcacao&&Number(d.marcacao)!==Number(m.id)&&d.dataInicio<=agDiaDe(m.inicio)).reverse();
+      .filter(d=>daObra(d)?!!dia&&d.dataInicio<dia:d.concluidaNao&&d.marcacao&&d.dataInicio<=agDiaDe(m.inicio)).reverse();
     const d=abertas[0];
     if(!d)return null;
     const com=abertas.find(x=>tmFaltava(x)&&!ls.slice(ls.indexOf(x)+1).some(y=>tmUsou(y,tmFaltava(x))));
     const l=(d.linhas||[]).filter(x=>x.ini&&x.fim);
-    return {falta:com?tmFaltava(com):'',info:tmTexto(d)||l[0]?.desc||'',quando:ddmm(d.dataInicio)+(l.length?' · '+l[0].ini+' a '+l[l.length-1].fim:'')};
+    return {obra:daObra(d),falta:com?tmFaltava(com):'',info:tmTexto(d)||l[0]?.desc||'',quando:ddmm(d.dataInicio)+(l.length?' · '+l[0].ini+' a '+l[l.length-1].fim:'')};
   }
   function tmAviso(r,m,feita,doc){
     if(!souTecnico()||!r.id)return null;
     const d=doc.tipo==='ri'&&doc.existe?riLista(r)[doc.i]:null;
-    const prev=!feita&&tmAnterior(r,m);
+    const prev=!feita&&tmAnterior(r,m,agVariosDias(m)?today():null);
     const entregue=d&&r.entregaTecnica?.ri===d.id;
     const peca=d?.pecaPendente;
     const txt=entregue?(r._pendente?'Entrega guardada neste aparelho. Aguarda rede.':'Relatório assinado e entregue ao escritório.'):
       peca?(r.estado==='espera_fornecedor'?(r._pendente?'Pedido de peça guardado neste aparelho · Aguarda rede · ':'Pedido aberto · Aguarda peça · '):'Visita anterior · ')+peca:
-      prev?'Regresso · '+(prev.falta||prev.info):'';
+      prev?(prev.obra?prev.quando+' · '+prev.info:'Regresso · '+(prev.falta||prev.info)):'';
     return h('div',{class:'tm-ref'},h('span',null,r.id),txt?h('b',{class:'tm-nota'},txt):null);
   }
   function tmFechar(){
@@ -10708,6 +10755,7 @@ if (!Element.prototype.replaceChildren) {
     if(guardar&&c.regresso&&c.porque)d.voltarRascunho=c.porque;else delete d.voltarRascunho;
     riPoeObs(d,[feito,tipo==='falta'?'Falta: '+c.falta:tipo==='voltar'?'É preciso voltar: '+c.porque:''].filter(Boolean).join(' · '));
     d.concluidaNao=['falta','voltar','orcamento'].includes(tipo);d.concluidaSim=false;
+    if(tipo==='continua')d.continua=true;else if(!guardar)delete d.continua;
     const ne=riNormaisExtras(d,hor);
     d.horasNormais=per.length?hhmmDe(ne.n):'';d.horasExtras=per.length?hhmmDe(ne.x):'';
     d.totalMin=riTotalMin(d);
@@ -10770,7 +10818,7 @@ if (!Element.prototype.replaceChildren) {
     if(!ativo){tmVista=null;tmRaiz.replaceChildren();return;}
     if(tmVista===d&&tmRaiz.dataset.ass===String(!!d.assTec))return;
     tmVista=d;tmRaiz.dataset.ass=String(!!d.assTec);
-    const prev=tmAnterior(r,{inicio:d.dataInicio+'T12:00:00',id:d.marcacao});
+    const m0=riMarcDe(d),prev=tmAnterior(r,{inicio:d.dataInicio+'T12:00:00',id:d.marcacao},m0&&agVariosDias(m0)?d.dataInicio:null);
     // O início é a hora a que chegou, mesmo antes da hora de estar no cliente.
     const ch=r.chegadas?.[d.marcacao],chegou=ch&&agDiaDe(ch)===d.dataInicio?hhmm2(Math.floor(minDe(agHora(ch))/5)*5):'';
     const l=d.linhas.filter(x=>x.ini&&x.fim),ini=l[0]?.ini||d.inicioVisita||chegou,fim=l[l.length-1]?.fim||'';
@@ -10779,7 +10827,7 @@ if (!Element.prototype.replaceChildren) {
     const topo=h('div',{class:'tm-topo'},h('h2',{tabindex:-1},d.assTec?'Relatório assinado':'Registo da visita'),
       h('span',null,r.id+' · '+dmaDe(d.dataInicio)),h('p',null,r.descricao||''),
       nomes.length>1?h('p',{class:'tm-nomes'},h('b',null,listaE(nomes)),'. As horas valem para '+(nomes.length>2?'os '+nomes.length:'os dois')+'.'):null);
-    const aviso=prev?h('details',{class:'tm-anterior'},h('summary',null,'Visita anterior · '+prev.quando),h('p',null,prev.info)):document.createDocumentFragment();
+    const aviso=prev?h('details',{class:'tm-anterior'},h('summary',null,(prev.obra?'Dia anterior · ':'Visita anterior · ')+prev.quando),h('p',null,prev.info)):document.createDocumentFragment();
     if(d.assTec){
       tmRaiz.replaceChildren(topo,h('div',{class:'tm-resumo'},h('b',null,ini+' a '+fim+' · '+hhmmDe(riTotalMin(d)/nomes.length)+(nomes.length>1?' para cada um dos '+nomes.length+' técnicos':'')),
         h('p',null,obs),m?h('p',null,m.qtd+' × '+m.desc+' · '+(m.stk?'Stock':m.cli?'Cliente':'Comprado')):null,
@@ -10794,6 +10842,7 @@ if (!Element.prototype.replaceChildren) {
     // O que se abre por baixo, em vez dos botões do fim: a peça que falta, ou porque é preciso voltar.
     const abrePainel=(p,el)=>{p.hidden=false;fimVisita.hidden=true;F(el).focus();p.scrollIntoView({block:'nearest'});};
     const fechaPainel=(p,el)=>{p.hidden=true;fimVisita.hidden=false;F(el).value='';tmMuda();};
+    const segue=riDiaDoMeio(r,d);
     const pedir=h('div',{id:'tmPedir',hidden:!d.pecaRascunho},
       h('label',{for:'tmFalta'},'Que peça falta?'),h('input',{id:'tmFalta',type:'text',value:d.pecaRascunho||'',maxlength:'140',autocomplete:'off'}),
       h('p',null,'O pedido fica aberto para regressares. Não precisas de assinar agora.'),
@@ -10801,7 +10850,7 @@ if (!Element.prototype.replaceChildren) {
       tmBotao('tmDesistir','Cancelar pedido de peça',()=>fechaPainel(pedir,'tmFalta')));
     const regresso=h('div',{id:'tmRegresso',hidden:!d.voltarRascunho||!!d.pecaRascunho},
       h('label',{for:'tmPorque'},'Porque é preciso voltar?'),h('input',{id:'tmPorque',type:'text',value:d.voltarRascunho||'',maxlength:'140',autocomplete:'off',placeholder:'Por exemplo: faltou o escadote'}),
-      h('p',null,'O escritório marca outra visita. Não precisas de assinar agora.'),
+      h('p',null,(segue?'Para continuar esta obra no dia seguinte, cancela e usa «'+riSegueRot(d)+'». ':'')+'O escritório marca outra visita. Não precisas de assinar agora.'),
       tmBotao('tmConfirmarVoltar','Guardar e pedir outra visita',()=>tmPorAcabar('voltar'),true),
       tmBotao('tmDesistirVoltar','Cancelar',()=>fechaPainel(regresso,'tmPorque')));
     const voltar=()=>tmBotao('tmVoltar','É preciso voltar',()=>abrePainel(regresso,'tmPorque'));
@@ -10809,6 +10858,10 @@ if (!Element.prototype.replaceChildren) {
     const fimVisita=h('div',{id:'tmFimVisita',hidden:!!(d.pecaRascunho||d.voltarRascunho)},orcar
       ?[tmBotao('tmOrcamento','Precisa de orçamento',()=>tmPorAcabar('orcamento'),true),
         h('p',null,'O escritório recebe o que escreveste e faz o orçamento. Não precisas de assinar.'),voltar()]
+      :segue?[tmBotao('tmContinua',riSegueRot(d),riContinuaObra,true),
+        h('p',null,riObraSegue(d)?'Guarda o que fizeste neste dia. A obra fica aberta, e não precisas de assinar.':'Assina-se e entrega-se no relatório do último dia.'),
+        ...(riObraSegue(d)?[tmBotao('tmAssinar','Já está concluída: assinar',tmAssinar)]:[]),
+        h('div',{class:'tm-par',hidden:!riObraSegue(d)},tmBotao('tmPendente','Falta uma peça',()=>abrePainel(pedir,'tmFalta')),voltar())]
       :[tmBotao('tmAssinar','Concluir e assinar',tmAssinar,true),
         h('div',{class:'tm-par'},tmBotao('tmPendente','Falta uma peça',()=>abrePainel(pedir,'tmFalta')),voltar())]);
     const usados=h('div',{id:'tmAdicionar',class:'tm-opcoes'},
@@ -11443,7 +11496,7 @@ if (!Element.prototype.replaceChildren) {
     entradasDocumento(F('riPg'));riColunas(); riCalcHoras(); riEstado(); renderRiEquip(); repoe();
     rotulosTabelas(F('riPg'));
     atalhosDocumento('riAtalhos',F('riPg'),[['Horas','.ri-wrap-int'],['Materiais','.ri-wrap-mat'],['Observações','.ri-obs'],['Assinaturas','.ri-bottom']]);
-    tmRender(r,d);
+    tmRender(r,d);riDiasDiz();
   }
 
   /* Equipamentos do RI (tarefa 3.3): só no ecrã (não vão para o papel). Cada linha tem marca, modelo, série, gás, carga,
@@ -11492,6 +11545,18 @@ if (!Element.prototype.replaceChildren) {
   const RI_EQ_OUTRA = 'Esta série já está na ficha noutro equipamento, de outra marca: fica à parte';
   const RI_EQ_NAO_SERIE = 'Isso não é um n.º de série: indica a marca ou o modelo';
   const riEqCliente = r => chaveCli(r.cliente || '');
+  function riDiasDiz() {
+    const box = F('riDias'), r = rows.find(x => x.id === riId), d = riVista ? null : riD, m = riMarcDe(d) || (d && {id: d.marcacao});
+    const dias = !d || !r || d.marcacao == null ? [] : [d].concat(riOutrosDias(r, d).filter(x => (x.grupo || x.id) === x.id)).sort((a, b) => String(a.dataInicio).localeCompare(String(b.dataInicio)));
+    box.hidden = dias.length < 2 || (m.inicio && !agVariosDias(m)); if (box.hidden) { fill(box); return; }
+    const horas = x => riLista(r).filter(y => y.id !== d.id && (y.grupo || y.id) === (x.grupo || x.id)).concat(x === d ? [d] : []).reduce((t, y) => t + riTotalMin(y), 0);
+    fill(box, h('b',null, 'Dias desta obra'), dias.map(x => h('button',{class:'chip', type:'button', 'aria-pressed': String(x === d), onclick:() => {
+      if (x === d || tmOcupado || riEntregando) return;
+      if (rascT) rascGuarda();
+      if (riSujo && canWrite && !confirm('O relatório tem alterações por guardar. Ver o outro dia mesmo assim?' + (rascLe(d.id) ? ' O que escreveste fica neste aparelho.' : ''))) return;
+      abrirRI(r.id, riLista(r).findIndex(y => y.id === x.id));
+    }}, `${ddmm(x.dataInicio)} · ${hhmmDe(horas(x))}`)));
+  }
   // O texto do botão (e se aparece) e o aviso da linha, a partir do que está escrito agora.
   function riEqBotao(e, btn, aviso) {
     const r = rows.find(x => x.id === riId), usa = riEqUsavel(e);
@@ -11631,11 +11696,11 @@ if (!Element.prototype.replaceChildren) {
     const tCli = `assinado pelo cliente${doc.cliNome ? ' (' + doc.cliNome + ')' : ''}`;
     novo.historico.push(nota(desbloq
       ? `${quem} desbloqueado: a assinatura do cliente${v && v.nome ? ' (' + v.nome + ')' : ''}${v && v.assinadoEm ? ' de ' + dmaDe(v.assinadoEm) : ''} foi apagada e a versão assinada fica guardada${assinado ? '; ' + tCli + ' outra vez' : ''}`
-      : assinado ? `${quem} ${tCli}` : nova ? `${quem} aberto` : `${quem} atualizado`));
+      : assinado ? `${quem} ${tCli}` : doc.continua && !(g && g.continua) ? `${quem} guardado: a obra continua no dia seguinte` : nova ? `${quem} aberto` : `${quem} atualizado`));
     // O n.º da obra vem da folha, que é do escritório: ao técnico não se diz o que ele não pode resolver.
     const faltaVer = ef.falta.filter(x => !(souTecnico() && x === 'n.º da obra'));
     const emFalta = [faltaVer.length && !imprimir ? `Em falta: ${faltaVer.join(', ')}.` : ''].filter(Boolean);
-    const msg = (assinado ? 'Relatório assinado e guardado' : 'Relatório guardado') + (emFalta.length ? '. ' + emFalta.join(' ') : '');
+    const msg = (assinado ? 'Relatório assinado e guardado' : doc.continua && riObraSegue(doc) ? `Dia guardado${riSegueQuando(doc) ? '. A obra continua ' + riSegueQuando(doc) : ''}` : 'Relatório guardado') + (emFalta.length ? '. ' + emFalta.join(' ') : '');
     const id0 = r.id, ver0 = riVer, rascK = rascChave(doc.id), op = {manter: true, erro: m => { if (!op.conflito) toast(m); else if (repete) tmDiz(RI_CONFLITO); }};
     if (await gravar(r.id, novo, msg, op)) {
       if (riId !== id0 || !riD || riD.id !== doc.id) { rascTira(doc.id, rascK); return true; } // fechou entretanto
@@ -12057,7 +12122,7 @@ if (!Element.prototype.replaceChildren) {
     const ris = riLista(r);
     if (!ris.length && !riDisponivel(r)) return null;
     const linha = (x, i) => { const pg = riPagina(ris, x);
-      return h('div',{class:'who ri-lst'}, h('span',null, `${dmaDe(x.dataInicio)}${x.marcIni?" · "+x.marcIni:""}${pg.de > 1 ? ` · pág. ${pg.pag} de ${pg.de}` : ''} · ${x.assCli ? `Assinado pelo cliente${x.assinadoEm ? ' a ' + ddmm(x.assinadoEm.slice(0, 10)) : ''}` : x.concluidaNao?'Visita incompleta · sem assinatura final':x.assTec?'Técnico assinou · assinatura do cliente em falta (opcional)':'Por assinar'}${x.totalMin ? ` · ${hhmmDe(x.totalMin)} h` : ''}${x.pdf ? ` · PDF de ${ddmm(String(x.pdf.em).slice(0, 10))}${x.pdf.de !== x.guardadoEm ? ' (antes da última alteração)' : ''}` : ''}`),
+      return h('div',{class:'who ri-lst'}, h('span',null, `${dmaDe(x.dataInicio)}${x.marcIni?" · "+x.marcIni:""}${pg.de > 1 ? ` · pág. ${pg.pag} de ${pg.de}` : ''} · ${x.assCli ? `Assinado pelo cliente${x.assinadoEm ? ' a ' + ddmm(x.assinadoEm.slice(0, 10)) : ''}` : x.concluidaNao?'Visita incompleta · sem assinatura final':x.continua&&!x.assTec?'Dia guardado · a obra continuou':x.assTec?'Técnico assinou · assinatura do cliente em falta (opcional)':'Por assinar'}${x.totalMin ? ` · ${hhmmDe(x.totalMin)} h` : ''}${x.pdf ? ` · PDF de ${ddmm(String(x.pdf.em).slice(0, 10))}${x.pdf.de !== x.guardadoEm ? ' (antes da última alteração)' : ''}` : ''}`),
         h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirRI(r.id, i)}, 'Abrir'),
         // Um só botão à vista («Abrir»); o PDF e o envio ficam no «⋯» (AGENTES, secção 8). Quem só lê vê só «Abrir o PDF».
         // O técnico só tem o PDF que ele gravou, sem valores: o do Admin e do escritório leva os valores dos materiais, e a
@@ -14875,7 +14940,7 @@ if (!Element.prototype.replaceChildren) {
       com, h('button',{class:'btn btn-sm' + (com || m.estado === 'proposta' ? ' btn-ghost' : ''), type:'button', onclick:() => openSheet(m.pedido_id)}, 'Abrir pedido'),
       tec ? h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => abrirFolha(m.pedido_id, m)}, 'Folha de obra') : null];
     if (pode) bts.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => agAbrir('agenda', m.pedido_id, m.tipo, m.id, 'sug')}, 'Mudar'));
-    const riM = temPed ? riLista(r).findIndex(x => Number(x.marcacao) === Number(m.id)) : -1;
+    const riM = temPed ? riDaMarcVer(r, m) : -1;
     bts.push(menu([
       !tec && riM >= 0 ? ['Continuar o relatório', () => abrirRI(r.id, riM), 'lapis'] : null,
       !tec && riM < 0 && temPed && canWrite && m.estado !== 'feita' && m.estado !== 'cancelada' ? ['Começar o relatório', () => { agConfRi = m.id; renderAgenda(); }, 'lapis'] : null,
@@ -14980,18 +15045,32 @@ if (!Element.prototype.replaceChildren) {
     const tipo = agDocTipo(m);
     if (!r) return {tipo, existe: false};
     if (tipo === 'folha') return {tipo, existe: !!(r.folha && Number(r.folha.marcacao) === Number(m.id))};
-    const i = riLista(r).findIndex(x => Number(x.marcacao) === Number(m.id));
-    return {tipo, existe: i >= 0, i};
+    const ks = riDaMarc(r, m); let i = riDaMarcVer(r, m);
+    // Numa obra de vários dias cada dia tem o seu relatório: enquanto ela decorre, para o técnico só conta o de hoje.
+    if (i >= 0 && souTecnico() && agVariosDias(m) && m.estado !== 'feita' && riLista(r)[i].dataInicio !== today() && agDiaDe(m.inicio) <= today() && today() <= agDiaDe(m.fim)) i = -1;
+    return {tipo, existe: i >= 0, i, algum: ks.length > 0};
   }
-  const agChegada = (m, r) => { r = r || agPedDe(m); return (r && r.chegadas && r.chegadas[m.id]) || null; };
+  // Os relatórios de uma marcação (índices em riLista), e o que se abre: o único, ou, numa obra de vários dias, o de hoje (sem
+  // ele, o último).
+  const riDaMarc = (r, m) => riLista(r).map((x, i) => Number(x.marcacao) === Number(m.id) ? i : -1).filter(i => i >= 0);
+  function riDaMarcVer(r, m) {
+    const ks = riDaMarc(r, m), l = riLista(r); if (!ks.length) return -1;
+    if (!agVariosDias(m)) return ks[0];
+    const deHoje = ks.find(k => l[k].dataInicio === today());
+    return deHoje != null ? deHoje : ks[ks.length - 1];
+  }
+  // A chegada de hoje: numa obra de vários dias, a de ontem já não diz que se chegou.
+  const agChegou = (m, r) => { r = r || agPedDe(m); return (r && r.chegadas && r.chegadas[m.id]) || null; };
+  const agChegada = (m, r) => { const c = agChegou(m, r); return c && agVariosDias(m) && m.estado !== 'feita' && agDiaDe(c) !== today() ? null : c; };
   // Uma marcação de vários dias. A visita que passa da meia-noite acaba no dia seguinte mas é o mesmo turno: não conta.
   function agVariosDias(m) { return agDiaDe(m.inicio) !== agDiaDe(m.fim) && new Date(m.fim) - new Date(m.inicio) > 16 * 36e5; }
-  const agEmCurso = m => m.estado !== 'feita' && m.estado !== 'cancelada' && (agDocDe(m).existe || !!agChegada(m));
+  const agEmCurso = m => m.estado !== 'feita' && m.estado !== 'cancelada' && (d => d.existe || !!d.algum || !!agChegou(m))(agDocDe(m));
   const agEstM = m => agEmCurso(m) ? AG_EST.em_curso : agEstDe(m.estado);
   // «Continuar» abre o que já existe (também a quem só lê); «Começar» só a quem escreve e numa marcação por fazer.
   const agPodeComecar = m => { const r = agPedDe(m); if (!r) return false; return agDocDe(m, r).existe || (canWrite && m.estado !== 'feita' && m.estado !== 'cancelada'); };
   const agComecarTxt = m => {
     const doc=agDocDe(m);
+    if(tdDiaGuardado(m))return 'Ver o dia de hoje';
     if(doc.existe&&m.estado==='feita'&&souTecnico()&&tmEcran()&&doc.tipo==='ri')return 'Ver relatório';
     if(doc.existe)return 'Continuar';
     return souTecnico()&&tmEcran()&&agChegada(m)&&doc.tipo==='ri'?'Começar relatório':'Começar';
@@ -15031,7 +15110,7 @@ if (!Element.prototype.replaceChildren) {
   async function agComecarRI(m) {
     const r = agPedDe(m);
     if (!r || !canWrite) return;
-    const i = riLista(r).findIndex(x => Number(x.marcacao) === Number(m.id));
+    const i = riDaMarcVer(r, m);
     if (i >= 0) { abrirRI(r.id, i); return; }
     abrirRI(r.id, 'novo', null, m);
     await guardarRI(false, true);
@@ -16531,10 +16610,11 @@ if (!Element.prototype.replaceChildren) {
   function tdCartao(m, deHoje, quando) {
     const r = agPedDe(m) || {}, c = contactosDe(r), est = agEstM(m), feita = m.estado === 'feita';
     const morada = String(m.localidade || r.localidade || '').split('\n')[0], ch = agChegada(m, r);
-    const obraDias = m.tipo === 'instalacao' && agDiaDe(m.inicio) !== agDiaDe(m.fim);
-    const hora = obraDias ? 'Obra' : agHora(m.inicio), ate = obraDias ? `${ddmm(agDiaDe(m.inicio))} a ${ddmm(agDiaDe(m.fim))}` : `até ${agHora(m.fim)}`;
+    const obraDias = agVariosDias(m), guardado = deHoje && tdDiaGuardado(m);
+    const hora = obraDias ? (m.tipo === 'instalacao' ? 'Obra' : 'Vários dias') : agHora(m.inicio);
+    const ate = obraDias ? `${ddmm(agDiaDe(m.inicio))} a ${ddmm(agDiaDe(m.fim))}${deHoje && !feita ? ` · dia ${agDiasObra({inicio: m.inicio, fim: new Date()})} de ${agDiasObra(m)}` : ''}` : `até ${agHora(m.fim)}`;
     // «Fechar o trabalho» só depois de chegar ou começar, ou acabada a hora (a mesma regra da ficha): antes, «Cheguei» e a folha.
-    const fecha = deHoje && canWrite && !feita && fecharPode(agPedDe(m)) && agComecou(m);
+    const fecha = deHoje && canWrite && !feita && !guardado && fecharPode(agPedDe(m)) && agComecou(m);
     const doc = agDocDe(m, agPedDe(m)), porEntregar = deHoje && !feita && doc.tipo === 'ri' && doc.existe && riPorEntregar(agPedDe(m), riLista(r)[doc.i]);
     const tmRel=feita&&souTecnico()&&tmEcran()&&doc.tipo==='ri'&&doc.existe?riLista(r)[doc.i]:null;
     const tmLinhas=(tmRel?.linhas||[]).filter(l=>l.ini&&l.fim);
@@ -16564,6 +16644,7 @@ if (!Element.prototype.replaceChildren) {
       c.tel ? h('a',{class:'td-ln td-tel', href:`tel:+${c.tel}`}, ico('telefone'), c.telTxt) : null,
       (agConf[m.id] || []).map(t => h('p',{class:'hint alert'}, t)),
       doc.tipo === 'ri' && doc.existe ? rascAvisoTd(riLista(r)[doc.i]) : null,
+      guardado ? h('p',{class:'hint alert td-segue'}, `O dia de hoje está guardado. A obra continua ${riSegueQuando(riLista(r)[doc.i])}.`) : null,
       porEntregar ? h('p',{class:'hint alert td-entregar'}, 'Relatório assinado. Falta entregar ao escritório.') : null,
       acoes.length ? h('div',{class:'td-b'}, acoes) : null);
   }
@@ -16586,7 +16667,7 @@ if (!Element.prototype.replaceChildren) {
   // O que falta a um relatório para se entregar, pela ordem em que se faz (vazio: falta só entregar).
   function riFaltaLista(r, d) {
     const grupo = riLista(r).filter(x => (x.grupo || x.id) === (d.grupo || d.id)), doc = grupo.length ? grupo : [d];
-    return [fecharFeito(doc) ? '' : 'o que fizeste', doc.some(x => riTotalMin(x) > 0) ? '' : 'as horas', d.assTec ? '' : 'a tua assinatura', d.assTec && !d.concluidaSim ? 'dizer se ficou concluída' : ''].filter(Boolean);
+    return [fecharFeito(doc) ? '' : 'o que fizeste', doc.some(x => riTotalMin(x) > 0) ? '' : 'as horas', d.assTec || riObraSegue(d) ? '' : 'a tua assinatura', d.assTec && !d.concluidaSim ? 'dizer se ficou concluída' : ''].filter(Boolean);
   }
   const listaE = xs => xs.length > 1 ? xs.slice(0, -1).join(', ') + ' e ' + xs[xs.length - 1] : xs.join('');
   // Os relatórios de dias anteriores que ficaram por entregar, assinados ou não: sem isto desapareciam de «O meu dia» à
@@ -16604,6 +16685,8 @@ if (!Element.prototype.replaceChildren) {
         const m = d.marcacao != null ? agMarc.find(x => Number(x.id) === Number(d.marcacao)) : null;
         if (d.marcacao != null) {
           if (!m || m.estado === 'feita' || m.estado === 'cancelada' || (!agVariosDias(m) && agDiaDe(m.fim) >= hoje)) return; // a de hoje tem o cartão dela
+          // A obra ainda decorre: um dia anterior só fica por acabar se lhe faltar o que se fez ou as horas.
+          if (riObraSegue(d) && !d.assTec && !riFaltaLista(r, d).length) return;
         } else if (d.concluidaNao || !(riTemFeito(d) || d.assTec) || String(d.guardadoEm || '') < String(r.entrouNoEstado || '')) return;
         if (!melhor || d.dataInicio >= melhor.d.dataInicio) melhor = {r, d, k, m};
       });
@@ -16615,18 +16698,24 @@ if (!Element.prototype.replaceChildren) {
     const falta = riFaltaLista(r, d), pronto = riPorEntregar(r, d), porConcluir = d.concluidaNao && !d.concluidaSim, l = (d.linhas || []).filter(x => x.ini && x.fim);
     const bt = (rot, fn) => h('button',{class:'btn', type:'button', onclick:fn}, rot);
     return h('div',{class:'td-c td-porent', style:'--tom:var(--warn)', 'data-pedido': r.id, 'data-ri': d.id},
-      h('div',{class:'td-h'}, h('span',{class:'td-tipo'}, `Relatório ${d.dataInicio === addDays(today(), -1) ? 'de ontem' : 'de ' + ddmm(d.dataInicio)} por entregar`)),
+      h('div',{class:'td-h'}, h('span',{class:'td-tipo'}, `Relatório ${d.dataInicio === addDays(today(), -1) ? 'de ontem' : 'de ' + ddmm(d.dataInicio)} por ${riObraSegue(d) && !d.assTec ? 'acabar' : 'entregar'}`)),
       h('button',{class:'td-cli', type:'button', onclick:() => openSheet(r.id)}, r.cliente || r.id),
       h('p',{class:'td-desc'}, [r.id, l.length ? `${l[0].ini} a ${l[l.length - 1].fim}` : m ? `visita das ${agHora(m.inicio)}` : ''].filter(Boolean).join(' · ')),
-      h('p',{class:'hint alert td-falta'}, porConcluir ? 'Falta dizer ao escritório como ficou o trabalho.' : falta.length ? `Falta ${listaE(falta)}.` : 'Está assinado. Falta só entregar ao escritório.'),
+      h('p',{class:'hint alert td-falta'}, porConcluir ? 'Falta dizer ao escritório como ficou o trabalho.' : falta.length ? `${/^as /.test(falta[0]) ? 'Faltam' : 'Falta'} ${listaE(falta)}.` : 'Está assinado. Falta só entregar ao escritório.'),
       rascAvisoTd(d),
       canWrite ? h('div',{class:'td-b'}, porConcluir ? bt('Fechar o trabalho', () => abrirFechar(r.id, d.marcacao, d.id))
         : pronto ? bt('Entregar ao escritório', () => entregarAoEscritorio(r.id, d.id)) : bt('Acabar o relatório', () => abrirRI(r.id, k))) : null);
   }
+  // O dia de hoje desta obra de vários dias já está guardado («Continuo amanhã»): por hoje está feito.
+  function tdDiaGuardado(m) {
+    if (!souTecnico() || !agVariosDias(m) || m.estado === 'feita') return false;
+    const r = agPedDe(m), k = r ? riDaMarcVer(r, m) : -1, d = k >= 0 ? riLista(r)[k] : null;
+    return !!d && d.dataInicio === today() && !!d.continua && !d.assTec;
+  }
   // O trabalho de agora ou o próximo, entre as marcações de hoje por fazer (Bloco 4): o que está a decorrer (começado, ou
   // dentro da hora), senão o que vem a seguir, senão o que ficou para trás. Devolve [marcação, rótulo] ou null.
   function tdAgoraDe(deHoje) {
-    const ab = deHoje.filter(m => m.estado !== 'feita' && m.estado !== 'cancelada'), agora = new Date();
+    const ab = deHoje.filter(m => m.estado !== 'feita' && m.estado !== 'cancelada' && !tdDiaGuardado(m)), agora = new Date();
     if (!ab.length) return null;
     const naHora = m => new Date(m.inicio) <= agora && new Date(m.fim) > agora;
     // Uma obra de vários dias está «dentro da hora» o dia todo: não tira o lugar ao trabalho com hora marcada.
@@ -16643,7 +16732,9 @@ if (!Element.prototype.replaceChildren) {
   // O próximo dia (depois de hoje) com marcações deste técnico, dentro do que a agenda já leu; null se não há.
   function tdProximoDia(hoje, tecId) {
     let dia = null;
-    agMarc.forEach(m => { const d = agDiaDe(m.inicio); if (d > hoje && m.estado !== 'cancelada' && agVe(m) && (m.tecnicos || []).indexOf(tecId) >= 0 && (!dia || d < dia)) dia = d; });
+    // Uma obra que já começou e continua: o próximo dia dela.
+    const seg = agMaisUm(hoje, agCfg().sabado), diaDe = m => agVariosDias(m) && m.estado !== 'feita' && agDiaDe(m.inicio) <= hoje && agDiaDe(m.fim) >= seg ? seg : agDiaDe(m.inicio);
+    agMarc.forEach(m => { const d = diaDe(m); if (d > hoje && m.estado !== 'cancelada' && agVe(m) && (m.tecnicos || []).indexOf(tecId) >= 0 && (!dia || d < dia)) dia = d; });
     return dia;
   }
   let filaVista = ''; // a escolha desta sessão em «De quem» (o técnico entra sempre no seu dia)
@@ -16681,7 +16772,7 @@ if (!Element.prototype.replaceChildren) {
       // Com a agenda, as marcações são cartões grandes (tarefa 4.2): hoje por ordem de hora, o dia útil seguinte dobrado.
       const hoje = today(), linhas = [], vistos = {}, comAgenda = agLigado() && !!tec, amanha = agMaisUm(hoje, agCfg().sabado);
       const visitas = comAgenda ? [] : rows.filter(r => r.estado === 'visita_marcada' && r.dataVisita === hoje && r.dono === eu1).map(r => ({id: r.id, hora: r.horaVisita || '', cliente: r.cliente, loc: r.localidade, feita: false}));
-      const deHoje = comAgenda ? agDoDia(hoje, tec.id) : [], deAmanha = comAgenda ? agDoDia(amanha, tec.id) : [];
+      const deHoje = comAgenda ? agDoDia(hoje, tec.id) : [], deAmanha = comAgenda ? agDoDia(amanha, tec.id).filter(m => agDiaDe(m.inicio) === amanha || agVariosDias(m)) : [];
       const devolvidos = tdDevolvidos().concat(tdPorEntregar().map(tdPorEntregarCartao));
       deHoje.forEach(m => { vistos[m.pedido_id] = 1; }); devolvidos.forEach(el => { vistos[el.getAttribute('data-pedido')] = 1; });
       visitas.forEach(v => { vistos[v.id] = 1; linhas.push(hjLinha(v.feita ? 'good' : 'info', `${v.hora ? v.hora + ' · ' : ''}${v.cliente || v.id}`, () => openSheet(v.id),
