@@ -1,6 +1,8 @@
 /* A cobrança e os lembretes por enviar acompanham o pedido (terceira revisão do escritório, 28/12/2026). Só dados inventados.
    2. A data do pagamento escrita em «Dados do pedido» fecha o pedido como «Pagamento recebido», com «Desfazer», e a base de dados
       nunca prepara nem deixa por enviar um lembrete de uma fatura com data de pagamento, venha a data por onde vier.
+   3. Um rascunho por enviar segue os dados do pedido (fatura, data, valor, taxa, orçamento, nomes). O que alguém editou à mão
+      fica como está e a página avisa; o que já foi enviado nunca muda.
    7. «Desfazer» deixa os lembretes como estavam. Reabrir e faturar outra vez começa uma cobrança nova, com o aviso ao Admin.
    O relógio da página e o do motor estão fixos em 28/12/2026.
    Uso: node website/tests/registo-cobranca.mjs (ou website/tests/registo/correr.sh). */
@@ -107,6 +109,62 @@ try {
 
   });
 
+  // ---------- 3. O rascunho por enviar segue o pedido ----------
+  await parte('3', async () => {
+  const lembra = await poe('Cliente Fictício Lembrete', fatura(20)), orc = await poe('Cliente Fictício Orçado', orcamento(90)), mao = await poe('Cliente Fictício À Mão', fatura(21)), sexta = await poe('Cliente Fictício Sessenta', fatura(22, { dataFatura: '2026-10-29', entrouNoEstado: '2026-10-29T12:00:00.000Z', contactoNome: 'Dona Inventada', canal: 'email', contacto: 'cliente@exemplo.invalid' }));
+  await motor(HOJE);
+  // O dos 60 dias leva os dias da fatura: põe-se já nesse passo, com os dois primeiros enviados.
+  for (const n of [1, 2]) { await bd.sql(`update seguimentos set estado = 'enviado', enviado_em = '2026-12-${10 + n}T10:00:00Z', resultado = 'enviado' where pedido_id = '${sexta}' and numero = ${n}`); await motor(HOJE); }
+  await vai(p, lembra); await abreDados(p, '#d-fat-n');
+  await p.fill('#d-fat-n', 'FT 2600/23'); await p.fill('#d-fat-v', '100'); await p.fill('#d-cnome', 'Senhor Inventado'); await guardaDados(p);
+  await ateQue(async () => (await dados(lembra)).valorFatura === 100); await espera(700);
+  r = (await porEnviar(lembra))[0];
+  ok(/^Olá Senhor Inventado, .*FT 2600\/23 de 27\/11\/2026, no valor de 123,00 € com IVA/.test(limpo(r.rascunho)), '3: corrigida a fatura, o valor e o nome, o lembrete leva os novos', r.rascunho);
+  await p.locator('#sheetBody .sg button', { hasText: 'Enviar por WhatsApp' }).click(); const m = await mensagem(p);
+  ok(/FT 2600\/23/.test(m) && /123,00 €/.test(m) && !/1 230/.test(m), '3: e é isso que a página abre, sem recarregar', m);
+  await p.click('#envieiNao');
+  await muda(orc, { valor: 1850, cliente: 'Cliente Fictício Novo Nome' }); r = (await porEnviar(orc))[0];
+  ok(/^Olá Cliente Fictício Novo Nome, .*ORC0090_2026, no valor de 1 850,00 €/.test(limpo(r.rascunho)), '3: o do orçamento leva o valor e o nome corrigidos', r.rascunho);
+  await muda(orc, { num: 'ORC0091_2026', seq: 91 }); r = (await porEnviar(orc))[0];
+  ok(/ORC0091_2026/.test(r.rascunho), '3: e o número', r.rascunho);
+  // Com os dias da fatura no texto, dias depois de preparado, e com o assunto do email.
+  r = (await porEnviar(sexta))[0]; ok(r && r.numero === 3 && /há 60 dias/.test(r.rascunho) && /FT 2600\/22/.test(r.assunto), '3: o terceiro lembrete diz há quantos dias', r);
+  await relogioBd('2026-12-30T09:30:00Z'); await muda(sexta, { fatura: 'FT 2600/24', faturaIva: 6, faturaTotal: 1060 }); r = (await porEnviar(sexta))[0];
+  ok(/FT 2600\/24 .*1 060,00 € com IVA\) está por liquidar há 62 dias/.test(limpo(r.rascunho)) && /FT 2600\/24 .*62 dias/.test(r.assunto), '3: refeito dois dias depois, leva o número, a taxa, os dias e o assunto certos', [r.rascunho, r.assunto]);
+  await relogioBd(HOJE + 'T09:30:00Z');
+  const enviadosAntes = JSON.stringify((await segs(sexta)).filter((x) => x.estado === 'enviado').map((x) => [x.id, x.rascunho, x.assunto, x.resultado]));
+  await muda(sexta, { contactoNome: 'Dona Fictícia' });
+  ok(/^Olá Dona Fictícia/.test((await porEnviar(sexta))[0].rascunho) && JSON.stringify((await segs(sexta)).filter((x) => x.estado === 'enviado').map((x) => [x.id, x.rascunho, x.assunto, x.resultado])) === enviadosAntes, '3: o que já foi enviado não muda');
+  // O que não conta para a mensagem não mexe nela.
+  const igual = JSON.stringify(await segs(lembra)); await muda(lembra, { notas: 'Outra coisa', localidade: 'Lisboa' });
+  ok(JSON.stringify(await segs(lembra)) === igual, '3: mudar as notas ou a morada não mexe no rascunho');
+  // A data da fatura corrigida para mais tarde: o lembrete espera pelos 30 dias dela.
+  const tarde = await poe('Cliente Fictício Data Trocada', fatura(25)); await motor(HOJE); await muda(tarde, { dataFatura: '2026-12-21' }); r = (await porEnviar(tarde))[0];
+  ok(/de 21\/12\/2026/.test(r.rascunho) && r.devido_em === '2027-01-20' && !(await bd.json(`select 1 from v_seguimentos_hoje where pedido_id = '${tarde}'`)).length, '3: com a data da fatura corrigida, o lembrete leva a data nova e só vence 30 dias depois dela', r);
+  // Editado à mão: fica como está, e a página avisa.
+  const meu = 'Bom dia, falámos ontem ao telefone sobre a fatura FT 2600/21 de 1 230,00 €. Obrigado.';
+  await vai(p, mao); await p.locator('#sheetBody .sg .mais-b, #sheetBody .sg button[aria-haspopup]').first().click(); await p.locator('.pop [role="menuitem"]', { hasText: 'Editar o texto' }).click(); await espera(200);
+  await p.fill('#sg-texto', meu); await p.locator('#sheetBody .sg-ed button', { hasText: 'Guardar' }).click(); await ateQue(async () => (await porEnviar(mao))[0].rascunho === meu); await espera(400);
+  const cartao = async () => limpo(await p.locator('#sheetBody .sg').first().innerText());
+  ok(await ateQue(async () => !await p.isVisible('#sg-texto') && /falámos ontem/.test(await cartao()), 4000), '3: guardado o texto, a ficha mostra-o já', await cartao());
+  ok(!/dados.*mudaram/i.test(await p.locator('#sheetBody .sg').first().innerText()), '3: editado à mão e sem mudanças no pedido, não há aviso');
+  await abreDados(p, '#d-fat-v'); await p.fill('#d-fat-v', '500'); await guardaDados(p); await ateQue(async () => (await dados(mao)).valorFatura === 500); await espera(700);
+  ok((await porEnviar(mao))[0].rascunho === meu, '3: o texto editado à mão fica como está', (await porEnviar(mao))[0].rascunho);
+  ok(/dados.*mudaram/i.test(await p.locator('#sheetBody .sg').first().innerText()), '3: e a página avisa junto do texto que os dados mudaram depois', await p.locator('#sheetBody .sg').first().innerText());
+  await foto(p, 'cobranca-3-aviso-ficha');
+  await fecha(p); await p.evaluate(() => { location.hash = '#seguimentos'; }); await espera(500);
+  ok(/dados.*mudaram/i.test(await p.locator('#sgHoje .sg', { hasText: 'À Mão' }).innerText()), '3: também em Seguimentos'); await foto(p, 'cobranca-3-aviso-seguimentos');
+  await hoje(p); ok(/dados.*mudaram/i.test(await linhaHoje(p, 'À Mão').innerText()), '3: e em Hoje, ao pé do «Enviar»', await linhaHoje(p, 'À Mão').innerText()); await foto(p, 'cobranca-3-aviso-hoje');
+  await vai(p, mao); await p.locator('#sheetBody .sg .mais-b, #sheetBody .sg button[aria-haspopup]').first().click(); await p.locator('.pop [role="menuitem"]', { hasText: 'Editar o texto' }).click(); await espera(200);
+  await p.fill('#sg-texto', meu.replace('1 230,00', '615,00')); await p.locator('#sheetBody .sg-ed button', { hasText: 'Guardar' }).click(); await ateQue(async () => /615/.test((await porEnviar(mao))[0].rascunho)); await espera(500);
+  ok(await ateQue(async () => /615,00/.test(await cartao()) && !/dados.*mudaram/i.test(await cartao()), 4000), '3: revisto o texto, o aviso sai', await cartao());
+  // O técnico muda um nome num pedido com um lembrete do escritório: grava-se, e o texto do escritório acompanha.
+  await comoConta(CONTAS.tecnico, `select public.guardar_pedido('${lembra}', (select dados from public.v_pedidos where id = '${lembra}') || '{"contactoNome":"Senhora Inventada"}', (select versao from public.v_pedidos where id = '${lembra}'), null)`);
+  ok((await dados(lembra)).contactoNome === 'Senhora Inventada' && /^Olá Senhora Inventada/.test((await porEnviar(lembra))[0].rascunho), '3: o técnico muda o nome e o rascunho acompanha', (await porEnviar(lembra))[0].rascunho);
+  let recusou = ''; try { await comoConta(CONTAS.tecnico, `select public.seg_editar(${(await porEnviar(lembra))[0].id}, 'outro texto')`); } catch (e) { recusou = e.message; }
+  ok(/sem permissão/.test(recusou), '3: mas o texto da cobrança continua a não ser dele', recusou);
+
+  });
 
   // ---------- 7. Desfazer deixa os lembretes como estavam; reabrir começa outra cobrança ----------
   await parte('7', async () => {

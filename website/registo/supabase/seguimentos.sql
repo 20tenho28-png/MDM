@@ -529,6 +529,53 @@ begin
   return true;
 end $$;
 
+-- O texto é o que o modelo deu, tal e qual? Só os dias da fatura ({dias}) podem ser outros, porque contam do dia em que se
+-- preparou: seg_refaz pede o modelo com um número de dias que nunca existe (987654) e aqui esse número vale qualquer um.
+create or replace function public.seg_do_modelo(texto text, modelo text)
+returns boolean language sql immutable set search_path = public as $$
+  select coalesce(texto, '') ~ ('^' || replace(regexp_replace(coalesce(modelo, ''), '([][\\.^$*+?(){}|])', '\\\1', 'g'), '987654', '-?[0-9]+') || '$');
+$$;
+
+-- Um rascunho por enviar acompanha o pedido: quando muda um dado que o texto usa (a fatura, a data, o valor, a taxa, o número ou
+-- o valor do orçamento, os nomes, o que falta), refaz-se. Se alguém o editou à mão (o texto já não é o que o modelo dava com os
+-- dados de antes) fica como está, com a marca «dados mudaram» em resultado: a página avisa, e editar o texto tira-a. Corrigir a
+-- data da fatura ou do envio do orçamento muda também o dia de onde se contam os lembretes por enviar. O que já se enviou não muda.
+create or replace function public.seg_refaz(p_id text, antes jsonb, depois jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  cfg jsonb := public.seg_cfg(); hoje date := public.seg_hoje(); s record; c record; m record; n record; v_dia date; v_dev date;
+  fer boolean := coalesce((cfg ->> 'saltarFeriados')::boolean, true);
+begin
+  for s in select z.* from public.seguimentos z where z.pedido_id = p_id and z.fechado_em is null and z.numero = 0 and z.sequencia in ('C', 'D')
+             and coalesce(z.resultado, '') not in ('reaberto', 'recomeçado') loop
+    v_dia := public.seg_data(depois ->> case s.sequencia when 'C' then 'dataEnvio' else 'dataFatura' end);
+    continue when v_dia is null or v_dia is not distinct from public.seg_data(antes ->> case s.sequencia when 'C' then 'dataEnvio' else 'dataFatura' end);
+    v_dia := least(v_dia, hoje);
+    update public.seguimentos set ancora = v_dia where id = s.id;
+    for c in select z.id, z.numero from public.seguimentos z where z.pedido_id = p_id and z.sequencia = s.sequencia and z.ciclo = s.ciclo and z.estado = 'pendente' loop
+      -- O mesmo dia que seg_proximo dava: contado da data certa, e nunca antes do dia seguinte ao lembrete anterior.
+      v_dev := public.seg_dia_envio(greatest(v_dia + (public.seg_dias(cfg, s.sequencia, depois ->> 'prioridade' = 'P1'))[c.numero],
+        (select max((z.enviado_em at time zone 'Europe/Lisbon')::date) + 1 from public.seguimentos z
+          where z.pedido_id = p_id and z.sequencia = s.sequencia and z.ciclo = s.ciclo and z.numero between 1 and c.numero - 1)), fer);
+      update public.seguimentos set devido_em = v_dev where id = c.id and v_dev is not null;
+    end loop;
+  end loop;
+
+  for s in select z.* from public.seguimentos z where z.pedido_id = p_id and z.estado = 'pendente' and z.fechado_em is null loop
+    v_dia := greatest(hoje, s.devido_em);
+    select * into n from public.seg_texto(cfg, s.sequencia, s.numero, s.canal, depois, v_dia);
+    select * into m from public.seg_texto(cfg, s.sequencia, s.numero, s.canal, antes, v_dia);
+    continue when n.texto is not distinct from m.texto and n.assunto is not distinct from m.assunto;
+    continue when s.rascunho is not distinct from n.texto and s.assunto is not distinct from n.assunto;
+    select * into m from public.seg_texto(cfg, s.sequencia, s.numero, s.canal, antes, coalesce(public.seg_data(antes ->> 'dataFatura'), hoje) + 987654);
+    if public.seg_do_modelo(s.rascunho, m.texto) and (m.assunto is null or public.seg_do_modelo(s.assunto, m.assunto)) then
+      update public.seguimentos set rascunho = n.texto, assunto = n.assunto, resultado = null where id = s.id;
+    else
+      update public.seguimentos set resultado = 'dados mudaram' where id = s.id;
+    end if;
+  end loop;
+end $$;
+
 -- Em cada gravação do pedido. Um contacto com o cliente registado na página («Registar contacto com o cliente», «Falei
 -- agora com o cliente») muda dados.contactoCliente: trava os seguimentos ativos como «Respondeu», para o pedido não
 -- ficar perdido por silêncio depois de um contacto registado. Vale também para o que foi gravado sem rede (a fila do
@@ -541,7 +588,9 @@ begin
        and (new.dados ->> 'contactoCliente') is distinct from (old.dados ->> 'contactoCliente') then
       perform public.seg_fecha_resposta(new.id, 'contacto registado', 'contacto registado');
     end if;
-    perform public.seg_volta(new.id, old.dados, new.dados);
+    perform public.seg_refaz(new.id, old.dados, new.dados);
+    -- Os que voltam com «Desfazer» também seguem os dados com que o pedido voltou.
+    if public.seg_volta(new.id, old.dados, new.dados) then perform public.seg_refaz(new.id, old.dados, new.dados); end if;
   end if;
   perform public.seg_sincronizar(new.id, new.dados);
   return null;
@@ -720,7 +769,9 @@ begin
     -- A próxima ação que o motor tinha escrito («Aguardar resposta; sem resposta fica perdido a ...») acompanha a data
     -- de seg_proximo quando a regra ou a configuração mudam: a página e a base de dados dizem o mesmo dia. Só mexe no
     -- texto do motor, nunca numa ação escrita por uma pessoa; sem nota nem evento.
-    if x.tipo in ('perdido', 'decidir') and x.devido > hoje and coalesce(x.pd ->> 'proximaAcao', '') like 'Aguardar resposta; sem resposta %' then
+    -- O mesmo com «Enviar ...» quando a data da fatura ou do envio se corrigiu e o lembrete passou para mais tarde (seg_refaz).
+    if x.devido > hoje and (x.tipo in ('perdido', 'decidir') and coalesce(x.pd ->> 'proximaAcao', '') like 'Aguardar resposta; sem resposta %'
+        or x.tipo = 'enviar' and x.numero > 0 and coalesce(x.pd ->> 'proximaAcao', '') like 'Enviar ' || x.rotulo || ' por %') then
       select * into v_acao from public.seg_acao(x.pid);
       if v_acao.acao is not null and (v_acao.acao is distinct from x.pd ->> 'proximaAcao' or v_acao.data::text is distinct from x.pd ->> 'dataProximaAcao') then
         perform public.seg_patch(x.pid, public.seg_patch_acao(v_acao.acao, v_acao.data), null, 'motor');
@@ -888,10 +939,10 @@ begin
   if p_texto is null and p_canal in ('whatsapp','email','telefone') and p_canal <> s.canal then
     select p.dados into v_d from public.pedidos p where p.id = s.pedido_id;
     select * into v_txt from public.seg_texto(public.seg_cfg(), s.sequencia, s.numero, p_canal, v_d, public.seg_hoje());
-    update public.seguimentos set canal = p_canal, rascunho = v_txt.texto, assunto = v_txt.assunto where id = p_id;
+    update public.seguimentos set canal = p_canal, rascunho = v_txt.texto, assunto = v_txt.assunto, resultado = null where id = p_id;
   else
     update public.seguimentos set rascunho = coalesce(p_texto, rascunho), assunto = coalesce(p_assunto, assunto),
-      canal = case when p_canal in ('whatsapp','email','telefone') then p_canal else canal end where id = p_id;
+      canal = case when p_canal in ('whatsapp','email','telefone') then p_canal else canal end, resultado = null where id = p_id;
   end if;
 end $$;
 
@@ -1060,7 +1111,7 @@ begin
   -- Internas: só o gatilho, a tarefa diária e as outras funções as chamam.
   foreach f in array array['seg_sincronizar(text, jsonb, date)', 'seg_gatilho()', 'seg_patch(text, jsonb, text, text)', 'seg_diario(date)',
                            'seg_cron()', 'seg_novo_ciclo(text, text, text, text)', 'seg_fecha_resposta(text, text, text)',
-                           'seg_volta(text, jsonb, jsonb)'] loop
+                           'seg_volta(text, jsonb, jsonb)', 'seg_refaz(text, jsonb, jsonb)', 'seg_do_modelo(text, text)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   -- O que a página chama (cada uma confirma que a conta está em colaboradores) e as regras que as vistas e seg_proximo leem

@@ -14836,13 +14836,15 @@ if (!Element.prototype.replaceChildren) {
 
   // semRedeFn: o que fazer sem rede em vez de avisar (o «Sim, enviei» fica guardado no aparelho).
   const SEG_SEM_REDE = 'Sem rede: isto só se grava com rede. Tenta outra vez quando houver rede.';
-  async function segRpc(nome, args, msg, desfazerId, semRedeFn) {
+  // feito: corre logo que a base de dados aceitou, antes de reler tudo.
+  async function segRpc(nome, args, msg, desfazerId, semRedeFn, feito) {
     if (!sb || sgBusy) return false;
     if (!navigator.onLine) { if (semRedeFn) semRedeFn(); else toast(SEG_SEM_REDE); return false; }
     sgBusy = true;
     try {
       const {data, error} = await sb.rpc(nome, args || {});
       if (error) throw error;
+      if (feito) feito();
       if (msg) toast(msg, desfazerId ? {label:'Desfazer', fn: () => segRpc('seg_desfazer', {p_id: desfazerId}, 'Envio desfeito')} : null);
       sgBusy = false;
       await carregar();
@@ -14921,6 +14923,8 @@ if (!Element.prototype.replaceChildren) {
     }
   }
 
+  // Um texto editado à mão fica como está quando os dados do pedido mudam: a base de dados marca-o (seg_refaz) e aqui avisa-se.
+  const segMudou = x => { const y = sg && (sg.todos[x.pedido_id] || []).find(z => z.id === x.id); return !!y && y.estado === 'pendente' && y.resultado === 'dados mudaram'; };
   // A pré-visualização numa linha corrida, sem a assinatura (o texto inteiro vai na mensagem).
   function previa(t) {
     const a = String(segCfg().assinatura || '').trim();
@@ -14943,12 +14947,13 @@ if (!Element.prototype.replaceChildren) {
       h('span',{class:'pill', style:'--tone:var(--info)'}, x.passo),
       h('span',{class:'pill', style:'--tone:var(--muted)'}, ico(x.canal, CANAIS[x.canal] || x.canal)),
       atraso > 0 ? h('span',{class:'dias-b', title:`atrasado ${atraso} ${atraso === 1 ? 'dia' : 'dias'}`, 'aria-label':`atrasado ${atraso} ${atraso === 1 ? 'dia' : 'dias'}`}, `${atraso}d`)
-        : h('span',{class:'sg-due', style:'--tone:var(--warn)'}, 'hoje'));
+        : h('span',{class:'sg-due', style:'--tone:var(--warn)'}, String(x.devido_em || '') > today() ? 'a ' + ddmm(x.devido_em) : 'hoje'));
     const meta = h('div',{class:'sg-meta'}, [r.dono || x.dono || 'Sem dono', r.prioridade || 'P3', r.num || null, tel ? (c.telTxt || null) : x.canal === 'email' ? (c.email || null) : (c.telTxt || null), falta || null].filter(Boolean).join(' · '));
+    const mudou = segMudou(x) ? h('p',{class:'hint alert'}, 'Os dados do pedido mudaram depois de este texto ser escrito. Confere-o antes de enviar, em «Editar o texto».') : null;
     if (editar) {
       // O que se escreve fica em sgEdit: um redesenho (leitura nova, gravação que falhou sem rede) não o apaga.
       const ed = sgEdit, canalEd = ed.canal || x.canal;
-      return h('div',{class:'sg', style:'--stripe:var(--accent)'}, head, meta, h('div',{class:'sg-ed'},
+      return h('div',{class:'sg', style:'--stripe:var(--accent)'}, head, meta, mudou, h('div',{class:'sg-ed'},
         h('label',{class:'sub', for:'sg-canal'}, 'Canal'), sel('sg-canal', Object.entries(CANAIS), canalEd),
         x.canal === 'email' ? h('input',{id:'sg-assunto', value: ed.assunto != null ? ed.assunto : x.assunto || '', 'aria-label':'Assunto', oninput: ev => { ed.assunto = ev.target.value; }}) : null,
         h('textarea',{id:'sg-texto', 'aria-label':'Texto', oninput: ev => { ed.texto = ev.target.value; }}, ed.texto != null ? ed.texto : x.rascunho || ''),
@@ -14959,7 +14964,8 @@ if (!Element.prototype.replaceChildren) {
             Object.assign(ed, {canal, texto, assunto});
             if (/[\u2014\u2013]/.test(texto + (assunto || ''))) { toast('Sem travessões: usa vírgulas ou parênteses.'); return; }
             const args = canal !== x.canal && texto === (x.rascunho || '') ? {p_id: x.id, p_canal: canal} : {p_id: x.id, p_texto: texto, p_assunto: assunto, p_canal: canal};
-            if (await segRpc('seg_editar', args, canal !== x.canal && !args.p_texto ? 'Canal mudado: texto refeito para esse canal' : 'Rascunho guardado')) sgEdit = null;
+            if (await segRpc('seg_editar', args, canal !== x.canal && !args.p_texto ? 'Canal mudado: texto refeito para esse canal' : 'Rascunho guardado', null, null,
+              () => { sgEdit = null; if (onde === 'sheet') sheetSujo = false; })) sgEdit = null; // a leitura que vem a seguir mostra já o texto guardado
           }}, 'Guardar'))));
     }
     const botoes = [];
@@ -14980,6 +14986,7 @@ if (!Element.prototype.replaceChildren) {
     return h('div',{class:'sg', style:`--stripe:var(--${atraso > 0 ? 'bad' : 'warn'})`}, head, meta,
       tel ? h('p',{class:'sg-txt full'}, h('b',null,'Guião da chamada'), x.rascunho || '(sem guião: toca em Editar)')
         : h('div',{class:'sg-txt', title: x.rascunho || ''}, x.canal === 'email' && x.assunto ? h('b',null, x.assunto) : null, previa(segTexto(x)) || '(sem texto: toca em Editar)'),
+      mudou,
       botoes.length ? h('div',{class:'sg-b'}, botoes) : null);
   }
 
@@ -17265,7 +17272,8 @@ if (!Element.prototype.replaceChildren) {
       const url = linkEnvio(x, r), tel = x.canal === 'telefone';
       const passo = x.passo || segRotulo(x.sequencia, x.numero, x.total != null ? x.total : segTotal(x.sequencia, r.prioridade));
       return hjLinha(x.dias_atraso > 0 ? 'bad' : 'warn', r.cliente || x.cliente || x.pedido_id, () => openSheet(x.pedido_id),
-        [ico(x.canal), passo, x.dias_atraso > 0 ? h('span',{class:'dias-b', title:`atrasado ${x.dias_atraso} dias`}, `${x.dias_atraso}d`) : null],
+        [ico(x.canal), passo, x.dias_atraso > 0 ? h('span',{class:'dias-b', title:`atrasado ${x.dias_atraso} dias`}, `${x.dias_atraso}d`) : null,
+          segMudou(x) ? h('span',{class:'hint alert'}, ' Dados mudaram: confere o texto') : null],
         canWrite ? h('span',{class:'hj-acoes'},
           h('button',{class:'btn btn-sm', type:'button', onclick:() => tel ? (url ? abrirLink(url) : openSheet(x.pedido_id)) : segEnviar(x, r)}, tel ? 'Ligar' : 'Enviar'),
           tel ? menu([['Atendeu', () => segAtendeu(x), 'ok'], ['Não atendeu', () => segRpc('seg_enviar', {p_id: x.id, p_resultado:'nao_atendeu'}, 'Registado: não atendeu', x.id)]]) : null) : null);
