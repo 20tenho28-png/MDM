@@ -3588,13 +3588,16 @@ if (!Element.prototype.replaceChildren) {
   }
   // Pôr o cursor num campo no próprio toque: o iPad só abre o teclado quando o foco chega dentro do gesto, não depois de
   // uma espera. Se o campo ainda não estiver pronto, tenta outra vez logo a seguir (sem teclado, mas com o cursor).
-  const noutroCampo = el => { const a = document.activeElement; return !!a && a !== el && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
+  // A pessoa já passou a outro campo desde «antes» (onde o cursor estava quando a página o quis pôr em el)? O campo de onde se
+  // vinha (a pesquisa, onde se carregou em Enter) não conta: o cursor tem de sair de lá.
+  const noutroCampo = (antes, el) => { const a = document.activeElement; return !!a && a !== el && a !== antes && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
   function foca(el, selecionar) {
     if (!el) return;
+    const antes = document.activeElement;
     try { el.focus(); if (selecionar && el.select) el.select(); } catch (e) {}
     // Insiste uma vez (um menu a fechar devolve o foco a quem o abriu), mas nunca o tira a quem entretanto passou a outro campo: num
     // aparelho lento, o que se escrevia ia parar ao campo errado (28/12/2026).
-    setTimeout(() => { if (document.activeElement !== el && !noutroCampo(el) && document.body.contains(el)) try { el.focus(); } catch (e) {} }, 40);
+    setTimeout(() => { if (document.activeElement !== el && !noutroCampo(antes, el) && document.body.contains(el)) try { el.focus(); } catch (e) {} }, 40);
   }
   function posicionaPop() {
     if (!popEl || !popDe) return;
@@ -6983,7 +6986,7 @@ if (!Element.prototype.replaceChildren) {
   function openFicha(k, nomeNovo, base) {
     fichaBase = base || null; fichaKey = k || null; currentId = null; modo = 'ficha'; trans = null; dadosAberto = false;
     if (k && !fichas[k] && nomeNovo) fichas[k] = {nome: nomeNovo, _novo: true};
-    mostraSheet(true); renderSheet(); setTimeout(() => { if (!noutroCampo()) F('btnClose').focus(); }, 30);
+    mostraSheet(true); renderSheet(); { const antes = document.activeElement; setTimeout(() => { if (!noutroCampo(antes)) F('btnClose').focus(); }, 30); }
   }
   function renderFicha() {
     F('sheetAcoes').replaceChildren(); // o «⋯» do cabeçalho é só do pedido aberto
@@ -7856,7 +7859,7 @@ if (!Element.prototype.replaceChildren) {
     if (fechoFeito && fechoFeito.id !== id) fechoFeito = null;
     if (id !== currentId || F('sheetWrap').hidden) fichaDesenhada = null;
     enderecoPara('#p/' + id, true); currentId = id; modo = null; trans = null; dadosAberto = false; sheetSujo = false; mostraSheet(true); renderSheet(); lembraRecente(id); agLePedido(id);
-    F('sheet').scrollTop = 0; setTimeout(() => { if (currentId === id && !modo && !noutroCampo()) focaPrincipal(); }, 30); return true;
+    F('sheet').scrollTop = 0; const antes = document.activeElement; setTimeout(() => { if (currentId === id && !modo && !noutroCampo(antes)) focaPrincipal(); }, 30); return true;
   }
   // O foco da ficha: o botão do passo seguinte; sem ele, o botão discreto do passo, o menu «Mais» e por fim o «Fechar».
   // Nunca um «Passar já» (muda o estado num toque: um Enter dado sem olhar não pode mandar o pedido para outro estado).
@@ -17161,7 +17164,7 @@ if (!Element.prototype.replaceChildren) {
     const d = c ? JSON.parse(JSON.stringify(c.dados || {})) : {inicio: today(), renovaAnual: true, visitasAno: 2};
     ctEd = {id: c ? c.id : null, versao: c ? c.versao : 0, cliente_id: c ? c.cliente_id : null, d, meses: (d.mesesPreferidos || []).slice()};
     currentId = null; modo = 'contrato'; trans = null; sheetSujo = false; mostraSheet(true); renderContratoForm();
-    setTimeout(() => { if (!noutroCampo()) F('btnClose').focus(); }, 30);
+    { const antes = document.activeElement; setTimeout(() => { if (!noutroCampo(antes)) F('btnClose').focus(); }, 30); }
   }
   function ctEqLista() {
     const e = ctEd; if (!e) return [];
