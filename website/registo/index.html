@@ -8000,6 +8000,7 @@ if (!Element.prototype.replaceChildren) {
     const l = risDeAgora(r), g = l.length ? l[l.length - 1].grupo || l[l.length - 1].id : null;
     return l.slice().reverse().find(d => (d.grupo || d.id) === g && d.assTec && d.concluidaSim && riTemFeito(d)) || null;
   }
+  const temSinalPago = r => !!(r.adiantamento && r.dataPagamento);
   const MOTIVO_SEMFAT = {contrato: 'Sem fatura (contrato)', garantia: 'Sem fatura (garantia)'};
   function transicoes(r, comoEscritorio) {
     const T = [], tec = !comoEscritorio && souTecnico();
@@ -8069,7 +8070,10 @@ if (!Element.prototype.replaceChildren) {
         if (!tec && r.entregaTecnica && !temFatura(r)) add('devolver','Devolver ao técnico','em_execucao',{devolver:true});
         break;
       case 'faturado':
-        add('pago','Pagamento recebido','resolvido',{fecho:true, motivo:'Pago', pago:true});
+        // Um adiantamento pago não acaba o trabalho: o pedido segue para a obra, e a fatura final desconta-o (28/12/2026). Fechado, a
+        // obra por fazer desaparecia da vista. Se afinal está tudo feito e pago, há o segundo passo.
+        if (r.adiantamento && !temSinalPago(r)) add('pago','Adiantamento recebido: segue a obra','em_execucao',{pago:true, sinal:true});
+        add(r.adiantamento && !temSinalPago(r) ? 'pago_fim' : 'pago', r.adiantamento && !temSinalPago(r) ? 'Está tudo feito e pago' : 'Pagamento recebido','resolvido',{fecho:true, motivo:'Pago', pago:true});
         if (!segLigado()) add('seg','Lembrei o pagamento', null, {seguimento:true});
         break;
       case 'resolvido': case 'perdido':
@@ -9076,7 +9080,7 @@ if (!Element.prototype.replaceChildren) {
     const fecho = !!t.fecho;
     const para = t.para;
     const extra = {decisao: t.decisao, revisao: t.revisao, acumuladoH: t.retoma ? r.acumuladoPausa : 0};
-    const titulo = t.pago?'Pagamento recebido':t.semFatura?(t.escolhe?'Fechar sem fatura':t.semFatura==='contrato'?'Contrato, sem fatura':'Garantia sem cobrança'):t.devolver?'Devolver ao técnico':t.soAcao ? 'Mudar a próxima ação' : t.seguimento ? t.label : `Passar a ${ESTADOS[para].l}`;
+    const titulo = t.sinal?'Adiantamento recebido':t.pago?'Pagamento recebido':t.semFatura?(t.escolhe?'Fechar sem fatura':t.semFatura==='contrato'?'Contrato, sem fatura':'Garantia sem cobrança'):t.devolver?'Devolver ao técnico':t.soAcao ? 'Mudar a próxima ação' : t.seguimento ? t.label : `Passar a ${ESTADOS[para].l}`;
     const els = [h('div',{class:'t-cab'}, h('button',{class:'btn btn-ghost', type:'button', onclick:() => { trans = null; renderSheet(); }}, 'Cancelar'),
       h('b',null, titulo), h('button',{class:'btn', type:'button', onclick:() => confirmarTrans()}, 'Confirmar')), h('h3',null, titulo)];
     // Dar a visita por feita antes do dia dela: diz-se aqui, no próprio formulário (pedido do dono, 06/12/2026).
@@ -9086,8 +9090,8 @@ if (!Element.prototype.replaceChildren) {
     }
     if (t.ri) els.push(h('div',{class:'fields'}, campo('t-ri','Data do RI', inp('t-ri', (risDeAgora(r).slice(-1)[0] || {}).dataInicio || today(), {type:'date'})), campo('t-ri-n','N.º do RI (opcional)', inp('t-ri-n', (r.obra && r.obra.riNum) || (risDeAgora(r).slice(-1)[0] || {}).num || ''))));
     if((t.fatura||t.pago||t.semFatura)&&!souTecnico()&&verValores()){
-      const base=t.semFatura?(t.escolhe?'0,00 € a cobrar':t.semFatura==='contrato'?'Contrato · 0,00 € a cobrar':'Garantia · 0,00 € a cobrar'):t.pago?'Confirmar o recebimento integral':'Registar uma fatura já emitida';
-      const texto=t.semFatura?'Custo interno '+eur2(r.folha?.totalCustos||0)+' · Sem fatura nem pagamento.':t.pago?[r.fatura,faturaTxt(r), 'O pedido será fechado.'].filter(Boolean).join(' · '):'Confere o total com IVA na fatura emitida. O pedido fica aberto até ao pagamento.';
+      const base=t.semFatura?(t.escolhe?'0,00 € a cobrar':t.semFatura==='contrato'?'Contrato · 0,00 € a cobrar':'Garantia · 0,00 € a cobrar'):t.sinal?'Confirmar o recebimento do adiantamento':t.pago?'Confirmar o recebimento integral':'Registar uma fatura já emitida';
+      const texto=t.semFatura?'Custo interno '+eur2(r.folha?.totalCustos||0)+' · Sem fatura nem pagamento.':t.pago?[r.fatura,faturaTxt(r), t.sinal?'O pedido segue para a obra, e a fatura final desconta o adiantamento.':'O pedido será fechado.'].filter(Boolean).join(' · '):'Confere o total com IVA na fatura emitida. O pedido fica aberto até ao pagamento.';
       els.push(h('div',{class:'md-etapa'},h('strong',null,base),h('span',null,texto)));
     }
     if (t.fatura) els.push(h('div',{class:'fields'}, campo('t-fat-n','N.º da fatura', inp('t-fat-n', temFatura(r) ? r.fatura : '', {placeholder:'FT 2600/000082'}), temFatura(r) ? `Este pedido já tem a ${r.fatura}, por receber.` : null), campo('t-fat-d','Data da fatura', inp('t-fat-d', !r.dataPagamento && r.dataFatura || today(), {type:'date'})),
@@ -9176,7 +9180,7 @@ if (!Element.prototype.replaceChildren) {
       h('button',{class:'btn btn-ghost', type:'button', onclick:() => { trans = null; renderSheet(); }}, 'Voltar'),
       h('button',{class:'btn', type:'button', id:'t-ok', onclick:() => confirmarTrans()}, 'Confirmar')));
     const form=h('div',{class:'tform'},els);
-    const acao=t.pago?'Confirmar pagamento e fechar':t.semFatura?(t.semFatura==='garantia'&&!t.escolhe?'Fechar em garantia':'Fechar sem fatura'):t.devolver?'Devolver ao técnico':t.fatura?'Registar fatura':'';
+    const acao=t.sinal?'Confirmar adiantamento':t.pago?'Confirmar pagamento e fechar':t.semFatura?(t.semFatura==='garantia'&&!t.escolhe?'Fechar em garantia':'Fechar sem fatura'):t.devolver?'Devolver ao técnico':t.fatura?'Registar fatura':'';
     if(acao)for(const btn of form.querySelectorAll('.t-cab .btn:not(.btn-ghost),#t-ok'))btn.textContent=acao;
     return form;
   }
@@ -9795,6 +9799,7 @@ if (!Element.prototype.replaceChildren) {
     if (t.pago) {
       const d = val('t-pag'); if (!d) return erroT('Indica a data do pagamento: só fica concluído com ela.');
       novo.dataPagamento = d;
+      if (t.sinal) hist.push(nota(`Adiantamento${r.fatura ? ' da ' + r.fatura : ''} recebido a ${ddmmA(d)}`));
     }
     if (t.pausa && t.para === 'espera_cliente') {
       const falta = FALTAS.filter((f, i) => F('t-falta-' + i).checked).concat(val('t-falta-o').split(/\s*[,;]\s*/).filter(Boolean));
@@ -18077,9 +18082,9 @@ if (!Element.prototype.replaceChildren) {
     if (r.porConfirmar && doc.porConfirmar === false) doc.historico.push(nota('Dados confirmados; o relógio passa a contar'));
     // A data do pagamento escrita aqui, num pedido faturado, é o passo «Pagamento recebido»: o mesmo caminho, com essa data. O
     // «Desfazer» volta a Faturado e deixa o resto do que se escreveu.
-    const pago = doc.estado === 'faturado' && doc.dataPagamento ? transicoes({...doc, id: r.id}).find(x => x.pago) : null;
-    const feito = pago ? await confirmarTrans({r: {...doc, id: r.id, dataPagamento: r.dataPagamento || null}, t: pago, v: {'t-pag': doc.dataPagamento, 't-motivo': pago.motivo},
-      msg: `Dados guardados. Com a data do pagamento, o pedido passou a ${ESTADOS.resolvido.l}`}) : await gravar(r.id, doc, 'Dados guardados');
+    const pago = doc.estado === 'faturado' && doc.dataPagamento ? transicoes({...doc, id: r.id, dataPagamento: null}).find(x => x.pago) : null;
+    const feito = pago ? await confirmarTrans({r: {...doc, id: r.id, dataPagamento: r.dataPagamento || null}, t: pago, v: Object.assign({'t-pag': doc.dataPagamento, 't-motivo': pago.motivo}, pago.fecho ? null : (x => ({'t-dono': doc.dono || meuNome(), 't-acao': x.acao, 't-data': x.data}))(transPadrao(doc, pago))),
+      msg: `Dados guardados. Com a data do ${pago.sinal ? 'adiantamento' : 'pagamento'}, o pedido passou a ${ESTADOS[pago.para].l}`}) : await gravar(r.id, doc, 'Dados guardados');
     if (feito && segLigado()) carregarSeg(); // a base de dados refaz os lembretes por enviar com os dados novos (seg_refaz)
   }
   /* ---------- Apagar pedidos ----------

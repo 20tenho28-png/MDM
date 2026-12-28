@@ -99,7 +99,8 @@ try {
     await p.fill('#t-fat-n', 'FT TESTE/30'); await p.fill('#t-fat-v', '800'); await p.check('#t-fat-a'); await espera(100);
     ok(/fatura do adiantamento/i.test(await texto(p, '#t-fat-adiant')), 'A1: ao marcar o adiantamento, diz o que escrever na fatura dele', await texto(p, '#t-fat-adiant'));
     await p.click('#t-ok'); await estado(id, 'faturado'); await espera(300);
-    await passo(p, 'Pagamento recebido'); await p.waitForSelector('#t-pag-texto'); await espera(200); await p.click('#t-ok'); await estado(id, 'resolvido'); await espera(300);
+    // «Está tudo feito e pago» continua a fechar; reaberto, o adiantamento conta na mesma.
+    await maisDaFicha(p, 'Está tudo feito e pago'); await p.waitForSelector('#t-pag-texto'); await espera(200); await p.click('#t-ok'); await estado(id, 'resolvido'); await espera(300);
     await reabre(p, id); await p.click('#t-ok'); await estado(id, 'visita_por_marcar'); await espera(300);
     await muda(id, { estado: 'por_faturar', ris: [relatorio('riA2', [[T, '09:00', '17:00']])], entregaTecnica: CONF('riA2'), folha: folha(`302/${ANO}`, 2000) });
     await vista(p, 'hoje'); await rele(p);
@@ -118,6 +119,30 @@ try {
     await muda(id, { estado: 'por_faturar', ris: [relatorio('riA3', [[T, '09:00', '10:00']])], entregaTecnica: CONF('riA3'), folha: folha(`303/${ANO}`, 60) });
     await abreFatura(p, id);
     ok((await form(p)).v === '60' && !await p.isVisible('#t-fat-adiantado'), 'A1: com o orçamento todo faturado, vale a folha do trabalho novo', await form(p));
+  });
+  await parte('A1b', async () => {
+    // Receber o adiantamento não fecha o pedido: segue para a obra, continua à vista, e a fatura final desconta-o.
+    const id = await conferido('Cliente Fictício Sinal Pago', 'riS', folha(`321/${ANO}`, 2000), { ...ACEITE(81, 2000), ...FAT('FT TESTE/81', 800), estado: 'faturado', adiantamento: true });
+    await vista(p, 'hoje'); await rele(p); await p.evaluate((h) => { location.hash = '#p/' + h; }, id); await p.waitForSelector('#btnPrincipal, #btnPassoSec'); await espera(300);
+    ok(/^Adiantamento recebido/.test(await texto(p, '#btnPrincipal, #btnPassoSec')), 'A1b: o botão da ficha fala do adiantamento', await texto(p, '#btnPrincipal, #btnPassoSec'));
+    await p.click('#btnPrincipal, #btnPassoSec'); await p.waitForSelector('#t-pag-texto'); await espera(200); await foto(p, 'A1b-adiantamento');
+    ok(/segue para a obra/.test(await texto(p, '#sheetBody .tform')) && !/será fechado/.test(await texto(p, '#sheetBody .tform')), 'A1b: e diz o que acontece a seguir', await texto(p, '#sheetBody .tform .md-etapa'));
+    await p.click('#t-ok'); await estado(id, 'em_execucao');
+    let d = await dados(id);
+    ok(d.estado === 'em_execucao' && !!d.dataPagamento && d.fatura === 'FT TESTE/81' && d.adiantamento === true && !d.dataFecho && !!d.proximaAcao, 'A1b: o pedido segue para a obra, com o adiantamento pago', [d.estado, d.dataPagamento, d.proximaAcao]);
+    ok(d.historico.some((h) => /^Adiantamento da FT TESTE\/81 recebido a /.test(h.texto)), 'A1b: e o histórico di-lo', d.historico.slice(-2).map((h) => h.texto));
+    // Feita a obra, a fatura final propõe só o resto.
+    await muda(id, { estado: 'por_faturar', ris: [relatorio('riS2', [[T, '09:00', '17:00']])], entregaTecnica: CONF('riS2'), folha: folha(`322/${ANO}`, 2000) });
+    await vista(p, 'hoje'); await rele(p); await abreFatura(p, id);
+    const f = await form(p); ok(f.v === '1200' && f.n === '' && !f.a, 'A1b: a fatura final propõe o que falta', f);
+    await p.fill('#t-fat-n', 'FT TESTE/82'); await p.click('#t-ok'); await estado(id, 'faturado'); d = await dados(id);
+    ok(d.fatura === 'FT TESTE/82' && d.valorFatura === 1200 && !d.dataPagamento && !d.adiantamento && d.fechosAnteriores?.[0].fatura === 'FT TESTE/81' && !!d.fechosAnteriores[0].dataPagamento, 'A1b: e as duas faturas ficam, a primeira paga e a segunda por receber', [d.fatura, d.valorFatura, d.dataPagamento, d.fechosAnteriores?.length]);
+    // A mesma coisa pela «Data do pagamento» em «Dados do pedido».
+    const b = await conferido('Cliente Fictício Sinal Nos Dados', 'riT', folha(`323/${ANO}`, 2000), { ...ACEITE(83, 2000), ...FAT('FT TESTE/83', 800), estado: 'faturado', adiantamento: true });
+    await vista(p, 'hoje'); await rele(p); await p.evaluate((h) => { location.hash = '#p/' + h; }, b); await p.waitForSelector('#sheetWrap details.dados'); await espera(300);
+    if (!(await p.$eval('#sheetWrap details.dados', (x) => x.open))) await p.click('#sheetWrap details.dados summary');
+    await p.fill('#d-pag-texto', (await dados(b)).dataFatura.split('-').reverse().join('')); await p.press('#d-pag-texto', 'Tab'); await p.click('#sheetWrap button:has-text("Guardar dados")'); await estado(b, 'em_execucao'); d = await dados(b);
+    ok(d.estado === 'em_execucao' && !!d.dataPagamento && !d.dataFecho && !!d.proximaAcao, 'A1b: escrita em «Dados do pedido», a data do adiantamento também não fecha o pedido', [d.estado, d.dataPagamento, d.proximaAcao]);
   });
   await parte('A2', async () => {
     // O adiantamento registado no próprio pedido, já pago.
