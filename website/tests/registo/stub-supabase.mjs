@@ -178,7 +178,7 @@ export function criaStub({ sql = sqlBd } = {}) {
         from unnest(coalesce(p.proargnames[1:p.pronargs], array[]::text[]), p.proargtypes::oid[]) with ordinality as a(n, t, i)),
       'retset', p.proretset, 'ret', format_type(p.prorettype, null))), '[]'::json)
       from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public' and p.proname = ${lit(nome)};`);
-    const v = JSON.parse(out.trim()); funcoes.set(nome, v); return v;
+    const v = JSON.parse(out.trim()); if (v.length) funcoes.set(nome, v); return v; // a que não existe volta a procurar-se: pode ser instalada a meio de uma suite
   }
   async function chaveDe(tabela) {
     if (chaves.has(tabela)) return chaves.get(tabela);
