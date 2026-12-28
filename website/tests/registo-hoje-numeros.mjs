@@ -26,7 +26,7 @@ const limpa = (t) => String(t || '').replace(/\s+/g, ' ').trim();
 
 async function entrar(conta, opcoes) {
   const ctx = await aparelho({ antes, ...(opcoes || {}) });
-  const page = await abre(ctx);
+  const page = await abre(ctx, '#hoje');
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
   await page.waitForLoadState('networkidle');
@@ -130,6 +130,7 @@ try {
     await page.fill('#d-contacto', '900 000 099');
     await page.fill('#d-localidade', 'Rua Inventada 99, 1000-099 Lisboa');
     await page.selectOption('#d-tipo', 'reparacao');
+    await page.fill('#d-desc','Avaria no aparelho de teste');
   };
   await preenche(ep, 'Cliente Primeiro de Teste');
   await preenche(cp, 'Cliente Segundo de Teste');
@@ -218,7 +219,7 @@ try {
     select pedido_id, sequencia, ciclo, 1, ancora, date '2026-11-18', 'pendente', 'Orçamento', 'Rascunho de teste' from seguimentos where pedido_id = '${PED(3)}' and numero = 0`);
   const Noite = await aparelho({ antes });
   await Noite.clock.setFixedTime(new Date('2026-11-18T20:00:00Z'));
-  const np = await abre(Noite);
+  const np = await abre(Noite, '#hoje');
   await entra(np, CONTAS.escritorio);
   await np.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
   await np.waitForLoadState('networkidle');

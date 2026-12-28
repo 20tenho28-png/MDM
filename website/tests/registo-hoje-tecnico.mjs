@@ -205,6 +205,11 @@ try {
   // ---------- 5. Sem rede: começar a visita ----------
   await T.ctx.setOffline(true);
   await cartao(T.page, 'Cliente Fictício Alfa').locator('.td-b button:has-text("Começar")').click();
+  await T.page.waitForSelector('#riWrap:not([hidden])');
+  if(await T.page.isVisible('#tmVisita')){
+    ok(!!await T.page.inputValue('#tmIni-texto'),'5: a hora de chegada aparece também no registo rápido sem rede');
+    await T.page.click('#tmModo');
+  }
   await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
   await espera(400);
   const ri5 = await T.page.evaluate(() => { const v = (l) => { const e = document.querySelector(`#riPg input[aria-label="${l}"]`); return e ? e.value : null; }; return { cliente: v('Cliente'), das: (document.getElementById('riIni') || {}).value }; });
@@ -228,6 +233,15 @@ try {
     await T.page.fill('#fc-feito', 'Reparação de teste feita');
     await T.page.fill('#fc-ini', ''); await T.page.fill('#fc-fim', '');
     await T.page.check('input[name="fc-estado"][value="concluido"]');
+    {
+      const p = T.page;
+      await p.click('#t-ok');
+      ok(await p.isVisible('#fc-ass') && /assinatura do técnico/.test(await p.innerText('#t-err')), 'Fecho concluído exige assinatura do técnico');
+      await p.locator('#fc-ass').scrollIntoViewIfNeeded(); await espera(200);
+      const b=await p.locator('#fc-ass').boundingBox();
+      await p.mouse.move(b.x+10,b.y+12); await p.mouse.down();
+      await p.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:5}); await p.mouse.up();
+    }
     await T.page.click('#t-ok');
   }
   ok(await ateQue(async () => (await marcEstado(mRep)) === 'feita', 8000), '6: guardar o fecho marca a marcação como feita', await marcEstado(mRep));
