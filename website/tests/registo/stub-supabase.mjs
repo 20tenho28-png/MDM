@@ -27,7 +27,8 @@
      guarda cada link criado ({bucket, nome, expiresIn, token}).
 
    stub.registo guarda cada pedido tratado ({metodo, caminho, status, papel, email, erro, linhas, args}, com os argumentos se for rpc); stub.cortado = true faz cair todos os
-   pedidos ao Supabase como sem rede (além do context.setOffline do Playwright). */
+   pedidos ao Supabase como sem rede (além do context.setOffline do Playwright). stub.semSessao = true trata-os como feitos
+   por quem não entrou, que é o que o servidor faz a uma sessão que expirou. */
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -147,7 +148,7 @@ export function criaStub({ sql = sqlBd } = {}) {
   // validade: segundos de vida da sessão (1 h, como o Supabase); uma suite com o relógio do browser parado noutro dia
   // (registo-poucos-toques) alarga-a, para a página não dar a sessão por expirada.
   // perdeResposta: (pedido) => boolean; a base de dados faz o que se pediu mas a resposta não chega à página (rede que cai a meio).
-  const stub = { registo: [], cortado: false, atraso: 0, sockets: new Set(), pasta: null, assinados: [], validade: 3600, enviados: [], perdeResposta: null };
+  const stub = { registo: [], cortado: false, semSessao: false, atraso: 0, sockets: new Set(), pasta: null, assinados: [], validade: 3600, enviados: [], perdeResposta: null };
   const canais = new Map(); // ws → Map(tópico → {claims, papel, ligacoes: [{id, event, table}]})
   let ouvinte = null, ultimaMudanca = 0;
   const links = new Map(); // token → {bucket, nome, ate}
@@ -349,7 +350,7 @@ export function criaStub({ sql = sqlBd } = {}) {
     if (metodo === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     if (stub.cortado) { stub.registo.push({ metodo, caminho: url.pathname + url.search, status: 0, cortado: true }); return route.abort('internetdisconnected'); }
     if (stub.atraso) await new Promise((r) => setTimeout(r, stub.atraso));
-    const quem = claimsDe(headers);
+    const quem = stub.semSessao ? { papel: 'anon', claims: { role: 'anon' } } : claimsDe(headers);
     let r;
     try {
       if (url.pathname.startsWith('/auth/v1/')) r = await auth(metodo, url, headers, req.postData());

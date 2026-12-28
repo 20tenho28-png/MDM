@@ -58,7 +58,10 @@ try {
   const agenda=async()=>bd.json("select * from marcacoes where pedido_id='"+rec.id+"'");
   const [m] = await agenda();
   ok((await agenda()).length===1 && m.tipo==='reparacao' && m.tecnicos.length===1,'Uma intervenção atribuída ao técnico');
-  ok(await rejeita('tecnico',`dados || '{"estado":"por_faturar"}'`,/assinatura/),'A base recusa a entrega sem assinatura');
+  ok(await rejeita('tecnico',`dados || '{"estado":"por_faturar","entregaTecnica":{"ri":"ri1","em":"2027-01-04T10:00:00.000Z"}}'`,/assinatura/),'A base recusa a entrega sem assinatura');
+  // Um fecho de uma página antiga (sem dizer que relatório entrega) entra, mas por conferir e a dizer que falta a assinatura.
+  const antigo=JSON.parse((await como('tecnico',`update public.pedidos set dados=dados || '{"estado":"por_faturar"}' where id='${rec.id}' returning dados->'entregaTecnica'`)).trim());
+  ok(antigo.semAssinatura===true && !antigo.conferidaEm,'Sem assinatura, o fecho fica por conferir e assinalado',antigo);
   const t = await sessao('tecnico','',true);
   const c=t.context();
   await c.clock.setFixedTime(new Date(new Date(m.inicio).getTime()+60000));
