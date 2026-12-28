@@ -13336,7 +13336,7 @@ if (!Element.prototype.replaceChildren) {
     if (lista.length) els.push(h('ul',{class:'hist'}, lista.map(x => x.sequencia==='D'&&x.numero===0&&r.fatura&&!x.enviado_por
       ? h('li',null,h('span',{class:'when'},ddmm(r.dataFatura||x.ancora||x.devido_em)),h('span',null,'Fatura registada · '+r.fatura))
       : h('li',null,
-      h('span',{class:'when'}, x.ancora && x.numero === 0 && x.sequencia !== 'A' && x.sequencia !== 'B' || x.resultado === 'reaberto' || x.resultado === 'recomeçado' ? ddmm(x.ancora) : x.enviado_em ? quando(new Date(x.enviado_em)) : ddmm(x.devido_em)),
+      h('span',{class:'when'}, x.enviado_em && (x.numero === 0 && x.sequencia !== 'A' && x.sequencia !== 'B' || x.resultado === 'reaberto' || x.resultado === 'recomeçado') ? ddmm(agDiaDe(x.enviado_em)) : x.enviado_em ? quando(new Date(x.enviado_em)) : ddmm(x.devido_em)),
       h('span',null, `${segRotulo(x.sequencia, x.numero, segTotal(x.sequencia, r.prioridade))} · ${CANAIS[x.canal] || x.canal} · ${estadoTxt(x)}${x.enviado_por ? ` (${x.enviado_por})` : ''}`)))));
     prox.forEach(x => { if (x.tipo !== 'enviar') els.push(h('p',{class:'hint'}, x.tipo === 'perdido' ? `Sem resposta, fica perdido a ${ddmm(x.devido)} (${(segCfg().sequencias[x.sequencia] || {}).motivo || 'sem resposta'}).`
       : x.tipo === 'decidir' ? `Sem resposta, o pedido não se perde sozinho: passa a decisão interna a ${ddmm(x.devido)}.`

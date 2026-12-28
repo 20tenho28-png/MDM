@@ -22,7 +22,11 @@
 --   tinha. Um pedido que não mudou não ocupa outra vez, e são as assinaturas em imagem dos relatórios que pesam.
 -- * Cada cópia tira-se toda no mesmo instante e confere-se logo a seguir: volta-se a ler o que ficou gravado e comparam-se
 --   o número de linhas e o resumo md5 de cada tabela. Se não bater certo, dá erro e fica tudo como estava. Só depois de
---   conferida se apagam as mais antigas (ficam 8 semanais, 10 pedidas à mão e 10 tiradas sozinhas antes de repor).
+--   conferida se apagam as mais antigas (ficam 8 semanais, 10 pedidas à mão e as tiradas sozinhas antes de repor nos
+--   últimos 30 dias, sejam quantas forem: repor muitos pedidos um a um não apaga a cópia de antes do primeiro).
+-- * O ficheiro do computador não leva o que abre portas sem palavra-passe: o endereço do calendário de cada técnico
+--   (tecnicos.ical_token) e as ligações dos clientes para marcar a visita (agenda_links, e o endereço dentro dos textos já
+--   enviados). Refazem-se, como REPOR.md explica. As cópias de dentro da base continuam a tê-los.
 
 do $$
 begin
@@ -104,10 +108,16 @@ $$;
 
 -- O SQL que dá a linha da tabela «t» em JSON, sem as colunas calculadas (a base volta a calculá-las), e o que dá a chave
 -- dela em texto (sem chave primária, o md5 da linha).
-create or replace function copias.linha_sql(p_tabela text)
+-- p_sem_codigos: como a linha vai no ficheiro do computador, sem o código do calendário nem as ligações dos clientes.
+drop function if exists copias.linha_sql(text);
+create or replace function copias.linha_sql(p_tabela text, p_sem_codigos boolean default false)
 returns text language sql stable set search_path = '' as $$
-  select 'to_jsonb(t.*)' || coalesce(' - ' || quote_literal(array_agg(a.attname::text)) || '::text[]', '')
-  from pg_attribute a where a.attrelid = format('public.%I', p_tabela)::regclass and a.attnum > 0 and not a.attisdropped and a.attgenerated <> '';
+  select case when not p_sem_codigos then x.linha
+    when p_tabela = 'tecnicos' then '(' || x.linha || ' - ''ical_token'')'
+    when p_tabela = 'seguimentos' then '(' || x.linha || ' || jsonb_build_object(''rascunho'', regexp_replace(t.rascunho, ''[0-9a-f]{64}'', ''(ligação retirada da cópia)'', ''g'')))'
+    else x.linha end
+  from (select 'to_jsonb(t.*)' || coalesce(' - ' || quote_literal(array_agg(a.attname::text)) || '::text[]', '') as linha
+        from pg_attribute a where a.attrelid = format('public.%I', p_tabela)::regclass and a.attnum > 0 and not a.attisdropped and a.attgenerated <> '') x;
 $$;
 create or replace function copias.chave_sql(p_tabela text)
 returns text language sql stable set search_path = '' as $$
@@ -132,12 +142,13 @@ $$;
 -- fica fixo em UTC: as horas escrevem-se sempre da mesma maneira e a mesma linha dá sempre o mesmo md5.
 create or replace function copias.fotografar(p_tipo text, p_motivo text, p_por text default null)
 returns bigint language plpgsql set search_path = '' set timezone = 'UTC' as $$
-declare v_id bigint; v_tabelas text[]; v_sql text; v_mal text;
+declare v_id bigint; v_tabelas text[]; v_fora text[]; v_sql text; v_mal text; v_sem boolean := p_tipo = 'computador';
 begin
   lock table copias.copias in share row exclusive mode;   -- uma de cada vez: outra não apaga linhas que esta está a usar
-  v_tabelas := array(select copias.lista());
-  insert into copias.copias (tipo, motivo, por, fora) values (p_tipo, p_motivo, p_por, array(select copias.lista(false))) returning id into v_id;
-  select string_agg(format('select %L::text as tabela, %s as chave, %s as linha from public.%I t', x, copias.chave_sql(x), copias.linha_sql(x), x), ' union all ')
+  v_tabelas := array(select x from copias.lista() x where not (v_sem and x = 'agenda_links'));
+  v_fora := array(select x from (select copias.lista(false) union select copias.lista()) y(x) where x <> all (v_tabelas) order by x);
+  insert into copias.copias (tipo, motivo, por, fora) values (p_tipo, p_motivo, p_por, v_fora) returning id into v_id;
+  select string_agg(format('select %L::text as tabela, %s as chave, %s as linha from public.%I t', x, copias.chave_sql(x), copias.linha_sql(x, v_sem), x), ' union all ')
     into v_sql from unnest(v_tabelas) x;
   execute 'with f as materialized (select y.*, md5(y.linha::text)::uuid as resumo from (' || v_sql || ') y),
     c as (insert into copias.conteudo (resumo, linha) select resumo, linha from f on conflict do nothing)
@@ -155,12 +166,14 @@ begin
 end $$;
 
 -- Apaga as cópias a mais de cada tipo, e as linhas que já não estão em nenhuma. Chama-se só depois de a nova estar conferida.
+-- As de antes de repor contam-se por dias, não por número: a de antes do primeiro pedido tem de cá estar depois do último.
 create or replace function copias.limpar(p_fica bigint default null)
 returns void language plpgsql set search_path = '' as $$
 begin
   delete from copias.copias k using (select id, tipo, row_number() over (partition by tipo order by id desc) as n from copias.copias) x
     where k.id = x.id and k.id is distinct from p_fica
-      and x.n > case x.tipo when 'semanal' then 8 when 'computador' then 2 when 'ficheiro' then 2 else 10 end;
+      and case x.tipo when 'reposicao' then k.em < now() - interval '30 days'
+        else x.n > case x.tipo when 'semanal' then 8 when 'computador' then 2 when 'ficheiro' then 2 else 10 end end;
   if found then
     delete from copias.conteudo c where not exists (select 1 from (select distinct unnest(t.resumos) as r from copias.tabelas t) u where u.r = c.resumo);
   end if;
@@ -210,16 +223,18 @@ $$;
 -- O número da versão não conta como mudança: sobe em cada gravação, e numa linha reposta sobe de propósito.
 create or replace function copias.mudancas(p_copia bigint, p_tabela text default null)
 returns table (tabela text, chave text, mudanca text, detalhe text) language plpgsql stable set search_path = '' set timezone = 'UTC' as $$
-declare r copias.tabelas; v_tem text[]; v_tinha text[];
+declare r copias.tabelas; v_tem text[]; v_tinha text[]; v_sem boolean; v_fora text[];
 begin
-  if not exists (select 1 from copias.copias k where k.id = p_copia) then raise exception 'Não há a cópia %. As que há: select * from copias.copias order by id desc;', p_copia; end if;
+  select k.tipo in ('computador', 'ficheiro'), k.fora into v_sem, v_fora from copias.copias k where k.id = p_copia;
+  if not found then raise exception 'Não há a cópia %. As que há: select * from copias.copias order by id desc;', p_copia; end if;
   for r in select t.* from copias.tabelas t where t.copia = p_copia and (p_tabela is null or t.tabela = p_tabela) order by t.tabela loop
     if to_regclass(format('public.%I', r.tabela)) is null then
       return query select r.tabela, null::text, 'tabela que já não existe'::text, format('tinha %s linhas', r.linhas); continue;
     end if;
     if r.linhas > 0 then
       v_tinha := array(select jsonb_object_keys(c.linha) from copias.conteudo c where c.resumo = r.resumos[1]);
-      v_tem := array(select a.attname::text from pg_attribute a where a.attrelid = format('public.%I', r.tabela)::regclass and a.attnum > 0 and not a.attisdropped and a.attgenerated = '');
+      v_tem := array(select a.attname::text from pg_attribute a where a.attrelid = format('public.%I', r.tabela)::regclass and a.attnum > 0 and not a.attisdropped and a.attgenerated = ''
+        and not (v_sem and r.tabela = 'tecnicos' and a.attname = 'ical_token'));   -- o ficheiro nunca o leva: não é uma mudança
       if not (v_tem @> v_tinha and v_tinha @> v_tem) then
         return query select r.tabela, null::text, 'colunas'::text, format('entraram: %s; saíram: %s',
           coalesce((select string_agg(x, ', ') from unnest(v_tem) x where x <> all (v_tinha)), 'nenhuma'), coalesce((select string_agg(x, ', ') from unnest(v_tinha) x where x <> all (v_tem)), 'nenhuma'));
@@ -230,10 +245,10 @@ begin
       full join (select %s as chave, %s as linha from public.%I t) b on b.chave = a.chave
       left join copias.conteudo c on c.resumo = a.resumo and b.chave is not null and md5(b.linha::text)::uuid <> a.resumo
       left join lateral (select copias.diferencas(c.linha - ''versao'', b.linha - ''versao'') as texto) d on true
-      where a.chave is null or b.chave is null or d.texto is not null order by 2', r.tabela, copias.chave_sql(r.tabela), copias.linha_sql(r.tabela), r.tabela) using r.chaves, r.resumos;
+      where a.chave is null or b.chave is null or d.texto is not null order by 2', r.tabela, copias.chave_sql(r.tabela), copias.linha_sql(r.tabela, v_sem), r.tabela) using r.chaves, r.resumos;
   end loop;
   if p_tabela is null then
-    return query select x, null::text, 'tabela nova'::text, null::text from copias.lista() x where not exists (select 1 from copias.tabelas t where t.copia = p_copia and t.tabela = x);
+    return query select x, null::text, 'tabela nova'::text, null::text from copias.lista() x where x <> all (v_fora) and not exists (select 1 from copias.tabelas t where t.copia = p_copia and t.tabela = x);
   end if;
 end $$;
 
@@ -283,11 +298,52 @@ returns jsonb language sql immutable set search_path = '' as $$
     then p_linha || jsonb_build_object('versao', greatest((p_linha ->> 'versao')::int, coalesce((p_agora ->> 'versao')::int, (p_linha ->> 'versao')::int + 99)) + 1) else p_linha end;
 $$;
 
+-- Depois de repor, os seguimentos recomeçam a contar de hoje: os dias entre a cópia e a reposição não são silêncio do
+-- cliente. Sem isto, um pedido «perdido por silêncio» que se repunha voltava a perder-se na manhã seguinte, e num projeto
+-- reposto a primeira tarefa diária perdia pedidos e fazia de uma vez todos os rascunhos em atraso.
+-- * A, B e C: o seguimento a seguir fica à distância de sempre do anterior, contada de hoje; quando já só falta a perda (ou
+--   a decisão interna), espera-se outra vez «esperaPerdaDias». Muda-se a âncora, o dia de onde se contam os dias (e que pode
+--   ficar à frente de hoje); o dia em que cada mensagem foi enviada fica como era.
+-- * D (faturas por pagar): a idade da fatura não recomeça. Num projeto reposto (p_dias: os dias entre a cópia e hoje), os
+--   lembretes andam esses dias para a frente, para não saírem todos juntos.
+-- * Um rascunho por enviar com a data passada fica para hoje. A próxima ação só muda se for a que o motor lá escreveu.
+-- Sem p_pedido, faz todos. Devolve quantos pedidos tinham seguimentos a correr.
+create or replace function copias.recomecar(p_pedido text default null, p_dias int default 0)
+returns int language plpgsql set search_path = '' as $$
+declare
+  cfg jsonb := public.seg_cfg(); v_hoje date := public.seg_hoje(); v_envio date; v_passos int[]; n int; v_n int := 0;
+  r record; c record; v_antes record; v_depois record;
+begin
+  v_envio := public.seg_dia_envio(v_hoje, coalesce((cfg ->> 'saltarFeriados')::boolean, true));
+  for r in select p.id, p.dados from public.pedidos p where (p_pedido is null or p.id = p_pedido)
+             and exists (select 1 from public.seguimentos s where s.pedido_id = p.id and s.fechado_em is null) loop
+    select * into v_antes from public.seg_acao(r.id);
+    for c in select s.sequencia, s.ciclo, max(s.numero) as ultimo, bool_or(s.estado = 'pendente') as por_enviar
+             from public.seguimentos s where s.pedido_id = r.id and s.fechado_em is null group by s.sequencia, s.ciclo loop
+      v_passos := public.seg_dias(cfg, c.sequencia, r.dados ->> 'prioridade' = 'P1'); n := cardinality(v_passos) - 1;
+      update public.seguimentos s set ancora = case
+          when c.sequencia = 'D' then s.ancora + p_dias
+          when c.ultimo >= n and not c.por_enviar then greatest(s.ancora, v_hoje + public.seg_espera_perda(cfg) - v_passos[n + 1])
+          else greatest(s.ancora, v_hoje - coalesce(v_passos[c.ultimo], 0)) end
+        where s.pedido_id = r.id and s.sequencia = c.sequencia and s.ciclo = c.ciclo and s.numero = 0 and s.ancora is not null;
+    end loop;
+    update public.seguimentos s set devido_em = v_envio where s.pedido_id = r.id and s.fechado_em is null and s.estado = 'pendente' and s.devido_em < v_envio;
+    select * into v_depois from public.seg_acao(r.id);
+    if v_depois.acao is not null and (r.dados ->> 'proximaAcao' = v_antes.acao or r.dados ->> 'proximaAcao' like 'Aguardar resposta; %')
+       and (v_depois.acao is distinct from r.dados ->> 'proximaAcao' or v_depois.data::text is distinct from r.dados ->> 'dataProximaAcao') then
+      update public.pedidos p set dados = p.dados || public.seg_patch_acao(v_depois.acao, v_depois.data), versao = p.versao + 1 where p.id = r.id;
+    end if;
+    v_n := v_n + 1;
+  end loop;
+  return v_n;
+end $$;
+
 -- Repõe uma linha como estava numa cópia: select copias.repor(12, 'pedidos', 'PED0004_2026');
 -- * Antes de mexer, guarda uma cópia do estado atual (tipo «reposicao»): dá para desfazer repondo a partir dela.
 -- * Um pedido volta com o que está preso a ele, também como estava: seguimentos, marcações, ligações do cliente, visita do
 --   contrato, mensagens e cálculo do orçamento. Sem isso, um pedido dado como perdido por engano voltava aberto mas com os
 --   seguimentos fechados e a visita cancelada, e ficava esquecido. O que nasceu depois da cópia (uma marcação nova) fica.
+--   Os seguimentos a correr recomeçam a contar de hoje (copias.recomecar), e a resposta diz até quando.
 -- * Numa linha de outra tabela só volta ela e, se tinha sido apagada, o que se apagou com ela.
 -- * Um número de pedido apagado pode já ser de outro pedido (o registo reutiliza o último). Nesse caso recusa, e repõe-se
 --   com um número livre: select copias.repor(12, 'pedidos', 'PED0004_2026', 'PED0099_2026');
@@ -295,9 +351,9 @@ create or replace function copias.repor(p_copia bigint, p_tabela text, p_chave t
 returns text language plpgsql set search_path = '' set timezone = 'UTC' as $$
 declare
   v_colunas text[]; v_nova text := coalesce(p_como, p_chave); v_linha jsonb; v_agora jsonb; v_quando text; v_igual boolean;
-  v_ligadas int := 0; v_filhas jsonb[]; v_onde text[] := '{}'; v_plano jsonb := '[]'; f record; i int;
+  v_ligadas int := 0; v_filhas jsonb[]; v_onde text[] := '{}'; v_plano jsonb := '[]'; f record; i int; v_sem boolean; v_prox record; v_espera text := '';
 begin
-  select to_char(k.em at time zone 'Europe/Lisbon', 'DD/MM/YYYY') into v_quando from copias.copias k where k.id = p_copia;
+  select to_char(k.em at time zone 'Europe/Lisbon', 'DD/MM/YYYY'), k.tipo in ('computador', 'ficheiro') into v_quando, v_sem from copias.copias k where k.id = p_copia;
   if v_quando is null then raise exception 'Não há a cópia %. As que há: select * from copias.copias order by id desc;', p_copia; end if;
   select c.linha into v_linha from copias.tabelas t join copias.conteudo c on c.resumo = t.resumos[array_position(t.chaves, p_chave)]
     where t.copia = p_copia and t.tabela = p_tabela;
@@ -305,15 +361,21 @@ begin
   v_colunas := copias.chave_colunas(p_tabela);
   if p_como is not null then
     if cardinality(v_colunas) <> 1 then raise exception 'Só se muda o número numa tabela com uma só coluna na chave.'; end if;
+    if p_tabela = 'pedidos' and p_como !~ '^PED\d{4,}_\d{4}$' then raise exception '«%» não é um número de pedido: escreve um livre, por exemplo PED0099_2026.', p_como; end if;
     v_linha := v_linha || jsonb_build_object(v_colunas[1], p_como);
   end if;
-  execute format('select %s from public.%I t where %s = $1', copias.linha_sql(p_tabela), p_tabela, copias.chave_sql(p_tabela)) into v_agora using v_nova;
+  execute format('select %s from public.%I t where %s = $1', copias.linha_sql(p_tabela, v_sem), p_tabela, copias.chave_sql(p_tabela)) into v_agora using v_nova;
   if p_como is not null and v_agora is not null then raise exception '«%» já existe na tabela %: escolhe um número livre.', p_como, p_tabela; end if;
   if p_tabela = 'pedidos' and v_agora is not null and v_agora #>> '{dados,criado}' is distinct from v_linha #>> '{dados,criado}' then
     raise exception '% é agora o número de outro pedido (%). Repõe com um número livre: select copias.repor(%, ''pedidos'', ''%'', ''PED9999_AAAA'');',
       p_chave, coalesce(v_agora #>> '{dados,cliente}', 'sem nome'), p_copia, p_chave;
   end if;
   v_igual := coalesce(v_agora - 'versao' = v_linha - 'versao', false);
+  -- Um pedido já reposto só difere da cópia na data que o motor escreve na próxima ação («Aguardar resposta; ... a 04/01»).
+  if p_tabela = 'pedidos' and v_agora #>> '{dados,proximaAcao}' like 'Aguardar resposta; %' and v_linha #>> '{dados,proximaAcao}' like 'Aguardar resposta; %' then
+    v_igual := v_agora - 'versao' - 'dados' = v_linha - 'versao' - 'dados'
+      and (v_agora -> 'dados') - '{proximaAcao,dataProximaAcao}'::text[] = (v_linha -> 'dados') - '{proximaAcao,dataProximaAcao}'::text[];
+  end if;
 
   -- As linhas presas a esta que já não estão como na cópia: apagadas, sem ligação a ninguém ou (num pedido) mudadas. As que
   -- entretanto passaram para outro ficam como estão.
@@ -332,10 +394,12 @@ begin
       execute format('select array_agg(copias.com_versao(c.linha, b.linha) || jsonb_build_object(%1$L, $3))
         from unnest($1, $2) a(chave, resumo) join copias.conteudo c on c.resumo = a.resumo
         left join lateral (select %2$s as linha from public.%3$I t where %4$s = a.chave and %5$L) b on true
-        where c.linha ->> %1$L = $4 and (b.linha ->> %1$L is null or (b.linha ->> %1$L = $3 and b.linha - ''versao'' <> c.linha - ''versao''))',
-        f.coluna, copias.linha_sql(f.tabela), f.tabela, copias.chave_sql(f.tabela),
+        where c.linha ->> %1$L = $4 and (b.linha ->> %1$L is null or (b.linha ->> %1$L = $3 and b.linha - %6$L::text[] <> c.linha - %6$L::text[]))',
+        f.coluna, copias.linha_sql(f.tabela, v_sem), f.tabela, copias.chave_sql(f.tabela),
         -- com um número novo, uma tabela que tem o número do pedido como chave não tem lá nada ainda (a do número antigo fica)
-        p_como is null or f.coluna <> all (copias.chave_colunas(f.tabela)))
+        p_como is null or f.coluna <> all (copias.chave_colunas(f.tabela)),
+        -- as datas que uma reposição já recomeçou (copias.recomecar) não contam como mudança: repor outra vez não faz nada
+        case f.tabela when 'seguimentos' then '{versao,ancora,devido_em}' else '{versao}' end)
         into v_filhas using f.chaves, f.resumos, v_nova, p_chave;
       if v_filhas is not null then
         v_onde := v_onde || f.tabela; v_plano := v_plano || jsonb_build_array(to_jsonb(v_filhas)); v_ligadas := v_ligadas + cardinality(v_filhas);
@@ -353,12 +417,18 @@ begin
     perform copias.escrever(v_onde[i], array(select x from jsonb_array_elements(v_plano -> (i - 1)) x));
   end loop;
   if p_tabela = 'pedidos' then
+    perform copias.recomecar(v_nova);
+    select q.tipo, to_char(q.devido, 'DD/MM/YYYY') as dia into v_prox from public.seg_proximo(v_nova) q where q.sequencia <> 'D' order by q.devido limit 1;
+    if found then
+      v_espera := ' Os seguimentos recomeçam a contar de hoje: ' || case v_prox.tipo when 'enviar' then 'há um por enviar.' when 'passo' then 'o próximo é a ' || v_prox.dia || '.'
+        when 'decidir' then 'sem resposta, passa a decisão interna a ' || v_prox.dia || '.' else 'sem resposta, fica perdido a ' || v_prox.dia || '.' end;
+    end if;
     insert into public.eventos (pedido_id, por, texto, estado, prioridade)
-      values (v_nova, 'reposição', 'Pedido reposto como estava na cópia de ' || v_quando, v_linha #>> '{dados,estado}', v_linha #>> '{dados,prioridade}');
+      values (v_nova, 'reposição', 'Pedido reposto como estava na cópia de ' || v_quando || case when v_espera = '' then '' else '; os seguimentos recomeçam a contar de hoje' end, v_linha #>> '{dados,estado}', v_linha #>> '{dados,prioridade}');
   end if;
   perform copias.limpar(p_copia);
-  return format('%s reposto como estava na cópia %s (%s)%s.', v_nova, p_copia, v_quando,
-    case v_ligadas when 0 then '' when 1 then ', com 1 linha ligada a ele' else format(', com %s linhas ligadas a ele', v_ligadas) end);
+  return format('%s reposto como estava na cópia %s (%s)%s.%s', v_nova, p_copia, v_quando,
+    case v_ligadas when 0 then '' when 1 then ', com 1 linha ligada a ele' else format(', com %s linhas ligadas a ele', v_ligadas) end, v_espera);
 end $$;
 
 -- Lê o ficheiro do computador (posto em copias.ficheiro com o \copy de REPOR.md), confere-o e fica com ele como mais uma
@@ -396,7 +466,9 @@ end $$;
 
 -- Repõe tudo num projeto novo, depois de correr nele os SQL desta pasta: select * from copias.repor_tudo(1);
 -- Recusa se a base já tiver dados (menos config e colaboradores, que os SQL e quem monta o projeto podem ter escrito: essas
--- ficam como na cópia). Acerta as sequências e no fim compara tudo com a cópia: «igual» tem de dar t em todas as tabelas.
+-- ficam como na cópia). Acerta as sequências e compara tudo com a cópia: «igual» tem de dar t em todas as tabelas. Só depois
+-- de comparar recomeça os seguimentos a contar de hoje (copias.recomecar), para a primeira tarefa diária não perder pedidos
+-- nem fazer de uma vez os rascunhos dos dias que passaram desde a cópia.
 create or replace function copias.repor_tudo(p_copia bigint)
 returns table (tabela text, na_copia bigint, na_base bigint, igual boolean) language plpgsql set search_path = '' as $$
 declare r copias.tabelas; v_tabelas text[]; v_mal text; v_ha boolean; v_x text; i int; s record;
@@ -430,11 +502,13 @@ begin
     igual := na_copia = na_base and not exists (select 1 from copias.mudancas(p_copia, v_x) m where m.mudanca <> 'colunas');
     return next;
   end loop;
+  select greatest(public.seg_hoje() - (k.em at time zone 'Europe/Lisbon')::date, 0) into i from copias.copias k where k.id = p_copia;
+  raise notice 'Os seguimentos recomeçam a contar de hoje (% pedidos à espera de resposta ou de pagamento).', copias.recomecar(null, i);
 end $$;
 
 -- ---------- A cópia no computador (Definições, só o Admin) ----------
 -- A página chama: comecar (tira uma cópia, que fica parada enquanto se descarrega, e diz em quantas partes vem), parte (uma
--- vez por parte) e feita (o ficheiro ficou guardado). Em partes de cerca de 2 MB: uma resposta com tudo de uma vez podia
+-- vez por parte) e feita (só quando a pessoa confirma que o ficheiro ficou guardado). Em partes de cerca de 2 MB: uma resposta com tudo de uma vez podia
 -- passar do tempo ou da memória do plano gratuito. As partes são texto, escrito pela base: a página só as junta.
 
 create or replace function copias.so_admin()
