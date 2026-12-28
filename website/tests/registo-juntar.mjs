@@ -50,6 +50,9 @@ CASOS[0] = async () => {
   ok(!r.conflitos.length && igual(r.doc.obra, { equipa: 'Zé', fornecedor: 'Outro', dataInstalacao: '2028-03-09' }) && igual(r.doc.chegadas, { 7: H(9), 8: H(8) }), '0: a obra e as chegadas juntam-se campo a campo', r.doc);
   r = junta(base, com({ ris: [{ id: 'ri1', obs: ['minha'] }] }), com({ ris: [{ id: 'ri1', obs: ['dele'] }] }));
   ok(r.conflitos.length === 1 && r.conflitos[0].k === 'ris.ri1' && r.doc.ris[0].obs[0] === 'dele' && !r.mudou, '0: o mesmo relatório mudado pelos dois é conflito, e fica o que lá está', r.conflitos);
+  const comPdf = { caminho: 'p/a.pdf', em: H(4), de: H(5) };
+  r = junta(base, com({ ris: [{ id: 'ri1', obs: ['a'], morada: 'M', guardadoEm: H(3) }] }), com({ ris: [{ id: 'ri1', obs: ['dele'], pdf: comPdf, guardadoEm: H(5) }] }));
+  ok(!r.conflitos.length && igual(r.doc.ris[0].pdf, comPdf) && r.doc.ris[0].guardadoEm !== comPdf.de, '0: o PDF de um deles não passa por ser o do relatório junto', r.doc.ris[0]);
   r = junta(base, com({ proximaAcao: 'Minha' }), com({ dataProximaAcao: '2028-03-20' }));
   ok(r.conflitos.length === 1 && r.conflitos[0].k === 'proximaAcao' && r.doc.proximaAcao === 'Seguir' && r.doc.dataProximaAcao === '2028-03-20', '0: a próxima ação e a data andam juntas', r);
   r = junta(base, com({ dono: 'Ana' }), com({ dono: 'Ana', notas: 'x' }));
@@ -73,7 +76,7 @@ CASOS[0] = async () => {
   ok(r.conflitos.length === 1 && r.conflitos[0].k === 'estado' && r.conflitos[0].partes.includes('ris.ri1') && r.doc.estado === 'em_execucao', '0: a entrega não se separa do relatório que está em conflito', r.conflitos);
   ok(r.doc.ris[0].obs[0] === 'dele' && !r.doc.ris[0].assTec, '0: e a assinatura não fica no texto do outro antes de se escolher', r.doc.ris[0]);
   r = junta(base, com(FEITO), com({ ris: [{ id: 'ri1', obs: ['dele'], guardadoEm: H(40) }] }));
-  ok(!r.conflitos.length && r.doc.estado === 'por_faturar' && r.doc.entregaTecnica.ri === 'ri1' && r.doc.ris[0].obs[0] === 'dele' && r.doc.ris[0].assTec === FEITO.ris[0].assTec && r.doc.ris[0].guardadoEm === H(40), '0: a entrega de um e o texto que só o outro mudou juntam-se', [r.conflitos, r.doc.ris]);
+  ok(!r.conflitos.length && r.doc.estado === 'por_faturar' && r.doc.entregaTecnica.ri === 'ri1' && r.doc.ris[0].obs[0] === 'dele' && r.doc.ris[0].assTec === FEITO.ris[0].assTec && r.doc.ris[0].guardadoEm > H(40), '0: a entrega de um e o texto que só o outro mudou juntam-se', [r.conflitos, r.doc.ris]);
   // Só um mudou o estado: a próxima ação é a dele, sem perguntar, e a do outro não se perde.
   const HOJE = '2028-03-06', escr = { hoje: HOJE, perguntar: true }, tec = { hoje: HOJE, perguntar: false }, dele = { proximaAcao: 'Ligar ao cliente', dataProximaAcao: '2028-03-08' };
   for (const [quem, o] of [['escritório', escr], ['técnico', tec]]) {

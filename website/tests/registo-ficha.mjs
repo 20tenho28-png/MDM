@@ -37,7 +37,7 @@ const ESTADOS = [
   { k: 'espera_cliente', l: 'À espera do cliente', extra: { ...ORC, esperaDe: 'orcamento_por_fazer', esperaMotivo: 'decisao' }, principal: null, espera: /espera do cliente/i, tecnico: null, esperaTec: /espera do cliente/i },
   { k: 'espera_fornecedor', l: 'À espera de peça/fornecedor', extra: { ...ORC, esperaDe: 'em_execucao', esperaMotivo: 'pausa' }, principal: null, espera: /espera do fornecedor/i, tecnico: null, esperaTec: /espera do fornecedor/i },
   // Com a obra já feita (data da instalação), o passo é o RI; sem obra marcada nem RI é «Marcar a instalação» (secção R).
-  { k: 'em_execucao', l: 'Em execução', extra: { ...ORC, obra: { dataInstalacao: soma(hojeLx(), -1) } }, principal: 'Instalação feita: RI assinado', tecnico: 'Instalação feita: RI assinado' },
+  { k: 'em_execucao', l: 'Em execução', extra: { ...ORC, obra: { dataInstalacao: soma(hojeLx(), -1) } }, principal: 'Instalação feita: RI assinado', tecnico: 'Fechar o trabalho', maisTec: 'Instalação feita: RI assinado' }, // o técnico fecha o trabalho com o relatório (28/12/2026)
   { k: 'por_faturar', l: 'Por faturar', extra: ORC, principal: 'Fatura emitida', tecnico: null, esperaTec: /Com o escritório/ },
   { k: 'faturado', l: 'Faturado, à espera do pagamento', extra: { ...ORC, fatura: `FT 9/${ANO}`, valorFatura: 1000, dataFatura: hojeLx() }, principal: null, espera: /espera do cliente/i, tecnico: null, esperaTec: /Com o escritório/ },
 ];
@@ -485,6 +485,7 @@ try {
     else ok(!t.principal && t.cheios.length === 0 && !!t.falta && e.esperaTec.test(t.falta.txt), `${N}: sem botão cheio; lê-se de quem se espera (${e.esperaTec})`, [t.principal, t.cheios, t.falta]);
     ok(!/€|\bEUR\b/.test(t.texto), `${N}: sem euros na ficha`, (t.texto.match(/.{0,30}€.{0,10}/) || [])[0]);
     const mais = await itensMais(T.page);
+    if (e.maisTec) ok(mais.includes(e.maisTec), `${N}: «${e.maisTec}» continua no menu «Mais»`, mais);
     const tudo = (t.barra ? t.barra.passos.filter((p) => p.botao).map((p) => p.txt) : []).concat(mais, t.botoes);
     ok(!tudo.some((x) => /Orçamento enviado|Fazer orçamento sem visita|Fatura emitida|Pagamento recebido|Lembrei o pagamento/.test(x)), `${N}: sem transições de orçamento, fatura ou pagamento (barra, botões e menu «Mais»)`, tudo);
     const proib = t.barra ? t.barra.passos.filter((p) => p.botao && ((e.k === 'por_faturar' && p.k === 'faturado') || (e.k === 'orcamento_por_fazer' && p.k === 'espera_cliente' && false))) : [];

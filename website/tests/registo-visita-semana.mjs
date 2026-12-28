@@ -839,15 +839,15 @@ CASOS.R = async () => {
     await T.fecha('R (tablet)');
   }
   // Os dois mudam o mesmo: mostram-se os dois textos. «Agora não» não perde nada; os dois; e escolher um deixa o outro no histórico.
-  for (const [largura, altura] of [[360, 740], [820, 1180]]) {
+  for (const [largura, altura] of [[360, 740], [740, 360], [820, 1180]]) {
     const P = await cria({ estado: 'em_execucao' }), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`); await mudaPedido(P, { ris: [base('riMesmo', M, { visitaRapida: true })] });
-    const T = await entrar(`${SEG} 11:00`, { largura, altura }), campo = largura < 640 ? '#tmFeito' : obs1, onde = `R (${largura})`;
+    const T = await entrar(`${SEG} 11:00`, { largura, altura }), campo = largura < 820 ? '#tmFeito' : obs1, onde = `R (${largura})`;
     await abreCartao(T.p, M); await T.p.fill(campo, 'Aparelho montado e fuga soldada.');
     const deles = async (t) => { const g = (await ler(P)).ris[0]; await doEscritorio(P, { ris: [{ ...g, obs: [t, '', '', '', '', ''], guardadoEm: `${SEG}T09:00:00.000Z` }] }); await reler(T.p); };
     await deles('Aparelho montado. Faturar à empresa.'); await T.p.click('#riGuardar'); await espera(400);
     const q = await texto(T.p, '#riEscolha');
-    ok(/O teu Aparelho montado e fuga soldada\./.test(q) && /De Escritório Teste Aparelho montado\. Faturar à empresa\./.test(q) && obsDe((await ler(P)).ris[0]) === 'Aparelho montado. Faturar à empresa.', `${onde}: com o mesmo texto mudado pelos dois, mostra o de cada um e não grava`, q);
-    ok(await T.p.evaluate(() => [...document.querySelectorAll('#riEscolha button')].every((b) => b.getBoundingClientRect().height >= 44) && document.querySelector('#riEscolha').scrollWidth <= document.querySelector('#riEscolha').clientWidth + 1), `${onde}: o quadro cabe, com alvos de 44 px`);
+    ok(/O teu Aparelho montado e fuga soldada\./.test(q) && /De Escritório Teste Aparelho montado\. Faturar à empresa\./.test(q) && /^Escolhe o que fica Tu e Escritório Teste mudaram o mesmo/.test(q) && obsDe((await ler(P)).ris[0]) === 'Aparelho montado. Faturar à empresa.', `${onde}: com o mesmo texto mudado pelos dois, mostra o de cada um e não grava`, q);
+    ok(await T.p.evaluate(() => [...document.querySelectorAll('#riEscolha button')].every((b) => b.getBoundingClientRect().height >= 44) && document.querySelector('#riEscolha').scrollWidth <= document.querySelector('#riEscolha').clientWidth + 1 && document.querySelector('#riEscolheOk').getBoundingClientRect().bottom <= innerHeight && document.querySelector('.re-corpo').clientHeight >= 90), `${onde}: o quadro cabe, com alvos de 44 px`);
     await captura(T.p, `R-escolha-${largura}`);
     await T.p.click('#riEscolheNao'); await espera(200);
     ok(await valorDe(T.p, campo) === 'Aparelho montado e fuga soldada.' && (await rascunhos(T.p)).length === 1, `${onde}: «Agora não» deixa o meu texto no ecrã e no aparelho`, await valorDe(T.p, campo));
@@ -872,6 +872,16 @@ CASOS.R = async () => {
     await T.p.click('#riGuardar');
     ok(await ateQue(async () => obsDe((await ler(P)).ris[0]) === 'Montado e testado.', 6000) && (await ler(P)).ris[0].morada === 'Rua Corrigida 5' && !(await rascunhos(T.p)).length, 'R: e guardado fica com os dois', [obsDe((await ler(P)).ris[0]), (await ler(P)).ris[0].morada]);
     await T.fecha('R (rascunho)');
+  }
+  // Fechar a visita por acabar leva também a mudança do escritório, e quem se nomeia é quem mexeu no relatório.
+  {
+    const P = await cria({ estado: 'visita_marcada' }), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`);
+    await comeca(T.p, M, P); await T.p.fill('#tmFim-texto', '1040'); await T.p.fill('#tmFeito', 'Diagnóstico feito.'); await espera(300);
+    const x = await ler(P); await bd.sql(`update public.pedidos set dados = dados || ${txt({ atualizadoPor: 'whatsapp', historico: x.historico.concat([{ em: `${SEG}T10:01:00.000Z`, texto: 'Relatório de intervenção de 13/03/2028 atualizado', por: 'Rita Fictícia' }]), ris: [{ ...x.ris[0], morada: 'Rua Corrigida 7' }] })}, versao = versao + 1 where id = '${P}'`);
+    await reler(T.p); await T.p.click('#tmPendente'); await T.p.fill('#tmFalta', 'Condensador 45 uF'); await T.p.click('#tmConfirmar');
+    const d = await ateQue(async () => { const y = await ler(P); return y.estado === 'espera_fornecedor' ? y : null; }, 8000) || await ler(P);
+    ok(d.estado === 'espera_fornecedor' && d.ris[0].morada === 'Rua Corrigida 7' && obsDe(d.ris[0]).startsWith('Diagnóstico feito.') && /Condensador/.test(d.ris[0].pecaPendente || ''), 'R: «Falta uma peça» fecha a visita sem apagar a mudança do escritório', [d.estado, d.ris[0].morada, obsDe(d.ris[0]), await aviso(T.p), await toast(T.p)]);
+    await T.fecha('R (falta uma peça)');
   }
   // Entregue ou assinado pelo cliente entretanto: não se muda por baixo da assinatura; o preço do escritório ainda entra na entrega.
   {

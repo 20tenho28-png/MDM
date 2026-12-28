@@ -425,6 +425,7 @@ try {
     await comeca.waitFor(); await espera(300);
     stub.atraso = 1500;
     await comeca.tap();
+    await t.locator('#tmModo:has-text("Relatório completo")').tap(); // no telemóvel «Começar» abre o registo rápido, também sem «Cheguei»
     const ini = t.locator('#ri-hora-0-texto'), fim1 = t.locator('#ri-hora-1-texto');
     await ini.waitFor(); await ini.scrollIntoViewIfNeeded(); await t.evaluate(() => { window.__antes = document.getElementById('ri-hora-0'); });
     await ini.click(); await t.keyboard.press('Control+a'); await t.keyboard.type('246');

@@ -8432,7 +8432,7 @@ if (!Element.prototype.replaceChildren) {
   function preparaFolhaConferida() {
     const r = rows.find(x => x.id === riId);
     if (!paraConferir(r) || !riD || riD.id !== r.entregaTecnica.ri || riVista) return;
-    if (riSujo || riD.guardadoEm !== riGuardado()?.guardadoEm) {toast('O relatório mudou. Guarda e volta a conferi-lo.');return;}
+    if (riSujo || !riGuardado() || riMudaram()) {toast('O relatório mudou. Guarda e volta a conferi-lo.');return;}
     // Um fecho feito numa página antiga pode chegar sem assinatura: o escritório decide se confere assim ou se devolve.
     if (!riD.assTec && !(r.entregaTecnica.semAssinatura && confirm('O técnico fechou este trabalho sem assinar. Conferir mesmo assim? Para ele assinar, cancela e escolhe «Devolver ao técnico».'))) {if (!r.entregaTecnica.semAssinatura) toast('Falta a assinatura do técnico: escolhe «Devolver ao técnico».');return;}
     const entrega = {id:r.id, ri:riD.id, em:r.entregaTecnica.em, feito:entregaFeito(r)};
@@ -9820,6 +9820,7 @@ if (!Element.prototype.replaceChildren) {
       };
       ['linhas', 'materiais', 'equip'].forEach(lista);
       if (minha.visitaRapida || atual.visitaRapida) ve('obs', minha.obs, atual.obs); else lista('obs');
+      if (minha.pdf && (!atual.pdf || String(minha.pdf.em || '') > String(atual.pdf.em || ''))) doc.pdf = copia(minha.pdf);
       const meu = copia(doc); conflitos.forEach(c => poeRI(meu, c.k, c.meu));
       if (arruma) { arruma(doc, celulas); arruma(meu, celulas); }
       return {doc, meu, conflitos, outros};
@@ -9909,7 +9910,8 @@ if (!Element.prototype.replaceChildren) {
           if (v !== undefined) escolha[k] = {v};
           else if (pr) { // o mesmo relatório: junta-se por dentro, e só o que os dois mudaram para diferente fica por escolher
             const j = juntaRI(pr, m[k], a[k], {enviado: daPartida(enviado, k), arruma});
-            escolha[k] = {v: Object.assign(j.doc, {guardadoEm: maior(m[k], a[k], x => tempo(x.guardadoEm)).guardadoEm})};
+            const nova = maior(m[k], a[k], x => tempo(x.guardadoEm)).guardadoEm, t = tempo(nova);
+            escolha[k] = {v: Object.assign(j.doc, {guardadoEm: igualRI(j.doc, a[k]) ? a[k].guardadoEm : t ? new Date(t + 1).toISOString() : nova})}; // nem a versão de um nem a do outro: o PDF de antes já não serve
             if (j.conflitos.length) { meusRI[k] = j.meu; conf.add(k); }
           } else { escolha[k] = 'a'; conf.add(k); }
         }
@@ -11088,9 +11090,16 @@ if (!Element.prototype.replaceChildren) {
     else { riPartida = JT.ri.resumo(doc); riEnviado = {}; }
   }
   // O que está no ecrã já está no pedido?
-  const riEmDia = () => { const g = riGuardado(); return !!g && !riSujo && JT.ri.igual(g, riD); };
+  const riConta = k => JT.ri.sozinho.indexOf(k) >= 0 || (k === '*horas' && !riD.horasMao); // o que a página escreve sozinha não é de ninguém
+  const riEmDia = () => { const g = riGuardado(); return !!g && !riSujo && JT.ri.outros(JT.ri.resumo(g), riD, {}).every(riConta); };
   // Outra pessoa (ou outro aparelho) mudou este relatório desde que se abriu?
   const riMudaram = () => { const g = riGuardado(); return !!g && JT.ri.outros(riPartida, g, riEnviado).length > 0; };
+  // Quem o mudou: o último que o histórico diz que gravou este relatório; quem mexeu no pedido por fim pode ter sido o WhatsApp.
+  function riQuem(r, d) {
+    const x = (r.historico || []).slice().reverse().find(y => String((y && y.texto) || '').indexOf('Relatório de intervenção de ' + dmaDe(d.dataInicio)) === 0);
+    if (x && x.por && x.por !== meuNome()) return {nome: x.por, de: 'de ' + x.por};
+    return !r.atualizadoPor || /^(whatsapp|site|motor)$/.test(r.atualizadoPor) ? {nome: 'outra pessoa', de: 'de outra pessoa'} : mudouQuem(r);
+  }
   // As contas que dependem de várias partes, depois de juntar duas versões.
   function riArruma(d, linhas) {
     (linhas || []).forEach(k => { const m = /^materiais\.(\d+)$/.exec(k), x = m && d.materiais[Number(m[1])], q = x && numPT(x.qtd), u = x && numPT(x.vun); if (q != null && u != null) x.vtot = eurPT(q * u); });
@@ -11119,14 +11128,13 @@ if (!Element.prototype.replaceChildren) {
     const g = riGuardado(), r = rows.find(x => x.id === riId); if (!g || !r || !riD || !riMudaram()) return true;
     // Entregue ou assinado pelo cliente entretanto: o que lá está já não muda (só falta a assinatura do cliente, ou o preço
     // que o escritório estava a pôr num relatório que o cliente ainda não assinou).
-    const contas = k => JT.ri.sozinho.indexOf(k) >= 0 || (k === '*horas' && !riD.horasMao); // o que a página escreve sozinha não é meu
     const assinado = !!g.assCli && !riD._desbloq, preco = k => !assinado && verValores() && (/^materiais\.\d+(\.(vun|vtot))?$/.test(k));
-    if ((assinado || riEntregue()) && JT.ri.outros(riPartida, riD, {}).some(k => k !== '*cliente' && !contas(k) && !preco(k))) {
+    if ((assinado || riEntregue()) && JT.ri.outros(riPartida, riD, {}).some(k => k !== '*cliente' && !riConta(k) && !preco(k))) {
       rascGuarda();
       tmDiz(`${assinado ? 'O cliente já assinou este relatório noutro aparelho' : 'Este relatório já foi entregue noutro aparelho'}, e já não se muda. O que escreveste fica neste aparelho: ${souTecnico() ? 'copia-o e fala com o escritório' : 'para o acrescentar, ' + (assinado ? 'desbloqueia o relatório' : 'devolve o relatório ao técnico')}.`);
       return false;
     }
-    const quem = mudouQuem(r), j = JT.ri.junta(riPartida, riD, g, {enviado: riEnviado, arruma: riArruma});
+    const quem = riQuem(r, g), j = JT.ri.junta(riPartida, riD, g, {enviado: riEnviado, arruma: riArruma});
     if (j.conflitos.length) { riEscolhe(j, g, quem, depois); return false; }
     riFicaCom(j.doc, g, quem, j.outros, []);
     return true;
@@ -11145,7 +11153,7 @@ if (!Element.prototype.replaceChildren) {
   }
   // O quadro: o que é de cada um, parte a parte. O texto que não fica vai para o histórico do pedido.
   function riEscolhe(j, g, quem, depois) {
-    const box = F('riEscolha'), id = riId, d = riD, lado = {}, nomeDele = quem.nome.charAt(0).toUpperCase() + quem.nome.slice(1);
+    const box = F('riEscolha'), id = riId, d = riD, lado = {}, deQuem = quem.de.charAt(0).toUpperCase() + quem.de.slice(1), aparelho = /aparelho/.test(quem.nome);
     const junta2 = c => /^obs/.test(c.k), livre = (doc, l) => (doc[l] || []).findIndex(x => typeof x === 'string' ? !x.trim() : riLinhaDeMat(l, x));
     const pode2 = c => junta2(c) || (/^(linhas|materiais)\./.test(c.k) && livre(j.doc, c.k.split('.')[0]) >= 0);
     const ok = h('button',{class:'btn', type:'button', id:'riEscolheOk', disabled:true, onclick:() => {
@@ -11153,7 +11161,7 @@ if (!Element.prototype.replaceChildren) {
       const doc = JSON.parse(JSON.stringify(j.doc)), notas = [];
       j.conflitos.forEach(c => {
         const q = lado[c.k], n = riParteNome(c.k), l = c.k.split('.')[0], diz = (v, de) => `Relatório de ${dmaDe(doc.dataInicio)}, «${n}»: ${de} tinha escrito «${riParteTxt(c.k, v, true)}»`;
-        if (q === 'meu') { JT.ri.poe(doc, c.k, c.meu); notas.push(diz(c.dele, quem.nome)); }
+        if (q === 'meu') { JT.ri.poe(doc, c.k, c.meu); notas.push(diz(c.dele, aparelho ? meuNome() + ', noutro aparelho,' : quem.nome)); }
         else if (q === 'dele') notas.push(diz(c.meu, meuNome()));
         else if (c.k === 'obs') { doc.obs = riVazio().obs; riPoeObs(doc, `${riParteTxt('obs', c.dele)} · ${riParteTxt('obs', c.meu)}`); }
         else { const i = livre(doc, l); if (i >= 0) JT.ri.poe(doc, `${l}.${i}`, c.meu); else JT.ri.poe(doc, c.k, `${c.dele} · ${c.meu}`); }
@@ -11163,14 +11171,14 @@ if (!Element.prototype.replaceChildren) {
       if (depois) depois();
     }}, 'Guardar as escolhas');
     const bloco = c => {
-      const bts = [['meu', 'O teu', c.meu], ['dele', `De ${nomeDele}`, c.dele]].concat(pode2(c) ? [['dois', 'Ficam os dois', null]] : []).map(([q, rot, v]) => {
+      const bts = [['meu', aparelho ? 'Deste aparelho' : 'O teu', c.meu], ['dele', deQuem, c.dele]].concat(pode2(c) ? [['dois', 'Ficam os dois', null]] : []).map(([q, rot, v]) => {
         const b = h('button',{class:'re-op', type:'button', 'aria-pressed':'false', 'data-lado': q, onclick:() => { lado[c.k] = q; bts.forEach(x => x.setAttribute('aria-pressed', String(x === b))); ok.disabled = j.conflitos.some(x => !lado[x.k]); }},
           h('b',null, rot), v === null ? null : h('span',null, riParteTxt(c.k, v)));
         return b;
       });
       return h('div',{class:'re-parte', role:'group', 'aria-label': riParteNome(c.k), 'data-k': c.k}, h('h3',null, riParteNome(c.k)), bts);
     };
-    fill(box, h('header',null, h('div',null, h('h2',{id:'riEscolhaT'}, 'Escolhe o que fica'), h('p',null, `Tu e ${quem.nome} mudaram o mesmo neste relatório.${j.outros.length > j.conflitos.length ? ' O resto já fica junto.' : ''}`))),
+    fill(box, h('header',null, h('div',null, h('h2',{id:'riEscolhaT'}, 'Escolhe o que fica'), h('p',null, `${aparelho ? 'Mudaste o mesmo neste relatório em dois aparelhos' : `Tu e ${quem.nome} mudaram o mesmo neste relatório`}.${j.outros.length > j.conflitos.length ? ' O resto já fica junto.' : ''}`))),
       h('div',{class:'re-corpo'}, j.conflitos.map(bloco)),
       h('footer',{class:'re-fim'}, h('p',null, 'O texto que não ficar vai para o histórico do pedido.'), h('button',{class:'btn btn-ghost', type:'button', id:'riEscolheNao', onclick:() => box.close()}, 'Agora não'), ok));
     if (rascT || riSujo) rascGuarda(); // o meu texto fica neste aparelho enquanto não se escolhe
@@ -11433,7 +11441,7 @@ if (!Element.prototype.replaceChildren) {
           await relePedido(id);
           mudou=tmMudou(pedido(),d);
           if(mudou)break;
-          if(riMudaram()){tmDiz(mudouQuem(pedido()).nome+' mudou este relatório agora mesmo. O que escreveste continua aqui: toca outra vez.');break;}
+          if(riMudaram()){const q=riQuem(pedido(),riGuardado()).nome;tmDiz(q.charAt(0).toUpperCase()+q.slice(1)+' mudou este relatório agora mesmo. O que escreveste continua aqui: toca outra vez.');break;}
         }
       }finally{tmOcupado=false;tmRaiz.inert=false;F('tmModo').disabled=false;}
       if(riD!==d)return;
@@ -11607,9 +11615,9 @@ if (!Element.prototype.replaceChildren) {
     if (!novo) {
       // Outra pessoa mudou o relatório depois de este rascunho começar: junta-se, e só se os dois mexeram no mesmo é que se diz.
       const j = JT.ri.junta(x.partida, x.doc, riD, {enviado: x.enviado, arruma: riArruma}), r1 = r;
-      if (j.conflitos.length) { rascVolta = {velho: x, quem: mudouQuem(r1)}; return null; }
+      if (j.conflitos.length) { rascVolta = {velho: x, quem: riQuem(r1, riD)}; return null; }
       if (j.outros.length) {
-        const de = mudouQuem(r1), tm = x.tm && !j.outros.some(k => /^(obs|linhas|materiais)/.test(k)) ? x.tm : null;
+        const de = riQuem(r1, riD), tm = x.tm && !j.outros.some(k => /^(obs|linhas|materiais)/.test(k)) ? x.tm : null;
         riJuntou = {quem: de, nomes: j.outros.map(riParteNome).filter((n, i, l) => l.indexOf(n) === i), notas: []};
         rascVolta = {em: x.em, junto: de.nome};
         return Object.assign({}, x, {doc: Object.assign(j.doc, {guardadoEm: riD.guardadoEm}), tm});
@@ -12394,6 +12402,7 @@ if (!Element.prototype.replaceChildren) {
     const emFalta = [faltaVer.length && !imprimir ? `Em falta: ${faltaVer.join(', ')}.` : ''].filter(Boolean);
     const msg = (assinado ? 'Relatório assinado e guardado' : doc.continua && riObraSegue(doc) ? `Dia guardado${riSegueQuando(doc) ? '. A obra continua ' + riSegueQuando(doc) : ''}` : 'Relatório guardado') + (juntou ? `, junto com o que ${juntou.quem.nome} mudou` : '') + (emFalta.length ? '. ' + emFalta.join(' ') : '');
     const id0 = r.id, ver0 = riVer, rascK = rascChave(doc.id), op = {manter: true, proprio: true, erro: m => { if (!op.conflito) toast(m); else if (repete) tmDiz(RI_CONFLITO); }};
+    riEnviado = JT.ri.marca(riEnviado, riPartida, doc);
     if (await gravar(r.id, novo, msg, op)) {
       riJuntou = null;
       if (riId !== id0 || !riD || riD.id !== doc.id) { rascTira(doc.id, rascK); return true; } // fechou entretanto
