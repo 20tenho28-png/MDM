@@ -52,6 +52,11 @@ try {
     update pedidos set dados = jsonb_set(dados, '{dataProximaAcao}', to_jsonb(to_char(now() - interval '2 days', 'YYYY-MM-DD'))) where id = '${PED(1)}';
     update pedidos set dados = jsonb_set(jsonb_set(dados, '{proximaAcao}', '""'), '{dataProximaAcao}', 'null') where id = '${PED(2)}';
   `);
+  // O envio do Gama fica a 10 dias: o 1.º seguimento é ao 3.º dia e passa para o dia útil seguinte (fins de semana e feriados,
+  // no máximo quatro dias seguidos), por isso está sempre atrasado, seja que dia for. Com os 6 dias da semente, na segunda-feira
+  // 28/12/2026 (a seguir ao Natal) calhava no próprio dia e a suite falhava.
+  await bd.sql(`update seguimentos set ancora = public.seg_hoje() - 10, devido_em = public.seg_hoje() - 10, enviado_em = now() - interval '10 days'
+    where pedido_id = '${PED(3)}' and sequencia = 'C' and numero = 0`);
   // A página só corre o motor depois das 07:00 (como a tarefa das 07:00); o teste corre-o já, para não depender da hora a que corre.
   await bd.sql(`select public.seg_diario(public.seg_hoje())`);
   const seg = await bd.json(`select p.id, q.devido::text as devido, q.tipo, q.sequencia, (select count(*) from v_seguimentos_hoje h where h.pedido_id = p.id) as hoje from pedidos p cross join lateral seg_proximo(p.id) q where p.id = '${PED(3)}'`);
