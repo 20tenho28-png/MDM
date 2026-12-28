@@ -318,7 +318,8 @@ try {
     const e = await olha(E5.page, termo), t = await olha(T5.page, termo);
     ok(COBRANCA.test(e.painel) && /Épsilon/.test(e.filtro), `6: o escritório lê a cobrança no pedido e encontra-o (${fase})`, e.painel.slice(0, 300));
     ok(!COBRANCA.test(t.painel), `6: o técnico não lê a cobrança, o n.º da fatura nem o pagamento no pedido (${fase})`, t.painel.split('\n').filter((l) => COBRANCA.test(l)));
-    const SEQ_D = /A seguir: Pagamento|Fatura emitida ·/;
+    // As frases da cobrança na linha do tempo, as de hoje e as de antes: é esta expressão que garante que o técnico não a vê.
+    const SEQ_D = /A seguir: Pagamento|Próximo contacto · Pagamento|Fatura (?:emitida|registada) ·/;
     ok(SEQ_D.test(e.painel) && !SEQ_D.test(t.painel), `6: a linha do tempo de seguimentos do pedido sem a cobrança (sequência D) para o técnico (${fase})`, t.painel.split('\n').filter((l) => SEQ_D.test(l)));
     ok(!/Épsilon/.test(t.filtro), `6: a lista de pedidos do técnico não encontra o pedido pela cobrança (${fase})`, t.filtro.slice(0, 200));
     ok(!COBRANCA.test(t.ativ), `6: a atividade de Hoje do técnico sem a cobrança (${fase})`, t.ativ.slice(0, 300));
