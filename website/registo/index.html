@@ -12073,7 +12073,7 @@ if (!Element.prototype.replaceChildren) {
   function rascPorEntrar(r, fora) {
     const deAgora = risDeAgora(r), lista = riLista(r);
     return rascTodos().filter(x => { const g = lista.find(d => d.id === x.doc.id);
-      return x.p === r.id && x.doc.id !== fora && (!g || (deAgora.indexOf(g) >= 0 || deAgora.some(d => d.id === g.id)) && !g.assCli) && rascMexe(r, x); })
+      return x.p === r.id && x.doc.id !== fora && (!g || (!g.assCli && deAgora.some(d => d.id === g.id))) && rascMexe(r, x); })
       .sort((a, b) => String(a.doc.dataInicio).localeCompare(String(b.doc.dataInicio)) || a.em.localeCompare(b.em))[0] || null;
   }
   // true: há um relatório para acabar primeiro, e abre-se. fora: o que está à frente (acabou de se guardar).
@@ -12085,6 +12085,7 @@ if (!Element.prototype.replaceChildren) {
       if (riId !== r.id || !riD) return;
       rascEspera = espera;
       if (riD.id !== x.doc.id) { rascVolta = {em: x.em}; rascAbreDoc(x); } else rascDiz();
+      if (rascVolta && rascVolta.velho) toast(`Antes de entregar, vê o que ficou por guardar no relatório de ${ddmm(x.doc.dataInicio)}.`); // outra pessoa mexeu no mesmo
     }, 0);
     return true;
   }
