@@ -44,12 +44,13 @@ end $$;
 
 -- Os campos que nunca chegam ao técnico, a qualquer profundidade do documento. Um campo novo com dinheiro junta-se aqui.
 -- «vun» e «vtot» (o valor unitário e o total dos materiais do relatório) ficam em branco em vez de sair: a linha do papel
--- continua inteira e não se percebe se tinha preço.
+-- continua inteira e não se percebe se tinha preço. «fechosAnteriores» sai inteiro: são as folhas, as faturas e os pagamentos dos
+-- trabalhos que já estavam fechados quando o pedido reabriu.
 create or replace function public.val_campos()
 returns text[] language sql immutable set search_path = public as $$
   select array['valor', 'valorFatura', 'fatura', 'dataFatura', 'dataPagamento', 'adiantamento', 'probabilidade', 'cobrancaEscalada',
     'prioridadeAntesCobranca', 'garantiaSemCobranca', 'custo', 'custos', 'custoUnit', 'venda', 'vendas', 'preco', 'precos', 'margem', 'margens',
-    'lucro', 'totalCustos', 'totalDebito', 'vun', 'vtot'];
+    'lucro', 'totalCustos', 'totalDebito', 'vun', 'vtot', 'fechosAnteriores'];
 $$;
 
 -- O documento tem algum desses campos, a qualquer profundidade, com alguma coisa lá dentro (nem nulo nem em branco)? Procura-se no
@@ -232,7 +233,8 @@ begin
   return case when jsonb_typeof(d) = 'object' then public.val_resto(d, array['ris', 'ri'])
     || jsonb_build_object('proximaAcao', to_jsonb(public.val_acao(d ->> 'proximaAcao')))
     || case when jsonb_typeof(d -> 'ris') = 'array' and jsonb_array_length(d -> 'ris') > 0 or jsonb_typeof(d -> 'ri') = 'object' then '{"ris": [{}]}'::jsonb else '{}'::jsonb end
-    || case when jsonb_typeof(d -> 'folha') = 'object' then '{"folha": {}}'::jsonb else '{}'::jsonb end end;
+    || case when jsonb_typeof(d -> 'folha') = 'object' or case when jsonb_typeof(d -> 'fechosAnteriores') = 'array' then jsonb_array_length(d -> 'fechosAnteriores') > 0 else false end
+         then '{"folha": {}}'::jsonb else '{}'::jsonb end end;
 end $$;
 
 -- ---------- Repor o que foi escondido, antes de gravar ----------

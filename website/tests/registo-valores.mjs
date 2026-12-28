@@ -80,6 +80,10 @@ async function semente() {
     proximaAcao: `Ligar ao cliente por causa dos ${teur('próxima ação')} do sinal`,
     historico: [nota(EM(1), 'Pedido de teste registado'), nota(EM(2), `Orçamento ORC0002_${ANO} emitido (rev. 1, 1 opção: ${teur('histórico, parênteses')} s/IVA)`), nota(EM(3), `Valor: ${teur('histórico, antes', '\u00a0')} → ${teur('histórico, depois', '\u00a0')}`),
       nota(EM(4), `Folha de obra 160/${ANO} atualizada (${teur('histórico, folha')} a debitar)`), nota(EM(5), 'Visita feita, tudo bem', 'Técnico Teste'), nota(EM(6), 'Enviar Pagamento 1/3 por WhatsApp'), nota(EM(7), 'Próxima ação: Responder no WhatsApp (hoje); antes: Cobrança em atraso: fatura FT TESTE/9001 com 70 dias', 'whatsapp'), nota(EM(8), 'Próxima ação: Aguardar o pagamento; passa à gerência a 01/02 (Escritório Teste, 01/02)')],
+    // O que já estava fechado quando o pedido reabriu: a folha, a fatura e o pagamento de então.
+    fechosAnteriores: [{ guardadoEm: EM(3), por: 'Escritório Teste', dataFecho: '2025-04-19', motivo: 'Pago', ris: ['riX1'], fatura: 'FT TESTE/9006', dataFatura: '2025-03-17', valorFatura: v('fecho anterior, fatura'), faturaTotal: v('fecho anterior, com IVA'), dataPagamento: '2025-04-19',
+      aceite: { dataAceite: '2025-03-01', num: `ORC0002_${ANO}`, valor: v('fecho anterior, orçamento') },
+      folha: { num: `150/${ANO}`, estado: 'faturada', fatura: 'FT TESTE/9006', trabalhos: `Trabalho de antes (${teur('fecho anterior, trabalhos')})`, linhas: [{ g: 'mo', ref: 'Hora_Técnico', desc: 'Mão de obra: técnico', qtd: 2, custo: v('fecho anterior, custo'), venda: v('fecho anterior, venda') }], totalCustos: v('fecho anterior, total de custos'), totalDebito: v('fecho anterior, débito') } }],
     // Um sítio que ainda não existe: um campo de dinheiro dentro de qualquer coisa que alguém junte ao pedido.
     coisaNova: { dentro: [{ nome: 'peça', custo: v('campo novo, custo') }, { id: 'z', margem: v('campo novo, margem'), nota: 'fica' }], total: 1 } };
   await bd.sql(`update public.pedidos set dados = dados || ${j(p4)} where id = ${lit(P4)};`);

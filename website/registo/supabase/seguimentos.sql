@@ -245,13 +245,15 @@ returns int language sql immutable set search_path = public as $$
   from (select public.seg_numero(cfg ->> 'esperaPerdaDias') as n) x;
 $$;
 
--- O pedido já foi aceite: tem data de aceite, relatórios de intervenção (ris; ri nos de antes) ou folha de obra.
+-- O pedido já foi aceite: tem data de aceite, relatórios de intervenção (ris; ri nos de antes), folha de obra ou um trabalho
+-- já fechado antes de reabrir (fechosAnteriores).
 create or replace function public.seg_aceite(d jsonb)
 returns boolean language sql immutable set search_path = public as $$
   select coalesce(btrim(d ->> 'dataAceite'), '') <> ''
       or case when jsonb_typeof(d -> 'ris') = 'array' then jsonb_array_length(d -> 'ris') > 0 else false end
       or coalesce(jsonb_typeof(d -> 'ri'), '') = 'object'
-      or coalesce(jsonb_typeof(d -> 'folha'), '') = 'object';
+      or coalesce(jsonb_typeof(d -> 'folha'), '') = 'object'
+      or case when jsonb_typeof(d -> 'fechosAnteriores') = 'array' then jsonb_array_length(d -> 'fechosAnteriores') > 0 else false end;
 $$;
 
 -- O pedido nunca se perde sozinho por silêncio: já aceite, em execução, por faturar ou faturado (também numa pausa
@@ -973,13 +975,20 @@ create view public.v_perdidos_silencio with (security_invoker = true) as
 select semana, sequencia, count(*) as perdidos, count(*) filter (where reaberto) as reabertos
 from public.v_perdidos_silencio_lista group by semana, sequencia;
 
--- Da fatura ao pagamento, em dias.
+-- Da fatura ao pagamento, em dias. Um pedido reaberto conta uma vez por cada fatura: as dos trabalhos já fechados
+-- (fechosAnteriores) e a de agora.
 create view public.v_dias_pagamento with (security_invoker = true) as
 select id as pedido_id, dados ->> 'cliente' as cliente, fatura_num, fatura_data, pagamento_data,
        pagamento_data - fatura_data as dias, fatura_valor, fatura_adiantamento,
        date_trunc('month', pagamento_data)::date as mes
 from public.pedidos
-where fatura_data is not null and pagamento_data is not null;
+where fatura_data is not null and pagamento_data is not null
+union all
+select p.id, p.dados ->> 'cliente', nullif(btrim(f.v ->> 'fatura'), ''), public.seg_data(f.v ->> 'dataFatura'), public.seg_data(f.v ->> 'dataPagamento'),
+       public.seg_data(f.v ->> 'dataPagamento') - public.seg_data(f.v ->> 'dataFatura'), public.seg_numero(f.v ->> 'valorFatura'),
+       coalesce(f.v ->> 'adiantamento', '') = 'true', date_trunc('month', public.seg_data(f.v ->> 'dataPagamento'))::date
+from public.pedidos p cross join lateral jsonb_array_elements(case when jsonb_typeof(p.dados -> 'fechosAnteriores') = 'array' then p.dados -> 'fechosAnteriores' else '[]'::jsonb end) f(v)
+where public.seg_data(f.v ->> 'dataFatura') is not null and public.seg_data(f.v ->> 'dataPagamento') is not null;
 
 -- ---------- Permissões ----------
 revoke all on public.v_seguimentos_hoje, public.v_seg_proximo, public.v_violacoes, public.v_taxa_resposta,

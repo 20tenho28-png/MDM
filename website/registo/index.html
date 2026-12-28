@@ -2356,6 +2356,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
   .md-follow{margin:10px 0;border:1px solid #c8d9e3;border-radius:7px;padding:8px 12px}
   .md-follow summary{color:#075b79;cursor:pointer;font-size:14px;font-weight:600;line-height:28px}
   .md-follow[open] summary{margin-bottom:10px}
+  .fechos-t{width:100%;border-collapse:collapse;font-size:14px}.fechos-t td{padding:4px 6px 4px 0;border-top:1px solid var(--line)}.fechos-t td+td{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   #sheetBody:has(>.tform .md-etapa)>:not(.tform,.ficha-topo){display:none}
   #sheetBody:has(>.tform .md-etapa)>.ficha-topo{padding-bottom:6px}
   #sheetBody:has(>.tform .md-etapa)>.tform{scroll-margin-top:145px;gap:10px}
@@ -5476,7 +5477,7 @@ if (!Element.prototype.replaceChildren) {
   // Faturado sem IVA por mês (AAAA-MM): os SAF-T quando existem para esse mês, senão as faturas registadas nos pedidos.
   function faturadoMes(ym) {
     if (faturacao[ym]) return {v: liquidoMes(ym), fonte: 'saft'};
-    const v = rows.filter(r => String(r.dataFatura || '').slice(0, 7) === ym).reduce((t, r) => t + (Number(r.valorFatura) || 0), 0);
+    const v = rows.flatMap(faturasDe).filter(f => String(f.dataFatura || '').slice(0, 7) === ym).reduce((t, f) => t + (Number(f.valorFatura) || 0), 0);
     return {v, fonte: 'pedidos'};
   }
   function dashCartao(titulo, corpo, extra, largo) {
@@ -6050,7 +6051,7 @@ if (!Element.prototype.replaceChildren) {
     const junta = (c, x, re, r) => { const m = re.exec(x || ''); if (!m) return; const k = `${Number(m[1])}/${m[2]}`, l = s[c].get(k) || []; if (l.indexOf(r) < 0) l.push(r); s[c].set(k, l); };
     rows.forEach(r => {
       junta('orc', r.num, /^ORC(\d+)_(\d{4})$/, r); junta('orc', r.orcamento && r.orcamento.num, /^ORC(\d+)_(\d{4})$/, r);
-      junta('fo', r.folha && r.folha.num, /^(\d+)\s*\/\s*(\d{4})$/, r); junta('fo', r.folhaExcel, /^(\d+)\s*\/\s*(\d{4})$/, r);
+      folhasDe(r).forEach(f => junta('fo', f.num, /^(\d+)\s*\/\s*(\d{4})$/, r)); junta('fo', r.folhaExcel, /^(\d+)\s*\/\s*(\d{4})$/, r);
       junta('pat', r.pat, /(\d+)\s*\/\s*(\d{4})/, r);
     });
     return s;
@@ -6908,7 +6909,7 @@ if (!Element.prototype.replaceChildren) {
     // Ganhos sem fatura: pedido resolvido com orçamento que não aparece em nenhum ficheiro SAF-T posterior ao fecho.
     const ms = mesesOrd();
     const orcsFat = new Set(ms.flatMap(m => faturacao[m].docs.map(d => d.orc).filter(Boolean)));
-    const semFatura = rows.filter(r => r.num && (r.estado === 'resolvido' || r.estado === 'faturado' || r.estado === 'por_faturar') && r.dataFecho && ms.length && ms[ms.length - 1] >= r.dataFecho.slice(0, 7) && !orcsFat.has(r.num) && !r.fatura);
+    const semFatura = rows.filter(r => r.num && (r.estado === 'resolvido' || r.estado === 'faturado' || r.estado === 'por_faturar') && r.dataFecho && ms.length && ms[ms.length - 1] >= r.dataFecho.slice(0, 7) && !orcsFat.has(r.num) && !faturasDe(r).some(f => f.fatura));
     const lista = [
       ['Pedido aberto sem dono, próxima ação ou data', 'a regra base: sem isto fica a vermelho', ab.filter(x => !x.r.dono || !x.r.proximaAcao || !x.r.dataProximaAcao).length, 'bad', () => irPara('semdados')],
       ['Visita marcada sem data', 'passo 3: a PAT precisa de data, hora e técnico', ab.filter(x => x.r.estado === 'visita_marcada' && !x.r.dataVisita).length, 'bad', () => irPara('visita_sem_data')],
@@ -6996,7 +6997,7 @@ if (!Element.prototype.replaceChildren) {
     const ganhos = rows.filter(r => { const d = dataGanho(r); return d && d >= d90; });
     const perdidos = rows.filter(r => r.estado === 'perdido' && (r.dataFecho || '') >= d90);
     const ms = mesesOrd(), orcsFat = new Set(ms.flatMap(m => faturacao[m].docs.map(d => d.orc).filter(Boolean)));
-    const faturados = ganhos.filter(r => r.fatura || orcsFat.has(r.num));
+    const faturados = ganhos.filter(r => faturasDe(r).some(f => f.fatura) || orcsFat.has(r.num));
     const abertosAntigos = rows.filter(r => ABERTOS.includes(r.estado) && dataPedidoDe(r) < d90).length;
     const base = Math.max(1, novos.length);
     const step = (l, n, sub) => h('div',{class:'fstep'}, h('span',{class:'k-l'}, l), h('span',{class:'k-v'}, String(n), novos.length ? h('small',null, `${Math.round(100 * n / base)}%`) : null), h('span',{class:'fb'}, h('i',{style:`width:${100 * n / base}%`})), h('span',{class:'k-s'}, sub));
@@ -7450,13 +7451,18 @@ if (!Element.prototype.replaceChildren) {
     const all = enriquecidos();
     const abertos = all.filter(x => ABERTOS.includes(x.r.estado)).sort(ordem);
     const fechados = all.filter(x => !ABERTOS.includes(x.r.estado)).sort((a,b) => String(b.r.dataFecho || '').localeCompare(String(a.r.dataFecho || '')));
-    const cab = ['Pedido','ORC','Cliente','Contacto','Localidade','Tipo','P','Estado','Bola com','No estado desde','Dono','Próxima ação','Data da ação','Semáforo','Tempo','Valor s/IVA','Data do pedido','Data da visita','Data de envio','Enviado por','Seguimentos','Motivo','Por confirmar','Notas', 'Probabilidade', 'Previsão s/IVA', 'Fecho previsto', ...tbCfg().extra.map(c => c.nome)];
+    const cab = ['Pedido','ORC','Cliente','Contacto','Localidade','Tipo','P','Estado','Bola com','No estado desde','Dono','Próxima ação','Data da ação','Semáforo','Tempo','Valor s/IVA','Data do pedido','Data da visita','Data de envio','Enviado por','Seguimentos','Motivo','Por confirmar','Notas', 'Probabilidade', 'Previsão s/IVA', 'Fecho previsto',
+      'Folha de obra', 'Fatura', 'Data da fatura', 'Valor da fatura s/IVA', 'Total da fatura c/IVA', 'Data do pagamento', 'Faturas anteriores', 'Valor das faturas anteriores s/IVA', ...tbCfg().extra.map(c => c.nome)];
+    // As faturas dos trabalhos já fechados de um pedido reaberto: uma coluna para as ler e outra para as somar.
+    const antes = r => fechosDe(r).filter(f => f.fatura || f.valorFatura != null);
+    const antesTxt = f => [f.fatura || 'Sem número', f.dataFatura ? 'de ' + f.dataFatura : '', f.valorFatura != null ? dec(f.valorFatura) + ' s/IVA' : '', f.dataPagamento ? 'paga a ' + f.dataPagamento : 'por receber'].filter(Boolean).join(', ');
     const linhas = [...abertos, ...fechados].map(({r, rel, sem, pe}) => [
       r.id, tx(r.num), tx(r.cliente), tx(r.contacto), tx(r.localidade), TIPOS[r.tipo] || '', pe.p, (ESTADOS[r.estado] || {}).l || r.estado,
       (ESTADOS[r.estado] || {}).bola || '', r.entrouNoEstado && !r.porConfirmar ? iso(new Date(r.entrouNoEstado)) : '', tx(r.dono), tx(acaoTxt(r.proximaAcao)), r.dataProximaAcao,
       sem || '', sem ? tempoTxt(r, rel) : '', dec(r.valor), r.dataPedido, r.dataVisita, r.dataEnvio,
       tx([r.enviadoPor, POR_ONDE[r.enviadoPorOnde]].filter(Boolean).join(', ')), r.seguimentos || 0, fechoPago(r) ? '' : tx(r.motivo), r.porConfirmar ? 'Sim' : '', tx(r.notas),
-      probDe(r) + '%', dec(previsaoDe(r)), r.dataFechoPrevista, ...tbCfg().extra.map(c => { const v = (r.extra || {})[c.id]; return c.tipo === 'caixa' ? (v ? 'Sim' : '') : c.tipo === 'numero' && v != null && v !== '' ? String(v).replace('.', ',') : tx(v); }),
+      probDe(r) + '%', dec(previsaoDe(r)), r.dataFechoPrevista,
+      ...(verValores() ? [tx(r.folha && r.folha.num), tx(r.fatura), r.dataFatura, dec(r.valorFatura), dec(r.faturaTotal), r.dataPagamento, tx(antes(r).map(antesTxt).join('; ')), antes(r).length ? dec(antes(r).reduce((t, f) => t + (Number(f.valorFatura) || 0), 0)) : ''] : Array(8).fill('')), ...tbCfg().extra.map(c => { const v = (r.extra || {})[c.id]; return c.tipo === 'caixa' ? (v ? 'Sim' : '') : c.tipo === 'numero' && v != null && v !== '' ? String(v).replace('.', ',') : tx(v); }),
     ].map(v => v && typeof v === 'object' && 'tx' in v ? csvTxt(v.tx) : typeof v === 'number' ? `"${v}"` : csvCell(v)).join(','));
     return [cab.map(csvCell).join(','), ...linhas].join('\n') + '\n';
   }
@@ -7697,9 +7703,29 @@ if (!Element.prototype.replaceChildren) {
   const saidaSemFatura = (r, f) => visitaContrato(r) || ((f || (r && r.folha) || {}).tipo === 'contrato') ? 'contrato' : 'garantia';
   // Uma fatura já paga é de antes de o pedido ser reaberto: não prende o trabalho novo.
   const temFatura = r => !!(r.fatura && !r.dataPagamento);
+  /* Um pedido fechado que reabre começa outro trabalho: a folha, a fatura, o pagamento e a garantia do que já se fechou
+     passam para «fechosAnteriores», com os relatórios que lhes deram origem, e a folha nova só conta os que vierem depois.
+     Nada se apaga: vê-se na ficha e continua a contar nos Números, na exportação e na procura. Tem dinheiro lá dentro, por
+     isso o técnico não o recebe (val_campos, supabase/valores.sql). */
+  const FECHO_CAMPOS = ['fatura', 'dataFatura', 'valorFatura', 'dataPagamento', 'adiantamento', 'garantiaSemCobranca', 'semFatura'];
+  const fechosDe = r => (r && Array.isArray(r.fechosAnteriores) ? r.fechosAnteriores : []).filter(f => f && typeof f === 'object');
+  // Todas as faturas de um pedido (as dos trabalhos já fechados e a de agora), e todas as folhas com número.
+  const faturasDe = r => fechosDe(r).concat(r).filter(f => f.fatura || f.dataFatura || f.valorFatura != null);
+  const folhasDe = r => fechosDe(r).concat(r).map(f => f.folha).filter(f => f && f.num);
+  // Os relatórios do trabalho de agora: os que não são de um trabalho já fechado.
+  const risDeAgora = r => { const fora = new Set(fechosDe(r).flatMap(f => f.ris || [])); return riLista(r).filter(d => !fora.has(d.id)); };
+  // soFatura: só a fatura já paga de um pedido reaberto antes de isto existir, que dava lugar à fatura nova.
+  function arquivaFecho(novo, soFatura) {
+    const f = {guardadoEm: new Date().toISOString(), por: meuNome(), dataFecho: novo.dataFecho || null, motivo: novo.motivo || null, ris: soFatura ? [] : risDeAgora(novo).map(d => d.id)};
+    FECHO_CAMPOS.forEach(k => { if (novo[k] != null && novo[k] !== false && novo[k] !== '') f[k] = novo[k]; delete novo[k]; });
+    if (novo.dataAceite) f.aceite = {dataAceite: novo.dataAceite, num: novo.num || null, valor: novo.valor == null ? null : novo.valor}; // o orçamento que este trabalho gastou
+    if (novo.folha && !soFatura) { f.folha = novo.folha; delete novo.folha; }
+    if (riLista(novo).length) { novo.ris = riLista(novo); delete novo.ri; } // cada relatório fica com o id escrito, para se saber de que trabalho é
+    novo.fechosAnteriores = fechosDe(novo).concat([f]);
+  }
   // O relatório da última intervenção, se está concluído e assinado pelo técnico. Os de visitas anteriores não contam.
   function riAssinadoAgora(r) {
-    const l = riLista(r), g = l.length ? l[l.length - 1].grupo || l[l.length - 1].id : null;
+    const l = risDeAgora(r), g = l.length ? l[l.length - 1].grupo || l[l.length - 1].id : null;
     return l.slice().reverse().find(d => (d.grupo || d.id) === g && d.assTec && d.concluidaSim && riTemFeito(d)) || null;
   }
   const MOTIVO_SEMFAT = {contrato: 'Sem fatura (contrato)', garantia: 'Sem fatura (garantia)'};
@@ -7903,6 +7929,19 @@ if (!Element.prototype.replaceChildren) {
     return h('div',{class:'md-fecho'+(espera?' pendente':''),role:'status'},
       h('strong',null,espera?'Em aberto · A aguardar pagamento':gar?(sem==='contrato'?'Pedido fechado · Contrato, sem fatura':'Pedido fechado · Garantia sem cobrança'):'Pedido fechado · Pagamento recebido'),
       h('span',null,[r.folha?.num?'Folha '+r.folha.num:'',!gar&&r.fatura?'Fatura '+r.fatura:'',gar?'0,00 €':r.valorFatura!=null?eur2(r.valorFatura):'',pago?'Pago em '+r.dataPagamento.split('-').reverse().join('/'):gar&&r.dataFecho?'Fechado em '+r.dataFecho.split('-').reverse().join('/'):''].filter(Boolean).join(' · ')));
+  }
+  // Os trabalhos já fechados deste pedido (reaberto depois): uma linha cada, com a folha e a fatura por dentro.
+  function blocoFechos(r){
+    if(souTecnico()||!verValores()||!fechosDe(r).length)return null;
+    const dma=d=>d?d.slice(0,10).split('-').reverse().join('/'):'';
+    return h('div',{class:'block fechos-ant',id:'fichaFechos'},h('h3',null,'Já fechado antes'),fechosDe(r).slice().reverse().map(f=>{
+      const sem=semCobranca(f),fo=f.folha,pago=!!f.dataPagamento;
+      const tit=sem==='contrato'?'Contrato, sem fatura':sem?'Garantia sem cobrança':f.fatura?`Fatura ${f.fatura}, ${pago?'paga':'por receber'}`:pago?'Pago, sem número de fatura':f.motivo||'Trabalho fechado';
+      const linhas=((fo&&fo.linhas)||[]).filter(l=>numDe(l.qtd));
+      return h('details',{class:'md-follow'},h('summary',null,[tit,!sem&&f.valorFatura!=null?eur2(f.valorFatura)+' sem IVA':'',fo&&fo.num?'Folha '+fo.num:''].filter(Boolean).join(' · ')),
+        h('p',null,[f.dataFatura?'Fatura de '+dma(f.dataFatura):'',pago?'Pago em '+dma(f.dataPagamento):'',sem&&f.dataFecho?'Fechado em '+dma(f.dataFecho):'',fo?'Custo interno '+eur2(fo.totalCustos||0):'',f.guardadoEm?'Reaberto a '+dma(iso(new Date(f.guardadoEm))):''].filter(Boolean).join(' · ')),
+        linhas.length?h('table',{class:'fechos-t'},h('tbody',null,linhas.map(l=>h('tr',null,h('td',null,l.desc||''),h('td',null,String(l.qtd).replace('.',',')),h('td',null,eur2(totalLinha(l,'debito'))))))):null);
+    }));
   }
   // Escolher a saída nunca substitui a confirmação da fatura ou da garantia.
   function vaiDaFolha(){
@@ -8130,6 +8169,7 @@ if (!Element.prototype.replaceChildren) {
     const naoEntrou = conflitosLe().filter(x => !x.tipo && x.id === r.id).slice(-1)[0];
     if (naoEntrou && !trans) blocos.push(h('p',{class:'hint alert', id:'fichaNaoEntrou'}, `Uma alteração que fizeste sem rede neste pedido não entrou e está guardada em «Ver», na barra de cima. ${naoEntrouPorque(naoEntrou)}`));
     const fechoMD=resumoFecho(r);if(fechoMD&&!trans)blocos.push(fechoMD);
+    const antesF=trans?null:blocoFechos(r);if(antesF)blocos.push(antesF);
     if (trans) blocos.push(trans.fechar ? formFechar(r) : formTrans(r));
     // O estado e de quem é a bola já estão no cabeçalho (a barra e a linha do que falta): aqui ficam a prioridade e o
     // que o relógio está a fazer, sem os repetir.
@@ -8314,7 +8354,7 @@ if (!Element.prototype.replaceChildren) {
     if (r.estado === 'visita_marcada' && visitaFutura(r)) { const m = marcacaoAtivaDe(r), dv = m ? agDiaDe(m.inicio) : r.dataVisita; return {espera: `Visita a ${ddmm(dv)}, ainda por fazer`, sec: normais[0] || null}; }
     // Em execução sem obra marcada nem relatório: o que falta é marcar a instalação (o que a linha do que falta diz), não
     // dá-la por feita. «Instalação feita: RI assinado» fica no menu «Mais» e volta ao botão quando houver obra ou RI.
-    const ag = (r.estado === 'novo' || r.estado === 'visita_por_marcar' || (r.estado === 'em_execucao' && !riLista(r).length)) ? agFalta(r) : null;
+    const ag = (r.estado === 'novo' || r.estado === 'visita_por_marcar' || (r.estado === 'em_execucao' && !risDeAgora(r).length)) ? agFalta(r) : null;
     if (ag) return {agenda: ag};
     return {t: normais[0] || null};
   }
@@ -8433,9 +8473,9 @@ if (!Element.prototype.replaceChildren) {
     return !ms.length || ms.some(agComecou);
   };
   // O RI mais recente do pedido sem a assinatura do cliente (para o avisar, sem bloquear).
-  const riPorAssinar = r => riLista(r).filter(x => !x.assCli).slice(-1)[0] || null;
+  const riPorAssinar = r => risDeAgora(r).filter(x => !x.assCli).slice(-1)[0] || null;
   function blocoFolha(r) {
-    const m = marcacaoAtivaDe(r), hoje = today(), ri = riLista(r).slice(-1)[0];
+    const m = marcacaoAtivaDe(r), hoje = today(), ri = risDeAgora(r).slice(-1)[0];
     const quando = m ? `${m.tipo === 'instalacao' ? 'Obra' : 'Visita'} ${agDiaDe(m.inicio) === hoje ? 'hoje' : 'a ' + ddmm(agDiaDe(m.inicio))} às ${agHora(m.inicio)} · ` : '';
     const nome = r.folha ? `Folha de obra ${r.folha.num}${r.folha.numProv ? ' (provisória)' : ''}` : 'Folha de obra';
     return h('div',{class:'acao folha-bloco', style:'--stripe:var(--accent)'},
@@ -8561,14 +8601,14 @@ if (!Element.prototype.replaceChildren) {
     if (devolvidoDe(r)) return null;
     const t = transicoes(r).filter(x => (!x.fecho && !x.pausa && !x.seguimento && !x.devolver) || (x.pago && !souTecnico()))[0];
     if (souTecnico() && t?.para==='por_faturar' && fecharPode(r)) return null;
-    if (!t || !t.para || t.soAcao || t.pedeVisita || t.envio || t.fatura || t.ganho || t.reabrir || t.revisao || (t.fecho && !t.motivo) || (t.ri && !riLista(r).length) || orcEmMao(r, t)) return null;
+    if (!t || !t.para || t.soAcao || t.pedeVisita || t.envio || t.fatura || t.ganho || t.reabrir || t.revisao || (t.fecho && !t.motivo) || (t.ri && !risDeAgora(r).length) || orcEmMao(r, t)) return null;
     if (r.estado === 'visita_marcada' && ['f_orc', 'f_exec', 'f_res'].indexOf(t.id) >= 0 && visitaFutura(r)) return null; // a visita ainda não aconteceu: pergunta no formulário
     return t;
   }
   function passoJa(id) {
     const r = rows.find(x => x.id === id), t = passoUm(r);
     if (!r || !t) { toast('Este passo pede dados: abre o pedido.'); return Promise.resolve(false); }
-    const d = transPadrao(r, t), ri = riLista(r).slice(-1)[0] || {};
+    const d = transPadrao(r, t), ri = risDeAgora(r).slice(-1)[0] || {};
     return confirmarTrans({r, t, v: {'t-dono': r.dono || meuNome(), 't-acao': d.acao, 't-data': d.data, 't-ri': ri.dataInicio || today(), 't-ri-n': (r.obra && r.obra.riNum) || ri.num || '',
       't-pag': today(), 't-motivo': t.motivo || ''}});
   }
@@ -8593,7 +8633,7 @@ if (!Element.prototype.replaceChildren) {
       const m = marcacaoAtivaDe(r), dv = m ? agDiaDe(m.inicio) : r.dataVisita;
       if (dv && dv > today()) els.push(h('p',{class:'hint alert', id:'t-vis-futura'}, `A visita é só a ${AG_DIA[new Date(dv + "T12:00:00").getDay()]} ${ddmm(dv)}${m ? ' às ' + agHora(m.inicio) : r.horaVisita ? ' às ' + r.horaVisita : ''} e ainda não aconteceu. Confirma só se já foi feita.`));
     }
-    if (t.ri) els.push(h('div',{class:'fields'}, campo('t-ri','Data do RI', inp('t-ri', (riLista(r).slice(-1)[0] || {}).dataInicio || today(), {type:'date'})), campo('t-ri-n','N.º do RI (opcional)', inp('t-ri-n', (r.obra && r.obra.riNum) || (riLista(r).slice(-1)[0] || {}).num || ''))));
+    if (t.ri) els.push(h('div',{class:'fields'}, campo('t-ri','Data do RI', inp('t-ri', (risDeAgora(r).slice(-1)[0] || {}).dataInicio || today(), {type:'date'})), campo('t-ri-n','N.º do RI (opcional)', inp('t-ri-n', (r.obra && r.obra.riNum) || (risDeAgora(r).slice(-1)[0] || {}).num || ''))));
     if((t.fatura||t.pago||t.semFatura)&&!souTecnico()&&verValores()){
       const base=t.semFatura?(t.escolhe?'0,00 € a cobrar':t.semFatura==='contrato'?'Contrato · 0,00 € a cobrar':'Garantia · 0,00 € a cobrar'):t.pago?'Confirmar o recebimento integral':'Registar uma fatura já emitida';
       const texto=t.semFatura?'Custo interno '+eur2(r.folha?.totalCustos||0)+' · Sem fatura nem pagamento.':t.pago?[r.fatura,r.valorFatura!=null?eur2(r.valorFatura):'', 'O pedido será fechado.'].filter(Boolean).join(' · '):'Confere o total com a fatura emitida. O pedido fica aberto até ao pagamento.';
@@ -8604,6 +8644,7 @@ if (!Element.prototype.replaceChildren) {
       // Um valor de fatura já escrito pelo escritório fica; a folha só sugere quando ainda não há valor.
       campo('t-fat-v','Valor da fatura (€)', inp('t-fat-v', montanteTxt(r.valorFatura != null && !r.dataPagamento ? r.valorFatura : r.folha && r.folha.totalDebito || r.valor), {inputmode:'decimal'}),
         (r.valorFatura == null || r.dataPagamento) && r.folha && r.folha.totalDebito ? `Da folha ${r.folha.num || 'de obra'} (podes mudar).` : null),
+      r.fatura && r.dataPagamento ? h('p',{class:'hint alert'}, `A fatura ${r.fatura}${r.valorFatura != null ? ` (${eur2(r.valorFatura)})` : ''} já está paga e fica guardada à parte. Confere se o valor desta não leva trabalho que já foi cobrado.`) : null,
       riPorAssinar(r) ? h('p',{class:'hint alert', id:'t-fat-nota'}, `O cliente ainda não assinou o RI de ${ddmm(riPorAssinar(r).dataInicio || today())}. Podes registar a fatura na mesma.`) : null,
       h('div',{class:'f'}, h('span',{class:'lbl'},'Adiantamento'), h('label',{class:'check'}, h('input',{type:'checkbox', id:'t-fat-a', checked: r.adiantamento ? true : null}), 'O cliente pagou um adiantamento'))));
     if (t.pago) els.push(h('div',{class:'fields'}, campo('t-pag','Data do pagamento', inp('t-pag', today(), {type:'date'}), r.fatura ? `Fatura ${r.fatura}${r.dataFatura ? ' de ' + ddmm(r.dataFatura) : ''}${r.valorFatura != null ? ', ' + eur(r.valorFatura) : ''}.` : null)));
@@ -8648,7 +8689,7 @@ if (!Element.prototype.replaceChildren) {
     if (t.semFatura) {
       if (t.escolhe) els.push(h('div',{class:'fields'}, campo('t-semfat','Porque não leva fatura', sel('t-semfat', [['contrato','Está incluído no contrato'],['garantia','Está coberto pela garantia']], r.folha && r.folha.tipo === 'contrato' ? 'contrato' : '', 'Escolher…'), null, true)));
       else els.push(h('p',{class:'hint'}, `Este pedido fica resolvido sem fatura nem pagamento. Confirma que a intervenção está ${t.semFatura === 'contrato' ? 'incluída no contrato' : 'coberta pela garantia'}.`));
-      if (!r.entregaTecnica && !riAssinadoAgora(r)) els.push(h('p',{class:'hint alert'}, (riLista(r).length ? 'O técnico não assinou o relatório deste trabalho.' : 'Este pedido não tem relatório do técnico.') + ' Fecha só se o trabalho foi feito.' + (visitaContrato(r) ? ' A visita do contrato fica como feita.' : '')));
+      if (!r.entregaTecnica && !riAssinadoAgora(r)) els.push(h('p',{class:'hint alert'}, (risDeAgora(r).length ? 'O técnico não assinou o relatório deste trabalho.' : 'Este pedido não tem relatório do técnico.') + ' Fecha só se o trabalho foi feito.' + (visitaContrato(r) ? ' A visita do contrato fica como feita.' : '')));
     }
     if (t.devolver) {
       const d = riLista(r).find(x => x.id === r.entregaTecnica.ri);
@@ -9124,15 +9165,6 @@ if (!Element.prototype.replaceChildren) {
       h('button',{class:'btn', type:'button', id:'btnPedirAss', onclick:() => abrirRI(r.id, k)}, 'Pedir assinatura do cliente'));
   }
 
-  // Reabrir um pedido fechado sem fatura (garantia ou contrato): o pedido e a folha perdem a marca, a folha volta a abrir e
-  // o débito volta a ser o dos preços de venda. Uma folha fechada por uma versão que os punha a zero pede-os outra vez.
-  function semFaturaLimpa(novo) {
-    delete novo.garantiaSemCobranca; delete novo.semFatura;
-    const f = novo.folha; if (!semCobranca(f)) return;
-    delete f.garantiaSemCobranca; delete f.semFatura;
-    if (f.linhas.length && f.linhas.every(l => l.venda === '0')) f.linhas.forEach(l => { l.venda = null; });
-    Object.assign(f, {estado: 'aberta', totalDebito: totaisFolha(f, 'debito').total});
-  }
   // rap: {r, t, v}: um passo feito sem formulário («Passar já»), com os valores que a página já sabe; os erros vão para um aviso.
   async function confirmarTrans(rap) {
     if(!rap&&!validarMontantes('t-fat-v','t-valor'))return false;
@@ -9188,6 +9220,7 @@ if (!Element.prototype.replaceChildren) {
       const n = val('t-fat-n').replace(/\s+/g,' '), d = val('t-fat-d'); if(!n){erroT('Indica o número e a data da fatura.');return erroLocal(F('t-fat-n'),'Indica o número da fatura emitida.');}
       if(!d)return erroT('Indica a data da fatura.');
       const v = parseValor(val('t-fat-v')); if (Number.isNaN(v)) return erroT('O valor não é um número.');
+      if (r.fatura && r.dataPagamento && r.fatura !== n) arquivaFecho(novo, true);
       // O valor do orçamento fica em «valor»; o da fatura em «valorFatura».
       Object.assign(novo, {fatura: n, dataFatura: d, valorFatura: v, adiantamento: F('t-fat-a').checked, dataPagamento: null}); // uma fatura nova está por pagar
       if (novo.entregaTecnica?.conferidaEm && novo.folha) Object.assign(novo.folha,{fatura:n,estado:'faturada'});
@@ -9221,7 +9254,7 @@ if (!Element.prototype.replaceChildren) {
       const mo = semFat ? t.motivo || MOTIVO_SEMFAT[semFat] : val('t-motivo');
       if (semFat) {
         // A marca no pedido e na folha põe o débito a zero e fecha a folha à escrita. Os preços de venda ficam nas linhas:
-        // se o pedido reabrir, voltam a contar (semFaturaLimpa).
+        // vêem-se na folha guardada se o pedido reabrir (arquivaFecho).
         const marca = semFat === 'contrato' ? {semFatura: 'contrato'} : {garantiaSemCobranca: true};
         Object.assign(novo, marca, r.fatura ? {} : {dataPagamento: null});
         if (novo.folha) Object.assign(novo.folha, marca, {estado: 'concluida', fatura: '', totalDebito: 0});
@@ -9232,7 +9265,10 @@ if (!Element.prototype.replaceChildren) {
     relogioMuda(r, novo, t, agora, hist);
     // A revisão pedida fica pendente até ao envio seguinte (conta a revisão de um número de fora do registo).
     if (t.revisao) { novo.revisoes = (r.revisoes || 0) + 1; novo.revisaoPendente = true; }
-    if (t.reabrir) { novo.reaberturas = (r.reaberturas || 0) + 1; novo.motivo = null; novo.dataFecho = null; semFaturaLimpa(novo); delete novo.entregaTecnica; }
+    if (t.reabrir) { novo.reaberturas = (r.reaberturas || 0) + 1; 
+      // Um trabalho fechado (pago, em garantia ou em contrato) fica à parte. Um pedido perdido retoma o que estava por acabar.
+      if (r.estado === 'resolvido' || r.dataPagamento || semCobranca(r)) arquivaFecho(novo);
+      novo.motivo = null; novo.dataFecho = null; delete novo.entregaTecnica; }
     if (t.ganho) novo.dataAceite = today();
     if (t.ganho) novo.revisaoPendente = false;
     if (t.ganho && t.revVista != null && (orcTemPdf(novo) ? orcRevCliente(novo.orcamento) || 0 : 0) !== t.revVista) return erroT('O orçamento mudou depois de abrires este passo: volta atrás e confere a opção.');
@@ -9583,7 +9619,7 @@ if (!Element.prototype.replaceChildren) {
   function proximaFolha() {
     const ano = new Date().getFullYear(), f = (cfgOrcNum && cfgOrcNum.folha) || {};
     const base = Math.max((cfgTarifas && cfgTarifas.ultimaFolhaAno === ano && Number(cfgTarifas.ultimaFolha)) || 0, Number(f.ano) === ano ? Number(f.ultimo) || 0 : 0);
-    const max = rows.reduce((m, r) => { const x = /^(\d+)\/(\d{4})$/.exec((r.folha && r.folha.num) || ''); return x && Number(x[2]) === ano ? Math.max(m, Number(x[1])) : m; }, base);
+    const max = rows.flatMap(folhasDe).reduce((m, f) => { const x = /^(\d+)\/(\d{4})$/.exec(f.num); return x && Number(x[2]) === ano ? Math.max(m, Number(x[1])) : m; }, base);
     return max ? `${max + 1}/${ano}` : '';
   }
   // O n.º da folha de obra (o RI leva o mesmo) reserva-se como o do orçamento, com controlo de versão, num contador que
@@ -9603,7 +9639,7 @@ if (!Element.prototype.replaceChildren) {
       if (p.error) throw p.error;
       const atual = c.data, v = (atual && atual.valor) || {}, f = v.folha || {};
       const finais = p.data.concat(rows.map(r => ({id: r.id, fnum: r.folha && r.folha.num, fprov: r.folha && r.folha.numProv ? 'true' : null})))
-        .filter(x => x.id !== id && x.fnum && String(x.fprov) !== 'true');
+        .filter(x => x.id !== id && x.fnum && String(x.fprov) !== 'true').concat(rows.flatMap(r => fechosDe(r).map(f => ({id: r.id, fnum: f.folha && f.folha.num}))).filter(x => x.fnum));
       if (escrito && finais.some(x => de(x.fnum) === escrito)) throw new Error('folha-usada');
       const max = finais.reduce((m, x) => Math.max(m, de(x.fnum)), Math.max(Number(f.ano) === ano ? Number(f.ultimo) || 0 : 0,
         cfgTarifas && Number(cfgTarifas.ultimaFolhaAno) === ano ? Number(cfgTarifas.ultimaFolha) || 0 : 0));
@@ -9692,12 +9728,12 @@ if (!Element.prototype.replaceChildren) {
     return {porTec, mats};
   }
   function folhaDoRI(r, f) {
-    const ris = riLista(r).filter(riTemFeito);
+    const ris = risDeAgora(r).filter(riTemFeito);
     if (!ris.length) return false;
     const {porTec, mats} = riSoma(ris), feito = [];
     ris.forEach(d => (d.obs || []).map(x => String(x || '').trim()).filter(Boolean).forEach(x => { if (feito.indexOf(x) < 0) feito.push(x); }));
     const base = f.linhas.find(l => l.g === 'mo') || {g:'mo', ref:'Hora_Técnico', custo:25, venda:null};
-    const mo = [...porTec].map(([t, m], i) => Object.assign({}, base, {ref:'Hora_Técnico', custo: tarifa('mo', 'Hora_Técnico')[2], desc: porTec.size > 1 ? `Mão de obra: técnico (${t})` : 'Mão de obra: técnico', qtd: Math.round(m / 60 * 100) / 100}));
+    const mo = [...porTec].map(([t, m], i) => Object.assign({}, base, {ref:'Hora_Técnico', custo: tarifa('mo', 'Hora_Técnico')[2], desc: porTec.size > 1 ? `Mão de obra: técnico (${t})` : 'Mão de obra: técnico', qtd: Math.round(m / 60 * 100) / 100, deRI: t}));
     f.linhas = mo.length ? mo.concat(f.linhas.filter(l => l.g !== 'mo'), mats) : f.linhas.concat(mats);
     if (feito.length) f.trabalhos = [f.trabalhos, 'O que foi feito:', ...feito.map(x => '- ' + x)].filter(Boolean).join('\n');
     const d0 = ris[0], nomes = [...new Set(ris.flatMap(d => [d.tecResp].concat(String(d.outrosTec || '').split(','))).map(x => String(x || '').trim()).filter(Boolean))];
@@ -9722,54 +9758,77 @@ if (!Element.prototype.replaceChildren) {
     return t;
   }
 
-  /* A folha que já existia antes da visita não recebe o relatório: ao conferir, diz-se o que os relatórios do pedido têm e
-     ela não tem (o que uma folha nova traria), com um botão que o traz. Nada entra sozinho e nada trava quem decide que
-     está bem assim. As horas comparam-se pelo total de cada técnico (as linhas sem nome contam para qualquer um) e os
-     materiais pelo nome e pela quantidade: só falta a diferença, por isso trazer duas vezes não duplica. */
+  /* Ao conferir, a folha compara-se com todos os relatórios do trabalho: diz-se o que eles têm e ela não tem (uma folha feita
+     antes da visita) e o que ela tem a mais (um relatório devolvido e corrigido para menos), com um botão que acerta. Nada
+     muda sozinho e nada trava quem decide que está bem assim. O botão mexe só nas horas e nos materiais que vieram de um
+     relatório: os preços ficam, e as linhas que o escritório escreveu à mão (a deslocação, o equipamento) também.
+     As horas comparam-se pelo total de cada técnico (as linhas sem nome contam para qualquer um) e os materiais pelo nome e
+     pela quantidade: conta só a diferença, por isso acertar duas vezes não duplica. */
   let folFaltaVe = false;
+  // Uma linha de mão de obra que veio de um relatório: a marca, ou o texto com que a página a escreve (as folhas de antes da marca).
+  const folMoDoRI = l => l.g === 'mo' && !!(l.deRI || /^Mão de obra: técnico( \(.*\))?$/.test(l.desc || ''));
   function folhaFaltaDoRI(r, f) {
-    const ris = riLista(r).filter(riTemFeito), {porTec, mats} = riSoma(ris);
+    const ris = risDeAgora(r).filter(riTemFeito), {porTec, mats} = riSoma(ris);
     const chave = x => norm(x).replace(/[^a-z0-9]/g, ''), horas = new Map([...porTec].map(([t, m]) => [t, emCent(m / 60)]));
     // O nome mais comprido primeiro: a linha do «João Pedro» não conta para o «João».
-    const nomes = [...horas.keys()].sort((a, b) => b.length - a.length);
-    let semNome = 0;
-    f.linhas.filter(l => l.g === 'mo').forEach(l => {
-      const q = emCent(numDe(l.qtd)), t = nomes.find(x => x !== 'técnico' && chave(x) && chave(l.desc).includes(chave(x)));
-      if (t) horas.set(t, horas.get(t) - q); else semNome += q;
+    const nomes = [...horas.keys()].sort((a, b) => b.length - a.length), linhaDe = new Map(), cortes = [], aMao = [];
+    const mo = f.linhas.filter(l => l.g === 'mo').map(l => ({l, q: emCent(numDe(l.qtd)), doRI: folMoDoRI(l), t: nomes.find(x => x === l.deRI) || nomes.find(x => x !== 'técnico' && chave(x) && chave(l.desc).includes(chave(x)))}));
+    // Primeiro as linhas dos relatórios e depois as escritas à mão; em cada grupo, primeiro as que têm nome.
+    mo.sort((a, b) => (b.doRI - a.doRI) || (!!b.t - !!a.t)).forEach(x => {
+      let resta = x.q;
+      (x.t ? [x.t] : [...horas.keys()]).forEach(t => { const usa = Math.min(Math.max(horas.get(t), 0), Math.max(resta, 0)); resta -= usa; horas.set(t, horas.get(t) - usa); });
+      if (x.doRI && (x.t || horas.size === 1)) linhaDe.set(x.t || nomes[0], x.l);
+      // Menos de 2 minutos é o arredondamento das horas aos centésimos, não trabalho a mais nem a menos.
+      if (x.doRI && resta > 2) cortes.push({l: x.l, q: resta, fica: (x.q - resta) / 100});
     });
-    for (const [t, q] of horas) { const usa = Math.min(Math.max(q, 0), Math.max(semNome, 0)); semNome -= usa; horas.set(t, q - usa); }
-    const tem = new Map(), pede = new Map();
-    f.linhas.filter(l => l.g === 'mat' || l.g === 'div').forEach(l => { const k = chave(l.deRI || l.desc); if (k) tem.set(k, (tem.get(k) || 0) + numDe(l.qtd)); });
+    const pede = new Map(), tem = new Map();
     mats.forEach(m => { const k = chave(m.desc), o = pede.get(k); if (!o) pede.set(k, m); else o.qtd = num2(numDe(o.qtd) + numDe(m.qtd)) || o.qtd; });
+    const falta = new Map([...pede].map(([k, m]) => [k, numDe(m.qtd)]));
+    f.linhas.filter(l => l.g === 'mat' || l.g === 'div').sort((a, b) => !!b.deRI - !!a.deRI).forEach(l => {
+      const k = chave(l.deRI || l.desc), q = numDe(l.qtd), m = pede.get(k); if (!k) return;
+      tem.set(k, (tem.get(k) || 0) + q);
+      if (m && !(numDe(m.qtd) > 0)) return; // o relatório não diz a quantidade: não há com que comparar
+      if (!m && !l.deRI) return; // escrita à mão e fora do relatório: é do escritório
+      const usa = Math.min(Math.max(falta.get(k) || 0, 0), Math.max(q, 0)), resta = num2(q - usa); falta.set(k, (falta.get(k) || 0) - usa);
+      if (resta > 0.005 || !m) (l.deRI ? cortes : aMao).push({l, desc: l.desc || l.deRI, qtd: resta, fica: num2(usa)});
+    });
     const faltam = [...pede].filter(([k, m]) => !tem.has(k) || numDe(m.qtd) - tem.get(k) > 0.005).map(([k, m]) => tem.has(k) ? {...m, qtd: num2(numDe(m.qtd) - tem.get(k))} : m);
-    // Menos de 2 minutos é o arredondamento das horas aos centésimos, não trabalho que falte.
-    return {varios: ris.length > 1, horas: [...horas].filter(([, q]) => q > 2), mats: faltam, tecnicos: porTec.size};
+    return {varios: ris.length > 1, horas: [...horas].filter(([, q]) => q > 2), mats: faltam, tecnicos: porTec.size, linhaDe, cortes, aMao};
   }
   function folFaltaPoe() {
     const box = F('folhaFalta'), r = rows.find(x => x.id === folId);
     const x = folFaltaVe && fol && r && folEdita() ? folhaFaltaDoRI(r, fol) : null;
-    if (!x || !(x.horas.length || x.mats.length)) { box.hidden = true; box.replaceChildren(); return; }
-    const min = Math.round(x.horas.reduce((t, [, q]) => t + q, 0) * 0.6), nomes = x.mats.map(m => m.desc);
-    const partes = [min ? `${hhmmDe(min)} de trabalho` : '', nomes.length === 1 ? `1 material (${nomes[0]})` : nomes.length ? `${nomes.length} materiais (${nomes.slice(0, 3).join(', ')}${nomes.length > 3 ? ` e mais ${nomes.length - 3}` : ''})` : ''].filter(Boolean);
-    const txt = `${x.varios ? 'Os relatórios deste pedido têm' : 'O relatório tem'} ${partes.join(' e ')} que não ${!min && nomes.length === 1 ? 'está' : 'estão'} nesta folha.`;
+    if (!x || !(x.horas.length || x.mats.length || x.cortes.length || x.aMao.length)) { box.hidden = true; box.replaceChildren(); return; }
+    const tempo = cent => hhmmDe(Math.round(cent * 0.6)) + ' de trabalho', lista = ns => ns.slice(0, 3).join(', ') + (ns.length > 3 ? ` e mais ${ns.length - 3}` : '');
+    const cent = x.horas.reduce((t, [, q]) => t + q, 0), nomes = x.mats.map(m => m.desc);
+    const partes = [cent ? tempo(cent) : '', nomes.length === 1 ? `1 material (${nomes[0]})` : nomes.length ? `${nomes.length} materiais (${lista(nomes)})` : ''].filter(Boolean);
+    const qtd = m => [String(m.qtd || '').replace('.', ','), m.desc].filter(Boolean).join(' ');
+    const mais = x.cortes.reduce((t, c) => t + (c.q || 0), 0), mMais = x.cortes.filter(c => !c.q);
+    const txt = [partes.length ? `${x.varios ? 'Os relatórios deste pedido têm' : 'O relatório tem'} ${partes.join(' e ')} que não ${!cent && nomes.length === 1 ? 'está' : 'estão'} nesta folha.` : '',
+      x.cortes.length ? `Esta folha tem a mais do que ${x.varios ? 'os relatórios' : 'o relatório'}: ${[mais ? tempo(mais) : '', lista(mMais.map(qtd))].filter(Boolean).join(' e ')}.` : '',
+      x.aMao.length ? `Escreveste à mão mais do que ${x.varios ? 'os relatórios dizem' : 'o relatório diz'} (${lista(x.aMao.map(qtd))}): confere essa linha.` : ''].filter(Boolean).join(' ');
     if (!box.hidden && box.dataset.txt === txt) return;
     box.dataset.txt = txt;
-    fill(box, h('b',null, txt), h('button',{class:'btn btn-sm', type:'button', id:'folhaTraz', onclick: folFaltaTraz}, 'Trazer para a folha'),
+    fill(box, h('b',null, txt), x.cortes.length || partes.length ? h('button',{class:'btn btn-sm', type:'button', id:'folhaTraz', onclick: folFaltaTraz}, x.cortes.length ? 'Acertar pelo relatório' : 'Trazer para a folha') : null,
       h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'folhaFaltaOk', onclick:() => { folFaltaVe = false; folFaltaPoe(); }}, 'Está bem assim'));
     box.hidden = false;
   }
   function folFaltaTraz() {
     const r = rows.find(x => x.id === folId); if (!r || !fol || !folEdita()) return;
-    const x = folhaFaltaDoRI(r, fol), dele = l => l.g === 'mo' && l.ref === 'Hora_Técnico', base = fol.linhas.find(dele);
+    const x = folhaFaltaDoRI(r, fol), dele = l => l.g === 'mo' && l.ref === 'Hora_Técnico', base = fol.linhas.find(dele), fora = new Set();
+    x.cortes.forEach(c => { c.l.qtd = c.fica; if (!(c.fica > 0)) fora.add(c.l); });
     x.horas.forEach(([t, q]) => {
-      const desc = x.tecnicos > 1 ? `Mão de obra: técnico (${t})` : 'Mão de obra: técnico', vazia = fol.linhas.find(l => dele(l) && !String(l.qtd == null ? '' : l.qtd).trim());
-      // A linha de técnico que a folha já trazia em branco é a que se preenche; senão entra outra, com o mesmo preço.
-      if (vazia) { vazia.qtd = q / 100; if (vazia.desc === 'Mão de obra: técnico') vazia.desc = desc; }
-      else fol.linhas.push({g:'mo', ref:'Hora_Técnico', desc, qtd: q / 100, custo: base ? base.custo : tarifa('mo', 'Hora_Técnico')[2], venda: base ? base.venda : null});
+      const desc = x.tecnicos > 1 ? `Mão de obra: técnico (${t})` : 'Mão de obra: técnico', dela = x.linhaDe.get(t), vazia = fol.linhas.find(l => dele(l) && !fora.has(l) && !String(l.qtd == null ? '' : l.qtd).trim());
+      // A linha deste técnico, ou a que a folha já trazia em branco, é a que se preenche; senão entra outra, com o mesmo preço.
+      if (dela && !fora.has(dela)) dela.qtd = num2(numDe(dela.qtd) + q / 100);
+      else if (vazia) { vazia.qtd = q / 100; vazia.deRI = t; if (vazia.desc === 'Mão de obra: técnico') vazia.desc = desc; }
+      else fol.linhas.push({g:'mo', ref:'Hora_Técnico', desc, qtd: q / 100, custo: base ? base.custo : tarifa('mo', 'Hora_Técnico')[2], venda: base ? base.venda : null, deRI: t});
     });
     x.mats.forEach(m => fol.linhas.push(m));
-    folSujo = true; folFaltaVe = false; renderFolha(); folFaltaPoe();
-    toast(x.mats.length ? 'Já está na folha. Falta o preço dos materiais.' : 'Já está na folha. Confere o preço da mão de obra.');
+    fol.linhas = fol.linhas.filter(l => !fora.has(l));
+    folSujo = true; folFaltaVe = x.aMao.length > 0; renderFolha(); folFaltaPoe();
+    toast(x.cortes.length ? 'A folha ficou como o relatório, com os mesmos preços.' + (x.mats.length ? ' Falta o preço dos materiais novos.' : '')
+      : x.mats.length ? 'Já está na folha. Falta o preço dos materiais.' : 'Já está na folha. Confere o preço da mão de obra.');
   }
 
   // marc: a marcação da agenda de onde se começou (tarefa 4.2): a folha fica ligada a ela, com o executante, a data de
@@ -9797,7 +9856,7 @@ if (!Element.prototype.replaceChildren) {
     }
     // Por faturar, sem folha e com o RI do técnico: a folha vem preenchida do RI (horas, materiais sem preço, o que foi
     // feito, o dia e quem foi). Fica por guardar, porque tem conteúdo que ainda não está no pedido.
-    if (!r.folha && folEdita() && riLista(r).length && posVisita(r)) folSujo = folhaDoRI(r, fol);
+    if (!r.folha && folEdita() && risDeAgora(r).length && posVisita(r)) folSujo = folhaDoRI(r, fol);
     folMarc = marc || null;
     if (folLeitura()) folSujo = false; // só para ler: nada se grava, nem a folha que ainda não existe
     // Por faturar, a folha abre no que se cobra ao cliente (é o que se imprime e se fatura); depois da visita, nos custos.
@@ -10100,7 +10159,7 @@ if (!Element.prototype.replaceChildren) {
     // O provisório desta folha (o sugerido, ou o que já se guardou sem rede e pode estar no papel) não se compara com os
     // outros pedidos: com rede dá lugar ao definitivo. Um número escrito à mão tem de estar livre.
     const doProv = prov && num === folSugerido, velho = r.folha && r.folha.numProv ? String(r.folha.num || '') : null;
-    const usado = rows.some(x => x.id !== r.id && x.folha && x.folha.num === num && !x.folha.numProv);
+    const usado = rows.some(x => (x.id !== r.id && x.folha && x.folha.num === num && !x.folha.numProv) || fechosDe(x).some(f => f.folha && f.folha.num === num));
     if (usado && !doProv) { toast(`A folha ${num} já está noutro pedido.`); return; }
     // O número definitivo reserva-se agora, com rede: o provisório já guardado fica se ainda estiver livre, senão o
     // seguinte (como em folhasFinaliza); um escrito à mão fica se estiver livre; o sugerido de uma folha nova dá lugar ao
@@ -13427,7 +13486,7 @@ if (!Element.prototype.replaceChildren) {
 
   // As mesmas regras de supabase/seguimentos.sql, para as sugestões dos formulários.
   // Um pedido já aceite (data de aceite, relatórios ou folha de obra) ou de contrato não corre o primeiro contacto (A).
-  const segAceite = r => !!(String(r.dataAceite || '').trim() || (Array.isArray(r.ris) && r.ris.length) || (r.ri && typeof r.ri === 'object') || (r.folha && typeof r.folha === 'object'));
+  const segAceite = r => !!(String(r.dataAceite || '').trim() || (Array.isArray(r.ris) && r.ris.length) || (r.ri && typeof r.ri === 'object') || (r.folha && typeof r.folha === 'object') || fechosDe(r).length);
   function seqDe(r) {
     if (r.porConfirmar) return null;
     if (r.estado === 'novo' || r.estado === 'visita_por_marcar') return (r.contrato && r.contrato.id) || segAceite(r) ? null : 'A';
@@ -15512,7 +15571,7 @@ if (!Element.prototype.replaceChildren) {
       else {
         // «Marcar a visita» é o botão principal da ficha (lá em cima): aqui não se repete. A obra por marcar continua com
         // o seu botão. «Escolher dia e técnico» está no menu «Mais» e, com as sugestões abertas, em «Escolher à mão».
-        const noTopo = tipo !== 'instalacao' || !riLista(r).length;
+        const noTopo = tipo !== 'instalacao' || !risDeAgora(r).length;
         const lig = agLinks[r.id] || agLinkAceite(r) ? h('button',{class:'btn btn-ghost', type:'button', title: agLinkAceite(r) ? AG_LINK_ACEITE : null, onclick:() => agEnviarLink(r.id)}, ico('ligacao', 'Enviar ligação')) : null;
         const pa = agPainel('sheet', 'p' + r.id);
         if (pa) {
@@ -17122,7 +17181,7 @@ if (!Element.prototype.replaceChildren) {
     const f = fichas[chaveCli(r.cliente || '')] || {};
     return [['cliente', 'Cliente', r.cliente], ['id', 'N.º do pedido', r.id, 'cod'], ['num', 'N.º do orçamento', r.num, 'cod'], ['num', 'N.º do orçamento', r.orcamento && r.orcamento.num, 'cod'],
       ['telefone', 'Telefone', r.contacto, 'alg'], ['morada', 'Morada', r.localidade, 'mor'], ['acao', 'Próxima ação', acaoTxt(r.proximaAcao)], ['contacto', 'Contacto', r.contactoNome],
-      ['descricao', 'Descrição', r.descricao], ['fatura', 'Fatura', souTecnico() ? '' : r.fatura]].concat(procuraCamposFicha(f, true));
+      ['descricao', 'Descrição', r.descricao], ['fatura', 'Fatura', souTecnico() ? '' : r.fatura]].concat(souTecnico() ? [] : fechosDe(r).filter(x => x.fatura).map(x => ['fatura', 'Fatura', x.fatura]), procuraCamposFicha(f, true));
   }
   function procuraCamposFicha(f, semNome) {
     return (semNome ? [] : [['cliente', 'Cliente', f.nome]]).concat([['nif', 'NIF', f.nif, 'alg'], ['email', 'Email', f.email], ['telefone', 'Telefone', f.telefone, 'alg'], ['morada', 'Morada', f.morada, 'mor']]);

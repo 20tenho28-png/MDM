@@ -425,8 +425,10 @@ async function garantia() {
   await espera(400); await vai(e, P);
   await maisDaFicha(e, 'Reabrir: marcar visita'); await formularioPronto(e, '#t-acao'); await e.click('#t-ok'); await ateQue(async () => (await dados(P)).estado === 'visita_por_marcar');
   d = await dados(P);
-  ok(!d.garantiaSemCobranca && !d.folha.garantiaSemCobranca && d.folha.estado === 'aberta' && !d.entregaTecnica, 'D1: reaberto, o pedido e a folha perdem a marca de garantia e a conferência antiga', d.folha.estado);
-  ok(d.folha.linhas[0].venda === 40 && d.folha.totalDebito === 80, 'D1: os preços de venda voltam a ser os de antes', [d.folha.linhas[0].venda, d.folha.totalDebito]);
+  // O trabalho que era grátis fica guardado com a sua folha (decisão de 28/12/2026): não volta a debitar-se no trabalho novo.
+  const antes = d.fechosAnteriores?.[0] || {};
+  ok(!d.garantiaSemCobranca && !d.folha && !d.entregaTecnica && antes.garantiaSemCobranca && antes.folha?.garantiaSemCobranca && antes.folha.estado === 'concluida', 'D1: reaberto, o pedido perde a marca de garantia e a conferência antiga, e a folha dela fica à parte', antes);
+  ok(antes.folha?.linhas[0].venda === 40 && antes.folha.totalDebito === 0, 'D1: os preços de venda ficam os de antes, com o débito a zero', antes.folha);
   // O trabalho novo, entregue pelo técnico.
   await poe(P, { ...d, estado: 'por_faturar', entrouNoEstado: EM2, ris: d.ris.concat([ri('riB')]), entregaTecnica: { ri: 'riB', em: EM2 } });
   await e.reload(); await esperaPronto(e); await vai(e, P);
@@ -437,12 +439,12 @@ async function garantia() {
   await fatura(e, 'FT 1/4'); await ateQue(async () => (await dados(P)).estado === 'faturado'); await espera(300);
   await e.locator('#sheetBody .passo-bar button', { hasText: 'Pagamento recebido' }).click(); await formularioPronto(e, '#t-pag-texto'); await e.click('#t-ok');
   ok(await ateQue(async () => (await dados(P)).estado === 'resolvido') && (await dados(P)).fatura === 'FT 1/4' && !(await dados(P)).garantiaSemCobranca, 'D1: fatura-se e fecha-se com o pagamento, como outro qualquer');
-  // Uma folha fechada por uma versão que punha os preços a zero: pede-os outra vez.
+  // Uma folha fechada por uma versão que punha os preços a zero: esses zeros não passam para o trabalho novo.
   await poe(P, entregue({ cliente: 'Cliente em Garantia', estado: 'resolvido', garantiaSemCobranca: true, dataFecho: DIA, motivo: 'Garantia sem cobrança', entregaTecnica: conferida,
     folha: folha({ garantiaSemCobranca: true, estado: 'concluida', totalDebito: 0, linhas: [{ g: 'mo', ref: 'Hora_Técnico', desc: 'Mão de obra: técnico', qtd: 2, custo: 25, venda: '0' }] }) }));
   await e.reload(); await esperaPronto(e); await vai(e, P);
   await maisDaFicha(e, 'Reabrir: marcar visita'); await formularioPronto(e, '#t-acao'); await e.click('#t-ok'); await ateQue(async () => (await dados(P)).estado === 'visita_por_marcar');
-  ok((await dados(P)).folha.linhas[0].venda === null, 'D1: numa folha com os preços a zero, voltam a ser pedidos', (await dados(P)).folha.linhas[0]);
+  ok(!(await dados(P)).folha && (await dados(P)).fechosAnteriores[0].folha.linhas[0].venda === '0', 'D1: uma folha com os preços a zero fica guardada como estava, e o trabalho novo começa sem ela', (await dados(P)).folha);
 
   // Um pedido pago e reaberto: a garantia fecha-se com a fatura antiga lá, e uma fatura nova fica por pagar.
   const pago = { fatura: 'FT 1/0', dataFatura: '2028-01-10', valorFatura: 50, dataPagamento: '2028-01-20', reaberturas: 1, cliente: 'Cliente que Voltou' };
