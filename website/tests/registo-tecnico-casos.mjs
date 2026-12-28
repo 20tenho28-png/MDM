@@ -379,6 +379,26 @@ CASOS[5] = async () => {
   await A.fecha('5 A'); await B.fecha('5 B'); await E.fecha('5 E');
 };
 
+// ---------- 6. «Hoje» e o aviso da tarefa diária ----------
+CASOS[6] = async () => {
+  const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 09:00`, { largura: 360, altura: 740 }), p = T.p;
+  await toca(p, 'button:text-is("Seguimentos")'); await p.waitForSelector('#v-seguimentos:not([hidden])');
+  ok(!/pg_cron|Supabase/.test(await p.innerText('body')), '6: o técnico não lê avisos do pg_cron', await texto(p, '#sgAviso'));
+  await captura(p, '6-seguimentos');
+  await toca(p, '#rail-hoje');
+  ok(await p.isVisible(card(M)), '6: «Hoje» na barra volta ao dia do técnico', p.url());
+  await toca(p, '#hjFilaChips button:has-text("Equipa")'); await toca(p, '#rail-agenda'); await toca(p, '#rail-hoje');
+  ok(await p.isVisible(card(M)), '6: também depois de ver a fila da equipa');
+  await T.fecha('6 (técnico)');
+  for (const [conta, ve] of [[CONTAS.escritorio, false], [CONTAS.chefe, true]]) {
+    await bd.sql(`delete from public.config where chave = 'seguimentos_motor'`);
+    const E = await entrar(`${SEG} 06:00`, { largura: 1366, altura: 800, tatil: false, conta });
+    await E.p.evaluate(() => { location.hash = '#seguimentos'; }); await E.p.reload(); await E.p.waitForSelector('#v-seguimentos:not([hidden])'); await E.p.waitForLoadState('networkidle'); await espera(600);
+    ok(/pg_cron/.test(await texto(E.p, '#sgAviso')) === ve, `6: o aviso do pg_cron ${ve ? 'aparece ao Admin' : 'não aparece ao escritório'}`, await texto(E.p, '#sgAviso'));
+    await E.fecha('6 ' + conta.nome);
+  }
+};
+
 try {
   await prepara('registo-tecnico-casos');
   stub.validade = 3 * 366 * 86400;

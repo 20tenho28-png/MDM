@@ -4300,7 +4300,10 @@ if (!Element.prototype.replaceChildren) {
     if (t === 'contactos' && status === 'ok') renderContactos();
   }
   TABS.forEach(k => { F('tab-' + k).addEventListener('click', () => setTab(k)); });
-  SECOES.forEach(([k, , vs]) => { F('rail-' + k).addEventListener('click', () => { tabelaNoTablet = false; setTab(modoSimples() && (k === 'hoje' || k === 'gerir') ? k : ultimaVista[k] || vs.filter(disponivel)[0] || vs[0]);
+  SECOES.forEach(([k, , vs]) => { F('rail-' + k).addEventListener('click', () => { tabelaNoTablet = false;
+    // Para o técnico, «Hoje» é sempre o dia dele, seja o que for que lá tenha visto antes (28/12/2026).
+    if (souTecnico() && k === 'hoje') { const outra = filaVista; filaVista = ''; setTab('hoje'); if (outra && status === 'ok') renderInicio(enriquecidos()); return; }
+    setTab(modoSimples() && (k === 'hoje' || k === 'gerir') ? k : ultimaVista[k] || vs.filter(disponivel)[0] || vs[0]);
     // No computador, abrir Pedidos já deixa escrever na pesquisa (pedido do dono, 06/12/2026); no iPad não abre o teclado.
     if (k === 'gerir' && tab === 'gerir' && !tatil() && F('q')) F('q').focus(); }); });
   F('rail-contactar').addEventListener('click', () => { tabelaNoTablet = false; setTab('clientes'); });
@@ -15249,12 +15252,13 @@ if (!Element.prototype.replaceChildren) {
       F('sgBadge').textContent = ''; F('sgHojeCount').textContent = ''; return;
     }
     if (!sg) { av.hidden = true; fill(F('sgHoje'), h('p',{class:'empty'}, status === 'error' ? 'Não foi possível ler os seguimentos.' : 'A carregar os seguimentos…')); return; }
-    // Avisos de saúde do motor: a tarefa diária parada, ou que nunca correu (sem nenhuma corrida registada), e o chefe
-    // por indicar (sem ele, a cobrança em atraso não tem a quem passar). O do chefe é para quem pode mudar as definições.
-    const parado = segMotor && String(segMotor.dia || '') < addDays(today(), -1);
+    // Avisos de saúde do motor: a tarefa diária parada, ou que nunca correu (sem nenhuma corrida registada), só para o Admin, que
+    // é quem abre o Supabase (28/12/2026); e o chefe por indicar (sem ele, a cobrança em atraso não tem a quem passar), para quem
+    // pode mudar as definições.
+    const admin = !!eu && eu.papel === 'chefe', parado = segMotor && String(segMotor.dia || '') < addDays(today(), -1);
     const avisos = [];
-    if (parado) avisos.push(`A tarefa diária correu pela última vez a ${ddmm(segMotor.dia)}: confirma no Supabase que o pg_cron está ligado. Abrir a página corre-a.`);
-    if (!segMotor) avisos.push('A tarefa diária dos seguimentos nunca correu: confirma no Supabase que o pg_cron está ligado. Depois das 07:00, abrir a página com rede corre-a.');
+    if (admin && parado) avisos.push(`A tarefa diária correu pela última vez a ${ddmm(segMotor.dia)}: confirma no Supabase que o pg_cron está ligado. Abrir a página corre-a.`);
+    if (admin && !segMotor) avisos.push('A tarefa diária dos seguimentos nunca correu: confirma no Supabase que o pg_cron está ligado. Depois das 07:00, abrir a página com rede corre-a.');
     if (!souTecnico() && cfgSeg && !String(cfgSeg.chefe || '').trim()) avisos.push('Falta indicar o Admin em Definições, na secção Seguimentos: sem ele, a cobrança em atraso fica com o dono que o pedido já tinha.');
     av.hidden = !avisos.length;
     fill(av, avisos.map(t => h('span',{style:'display:block'}, t)));
