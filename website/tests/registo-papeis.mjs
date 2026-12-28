@@ -32,7 +32,7 @@
      sem recarregar, o escritório que entra depois do técnico tem outra vez todas as situações do filtro de Contactos.
    Uso: node website/tests/registo-papeis.mjs (ou website/tests/registo/correr.sh). */
 import { readFileSync } from 'node:fs';
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, stub, bd, CONTAS, ANO, PED, maisDaFicha } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, ANO, PED, maisDaFicha } from './registo/comum.mjs';
 import { SUPABASE_HOST } from './registo/stub-supabase.mjs';
 
 // Um pedido REST feito de dentro da página, com a sessão que o supabase-js guardou (passa pelo stub, como a app).
@@ -80,6 +80,8 @@ try {
   // 2. O técnico, na página.
   stub.limpa();
   const T = await entrar(CONTAS.tecnico, false);
+  // O nome aparece antes de as leituras acabarem: com a máquina ocupada, a da faturação ainda não tinha chegado.
+  await ateQue(() => stub.registo.some((x) => x.email === CONTAS.tecnico.email && x.caminho.startsWith('/rest/v1/faturacao')));
   const leituraFat = stub.registo.filter((x) => x.email === CONTAS.tecnico.email && x.caminho.startsWith('/rest/v1/faturacao'));
   ok(leituraFat.length > 0 && leituraFat.every((x) => x.status === 200 && x.linhas === 0), '2: a leitura da faturação da página do técnico volta vazia da base de dados', leituraFat);
   ok(await T.page.evaluate(() => document.documentElement.classList.contains('tecnico')), '2: o técnico tem a classe «tecnico»');

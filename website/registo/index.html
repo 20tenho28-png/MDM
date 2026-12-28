@@ -7225,7 +7225,7 @@ if (!Element.prototype.replaceChildren) {
     if (!sb) return Promise.resolve();
     return lerComCache('painel', () => VISTAS_PAINEL.concat(VISTAS_PAINEL_OPC).map(function (v) {
       var q = sb.from(v).select('*');
-      if (v === 'v_itens') q = q.in('aguarda', ['externo', 'maquina']).order('desde', {ascending:true, nullsFirst:false});
+      if (v === 'v_itens') q = sb.from(v).select('id,cliente,estado,passo,aguarda,prioridade_efetiva,dono,acao,data_acao,desde,por_confirmar,atrasado').in('aguarda', ['externo', 'maquina']).order('desde', {ascending:true, nullsFirst:false});
       if (v === 'v_fila_humana') q = q.order('ordem_prioridade', {ascending:true}).order('desde', {ascending:true, nullsFirst:false});
       else if (v === 'v_passos' || v === 'v_tempos' || v === 'v_atrasos') q = q.order('passo');
       else if (v === 'v_funil') q = q.order('mes');
