@@ -2050,7 +2050,8 @@ body:has(.janela-mdm[open]){overflow:hidden}
  .sheet-h{padding-block:8px;gap:6px}
  .sheet-h h2{font-size:19px;line-height:1.2}
  .sheet .x{min-width:44px;min-height:44px}
- .sheet .est-barra .mapa-ficha{flex-direction:row;padding:7px 9px}
+ /* No telemóvel fica só o desenho (o texto continua a ser lido): com o nome de estado mais comprido a barra ia às 3 linhas. */
+ .sheet .est-barra .mapa-ficha{flex-direction:row;justify-content:center;padding:7px 11px;min-width:44px;font-size:0;gap:0}
  .ficha-topo .acao.falta .who{font-size:12.5px}
  .sheet-b.pedido{gap:12px}
  .ag-sug .ag-s{padding:8px 10px}
@@ -3880,7 +3881,7 @@ if (!Element.prototype.replaceChildren) {
   }
 // A consulta do percurso nunca edita um pedido nem altera os filtros.
   const mapaModal=F('mapaModal');
-  const botaoFluxo=(texto,fn,classe='')=>h('button',{class:'fluxo-abrir '+classe,type:'button',onclick:fn,'aria-haspopup':'dialog'},
+  const botaoFluxo=(texto,fn,classe='')=>h('button',{class:'fluxo-abrir '+classe,type:'button',title:texto,onclick:fn,'aria-haspopup':'dialog'},
     h('span',{class:'fluxo-sinal','aria-hidden':'true'}),texto);
   function abrirMapa(id){
     const r=id?rows.find(x=>x.id===id):null;

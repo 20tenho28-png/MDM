@@ -102,7 +102,8 @@ try {
     await vista(p, 'hoje');
     await p.waitForSelector('#hjAl .hj-n, #hjEnv .hj-n, #hjVis .hj-n');
     await p.click('#hjAl .hj-n >> nth=0').catch(async () => { await p.click('#hjVis .hj-n >> nth=0'); });
-    await p.waitForSelector('#sheetWrap .acao');
+    // O primeiro alerta muda com o dia da semana e nem todos os pedidos têm um cartão de ação: basta a ficha estar aberta.
+    await p.waitForSelector('#sheetWrap .passo-bar');
     await espera(500);
     const larg = await p.evaluate(() => ['hjEnv', 'hjVis', 'hjAl'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().width)));
     ok(larg.every((w) => w >= 280), '2: com o pedido aberto ao lado, as três listas de Hoje têm largura útil (uma por linha)', larg);
