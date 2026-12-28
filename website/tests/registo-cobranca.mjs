@@ -1,4 +1,6 @@
 /* A cobrança e os lembretes por enviar acompanham o pedido (terceira revisão do escritório, 28/12/2026). Só dados inventados.
+   2. A data do pagamento escrita em «Dados do pedido» fecha o pedido como «Pagamento recebido», com «Desfazer», e a base de dados
+      nunca prepara nem deixa por enviar um lembrete de uma fatura com data de pagamento, venha a data por onde vier.
    7. «Desfazer» deixa os lembretes como estavam. Reabrir e faturar outra vez começa uma cobrança nova, com o aviso ao Admin.
    O relógio da página e o do motor estão fixos em 28/12/2026.
    Uso: node website/tests/registo-cobranca.mjs (ou website/tests/registo/correr.sh). */
@@ -66,6 +68,44 @@ try {
   const p = await sessao();
   let d, r;
 
+  // ---------- 2. Quem já pagou não recebe cobranças ----------
+  await parte('2', async () => {
+  const pagou = await poe('Cliente Fictício Pagou', fatura(10)), pagouCedo = await poe('Cliente Fictício Pagou Cedo', fatura(12, { dataFatura: '2026-12-14', entrouNoEstado: '2026-12-14T12:00:00.000Z' }));
+  await motor(HOJE);
+  const antesPagar = (await segs(pagou, 'D')).map(({ id, ...x }) => x);
+  ok(antesPagar.length === 2 && antesPagar[1].estado === 'pendente', '2: o lembrete dos 30 dias está preparado', antesPagar);
+  await vai(p, pagou); await abreDados(p, '#d-pag-texto');
+  await p.fill('#d-pag-texto', '27/12/2026'); await p.press('#d-pag-texto', 'Tab'); await p.fill('#d-notas', 'Pagou por transferência'); await guardaDados(p);
+  ok(await estado(pagou, 'resolvido'), '2: a data do pagamento em «Dados do pedido» fecha o pedido', (await dados(pagou)).estado);
+  await espera(500); d = await dados(pagou);
+  ok(d.dataPagamento === '2026-12-27' && d.motivo === 'Pago' && d.dataFecho === HOJE && d.proximaAcao === null && d.dataProximaAcao === null, '2: com a data escrita, o motivo e o fecho do passo «Pagamento recebido»', { p: d.dataPagamento, m: d.motivo, f: d.dataFecho, a: d.proximaAcao });
+  ok(d.historico.some((x) => /^Faturado.* → Resolvido \(Pago\)/.test(x.texto)) && d.notas === 'Pagou por transferência', '2: fica no histórico, e o resto do que se escreveu também se guardou', d.historico.slice(-2));
+  ok(/Resolvido/.test(await toast(p)) && /pagamento/i.test(await toast(p)) && /Desfazer/.test(await toast(p)), '2: o aviso diz que o pedido fechou e dá «Desfazer»', await toast(p));
+  await foto(p, 'cobranca-2-pago');
+  ok((await porEnviar(pagou)).length === 0, '2: e o lembrete já não está por enviar', await porEnviar(pagou));
+  await desfaz(p); ok(await estado(pagou, 'faturado'), '2: «Desfazer» volta a Faturado'); await espera(400); d = await dados(pagou);
+  ok(!d.dataPagamento && !d.motivo && !d.dataFecho && d.notas === 'Pagou por transferência', '2: sem a data do pagamento, e com o resto que se escreveu', { p: d.dataPagamento, m: d.motivo, n: d.notas });
+  ok(JSON.stringify((await segs(pagou, 'D')).map(({ id, ...x }) => x)) === JSON.stringify(antesPagar), '2: e com o lembrete como estava antes', await segs(pagou, 'D'));
+  // Um erro no meio do formulário continua a não gravar nada.
+  await vai(p, pagou); await abreDados(p, '#d-pag-texto'); await p.fill('#d-cliente', ''); await p.fill('#d-pag-texto', '27/12/2026'); await p.press('#d-pag-texto', 'Tab'); await guardaDados(p); await espera(400);
+  ok((await dados(pagou)).estado === 'faturado' && /Falta o nome/.test(await p.innerText('#d-err')), '2: sem o nome do cliente não grava, e diz porquê');
+  await p.fill('#d-cliente', 'Cliente Fictício Pagou'); await guardaDados(p); await estado(pagou, 'resolvido'); await espera(300);
+  // Na base de dados, a data do pagamento chega, venha por onde vier (outra versão da página, a fila de um aparelho, à mão).
+  const direto = await poe('Cliente Fictício Direto', fatura(13)); await motor(HOJE);
+  ok((await porEnviar(direto)).length === 1, '2: há um lembrete por enviar');
+  await muda(direto, { dataPagamento: HOJE }); await muda(pagouCedo, { dataPagamento: HOJE });
+  ok((await porEnviar(direto)).length === 0 && !(await bd.json(`select 1 from v_seguimentos_hoje where pedido_id = '${direto}'`)).length, '2: escrita só a data, o lembrete deixa de estar por enviar', await porEnviar(direto));
+  for (const dia of ['2027-01-13', '2027-01-28', '2027-02-12', '2027-03-15']) await motor(dia);
+  ok((await porEnviar(direto)).length === 0 && (await porEnviar(pagouCedo)).length === 0 && !(await dados(direto)).cobrancaEscalada && !(await dados(pagouCedo)).cobrancaEscalada, '2: o motor não prepara outro nem passa a cobrança ao Admin', [await porEnviar(pagouCedo), (await dados(direto)).cobrancaEscalada]);
+  await relogioBd(HOJE + 'T09:30:00Z'); await muda(direto, { dataPagamento: null });
+  const voltou = await porEnviar(direto); ok(voltou.length === 1 && /FT 2600\/13/.test(voltou[0].rascunho), '2: tirada a data (era engano), o lembrete volta', voltou);
+  // Correr o SQL outra vez fecha os que já lá estavam assim, sem mexer em nenhum pedido.
+  await bd.sql(`alter table pedidos disable trigger pedidos_seguimentos; update pedidos set dados = dados || '{"dataPagamento":"${HOJE}"}' where id = '${direto}'; alter table pedidos enable trigger pedidos_seguimentos`);
+  const pedidosAntes = await bd.sql(`select md5(string_agg(id || versao || dados::text, '|' order by id)) from pedidos`);
+  for (const f of bd.SQL_PRODUCAO.filter((x) => /(seguimentos|agenda|agenda-provisoria|valores)\.sql$/.test(x))) bd.sqlFicheiro(f, 'registo');
+  ok((await porEnviar(direto)).length === 0 && pedidosAntes === await bd.sql(`select md5(string_agg(id || versao || dados::text, '|' order by id)) from pedidos`), '2: correr o SQL outra vez fecha os lembretes de quem já pagou e não muda pedidos', await porEnviar(direto));
+
+  });
 
 
   // ---------- 7. Desfazer deixa os lembretes como estavam; reabrir começa outra cobrança ----------

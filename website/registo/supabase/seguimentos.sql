@@ -271,6 +271,12 @@ returns boolean language sql immutable set search_path = public as $$
           and coalesce(d ->> 'esperaDe', '') in ('em_execucao', 'por_faturar', 'faturado'));
 $$;
 
+-- Faturado, mas com a data do pagamento já escrita (em «Dados do pedido», por outra versão da página ou à mão): não se cobra.
+create or replace function public.seg_pago(d jsonb)
+returns boolean language sql immutable set search_path = public as $$
+  select coalesce(d ->> 'estado', '') = 'faturado' and coalesce(btrim(d ->> 'dataPagamento'), '') <> '';
+$$;
+
 -- O dono por omissão dos pedidos do site: «donoSite» da configuração; sem ele, o «chefe»; sem os dois, nulo.
 create or replace function public.seg_dono_site(cfg jsonb)
 returns text language sql immutable set search_path = public as $$
@@ -306,6 +312,7 @@ $$;
 -- Um pedido já aceite (seg_aceite) também não é um cliente novo: depois de «Aceitou: marcar a obra», de «É preciso
 -- voltar» ou de uma visita cancelada fica em «Visita por marcar» com a próxima ação que a página escreveu, sem o
 -- rascunho «Primeiro contacto».
+-- Um pedido faturado com data de pagamento (seg_pago) também não tem sequência: já não se cobra.
 create or replace function public.seg_sequencia_de(d jsonb)
 returns text language sql immutable set search_path = public as $$
   select case
@@ -313,7 +320,7 @@ returns text language sql immutable set search_path = public as $$
     when d ->> 'estado' in ('novo', 'visita_por_marcar') and coalesce(d #>> '{contrato,id}', '') = '' and not public.seg_aceite(d) then 'A'
     when d ->> 'estado' = 'espera_cliente' and d ->> 'esperaMotivo' = 'pausa' then 'B'
     when d ->> 'estado' = 'espera_cliente' then 'C'
-    when d ->> 'estado' = 'faturado' then 'D'
+    when d ->> 'estado' = 'faturado' and not public.seg_pago(d) then 'D'
   end;
 $$;
 
@@ -435,7 +442,7 @@ begin
     ja_aceite := c.sequencia = 'A' and not sem_resposta and d ->> 'estado' in ('novo', 'visita_por_marcar') and public.seg_aceite(d)
       and exists (select 1 from public.seguimentos x where x.pedido_id = p_id and x.sequencia = c.sequencia and x.ciclo = c.ciclo and x.entrada = v_entrada);
     if not sem_resposta and not ja_aceite then
-      update public.seguimentos s set estado = 'respondido', resultado = coalesce(s.resultado || '; ', '') || 'mudou para ' || coalesce(d ->> 'estado', '?')
+      update public.seguimentos s set estado = 'respondido', resultado = coalesce(s.resultado || '; ', '') || case when public.seg_pago(d) then 'pago' else 'mudou para ' || coalesce(d ->> 'estado', '?') end
         where s.id = (select x.id from public.seguimentos x where x.pedido_id = p_id and x.sequencia = c.sequencia and x.ciclo = c.ciclo
                       and x.estado = 'enviado' order by x.numero desc limit 1);
     end if;
@@ -766,7 +773,7 @@ begin
   v_dias := coalesce((cfg -> 'sequencias' -> 'D' ->> 'escalarDepoisDia')::int, 60);
   v_chefe := nullif(btrim(coalesce(cfg ->> 'chefe', '')), '');
   for r in select p.id, p.dados from public.pedidos p
-           where p.dados ->> 'estado' = 'faturado' and coalesce(p.dados ->> 'cobrancaEscalada', '') = '' loop
+           where p.dados ->> 'estado' = 'faturado' and not public.seg_pago(p.dados) and coalesce(p.dados ->> 'cobrancaEscalada', '') = '' loop
     v_ancora := coalesce(public.seg_data(r.dados ->> 'dataFatura'),
       (select min(z.ancora) from public.seguimentos z where z.pedido_id = r.id and z.sequencia = 'D' and z.numero = 0));
     continue when v_ancora is null or hoje - v_ancora <= v_dias;
@@ -1056,12 +1063,12 @@ begin
                            'seg_volta(text, jsonb, jsonb)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  -- O que a página chama (cada uma confirma que a conta está em colaboradores) e as três regras que seg_proximo lê
+  -- O que a página chama (cada uma confirma que a conta está em colaboradores) e as regras que as vistas e seg_proximo leem
   -- com as permissões de quem chama (só olham para o JSON que recebem; fechadas a quem não entrou).
   foreach f in array array['seg_enviar(bigint, text, text, text, text)', 'seg_desfazer(bigint)', 'seg_editar(bigint, text, text, text)',
                            'seg_respondeu(text, text)', 'seg_reabrir(text)', 'seg_recomecar(text)', 'seg_correr()',
                            'seg_proximo(text)', 'seg_acao(text)', 'seg_cfg()', 'seg_quem()',
-                           'seg_espera_perda(jsonb)', 'seg_aceite(jsonb)', 'seg_protegido(jsonb)'] loop
+                           'seg_espera_perda(jsonb)', 'seg_aceite(jsonb)', 'seg_pago(jsonb)', 'seg_protegido(jsonb)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;

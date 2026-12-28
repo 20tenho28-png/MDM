@@ -9623,7 +9623,8 @@ if (!Element.prototype.replaceChildren) {
       h('button',{class:'btn', type:'button', id:'btnPedirAss', onclick:() => abrirRI(r.id, k)}, 'Pedir assinatura do cliente'));
   }
 
-  // rap: {r, t, v}: um passo feito sem formulário («Passar já»), com os valores que a página já sabe; os erros vão para um aviso.
+  // rap: {r, t, v}: um passo feito sem formulário («Passar já», ou a data do pagamento escrita em «Dados do pedido»), com os
+  // valores que a página já sabe; os erros vão para um aviso. msg: o que dizer depois de gravar (opcional).
   async function confirmarTrans(rap) {
     if(!rap&&!validarMontantes('t-fat-v','t-valor'))return false;
     if(!rap&&!validarEntradas(F('sheetBody'),'t-'))return false;
@@ -9767,7 +9768,7 @@ if (!Element.prototype.replaceChildren) {
     // «Desfazer» no aviso (pedido do dono, 06/12/2026): volta ao pedido como estava, com uma linha no histórico. Não nos
     // passos que mexem no orçamento (envio, aceite), que têm versão própria.
     const comDesfazer = !t.envio && !t.ganho && !(orcEmMao(r, t) || t.maoRev != null);
-    return gravar(r.id, novo, `Passou a ${ESTADOS[t.para].l}`, comDesfazer ? {desfazer: {antes: r, de: ESTADOS[r.estado].l}} : undefined);
+    return gravar(r.id, novo, rap && rap.msg || `Passou a ${ESTADOS[t.para].l}`, comDesfazer ? {desfazer: {antes: r, de: ESTADOS[r.estado].l}} : undefined);
   }
   // A última mudança de estado de cada pedido feita neste aparelho: «Desfazer» fica no «⋯» do Próximo passo enquanto
   // ninguém mexer no pedido depois (a versão é a que a mudança gravou), e não só nos segundos do aviso.
@@ -14752,7 +14753,7 @@ if (!Element.prototype.replaceChildren) {
     if (r.porConfirmar) return null;
     if (r.estado === 'novo' || r.estado === 'visita_por_marcar') return (r.contrato && r.contrato.id) || segAceite(r) ? null : 'A';
     if (r.estado === 'espera_cliente') return r.esperaMotivo === 'pausa' ? 'B' : 'C';
-    if (r.estado === 'faturado') return 'D';
+    if (r.estado === 'faturado') return r.dataPagamento ? null : 'D';
     return null;
   }
   // Quando vence o próximo seguimento (ou a cobrança) de um pedido: uma só regra para Hoje, Números e o relógio do pedido.
@@ -17935,7 +17936,12 @@ if (!Element.prototype.replaceChildren) {
     doc.historico = (doc.historico || []).slice(-60);
     if (doc.prioridade !== r.prioridade) doc.historico.push(nota(r.prioridade ? `P corrigido de ${r.prioridade} para ${doc.prioridade}` : `P definido: ${doc.prioridade}`));
     if (r.porConfirmar && doc.porConfirmar === false) doc.historico.push(nota('Dados confirmados; o relógio passa a contar'));
-    await gravar(r.id, doc, 'Dados guardados');
+    // A data do pagamento escrita aqui, num pedido faturado, é o passo «Pagamento recebido»: o mesmo caminho, com essa data. O
+    // «Desfazer» volta a Faturado e deixa o resto do que se escreveu.
+    const pago = doc.estado === 'faturado' && doc.dataPagamento ? transicoes({...doc, id: r.id}).find(x => x.pago) : null;
+    const feito = pago ? await confirmarTrans({r: {...doc, id: r.id, dataPagamento: r.dataPagamento || null}, t: pago, v: {'t-pag': doc.dataPagamento, 't-motivo': pago.motivo},
+      msg: `Dados guardados. Com a data do pagamento, o pedido passou a ${ESTADOS.resolvido.l}`}) : await gravar(r.id, doc, 'Dados guardados');
+    if (feito && segLigado()) carregarSeg(); // a base de dados refaz os lembretes por enviar com os dados novos (seg_refaz)
   }
   /* ---------- Apagar pedidos ----------
   // Pedido do dono (07/12/2026): apagar sem andar à procura. Entradas: o caixote em cada linha da Tabela, «Apagar o pedido»
