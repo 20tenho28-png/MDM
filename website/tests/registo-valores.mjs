@@ -50,7 +50,10 @@ const teur = (onde, sep) => eur(v(onde), sep);
 // O número escrito de qualquer maneira: 7001.01, 7001,01, 7 001,01, 7.001,01, 7,001.01, 700101 (cêntimos).
 const reDe = (n) => { const [a, b] = n.toFixed(2).split('.'); return new RegExp(`(?<!\\d)${a[0]}[ .,\\u00a0\\u202f]?${a.slice(1)}[.,]?${b.replace(/0$/, '0?')}(?!\\d)`); };
 const FATURACAO = [/TESTE\/900/, /2025-03-17/, /17\/03\/2025/, /2025-04-19/, /19\/04\/2025/, /2025-05-21/, /segredo-da-faturacao/, /Cobrança em atraso/, /Aguardar o pagamento/, /\(Pago\)/, /"Pago"/, /hash-do-pdf/];
-const fugas = (texto) => usados.filter((x) => reDe(x.n).test(texto)).map((x) => `${x.onde} (${x.n})`).concat(FATURACAO.filter((r) => r.test(texto)).map(String));
+// As frações de segundo de uma hora («04:05:50.700321») parecem um valor inventado, conforme a hora a que a base nasceu: saem antes de
+// procurar. O dia e a hora ficam, porque a data de uma fatura também se procura.
+const FRACAO = '(\\d\\d:\\d\\d:\\d\\d)\\.\\d+', semFracao = (t) => String(t).replace(new RegExp(FRACAO, 'g'), '$1');
+const fugas = (texto) => { const t = semFracao(texto); return usados.filter((x) => reDe(x.n).test(t)).map((x) => `${x.onde} (${x.n})`).concat(FATURACAO.filter((r) => r.test(t)).map(String)); };
 
 const P1 = PED(1), P3 = PED(3), P4 = PED(4), P5 = PED(5), P6 = PED(6), P8 = PED(8), P9 = PED(9);
 const EM = (n) => `2026-0${n}-10T09:00:00.000Z`;
@@ -101,6 +104,7 @@ async function semente() {
       ('orcamento_motor', ${j({ CONFIG: { margemMaterial: v('motor') } })}), ('tarifas', ${j({ mo: [['Hora_Técnico', 'Técnico', v('tarifa')]], ultimaFolha: 159 })}), ('tabela_nova', ${j({ linhas: [{ nome: 'x', precos: [v('chave nova em config')] }] })})
       on conflict (chave) do update set valor = excluded.valor;
     update public.config set valor = ${j({ anual: v('objetivo anual'), mensal: {} })} where chave = 'objetivos';
+    update public.config set atualizado = date_trunc('second', now()) + case when chave = 'agenda' then interval '0.700101 s' else interval '0.700321 s' end;
     update public.faturacao set dados = jsonb_set(dados, '{docs,0}', (dados #> '{docs,0}') || ${j({ n: 'FT TESTE/9004', liquido: v('SAF-T líquido'), bruto: v('SAF-T bruto') })});
     insert into public.orcamento_calculo (pedido_id, dados) values (${lit(P4)}, ${j({ motores: { m1: { extraMat: [{ desc: 'x', custo: v('cálculo privado') }] } } })});
     insert into public.faturacao_ligacao (id, access_token, refresh_token) values (1, 'segredo-da-faturacao', 'segredo-da-faturacao');
@@ -249,12 +253,13 @@ try {
     const padrao = '7[ .,\u00a0\u202f]?0[0-9]{2}[.,]?[0-9]{2}|TESTE/900|2025-0[345]-(17|19|21)|(17|19|21)/0[345]/2025', campos = (await bd.json('select unnest(public.val_campos()) as c')).map((x) => x.c);
     const cols = await bd.json(`select format('%I.%I', n.nspname, c.relname) as rel, quote_ident(a.attname) as col, format_type(a.atttypid, null) as tipo from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
       where c.oid in (select oid from (${CATALOGO}) k) and a.attnum > 0 and not a.attisdropped`);
+    const semF = (col) => `regexp_replace((${col})::text, ${lit(FRACAO)}, '\\1', 'g')`; // sem as frações de segundo, como em fugas()
     // Um filtro por coluna nas que têm documentos e textos; nas outras contam-se todas as colunas numa só passagem.
     const alvo = /\.(v_)?(pedidos|clientes|pedidos_leve|seguimentos|eventos|config)$/;
-    const cont = await ler('tecnico', cols.filter((x) => alvo.test(x.rel)).map((x) => `select ${lit(x.rel + '.' + x.col)} as onde, count(*)::int as n from ${x.rel} where (${x.col})::text ~ ${lit(padrao)}`).join(' union all '));
+    const cont = await ler('tecnico', cols.filter((x) => alvo.test(x.rel)).map((x) => `select ${lit(x.rel + '.' + x.col)} as onde, count(*)::int as n from ${x.rel} where ${semF(x.col)} ~ ${lit(padrao)}`).join(' union all '));
     for (const rel of new Set(cols.filter((x) => !alvo.test(x.rel)).map((x) => x.rel))) {
       const cs = cols.filter((x) => x.rel === rel);
-      const r = (await ler('tecnico', `select ${cs.map((x, i) => `count(*) filter (where (${x.col})::text ~ ${lit(padrao)})::int as c${i}`).join(', ')} from ${rel}`))[0];
+      const r = (await ler('tecnico', `select ${cs.map((x, i) => `count(*) filter (where ${semF(x.col)} ~ ${lit(padrao)})::int as c${i}`).join(', ')} from ${rel}`))[0];
       cs.forEach((x, i) => cont.push({ onde: `${rel}.${x.col}`, n: r['c' + i] }));
     }
     ok(cont.length > 250 && cont.every((x) => x.n === 0), '2: nenhum filtro por uma coluna encontra um valor', cont.filter((x) => x.n));
@@ -301,6 +306,8 @@ try {
     // O motor de seguimentos preenche {fatura} e {valor_fatura} nos rascunhos com os dados do pedido: um nome com essas chavetas
     // punha os valores num rascunho que o técnico lê.
     for (const ataque of ['{valor_fatura} {fatura} {data_fatura} {valor}', '{{fatura}}', '{fat{orc}ura}']) {
+      // Reaberto pelo escritório com a fatura lá dentro: de faturado, o técnico já não o tira.
+      await bd.sql(`update public.pedidos set dados = dados || '{"estado": "em_execucao"}' where id = ${lit(P5)}`);
       const d = await doTec(P5), novo = { ...d.dados, estado: 'novo', entrouNoEstado: new Date().toISOString(), contactoNome: ataque, cliente: ataque, num: '', falta: [ataque] };
       const r = await guarda('tecnico', P5, novo, d.versao);
       ok(Number(r.v) === d.versao + 1, '2: a gravação com chavetas entra', r);
@@ -353,7 +360,7 @@ try {
     // Um pedido novo do técnico nasce sem valores.
     let r = await guarda('tecnico', P9, { cliente: 'Cliente Fictício Nove', estado: 'novo', prioridade: 'P2', valor: 500, fatura: 'FT X', folha: { totalDebito: 5 }, orcamento: { opcoes: [] }, ris: [{ id: 'r1', materiais: [{ desc: 'Tubo', vun: '5', vtot: '5' }] }], extra: { c1: 'x', custo: 3 }, historico: [{ em: EM(1), texto: 'Pedido registado' }] }, 0, 'Pedido registado');
     let f = await inteiro(P9);
-    ok(r.v === '1' && igual(f.dados, { cliente: 'Cliente Fictício Nove', estado: 'novo', prioridade: 'P2', ris: [{ id: 'r1', materiais: [{ desc: 'Tubo' }] }], extra: { c1: 'x' }, historico: [{ em: EM(1), texto: 'Pedido registado' }] }), '3: um pedido novo do técnico nasce sem os valores que ele lhe pôs', [r, f && f.dados]);
+    ok(r.v === '1' && igual(f.dados, { cliente: 'Cliente Fictício Nove', estado: 'novo', prioridade: 'P2', ris: [{ id: 'r1', materiais: [{ desc: 'Tubo' }] }], extra: { c1: 'x' }, historico: [{ em: EM(1), texto: 'Pedido registado', por: 'Técnico Teste' }] }), '3: um pedido novo do técnico nasce sem os valores que ele lhe pôs', [r, f && f.dados]);
     r = await guarda('tecnico', P9, { cliente: 'Cliente Fictício Nove', estado: 'novo', prioridade: 'P2', valor: 500, ris: [{ id: 'r1', materiais: [{ desc: 'Tubo', vun: '5' }] }], extra: { c1: 'x' }, historico: [{ em: EM(1), texto: 'Pedido registado' }] }, 0, 'Pedido registado');
     ok(r.v === '1' && (await bd.json(`select count(*)::int as n from public.eventos where pedido_id = ${lit(P9)}`))[0].n === 1, '3: reenviado depois de a resposta se perder, não dá «número repetido»', r);
     r = await guarda('tecnico', P9, { cliente: 'Outro cliente', estado: 'novo' }, 0);
@@ -383,7 +390,7 @@ try {
     // A página dele ainda tem a nota antiga no ecrã: gravar outra vez não a repete.
     let d5 = x; x = await muda(P5, (d) => { d.historico = d.historico.concat([nota, { ...nota, em: 'z', texto: 'Contacto com o cliente' }]); });
     ok(x.b.historico.length === d5.b.historico.length + 1 && x.b.historico.at(-1).texto === 'Contacto com o cliente', '3: a nota já gravada não entra duas vezes', x.b.historico.slice(-3));
-    x = await muda(P5, (d) => { d.proximaAcao = 'Ligar ao cliente'; });
+    x = await muda(P5, (d) => { d.proximaAcao = 'Ligar ao cliente'; d.dataProximaAcao = '2027-01-05'; }); // com a data, que ele não lê e a página lhe pede
     ok(x.b.proximaAcao === 'Ligar ao cliente' && x.dif.length === 1, '3: uma ação nova do técnico entra', x.dif);
     x = await muda(P4, (d) => { d.dataProximaAcao = '2027-01-06'; d.proximaAcao = d.proximaAcao.trim(); });
     ok(x.b.proximaAcao === inicio[P4].proximaAcao, '3: uma ação com um valor escondido não o perde quando ele muda só a data', x.b.proximaAcao);
