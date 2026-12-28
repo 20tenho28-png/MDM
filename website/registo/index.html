@@ -1073,6 +1073,9 @@ details.sec-d[open] > summary::after{content:"Esconder"}
 .cop-av{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 14px;padding:8px 14px;font-size:14px;color:var(--ink-2);border:1px solid var(--line);border-radius:10px}
 .cop-av[hidden]{display:none}
 .cop-av span{flex:1 1 260px}
+.cop-perg{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1 1 260px;font-size:14px;color:var(--ink)}
+.cop-perg b{flex:1 1 240px}
+.cop-perg b small{display:block;font-weight:400;font-size:13px;color:var(--ink-2);overflow-wrap:anywhere}
 .ld .ld-sinais{margin-bottom:10px}
 .ld-filtros{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:14px}
 .ld-filtros .chips{flex:1 1 320px;min-width:0}
@@ -2581,6 +2584,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
     <p class="hj-ola" id="hjOla"></p>
     <button class="hj-leads" type="button" id="hjLeads" hidden></button>
     <div class="cop-av" id="hjCopia" hidden></div>
+    <div class="cop-av" id="hjCopiaSem" hidden></div>
     <div class="hj-grid hj-simples" id="hjSimples" hidden>
       <section aria-labelledby="h-hs-orc">
         <div class="sec-h"><h2 id="h-hs-orc">Orçamentos</h2><span class="count" id="hsOrcCount"></span></div>
@@ -7329,11 +7333,14 @@ if (!Element.prototype.replaceChildren) {
   }
   /* ---------- Cópia de segurança no computador (Definições e Hoje; só o Admin) ----------
      A base guarda sozinha uma cópia por semana (supabase/copias.sql), mas dentro do mesmo projeto. Esta é a outra rede: um
-     só ficheiro JSON com tudo, no computador do Admin. Como se repõe: supabase/REPOR.md. Sem copias.sql na base, nem o
-     cartão nem o aviso aparecem. copEstado: {ultima, por, semanal} (nulo: não se sabe, ou não está instalado). */
-  let copEstado = null, copLida = 0, copPasso = '';
+     só ficheiro JSON com tudo, no computador do Admin. Como se repõe: supabase/REPOR.md. O cartão e os avisos só se escondem
+     quando a base não tem copias.sql; com outro erro, dizem que não conseguiram ler. copEstado: {ultima, por, semanal} (nulo:
+     não se sabe, ou não está instalado); copErro: a última leitura falhou; copPerg: {copia, nome}, o ficheiro que desceu e à
+     espera de «Sim» ou «Não» (o browser não diz à página se a pessoa cancelou o descarregamento). */
+  let copEstado = null, copLida = 0, copPasso = '', copErro = false, copPerg = null, copDesenho = '';
   const copPode = () => !!(sb && sessao && eu && eu.papel === 'chefe');
   async function copPede(nome, args) { const {data, error} = await sb.rpc('copia_computador_' + nome, args); if (error) throw error; return data; }
+  const copFalta = e => !!e && (e.code === 'PGRST202' || /could not find the function/i.test(String(e.message || '')));
   async function carregarCopia() {
     if (!copPode()) return;
     if (!copEstado) copEstado = localLe('copia', null); // a última leitura: sem rede, o botão continua lá e diz que precisa dela
@@ -7343,29 +7350,51 @@ if (!Element.prototype.replaceChildren) {
     try {
       const e = await copPede('estado');
       if (s !== sessaoN) return;
-      copEstado = e; localGuarda('copia', e); copLida = Date.now();
+      copEstado = e; copErro = false; localGuarda('copia', e); copLida = Date.now();
     } catch (e) {
       if (s !== sessaoN || eRede(e)) return;
-      copEstado = null; localTira('copia'); copLida = Date.now();
+      copErro = !copFalta(e); // com outro erro fica o que se sabia, e a leitura seguinte volta a tentar
+      if (!copErro) { copEstado = null; localTira('copia'); copLida = Date.now(); }
     }
     renderCopia();
   }
+  const copDias = t => t ? (Date.now() - new Date(t).getTime()) / 864e5 : null;
   function renderCopia() {
-    const tem = copPode() && !!copEstado, dias = tem && copEstado.ultima ? (Date.now() - new Date(copEstado.ultima).getTime()) / 864e5 : null;
-    const velha = tem && (dias == null || dias > 7);
-    const bt = (rot, cls) => h('button',{class:cls, type:'button', disabled: !!copPasso, onclick: guardarCopia}, copPasso || rot);
-    F('copSec').hidden = !tem; F('hjCopia').hidden = !velha;
+    const pode = copPode(), tem = pode && (!!copEstado || copErro), e = pode && copEstado || {};
+    const dias = copDias(e.ultima), velha = pode && !!copEstado && (dias == null || dias > 7);
+    const semana = copDias(e.semanal), parada = pode && !!copEstado && (semana == null || semana > 8);
+    // Só redesenha quando alguma coisa mudou: a página volta a ler de minuto a minuto e o foco não se pode perder.
+    const agora = JSON.stringify([tem, velha, parada, dias && Math.floor(dias), semana && Math.floor(semana), e.ultima, e.semanal, copErro, copPasso, copPerg]);
+    if (agora === copDesenho) return;
+    copDesenho = agora;
+    const bt = (rot, cls) => copPerg ? copPergunta() : h('button',{class:cls, type:'button', disabled: !!copPasso, onclick: ev => guardarCopia(ev.currentTarget.parentNode.closest('#hjCopia, #hjCopiaSem, #copia'))}, copPasso || rot);
+    const semanaTxt = semana == null ? 'A cópia automática de domingo à noite ainda não correu nenhuma vez. Se este aviso continuar na segunda-feira, avisa quem trata do registo.'
+      : `A última cópia automática dos dados tem ${Math.floor(semana)} dias, e devia haver uma todos os domingos à noite. Guarda uma cópia neste computador e avisa quem trata do registo.`;
+    const naoLeu = 'Não consegui ler o estado das cópias de segurança. Recarrega a página; se continuar, avisa quem trata do registo.';
+    F('copSec').hidden = !tem; F('hjCopia').hidden = !(velha || (tem && copPerg)); F('hjCopiaSem').hidden = !(parada || copErro && tem);
     fill(F('copia'), !tem ? null : [
-      h('p',{class:'note', style:'margin:0'}, `Guarda num ficheiro todos os pedidos, clientes, agenda, faturação e definições. É o que salva os dados se a base de dados se perder. Dentro dela fica também uma cópia por semana, ao domingo à noite${copEstado.semanal ? ` (a última a ${ddmm(iso(new Date(copEstado.semanal)))})` : ''}.`),
-      h('p',{style:'margin:0;font-size:14px', id:'copUltima'}, copEstado.ultima ? `Última cópia num computador: ${quando(new Date(copEstado.ultima))}.` : 'Ainda não há nenhuma cópia num computador.'),
+      h('p',{class:'note', style:'margin:0'}, 'Guarda num ficheiro todos os pedidos, clientes, agenda, faturação e definições. É o que salva os dados se a base de dados se perder.'
+        + (e.semanal && !parada ? ` Dentro dela fica também uma cópia por semana, ao domingo à noite (a última a ${ddmm(iso(new Date(e.semanal)))}).` : '')),
+      parada ? h('p',{class:'hint alert', id:'copSemana', style:'margin:0'}, semanaTxt) : null,
+      copErro ? h('p',{class:'hint alert', id:'copErro', style:'margin:0'}, naoLeu) : null,
+      copEstado ? h('p',{style:'margin:0;font-size:14px', id:'copUltima'}, e.ultima ? `Última cópia num computador: ${quando(new Date(e.ultima))}.` : 'Ainda não há nenhuma cópia num computador.') : null,
       h('p',{class:'hint'}, 'O ficheiro tem dados de clientes: deixa-o numa pasta privada e não o envies a ninguém.'),
       h('div',{class:'row-end'}, bt('Guardar uma cópia neste computador', 'btn'))]);
-    fill(F('hjCopia'), !velha ? null : [
-      h('span',null, `${dias == null ? 'Ainda não há nenhuma cópia dos dados num computador.' : `A última cópia dos dados num computador tem ${Math.floor(dias)} dias.`} O ficheiro tem dados de clientes: deixa-o numa pasta privada.`),
+    fill(F('hjCopia'), F('hjCopia').hidden ? null : [
+      copPerg ? null : h('span',null, `${dias == null ? 'Ainda não há nenhuma cópia dos dados num computador.' : `A última cópia dos dados num computador tem ${Math.floor(dias)} dias.`} O ficheiro tem dados de clientes: deixa-o numa pasta privada.`),
       bt('Guardar agora', 'btn btn-ghost btn-sm')]);
+    // O botão só vem neste aviso se o de cima não o tiver já.
+    fill(F('hjCopiaSem'), F('hjCopiaSem').hidden ? null : [h('span',null, [parada ? semanaTxt : null, copErro ? naoLeu : null].filter(Boolean).join(' ')),
+      parada && semana != null && F('hjCopia').hidden ? bt('Guardar agora', 'btn btn-ghost btn-sm') : null]);
   }
-  async function guardarCopia() {
-    if (copPasso || !copPode()) return;
+  function copPergunta() {
+    return h('div',{class:'cop-perg', role:'group', 'aria-label':'O ficheiro ficou guardado?', tabindex:'-1'},
+      h('b',null, 'O ficheiro ficou guardado?', h('small',null, copPerg.nome)),
+      h('button',{class:'btn btn-sm', type:'button', onclick:() => copResponde(true)}, 'Sim'), h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => copResponde(false)}, 'Não'));
+  }
+  // de: o sítio do botão tocado (o cartão ou um dos avisos de Hoje), para a pergunta ficar com o foco aí.
+  async function guardarCopia(de) {
+    if (copPasso || copPerg || !copPode()) return;
     if (semRede()) { toast('Para guardar a cópia é preciso rede. Tenta outra vez quando houver.'); return; }
     const s = sessaoN, passo = t => { copPasso = t; renderCopia(); };
     try {
@@ -7382,16 +7411,27 @@ if (!Element.prototype.replaceChildren) {
       const nome = `registo-mdm-copia-${today()}.json`, url = URL.createObjectURL(new Blob([c.cabecalho, '\n', partes.join(',\n'), '\n]}\n'], {type:'application/json'}));
       const a = h('a',{href: url, download: nome}); document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      // O ficheiro já está no computador: se esta marca não chegar à base, o aviso volta na leitura seguinte.
-      copEstado = await copPede('feita', {p_copia: c.copia}).catch(() => Object.assign({}, copEstado, {ultima: new Date().toISOString()}));
-      if (s !== sessaoN) return;
-      localGuarda('copia', copEstado);
-      toast(`Cópia guardada: ${nome}. Tem dados de clientes: muda-a para uma pasta privada.`, null, 9000);
+      copPerg = {copia: c.copia, nome};
     } catch (e) {
       if (s === sessaoN) toast(msgErro(e, 'A rede falhou a meio e a cópia não ficou guardada. Tenta outra vez quando houver rede.', 'A cópia não ficou guardada. Tenta outra vez; se voltar a falhar, avisa quem trata do registo.'), null, 9000);
     } finally { if (s === sessaoN) passo(''); }
+    const g = copPerg && s === sessaoN && [de, F('hjCopia'), F('copia')].filter(Boolean).map(x => x.querySelector('.cop-perg')).find(x => x && x.offsetParent);
+    if (g) g.focus();
   }
-  function copEsquece() { copEstado = null; copLida = 0; copPasso = ''; renderCopia(); }
+  // Só o «Sim» conta como cópia guardada. Sem resposta (saiu da página), também não conta e o aviso volta.
+  async function copResponde(sim) {
+    const p = copPerg, s = sessaoN;
+    if (!p || copPasso) return;
+    copPerg = null;
+    if (!sim) { renderCopia(); toast('Esta cópia não conta. Carrega outra vez em «Guardar» e escolhe onde fica o ficheiro.', null, 9000); return; }
+    copPasso = 'A registar…'; renderCopia();
+    // O ficheiro já está no computador: se esta marca não chegar à base, o aviso volta na leitura seguinte.
+    const e = await copPede('feita', {p_copia: p.copia}).catch(() => Object.assign({}, copEstado, {ultima: new Date().toISOString()}));
+    if (s !== sessaoN) return;
+    copEstado = e; copPasso = ''; localGuarda('copia', e); renderCopia();
+    toast(`Cópia guardada: ${p.nome}. Tem dados de clientes: muda-a para uma pasta privada.`, null, 9000);
+  }
+  function copEsquece() { copEstado = null; copLida = 0; copPasso = ''; copErro = false; copPerg = null; renderCopia(); }
   function renderEquipa() {
     const box = F('equipa');
     if (!equipa.length) { fill(box, h('p',{class:'empty'}, 'Sem colaboradores autorizados.')); return; }
