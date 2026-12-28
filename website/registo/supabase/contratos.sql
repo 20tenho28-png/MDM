@@ -324,7 +324,7 @@ begin
 
   perform pg_advisory_xact_lock(hashtext('pedidos_numero'));
   select coalesce(max((regexp_match(id, '^PED(\d{4})_(\d{4})$'))[1]::int), 0) into v_max
-    from public.pedidos where id ~ ('^PED\d{4}_' || v_ano || '$');
+    from (select p.id from public.pedidos p union all select e.pedido_id from public.eventos e) n where id ~ ('^PED\d{4}_' || v_ano || '$'); -- com os apagados: um número não volta a servir
   v_id := 'PED' || lpad((v_max + 1)::text, 4, '0') || '_' || v_ano;
   insert into public.pedidos (id, dados, versao, atualizado, atualizado_por) values (v_id, jsonb_build_object(
     'cliente', coalesce(nullif(cl ->> 'nome', ''), c.cliente_id),

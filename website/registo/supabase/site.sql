@@ -174,7 +174,7 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtext('pedidos_numero'));
   select coalesce(max((regexp_match(id, '^PED(\d{4})_(\d{4})$'))[1]::int), 0) into v_max
-    from public.pedidos where id ~ ('^PED\d{4}_' || v_ano || '$');
+    from (select p.id from public.pedidos p union all select e.pedido_id from public.eventos e) n where id ~ ('^PED\d{4}_' || v_ano || '$'); -- com os apagados: um número não volta a servir
   v_id := 'PED' || lpad((v_max + 1)::text, 4, '0') || '_' || v_ano;
   v_prio := case v_tipo when 'reparacao' then 'P1' when 'obra' then 'P2' else 'P3' end;
   v_contacto := coalesce(nullif(btrim(coalesce(p_telefone, '')), ''), nullif(btrim(coalesce(p_email, '')), ''));

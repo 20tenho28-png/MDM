@@ -157,7 +157,7 @@ begin
 
   -- Sem pedido aberto: um pedido novo, como os do site.
   select coalesce(max((regexp_match(id, '^PED(\d{4})_(\d{4})$'))[1]::int), 0) into v_max
-    from public.pedidos where id ~ ('^PED\d{4}_' || v_ano || '$');
+    from (select p.id from public.pedidos p union all select e.pedido_id from public.eventos e) n where id ~ ('^PED\d{4}_' || v_ano || '$'); -- com os apagados: um número não volta a servir
   v_id := 'PED' || lpad((v_max + 1)::text, 4, '0') || '_' || v_ano;
   v_prio := case v_tipo_ped when 'reparacao' then 'P1' when 'obra' then 'P2' else 'P3' end;
   if v_nome is not null then

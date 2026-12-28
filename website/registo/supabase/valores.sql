@@ -3,7 +3,8 @@
 -- sem estragar. Não muda, não move nem apaga dados dos pedidos: só regras, funções, vistas e duas tabelas de sinal.
 --
 -- Quando corre: só depois de a página nova estar publicada e aberta uma vez, com rede, em cada aparelho dos técnicos. Uma
--- página antiga, com a sessão de um técnico, deixa de conseguir ler os pedidos.
+-- página antiga, com a sessão de um técnico, deixa de conseguir ler os pedidos. Convém o mesmo nos do escritório: uma página antiga
+-- não sabe passar à frente de um número que já foi de um pedido apagado, e não regista um pedido novo logo a seguir.
 -- Se algum destes voltar a correr, este ficheiro tem de correr a seguir, porque eles repõem as regras antigas (o técnico
 -- volta a ler os valores, ou deixa de ver a agenda): migracao.sql, papeis.sql, apagar.sql, seguimentos.sql, agenda.sql e
 -- whatsapp.sql. Voltar atrás: o bloco do fim.
@@ -16,19 +17,22 @@
 -- * O que sai do documento do técnico: os campos de val_campos(), a qualquer profundidade; da folha de obra só ficam o
 --   cabeçalho, os textos e as linhas com referência, designação e quantidade; do orçamento só ficam o número, a revisão, as
 --   datas e as opções com a letra, o título e a marca (para dizer qual o cliente aceitou); os preços dos materiais do
---   relatório ficam em branco; a próxima ação e o histórico passam pelas regras que a página já usava (val_acao, val_hist).
+--   relatório ficam em branco; a próxima ação e o histórico passam pelas regras que a página já usava (val_acao, val_hist), e uma
+--   ação da cobrança vai sem data (menos os dias do lembrete, dava a data da fatura).
 -- * Os textos que uma pessoa escreve para o técnico ler (descrição, notas do pedido e da ficha, notas da marcação, o texto do
 --   relatório, as colunas da equipa) passam como estão: se alguém lá escrever um valor, o técnico lê-o, como até aqui.
 -- * Fichas de cliente: o mesmo, com v_clientes e guardar_cliente (o que se esconde é o valor do contrato).
 -- * Seguimentos: o técnico só lê as sequências A e B, e nenhum rascunho com «€». O orçamento enviado (C) e a cobrança (D) são
 --   do escritório.
 -- * eventos e mensagens_whatsapp: só o Admin e o escritório (a página do técnico nunca os leu).
+-- * tecnicos: só o Admin e o escritório escrevem. O técnico lê a equipa por v_tecnicos, sem o código do calendário dos outros.
+-- * O autor das linhas que o técnico junta ao histórico é o da sessão dele, seja o que for que lá venha escrito.
 -- * config: nenhuma chave que tenha lá dentro um campo de dinheiro com valor.
 -- * Tempo real: o técnico ouve pedidos_sinal e clientes_sinal, que só dizem que linha mudou e em que versão.
 -- * As vistas da agenda e dos seguimentos passam a ler os pedidos por v_pedidos_leve, para o técnico continuar a tê-las. As
 --   vistas do Painel ficam como estão: sem a tabela, o técnico recebe-as vazias.
 --
--- O conselheiro do Supabase avisa que v_pedidos, v_clientes e v_pedidos_leve são vistas «security definer». É de propósito:
+-- O conselheiro do Supabase avisa que v_pedidos, v_clientes, v_pedidos_leve e v_tecnicos são vistas «security definer». É de propósito:
 -- são o caminho do técnico para tabelas que ele não lê. Cada uma confirma quem lê e limpa o documento antes de o devolver, e
 -- só se filtra e ordena pelo que ela devolve (security_barrier).
 
@@ -189,12 +193,14 @@ begin
 end $$;
 
 -- O que sobra do pedido depois de tirar os campos de dinheiro e as partes com regra própria. Um pedido resolvido fechou-se com o
--- pagamento: o motivo («Pago») e a data do fecho também saem, como na página.
+-- pagamento: o motivo («Pago») e a data do fecho também saem, como na página, e continuam escondidos se o escritório o reabrir. A
+-- data de uma ação da cobrança também: menos os 30 dias do lembrete, dava a data da fatura.
 create or replace function public.val_resto(d jsonb, fora text[])
 returns jsonb language plpgsql immutable set search_path = public as $$
 declare r jsonb := d - (public.val_campos() || fora || array['folha', 'orcamento', 'historico', 'proximaAcao']
-  || case when d ->> 'estado' = 'resolvido' then array['motivo', 'dataFecho'] else '{}'::text[] end);
+  || case when d ->> 'estado' = 'resolvido' or coalesce(d ->> 'dataPagamento', '') <> '' then array['motivo', 'dataFecho'] else '{}'::text[] end);
 begin
+  if d ? 'dataProximaAcao' and public.val_cobranca(d ->> 'proximaAcao') then r := r || '{"dataProximaAcao": null}'::jsonb; end if;
   return case when public.val_tem(r) then public.val_tira(r) else r end;
 end $$;
 
@@ -267,44 +273,43 @@ begin
   return p;
 end $$;
 
--- As linhas de materiais de um relatório. O preço fica na linha dele; se o técnico passou esse material para outra linha, vai
--- atrás da designação; se a linha já não existe, a linha guardada volta ao fim. Mudar a designação na mesma linha deixa lá o
--- preço, como a página sempre fez.
+-- As linhas de materiais de um relatório. O preço é do material: fica na linha dele e, se o técnico o passou para outra linha, vai
+-- atrás da designação. Só uma linha que mudou de nome sem se mexer, e cujo material não aparece em mais lado nenhum, fica com o preço
+-- que tinha, como a página sempre fez. Se a linha já não existe ou ficou em branco, volta a linha guardada inteira (para uma linha em
+-- branco, ou para o fim): um preço nunca passa para outro material nem fica sozinho numa linha vazia.
 create or replace function public.val_repoe_materiais(g jsonb, p jsonb)
 returns jsonb language plpgsql immutable set search_path = public as $$
 declare
-  r jsonb; m jsonb; i int; j int; alvo int; ocupadas int[] := '{}'; n int := jsonb_array_length(p);
-  d1 text; tem boolean;
+  r jsonb; m jsonb; i int; j int; alvo int; ocupadas int[] := '{}'; postas int[] := '{}'; n int := jsonb_array_length(p);
+  nomes text[]; vazias boolean[]; d1 text; tem boolean;
 begin
   -- Sem os preços que vieram do técnico.
-  select coalesce(jsonb_agg(public.val_repoe(null, x.v) order by x.n), '[]'::jsonb) into r from jsonb_array_elements(p) with ordinality x(v, n);
+  select coalesce(jsonb_agg(public.val_repoe(null, x.v) order by x.n), '[]'::jsonb), array_agg(lower(btrim(coalesce(x.v ->> 'desc', ''))) order by x.n),
+      array_agg(btrim(concat(x.v ->> 'desc', x.v ->> 'qtd')) = '' order by x.n)
+    into r, nomes, vazias from jsonb_array_elements(p) with ordinality x(v, n);
   if jsonb_typeof(g) is distinct from 'array' then return r; end if;
-  -- Primeiro as linhas que ficaram no sítio, depois as que mudaram de linha e as outras.
-  for passo in 1..2 loop
+  -- 1: as linhas que ficaram no sítio. 2: as que mudaram de linha. 3: os preços que sobram.
+  for passo in 1..3 loop
     for i in 0 .. jsonb_array_length(g) - 1 loop
-      m := g -> i;
-      continue when jsonb_typeof(m) <> 'object';
-      tem := public.val_tem(m);
-      d1 := lower(btrim(coalesce(m ->> 'desc', '')));
+      m := g -> i; alvo := null;
+      continue when jsonb_typeof(m) <> 'object' or i = any(postas);
+      tem := public.val_tem(m); d1 := lower(btrim(coalesce(m ->> 'desc', '')));
       if passo = 1 then
-        continue when i >= n or lower(btrim(coalesce(r -> i ->> 'desc', ''))) <> d1;
-        alvo := i;
-      else
-        continue when i = any(ocupadas) and i < n and lower(btrim(coalesce(r -> i ->> 'desc', ''))) = d1;
-        continue when not tem;
-        alvo := null;
-        if d1 <> '' then
-          for j in 0 .. n - 1 loop
-            if not (j = any(ocupadas)) and lower(btrim(coalesce(r -> j ->> 'desc', ''))) = d1 then alvo := j; exit; end if;
-          end loop;
+        if i < n and nomes[i + 1] = d1 then alvo := i; end if;
+      elsif passo = 2 then
+        select k.k - 1 into alvo from generate_series(1, n) k(k) where d1 <> '' and nomes[k.k] = d1 and not (k.k - 1 = any(ocupadas)) order by k.k limit 1;
+      elsif tem then
+        if i < n and not (i = any(ocupadas)) and not vazias[i + 1] then alvo := i;
+        else
+          select k.k - 1 into j from generate_series(1, n) k(k) where vazias[k.k] and not (k.k - 1 = any(ocupadas)) order by k.k limit 1;
+          if j is null then r := r || jsonb_build_array(m); else r := jsonb_set(r, array[j::text], m); ocupadas := ocupadas || j; end if;
         end if;
-        if alvo is null and i < n and not (i = any(ocupadas)) then alvo := i; end if;
       end if;
-      if alvo is null then r := r || jsonb_build_array(m); continue; end if;
+      continue when alvo is null;
       if tem or alvo = i then
         r := jsonb_set(r, array[alvo::text], (r -> alvo) || coalesce((select jsonb_object_agg(x.key, x.value) from jsonb_each(m) x where x.key = any(public.val_campos())), '{}'::jsonb));
       end if;
-      ocupadas := ocupadas || alvo;
+      ocupadas := ocupadas || alvo; postas := postas || i;
     end loop;
   end loop;
   return r;
@@ -370,6 +375,16 @@ begin
   return coalesce((select jsonb_agg(y.v order by y.n) from jsonb_array_elements(g) with ordinality y(v, n) where y.n > jsonb_array_length(g) - 60), '[]'::jsonb) || v_novas;
 end $$;
 
+-- Quem escreveu as linhas novas do histórico (as que não estavam no guardado): a pessoa da sessão, diga o que disser quem as enviou.
+create or replace function public.val_autor(g jsonb, h jsonb, quem text)
+returns jsonb language plpgsql immutable set search_path = public as $$
+begin
+  if jsonb_typeof(h) is distinct from 'array' or quem is null then return h; end if;
+  g := case when jsonb_typeof(g) = 'array' then g else '[]'::jsonb end;
+  return coalesce((select jsonb_agg(case when jsonb_typeof(x.v) = 'object' and x.v ->> 'por' is distinct from quem and not exists (select 1 from jsonb_array_elements(g) y(v) where y.v = x.v)
+                                         then x.v || jsonb_build_object('por', quem) else x.v end order by x.n) from jsonb_array_elements(h) with ordinality x(v, n)), '[]'::jsonb);
+end $$;
+
 -- O valor de uma opção do orçamento, em cêntimos e sem IVA: as contas da página (orcLinha e orcTotais).
 create or replace function public.val_opcao_base(c jsonb, op jsonb)
 returns numeric language sql immutable set search_path = public as $$
@@ -408,9 +423,10 @@ declare
   fora text[] := array['ris', 'ri', 'historico', 'proximaAcao', 'primeiroContacto'];
 begin
   g := case when jsonb_typeof(g) = 'object' then g else '{}'::jsonb end;
-  -- O motivo e a data do fecho de um pedido resolvido ele não os lê, por isso ficam. Só saem se desfizer um fecho sem pagamento, que
-  -- é o que ele próprio pode ter feito («Desfazer»).
-  if g ->> 'estado' = 'resolvido' and (p ->> 'estado' = 'resolvido' or coalesce(g ->> 'dataPagamento', '') <> '') then do_escritorio := do_escritorio || array['motivo', 'dataFecho']; end if;
+  -- O motivo e a data do fecho de um pedido resolvido ou já pago ele não os lê, por isso ficam. Um pedido pago que o escritório reabriu
+  -- e que o técnico dá por perdido leva o motivo dele.
+  if (g ->> 'estado' = 'resolvido' and p ->> 'estado' = 'resolvido') or (coalesce(g ->> 'dataPagamento', '') <> '' and (p ->> 'estado' is distinct from 'perdido' or coalesce(p ->> 'motivo', '') = ''))
+    then do_escritorio := do_escritorio || array['motivo', 'dataFecho']; end if;
   fora := fora || do_escritorio;
   -- Os textos dos seguimentos trocam {fatura}, {valor_fatura} e os outros pelos dados do pedido (seg_texto). Um nome escrito com
   -- essas chavetas fazia o motor escrever os valores num rascunho que o técnico lê: num pedido gravado por ele não ficam.
@@ -437,6 +453,10 @@ begin
   -- A ação que ele deixou como a leu é a guardada (a da cobrança, ou a que tinha um valor).
   if p ? 'proximaAcao' then r := r || jsonb_build_object('proximaAcao',
     case when g ->> 'proximaAcao' is not null and btrim(public.val_acao(p ->> 'proximaAcao')) = btrim(public.val_acao(g ->> 'proximaAcao')) then g -> 'proximaAcao' else p -> 'proximaAcao' end); end if;
+  -- A data de uma ação da cobrança também não lhe chega: se ele não escreveu outra, é a guardada.
+  if public.val_cobranca(g ->> 'proximaAcao') and r ->> 'proximaAcao' is not distinct from g ->> 'proximaAcao' and coalesce(p ->> 'dataProximaAcao', '') = '' and g ? 'dataProximaAcao' then
+    r := r || jsonb_build_object('dataProximaAcao', g -> 'dataProximaAcao');
+  end if;
   -- O primeiro contacto grava-se uma vez e nunca muda (seg_primeiro_contacto).
   if coalesce(btrim(g ->> 'primeiroContacto'), '') <> '' then r := r || jsonb_build_object('primeiroContacto', g -> 'primeiroContacto');
   elsif p ? 'primeiroContacto' then r := r || jsonb_build_object('primeiroContacto', p -> 'primeiroContacto'); end if;
@@ -445,6 +465,19 @@ end $$;
 
 -- ---------- Gravar ----------
 
+-- O número de um pedido apagado não volta a servir: num aparelho sem rede pode haver uma alteração à espera com esse número, e os
+-- PDF e os eventos dele continuam guardados. Um número que já tem eventos já foi de um pedido. A dica do erro leva o número seguinte.
+create or replace function public.pedido_por_usar(p_id text)
+returns void language plpgsql stable security definer set search_path = public as $$
+declare v_ano text := substring(p_id from '^PED\d{4}_(\d{4})$'); v_max int;
+begin
+  if not exists (select 1 from public.eventos e where e.pedido_id = p_id) then return; end if;
+  select max(substring(n.id from 4 for 4)::int) into v_max
+    from (select x.id from public.pedidos x union all select e.pedido_id from public.eventos e) n where n.id ~ ('^PED\d{4}_' || v_ano || '$');
+  raise exception 'duplicate key: o número % já foi de um pedido apagado', p_id using errcode = '23505',
+    hint = coalesce('PED' || lpad((v_max + 1)::text, 4, '0') || '_' || v_ano, '');
+end $$;
+
 -- A gravação do técnico. Corre com os direitos do dono, porque ele não lê nem escreve na tabela; confirma a conta e a versão.
 -- Uma resposta que se perdeu pelo caminho: se o que ele volta a enviar já está gravado tal e qual, devolve a versão que lá está
 -- em vez de dar conflito.
@@ -452,12 +485,18 @@ create or replace function public.guardar_pedido_tecnico(p_id text, p_dados json
 returns integer language plpgsql security definer set search_path = public as $$
 declare
   a record; d jsonb; v_email text := auth.jwt() ->> 'email'; v_ver text; v_nova integer;
+  v_nome text := (select coalesce(nullif(btrim(c.nome), ''), split_part(c.email, '@', 1)) from public.colaboradores c where lower(c.email) = lower(v_email) limit 1);
 begin
   if not public.autorizado() then raise exception 'sem permissão' using errcode = '42501'; end if;
   if p_id is null or jsonb_typeof(p_dados) is distinct from 'object' then raise exception 'pedido inválido' using errcode = '22023'; end if;
   select x.dados, x.versao, x.atualizado_por into a from public.pedidos x where x.id = p_id for update;
+  if p_versao > 0 and a.versao is not null and a.dados ->> 'criado' is distinct from p_dados ->> 'criado' then
+    raise exception 'Este pedido foi apagado entretanto e o número % é agora de outro pedido. Não se gravou nada.', p_id using errcode = 'P0001';
+  end if;
   if p_versao = 0 then
+    if a.versao is null then perform public.pedido_por_usar(p_id); end if;
     d := public.repoe_valores('{}'::jsonb, p_dados);
+    if d ? 'historico' then d := d || jsonb_build_object('historico', public.val_autor(null, d -> 'historico', v_nome)); end if;
     if a.versao is not null then
       if a.versao = 1 and a.atualizado_por is not distinct from v_email and a.dados = d then return a.versao; end if;
       raise exception 'duplicate key value violates unique constraint "pedidos_pkey"' using errcode = '23505';
@@ -466,6 +505,7 @@ begin
     v_nova := 1;
   else
     if a.versao is not null then d := public.repoe_valores(a.dados, p_dados); end if;
+    if d ? 'historico' then d := d || jsonb_build_object('historico', public.val_autor(a.dados -> 'historico', d -> 'historico', v_nome)); end if;
     if a.versao is distinct from p_versao then
       if a.versao > p_versao and d = a.dados then return a.versao; end if;
       raise exception 'conflito: o pedido % foi alterado entretanto', p_id using errcode = 'P0001';
@@ -482,7 +522,9 @@ begin
   return v_nova;
 end $$;
 
--- Para o Admin e o escritório, a mesma de migracao.sql, linha por linha. O técnico segue pela função de cima.
+-- Para o Admin e o escritório, a mesma de migracao.sql e mais duas recusas: um número que já foi de um pedido apagado, e uma alteração
+-- cujo «criado» não é o do pedido que lá está. O técnico segue pela função de cima. (migracao.sql fica como estava: voltar a corrê-lo
+-- abria config e faturacao ao técnico até papeis.sql correr.)
 create or replace function public.guardar_pedido(p_id text, p_dados jsonb, p_versao integer, p_evento text default null)
 returns integer
 language plpgsql
@@ -500,15 +542,20 @@ begin
     return public.guardar_pedido_tecnico(p_id, p_dados, p_versao, p_evento);
   end if;
   if p_versao = 0 then
+    if not exists (select 1 from public.pedidos x where x.id = p_id) then perform public.pedido_por_usar(p_id); end if;
     insert into public.pedidos (id, dados, versao, atualizado, atualizado_por)
       values (p_id, p_dados, 1, now(), v_email);
     v_nova := 1;
   else
     update public.pedidos
       set dados = p_dados, versao = versao + 1, atualizado = now(), atualizado_por = v_email
-      where id = p_id and versao = p_versao
+      where id = p_id and versao = p_versao and dados ->> 'criado' is not distinct from p_dados ->> 'criado'
       returning versao into v_nova;
     if v_nova is null then
+      -- O mesmo número com outro «criado» é outro pedido: o que esta alteração conhecia foi apagado.
+      if exists (select 1 from public.pedidos x where x.id = p_id and x.dados ->> 'criado' is distinct from p_dados ->> 'criado') then
+        raise exception 'Este pedido foi apagado entretanto e o número % é agora de outro pedido. Não se gravou nada.', p_id using errcode = 'P0001';
+      end if;
       raise exception 'conflito: o pedido % foi alterado entretanto', p_id using errcode = 'P0001';
     end if;
   end if;
@@ -532,7 +579,7 @@ begin
   if coalesce(a.versao, 0) <> p_versao then return null; end if;
   if not public.do_escritorio() then
     d := public.val_repoe(a.dados - 'historico', p_dados - 'historico');
-    if p_dados ? 'historico' or a.dados ? 'historico' then d := d || jsonb_build_object('historico', public.val_repoe_hist(a.dados -> 'historico', p_dados -> 'historico', null)); end if;
+    if p_dados ? 'historico' or a.dados ? 'historico' then d := d || jsonb_build_object('historico', public.val_autor(a.dados -> 'historico', public.val_repoe_hist(a.dados -> 'historico', p_dados -> 'historico', null), v_email)); end if;
   end if;
   if p_versao = 0 then
     insert into public.clientes (id, dados, versao, atualizado, atualizado_por) values (p_id, d, 1, now(), v_email) on conflict (id) do nothing returning versao into v_nova;
@@ -567,13 +614,32 @@ create or replace view public.v_pedidos_leve with (security_barrier = true) as
   select p.id, case when (select public.ve_valores()) then p.dados else public.val_leve(p.dados) end as dados
   from public.pedidos p where (select public.pode_ler());
 
--- As vistas da agenda e dos seguimentos, a sugestão de horas e o próximo passo liam a tabela pedidos com a sessão de quem as usa: sem
--- ela, o técnico ficava sem agenda. Aqui troca-se só o nome da tabela na definição que já lá está, por isso agenda.sql e
+-- Os técnicos da agenda, sem o código do calendário dos outros (quem o tem lê as moradas e os telefones das visitas): o Admin e o
+-- escritório leem todos, o técnico só o dele.
+create or replace view public.v_tecnicos with (security_barrier = true) as
+  select t.id, t.empresa, t.nome, t.cor, t.telefone, t.email, t.competencias, t.zonas, t.horario, t.ativo,
+    case when (select public.ve_valores()) or lower(t.email) = lower((select auth.jwt()) ->> 'email') then t.ical_token end as ical_token, t.criado
+  from public.tecnicos t where (select public.pode_ler());
+
+-- As vistas da agenda e dos seguimentos, a sugestão de horas e o próximo passo liam as tabelas pedidos e tecnicos com a sessão de quem
+-- as usa: sem elas, o técnico ficava sem agenda. Aqui troca-se só o nome da tabela na definição que já lá está, por isso agenda.sql e
 -- seguimentos.sql continuam a ser o sítio onde se mudam. Correr outra vez não muda nada.
 do $$
 declare v text; d text; n text; f regprocedure; v_sp text := current_setting('search_path');
 begin
   perform set_config('search_path', 'pg_catalog', true); -- com isto os nomes saem com o esquema à frente
+  foreach v in array array['v_agenda', 'v_agenda_conflitos'] loop
+    d := pg_get_viewdef(to_regclass('public.' || v)::oid);
+    n := regexp_replace(d, '\mpublic\.tecnicos (?=[a-z])', 'public.v_tecnicos ', 'g');
+    if n <> d then execute format('create or replace view public.%I with (security_invoker = true) as %s', v, n); end if;
+    if strpos(pg_get_viewdef(to_regclass('public.' || v)::oid), 'public.v_tecnicos') = 0 then raise exception 'A vista % não passou a ler por v_tecnicos.', v; end if;
+  end loop;
+  foreach f in array array['public.agenda_sugerir(text, int, text, bigint, date)'::regprocedure, 'public.ag_ausencia_marc(uuid, text, timestamptz, timestamptz)'::regprocedure] loop
+    d := pg_get_functiondef(f);
+    n := regexp_replace(d, '\mpublic\.tecnicos\M', 'public.v_tecnicos', 'g');
+    if n <> d then execute n; end if;
+    if strpos(pg_get_functiondef(f), 'public.v_tecnicos') = 0 then raise exception 'A função % não passou a ler por v_tecnicos.', f; end if;
+  end loop;
   foreach v in array array['v_agenda', 'v_agenda_conflitos', 'v_por_marcar', 'v_seguimentos_hoje', 'v_seg_proximo', 'v_violacoes', 'v_perdidos_silencio_lista'] loop
     if to_regclass('public.' || v) is null then continue; end if;
     d := pg_get_viewdef(to_regclass('public.' || v)::oid);
@@ -659,6 +725,16 @@ end $$;
 drop trigger if exists seguimentos_guarda on public.seguimentos;
 create trigger seguimentos_guarda before update on public.seguimentos for each row execute function public.val_guarda_seguimento();
 
+-- ---------- A equipa da agenda (tecnicos): só o Admin e o escritório lhe mexem, por qualquer caminho ----------
+create or replace function public.val_guarda_tecnicos()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if public.papel() = 'tecnico' then raise exception 'sem permissão: os técnicos da agenda só os mudam o Admin e o escritório' using errcode = '42501'; end if;
+  return coalesce(new, old);
+end $$;
+drop trigger if exists tecnicos_guarda on public.tecnicos;
+create trigger tecnicos_guarda before insert or update or delete on public.tecnicos for each row execute function public.val_guarda_tecnicos();
+
 -- ---------- Quem executa o quê ----------
 do $$
 declare f text;
@@ -666,20 +742,20 @@ begin
   -- Limpar e confirmar quem lê: as vistas e as regras chamam-nas com a sessão de quem lê. Só olham para o que recebem.
   foreach f in array array['val_campos()', 'val_procura()', 'val_tem(jsonb)', 'val_tira(jsonb)', 'val_texto(text)', 'val_cobranca(text)', 'val_acao(text)', 'val_nota(text)', 'val_hist(jsonb)',
       'val_folha(jsonb)', 'val_opcoes(jsonb)', 'val_orcamento(jsonb)', 'val_resto(jsonb, text[])', 'sem_valores(jsonb)', 'sem_valores_cliente(jsonb)', 'val_leve(jsonb)', 've_valores()', 'pode_ler()',
-      -- Gravar: cada uma confirma a conta.
-      'guardar_pedido(text, jsonb, integer, text)', 'guardar_pedido_tecnico(text, jsonb, integer, text)', 'guardar_cliente(text, jsonb, integer)'] loop
+      -- Gravar: cada uma confirma a conta (pedido_por_usar só diz se um número já serviu).
+      'pedido_por_usar(text)', 'guardar_pedido(text, jsonb, integer, text)', 'guardar_pedido_tecnico(text, jsonb, integer, text)', 'guardar_cliente(text, jsonb, integer)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated, service_role', f);
   end loop;
   -- Internas: só as funções de gravar e os gatilhos.
-  foreach f in array array['val_repoe(jsonb, jsonb)', 'val_repoe_materiais(jsonb, jsonb)', 'val_repoe_ri(jsonb, jsonb)', 'val_repoe_ris(jsonb, jsonb)', 'val_repoe_hist(jsonb, jsonb, text)',
-      'val_opcao_base(jsonb, jsonb)', 'val_aceite(jsonb, jsonb)', 'repoe_valores(jsonb, jsonb)', 'val_sinal()', 'val_guarda_seguimento()'] loop
+  foreach f in array array['val_repoe(jsonb, jsonb)', 'val_repoe_materiais(jsonb, jsonb)', 'val_repoe_ri(jsonb, jsonb)', 'val_repoe_ris(jsonb, jsonb)', 'val_repoe_hist(jsonb, jsonb, text)', 'val_autor(jsonb, jsonb, text)',
+      'val_opcao_base(jsonb, jsonb)', 'val_aceite(jsonb, jsonb)', 'repoe_valores(jsonb, jsonb)', 'val_sinal()', 'val_guarda_seguimento()', 'val_guarda_tecnicos()'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
 end $$;
-revoke all on public.v_pedidos, public.v_clientes, public.v_pedidos_leve from public, anon, authenticated;
-grant select on public.v_pedidos, public.v_clientes, public.v_pedidos_leve to authenticated;
-grant select on public.v_pedidos, public.v_clientes, public.v_pedidos_leve to service_role;
+revoke all on public.v_pedidos, public.v_clientes, public.v_pedidos_leve, public.v_tecnicos from public, anon, authenticated;
+grant select on public.v_pedidos, public.v_clientes, public.v_pedidos_leve, public.v_tecnicos to authenticated;
+grant select on public.v_pedidos, public.v_clientes, public.v_pedidos_leve, public.v_tecnicos to service_role;
 
 -- ---------- As regras: fechar as tabelas ao técnico (no fim, com o caminho dele já pronto) ----------
 
@@ -706,6 +782,14 @@ create policy "seguimentos: colaboradores" on public.seguimentos for all to auth
   using ((select public.do_escritorio())) with check ((select public.do_escritorio()));
 create policy "seguimentos: ler" on public.seguimentos for select to authenticated
   using ((select public.autorizado()) and sequencia in ('A', 'B') and strpos(concat(assunto, ' ', rascunho, ' ', resultado), '€') = 0);
+
+-- Da tabela, o técnico só lê a linha dele; a equipa chega-lhe por v_tecnicos.
+drop policy if exists "tecnicos: colaboradores" on public.tecnicos;
+drop policy if exists "tecnicos: ler a sua" on public.tecnicos;
+create policy "tecnicos: colaboradores" on public.tecnicos for all to authenticated
+  using ((select public.do_escritorio())) with check ((select public.do_escritorio()));
+create policy "tecnicos: ler a sua" on public.tecnicos for select to authenticated
+  using ((select public.autorizado()) and lower(email) = lower((select auth.jwt()) ->> 'email'));
 
 drop policy if exists "config: ler" on public.config;
 create policy "config: ler" on public.config for select to authenticated
@@ -743,6 +827,10 @@ drop policy if exists "seguimentos: ler" on public.seguimentos;
 drop policy if exists "seguimentos: colaboradores" on public.seguimentos;
 create policy "seguimentos: colaboradores" on public.seguimentos for all to authenticated using (public.autorizado()) with check (public.autorizado());
 drop trigger if exists seguimentos_guarda on public.seguimentos;
+drop trigger if exists tecnicos_guarda on public.tecnicos;
+drop policy if exists "tecnicos: ler a sua" on public.tecnicos;
+drop policy if exists "tecnicos: colaboradores" on public.tecnicos;
+create policy "tecnicos: colaboradores" on public.tecnicos for all to authenticated using (public.autorizado()) with check (public.autorizado());
 drop policy if exists "config: ler" on public.config;
 create policy "config: ler" on public.config for select to authenticated using (public.autorizado() and (public.do_escritorio()
   or chave not in ('objetivos', 'orcamento_motor', 'orcamento', 'orcamento_numero', 'tarifas')));
@@ -757,4 +845,4 @@ drop view if exists public.v_pedidos, public.v_clientes;
 
    Para tirar também o resto (não é preciso): correr outra vez seguimentos.sql, agenda.sql, agenda-provisoria.sql e o bloco
    «guardar_pedido» de migracao.sql, e depois apagar os gatilhos pedidos_sinal e clientes_sinal, as tabelas com o mesmo nome, a
-   vista v_pedidos_leve e as funções deste ficheiro. */
+   vistas v_pedidos_leve e v_tecnicos e as funções deste ficheiro. */

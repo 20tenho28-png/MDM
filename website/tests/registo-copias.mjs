@@ -396,7 +396,7 @@ try {
   const ciclos = () => q(`select string_agg(distinct sequencia || ciclo || (fechado_em is null), ',') from public.seguimentos where pedido_id = '${id3}'`);
   const cic3 = await ciclos(); await bd.sql('select public.seg_diario()');
   ok(cic3 === 'C1true' && await ciclos() === cic3, '7: e a tarefa da manhã continua no mesmo ciclo', [cic3, await ciclos()]);
-  ok(/conflito/.test(await como('authenticated', CONTAS.tecnico.email, `select public.guardar_pedido('${id3}', '{"estado":"perdido"}', ${vMau}, 'atrasada')`).then(() => '', (x) => x.message)), '7: a alteração atrasada de um aparelho dá conflito, não grava por cima');
+  ok(/conflito/.test(await como('authenticated', CONTAS.tecnico.email, `select public.guardar_pedido('${id3}', '${JSON.stringify({ estado: 'perdido', criado: JSON.parse(ped3.dados).criado })}', ${vMau}, 'atrasada')`).then(() => '', (x) => x.message)), '7: a alteração atrasada de um aparelho dá conflito, não grava por cima');
 
   // Outra linha, de outra tabela.
   const cfg = await q(`select valor::text from public.config where chave = 'agenda'`);
@@ -404,8 +404,10 @@ try {
   await q(`select copias.repor(${c7}, 'config', 'agenda')`);
   ok(await q(`select valor::text from public.config where chave = 'agenda'`) === cfg, '7: também se repõe uma linha de outra tabela');
 
-  // O número apagado já é de outro pedido.
-  await como('authenticated', CONTAS.escritorio.email, `select public.apagar_pedido('${id}'); select public.guardar_pedido('${id}', '{"estado":"novo","cliente":"Cliente Fictício Novo","criado":"2026-12-28T10:00:00.000Z"}', 0, 'criado')`);
+  // O número apagado já é de outro pedido (de quando um número ainda voltava a servir: a base agora recusa-o a quem o pede).
+  await como('authenticated', CONTAS.escritorio.email, `select public.apagar_pedido('${id}')`);
+  ok(/já foi de um pedido apagado/.test(await como('authenticated', CONTAS.escritorio.email, `select public.guardar_pedido('${id}', '{"estado":"novo","cliente":"x","criado":"2026-12-28T10:00:00.000Z"}', 0, 'criado')`).then(() => '', (x) => x.message)), '7: o número de um pedido apagado já não se dá a outro');
+  await bd.sql(`insert into public.pedidos (id, dados) values ('${id}', '{"estado":"novo","cliente":"Cliente Fictício Novo","criado":"2026-12-28T10:00:00.000Z"}')`);
   e = await erroDe(`select copias.repor(${c7}, 'pedidos', '${id}')`);
   ok(e && /outro pedido \(Cliente Fictício Novo\)/.test(e.message), '7: um número que já é de outro pedido não se troca', e);
   ok(JSON.parse((await pedido()).dados).cliente === 'Cliente Fictício Novo', '7: e o pedido novo fica como estava');
