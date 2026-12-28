@@ -268,44 +268,43 @@ begin
   return p;
 end $$;
 
--- As linhas de materiais de um relatório. O preço fica na linha dele; se o técnico passou esse material para outra linha, vai
--- atrás da designação; se a linha já não existe, a linha guardada volta ao fim. Mudar a designação na mesma linha deixa lá o
--- preço, como a página sempre fez.
+-- As linhas de materiais de um relatório. O preço é do material: fica na linha dele e, se o técnico o passou para outra linha, vai
+-- atrás da designação. Só uma linha que mudou de nome sem se mexer, e cujo material não aparece em mais lado nenhum, fica com o preço
+-- que tinha, como a página sempre fez. Se a linha já não existe ou ficou em branco, volta a linha guardada inteira (para uma linha em
+-- branco, ou para o fim): um preço nunca passa para outro material nem fica sozinho numa linha vazia.
 create or replace function public.val_repoe_materiais(g jsonb, p jsonb)
 returns jsonb language plpgsql immutable set search_path = public as $$
 declare
-  r jsonb; m jsonb; i int; j int; alvo int; ocupadas int[] := '{}'; n int := jsonb_array_length(p);
-  d1 text; tem boolean;
+  r jsonb; m jsonb; i int; j int; alvo int; ocupadas int[] := '{}'; postas int[] := '{}'; n int := jsonb_array_length(p);
+  nomes text[]; vazias boolean[]; d1 text; tem boolean;
 begin
   -- Sem os preços que vieram do técnico.
-  select coalesce(jsonb_agg(public.val_repoe(null, x.v) order by x.n), '[]'::jsonb) into r from jsonb_array_elements(p) with ordinality x(v, n);
+  select coalesce(jsonb_agg(public.val_repoe(null, x.v) order by x.n), '[]'::jsonb), array_agg(lower(btrim(coalesce(x.v ->> 'desc', ''))) order by x.n),
+      array_agg(btrim(concat(x.v ->> 'desc', x.v ->> 'qtd')) = '' order by x.n)
+    into r, nomes, vazias from jsonb_array_elements(p) with ordinality x(v, n);
   if jsonb_typeof(g) is distinct from 'array' then return r; end if;
-  -- Primeiro as linhas que ficaram no sítio, depois as que mudaram de linha e as outras.
-  for passo in 1..2 loop
+  -- 1: as linhas que ficaram no sítio. 2: as que mudaram de linha. 3: os preços que sobram.
+  for passo in 1..3 loop
     for i in 0 .. jsonb_array_length(g) - 1 loop
-      m := g -> i;
-      continue when jsonb_typeof(m) <> 'object';
-      tem := public.val_tem(m);
-      d1 := lower(btrim(coalesce(m ->> 'desc', '')));
+      m := g -> i; alvo := null;
+      continue when jsonb_typeof(m) <> 'object' or i = any(postas);
+      tem := public.val_tem(m); d1 := lower(btrim(coalesce(m ->> 'desc', '')));
       if passo = 1 then
-        continue when i >= n or lower(btrim(coalesce(r -> i ->> 'desc', ''))) <> d1;
-        alvo := i;
-      else
-        continue when i = any(ocupadas) and i < n and lower(btrim(coalesce(r -> i ->> 'desc', ''))) = d1;
-        continue when not tem;
-        alvo := null;
-        if d1 <> '' then
-          for j in 0 .. n - 1 loop
-            if not (j = any(ocupadas)) and lower(btrim(coalesce(r -> j ->> 'desc', ''))) = d1 then alvo := j; exit; end if;
-          end loop;
+        if i < n and nomes[i + 1] = d1 then alvo := i; end if;
+      elsif passo = 2 then
+        select k.k - 1 into alvo from generate_series(1, n) k(k) where d1 <> '' and nomes[k.k] = d1 and not (k.k - 1 = any(ocupadas)) order by k.k limit 1;
+      elsif tem then
+        if i < n and not (i = any(ocupadas)) and not vazias[i + 1] then alvo := i;
+        else
+          select k.k - 1 into j from generate_series(1, n) k(k) where vazias[k.k] and not (k.k - 1 = any(ocupadas)) order by k.k limit 1;
+          if j is null then r := r || jsonb_build_array(m); else r := jsonb_set(r, array[j::text], m); ocupadas := ocupadas || j; end if;
         end if;
-        if alvo is null and i < n and not (i = any(ocupadas)) then alvo := i; end if;
       end if;
-      if alvo is null then r := r || jsonb_build_array(m); continue; end if;
+      continue when alvo is null;
       if tem or alvo = i then
         r := jsonb_set(r, array[alvo::text], (r -> alvo) || coalesce((select jsonb_object_agg(x.key, x.value) from jsonb_each(m) x where x.key = any(public.val_campos())), '{}'::jsonb));
       end if;
-      ocupadas := ocupadas || alvo;
+      ocupadas := ocupadas || alvo; postas := postas || i;
     end loop;
   end loop;
   return r;

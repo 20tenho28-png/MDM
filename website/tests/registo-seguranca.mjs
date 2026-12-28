@@ -12,6 +12,7 @@
    5. O fluxo.sql corre outra vez sem mudar nada, o bloco «VOLTAR» dele tira as regras sem tocar nos pedidos, e uma página de antes dele,
       aberta no escritório, responde «Recarrega e repete».
    6. Um contacto registado pelo técnico nunca mexe na cobrança, também quando o registou sem rede e a fatura saiu entretanto.
+   7. O preço que o escritório pôs num material não passa para outro nem fica numa linha vazia quando o técnico mexe nas linhas.
    Uso: node website/tests/registo-seguranca.mjs [caso ...] (ou website/tests/registo/correr.sh). MDM_CAPTURAS=pasta guarda ecrãs. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -507,6 +508,56 @@ CASOS['6'] = async () => {
   await bd.sql('select public.seg_diario(public.seg_hoje() + 40)');
   ok((await seg(R)).some((x) => x.numero === 1 && x.estado === 'pendente'), '6: e passados os dias o lembrete aparece', await seg(R));
   await T.fecha('6');
+};
+
+/* ---------- 7. Os preços dos materiais ---------- */
+CASOS['7'] = async () => {
+  const m = (desc, preco) => ({ desc, adq: false, stk: false, cli: false, qtd: desc ? '1' : '', vun: preco || '', vtot: preco || '' }), sem = (l) => l.map((x) => ({ ...x, vun: '', vtot: '' })), le = (l) => l.map((x) => `${x.desc || '(vazia)'}=${x.vun || '-'}`).join(' | ');
+  const casos = [
+    ['tira o primeiro e o segundo sobe', [m('Placa', '310,00'), m('Fita', '2,00'), m('')], [m('Fita'), m(''), m('')], 'Fita=2,00 | Placa=310,00 | (vazia)=-'],
+    ['tira o primeiro e os outros sobem', [m('A', '10'), m('B', '20'), m('C', '30')], [m('B'), m('C'), m('')], 'B=20 | C=30 | A=10'],
+    ['tira o primeiro, numa lista mais curta', [m('A', '10'), m('B', '20'), m('C', '30')], [m('B'), m('C')], 'B=20 | C=30 | A=10'],
+    ['tira o primeiro e junta outro no fim', [m('A', '10'), m('B', '20')], [m('B'), m('Novo')], 'B=20 | Novo=- | A=10'],
+    ['troca a ordem', [m('A', '10'), m('B', '20')], [m('B'), m('A')], 'B=20 | A=10'],
+    ['mete um novo em primeiro', [m('A', '10'), m('B', '20'), m('')], [m('Novo'), m('A'), m('B')], 'Novo=- | A=10 | B=20'],
+    ['limpa a primeira linha', [m('A', '10'), m('B', '20')], [m(''), m('B')], 'A=10 | B=20'],
+    ['um sem preço sobe para a linha de um com preço', [m('A', '10'), m('C'), m('')], [m('C'), m(''), m('')], 'C=- | A=10 | (vazia)=-'],
+    ['muda o nome na mesma linha', [m('Cabo', '10'), m('B', '20')], [m('Cabo mais grosso'), m('B')], 'Cabo mais grosso=10 | B=20'],
+    ['dois com o mesmo nome', [m('A', '10'), m('A', '20')], [m('A'), m('')], 'A=10 | A=20'],
+    ['não mexe em nada', [m('A', '10'), m(''), m('B', '20')], [m('A'), m(''), m('B')], 'A=10 | (vazia)=- | B=20'],
+  ];
+  for (const [nome, g, p, fica] of casos) { const r = (await bd.json(`select public.val_repoe_materiais(${j(g)}, ${j(sem(p))}) as r`))[0].r; ok(le(r) === fica, `7: ${nome}`, [le(r), fica]); }
+  // Ao acaso (sempre os mesmos casos): nenhum preço muda de material, nenhum se perde e nenhum fica numa linha vazia.
+  let sorte = 7; const rnd = (n) => { sorte = (sorte * 1103515245 + 12345) % 2147483648; return Math.floor((sorte / 2147483648) * n); };
+  const N = 400, gs = [], ps = [];
+  for (let i = 0; i < N; i++) {
+    const g = Array.from({ length: 5 }, (_, k) => (rnd(4) ? m('M' + rnd(6), rnd(4) ? String(100 * (k + 1) + rnd(90)) : '') : m('')));
+    let p = sem(copia(g)); for (let k = rnd(4); k >= 0; k--) { const a = rnd(5), b = rnd(5); if (rnd(3) === 0) [p[a], p[b]] = [p[b], p[a]]; else if (rnd(2)) p[a] = m(''); else p[a] = m('N' + rnd(3)); }
+    gs.push(g); ps.push(p);
+  }
+  const rs = await bd.json(`select public.val_repoe_materiais(g, p) as r from jsonb_array_elements(${j(gs)}) with ordinality a(g, n) join jsonb_array_elements(${j(ps)}) with ordinality b(p, n) using (n) order by n`), mal = [];
+  rs.forEach(({ r }, i) => {
+    const precos = (l) => l.map((x) => x.vun).filter(Boolean).sort().join(), nomes = new Set(gs[i].map((x) => x.desc));
+    if (precos(r) !== precos(gs[i])) mal.push(['perdeu ou repetiu um preço', le(gs[i]), le(ps[i]), le(r)]);
+    if (r.some((x) => x.vun && !x.desc && !gs[i].some((y) => !y.desc && y.vun))) mal.push(['preço numa linha vazia', le(gs[i]), le(ps[i]), le(r)]);
+    if (r.some((x) => x.vun && nomes.has(x.desc) && !gs[i].some((y) => y.desc === x.desc && y.vun === x.vun))) mal.push(['preço de outro material', le(gs[i]), le(ps[i]), le(r)]);
+  });
+  ok(rs.length === N && !mal.length, `7: ${N} casos ao acaso`, mal.slice(0, 3));
+
+  // Na página: a placa afinal não foi usada; o técnico passa a fita para a primeira linha e limpa a segunda.
+  const r0 = ri('riA', { assTec: '', concluidaSim: false }); Object.assign(r0.materiais[0], m('Placa eletrónica', '310,00')); Object.assign(r0.materiais[1], m('Fita isoladora', '2,00'));
+  const P = await cria({ ris: [r0] }), abreRI = async (p) => {
+    await vai(p, P); await p.locator('#sheetWrap .acao', { hasText: 'Relatório de intervenção' }).locator('button').first().click(); await espera(500);
+    if (!(await p.isVisible('#riWrap'))) { await p.locator('#sheetWrap .ri-lst button').first().click(); await espera(400); } await p.waitForSelector('#riWrap:not([hidden]) #riPg'); };
+  const T = await sessao('tecnico', '09:00', { largura: 1180, altura: 820, tatil: true }); await abreRI(T.p);
+  const l = (n) => T.p.locator('.ri-wrap-mat tbody tr').nth(n);
+  await l(0).locator('input[aria-label="Material"]').fill('Fita isoladora'); await l(1).locator('input[aria-label="Material"]').fill(''); await l(1).locator('input[aria-label="Quantidade"]').fill('');
+  await T.p.click('#riGuardar'); await ateQue(async () => (await linhaBd(P)).versao === 2);
+  const g = (await ler(P)).ris[0].materiais.slice(0, 3);
+  ok(le(g) === 'Fita isoladora=2,00 | Placa eletrónica=310,00 | (vazia)=-', '7: na página, a fita fica com o preço dela e a placa não perde o seu', le(g));
+  const E = await sessao('escritorio', '09:30'); await abreRI(E.p);
+  ok(/^312,00$/.test(await E.p.$eval('#riMatTotal', (x) => x.value.trim())), '7: e o total que o escritório vê é o dos materiais que lá estão', await E.p.$eval('#riMatTotal', (x) => x.value)); if (CAP) await E.p.locator('.ri-wrap-mat').screenshot({ path: path.join(CAP, '7-materiais.png') });
+  await T.fecha('7 (técnico)'); await E.fecha('7 (escritório)');
 };
 
 try {
