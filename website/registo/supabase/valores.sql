@@ -443,6 +443,19 @@ end $$;
 
 -- ---------- Gravar ----------
 
+-- O número de um pedido apagado não volta a servir: num aparelho sem rede pode haver uma alteração à espera com esse número, e os
+-- PDF e os eventos dele continuam guardados. Um número que já tem eventos já foi de um pedido. A dica do erro leva o número seguinte.
+create or replace function public.pedido_por_usar(p_id text)
+returns void language plpgsql stable security definer set search_path = public as $$
+declare v_ano text := substring(p_id from '^PED\d{4}_(\d{4})$'); v_max int;
+begin
+  if not exists (select 1 from public.eventos e where e.pedido_id = p_id) then return; end if;
+  select max(substring(n.id from 4 for 4)::int) into v_max
+    from (select x.id from public.pedidos x union all select e.pedido_id from public.eventos e) n where n.id ~ ('^PED\d{4}_' || v_ano || '$');
+  raise exception 'duplicate key: o número % já foi de um pedido apagado', p_id using errcode = '23505',
+    hint = coalesce('PED' || lpad((v_max + 1)::text, 4, '0') || '_' || v_ano, '');
+end $$;
+
 -- A gravação do técnico. Corre com os direitos do dono, porque ele não lê nem escreve na tabela; confirma a conta e a versão.
 -- Uma resposta que se perdeu pelo caminho: se o que ele volta a enviar já está gravado tal e qual, devolve a versão que lá está
 -- em vez de dar conflito.
@@ -454,7 +467,11 @@ begin
   if not public.autorizado() then raise exception 'sem permissão' using errcode = '42501'; end if;
   if p_id is null or jsonb_typeof(p_dados) is distinct from 'object' then raise exception 'pedido inválido' using errcode = '22023'; end if;
   select x.dados, x.versao, x.atualizado_por into a from public.pedidos x where x.id = p_id for update;
+  if p_versao > 0 and a.versao is not null and a.dados ->> 'criado' is distinct from p_dados ->> 'criado' then
+    raise exception 'Este pedido foi apagado entretanto e o número % é agora de outro pedido. Não se gravou nada.', p_id using errcode = 'P0001';
+  end if;
   if p_versao = 0 then
+    if a.versao is null then perform public.pedido_por_usar(p_id); end if;
     d := public.repoe_valores('{}'::jsonb, p_dados);
     if a.versao is not null then
       if a.versao = 1 and a.atualizado_por is not distinct from v_email and a.dados = d then return a.versao; end if;
@@ -480,7 +497,7 @@ begin
   return v_nova;
 end $$;
 
--- Para o Admin e o escritório, a mesma de migracao.sql, linha por linha. O técnico segue pela função de cima.
+-- Para o Admin e o escritório, a mesma de migracao.sql, com o número que não volta a servir. O técnico segue pela função de cima.
 create or replace function public.guardar_pedido(p_id text, p_dados jsonb, p_versao integer, p_evento text default null)
 returns integer
 language plpgsql
@@ -498,15 +515,20 @@ begin
     return public.guardar_pedido_tecnico(p_id, p_dados, p_versao, p_evento);
   end if;
   if p_versao = 0 then
+    if not exists (select 1 from public.pedidos x where x.id = p_id) then perform public.pedido_por_usar(p_id); end if;
     insert into public.pedidos (id, dados, versao, atualizado, atualizado_por)
       values (p_id, p_dados, 1, now(), v_email);
     v_nova := 1;
   else
     update public.pedidos
       set dados = p_dados, versao = versao + 1, atualizado = now(), atualizado_por = v_email
-      where id = p_id and versao = p_versao
+      where id = p_id and versao = p_versao and dados ->> 'criado' is not distinct from p_dados ->> 'criado'
       returning versao into v_nova;
     if v_nova is null then
+      -- O mesmo número com outro «criado» é outro pedido: o que esta alteração conhecia foi apagado.
+      if exists (select 1 from public.pedidos x where x.id = p_id and x.dados ->> 'criado' is distinct from p_dados ->> 'criado') then
+        raise exception 'Este pedido foi apagado entretanto e o número % é agora de outro pedido. Não se gravou nada.', p_id using errcode = 'P0001';
+      end if;
       raise exception 'conflito: o pedido % foi alterado entretanto', p_id using errcode = 'P0001';
     end if;
   end if;
@@ -664,8 +686,8 @@ begin
   -- Limpar e confirmar quem lê: as vistas e as regras chamam-nas com a sessão de quem lê. Só olham para o que recebem.
   foreach f in array array['val_campos()', 'val_procura()', 'val_tem(jsonb)', 'val_tira(jsonb)', 'val_texto(text)', 'val_cobranca(text)', 'val_acao(text)', 'val_nota(text)', 'val_hist(jsonb)',
       'val_folha(jsonb)', 'val_opcoes(jsonb)', 'val_orcamento(jsonb)', 'val_resto(jsonb, text[])', 'sem_valores(jsonb)', 'sem_valores_cliente(jsonb)', 'val_leve(jsonb)', 've_valores()', 'pode_ler()',
-      -- Gravar: cada uma confirma a conta.
-      'guardar_pedido(text, jsonb, integer, text)', 'guardar_pedido_tecnico(text, jsonb, integer, text)', 'guardar_cliente(text, jsonb, integer)'] loop
+      -- Gravar: cada uma confirma a conta (pedido_por_usar só diz se um número já serviu).
+      'pedido_por_usar(text)', 'guardar_pedido(text, jsonb, integer, text)', 'guardar_pedido_tecnico(text, jsonb, integer, text)', 'guardar_cliente(text, jsonb, integer)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated, service_role', f);
   end loop;

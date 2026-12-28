@@ -100,9 +100,13 @@ begin
   else
     update public.pedidos
       set dados = p_dados, versao = versao + 1, atualizado = now(), atualizado_por = v_email
-      where id = p_id and versao = p_versao
+      where id = p_id and versao = p_versao and dados ->> 'criado' is not distinct from p_dados ->> 'criado'
       returning versao into v_nova;
     if v_nova is null then
+      -- O mesmo número com outro «criado» é outro pedido: o que esta alteração conhecia foi apagado.
+      if exists (select 1 from public.pedidos x where x.id = p_id and x.dados ->> 'criado' is distinct from p_dados ->> 'criado') then
+        raise exception 'Este pedido foi apagado entretanto e o número % é agora de outro pedido. Não se gravou nada.', p_id using errcode = 'P0001';
+      end if;
       raise exception 'conflito: o pedido % foi alterado entretanto', p_id using errcode = 'P0001';
     end if;
   end if;
