@@ -1844,11 +1844,19 @@ html body.a-imprimir .folha textarea{font-size:inherit!important;min-height:0}
   body.a-imprimir-ri .ri-tp{display:block}
 }
 /* «Enviaste?»: fica à vista (acima da barra de baixo) até se responder. */
-.enviei{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:61;background:var(--surface);color:var(--ink);border:1px solid var(--accent);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:12px 14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;max-width:calc(100% - 32px);box-sizing:border-box;font-size:15px}
+.enviei{position:fixed;left:16px;right:16px;margin:0 auto;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:61;background:var(--surface);color:var(--ink);border:1px solid var(--accent);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:12px 14px;max-width:640px;box-sizing:border-box;font-size:15px}
 .enviei[hidden]{display:none}
-.enviei > span:first-child{flex:1 1 220px;margin:4px 12px 4px 0}
+.enviei-l{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.enviei-l > span:first-child{flex:1 1 220px;margin:4px 12px 4px 0}
+/* As outras perguntas por responder, por baixo da última: a lista não passa de um terço do ecrã. */
+.enviei-mais{max-height:32vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.enviei-mais .enviei-l{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+/* Com perguntas à espera, os avisos (e o «Desfazer» deles) sobem para cima delas. */
+html.com-enviei .toast{margin-bottom:var(--enviei-h,0px)}
 .enviei-b .btn{margin-left:8px}
 html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+/* No computador fica ao canto: várias perguntas ao meio tapavam a lista e o Quadro. */
+@media screen and (min-width:1024px){html[data-disp=escritorio] .enviei{left:auto;right:24px;margin:0;width:480px}}
 /* Agenda e registo da chamada */
 @media screen and (min-width:1024px){
   html[data-disp=escritorio] .shell{grid-template-columns:94px minmax(0,1fr)}
@@ -3341,7 +3349,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
 <div class="versao-nova" id="versaoNova" role="status" hidden><span>Há uma versão nova do registo</span><button type="button" id="versaoDepois" class="sec">Mais tarde</button><button type="button" id="versaoRecarregar">Recarregar</button></div>
 <div class="procura" id="procura" role="dialog" aria-modal="true" aria-label="Procurar" hidden><div class="procura-c"><div class="procura-h"><input id="procQ" type="search" placeholder="Nome, telefone, morada, PED, ORC, NIF" aria-label="Procurar" autocomplete="off" autocorrect="off" spellcheck="false"><button class="btn btn-ghost" type="button" id="procFechar">Fechar</button></div><div class="procura-r" id="procRes"></div></div></div>
 <div class="sel-bar" id="selBar" role="toolbar" aria-label="Pedidos escolhidos" hidden><b id="selConta"></b><button class="btn btn-ghost btn-sm" type="button" id="selDono">Mudar dono</button><button class="btn btn-ghost btn-sm" type="button" id="selData">Mudar data</button><button class="btn btn-danger btn-sm" type="button" id="selApagar" hidden>Apagar</button><button class="btn btn-ghost btn-sm" type="button" id="selSair">Cancelar</button></div>
-<div class="enviei" id="enviei" role="alertdialog" aria-labelledby="envieiTxt" hidden><span id="envieiTxt"></span><span class="enviei-b"><button class="btn btn-ghost btn-sm" type="button" id="envieiNao">Ainda não</button><button class="btn btn-sm" type="button" id="envieiSim">Sim, enviei</button></span></div>
+<div class="enviei" id="enviei" role="alertdialog" aria-labelledby="envieiTxt" hidden><div class="enviei-l"><span id="envieiTxt"></span><span class="enviei-b"><button class="btn btn-ghost btn-sm" type="button" id="envieiNao">Ainda não</button><button class="btn btn-sm" type="button" id="envieiSim">Sim, enviei</button></span></div><div class="enviei-mais" id="envieiMais" role="group" aria-label="Outras mensagens por responder"></div></div>
 
 <script>
 // Safari antigo (iPad com iOS 12 e 13): replaceChildren só chegou no iOS 14. Esta versão faz o mesmo.
@@ -7981,6 +7989,12 @@ if (!Element.prototype.replaceChildren) {
     if (riLista(novo).length) { novo.ris = riLista(novo); delete novo.ri; } // cada relatório fica com o id escrito, para se saber de que trabalho é
     novo.fechosAnteriores = fechosDe(novo).concat([f]);
   }
+  // Outra fatura é outra cobrança, do princípio: o aviso de atraso ao Admin, e a prioridade P1 que veio com ele, eram da anterior.
+  function cobrancaDoZero(novo, hist) {
+    const p = novo.prioridadeAntesCobranca;
+    if (novo.cobrancaEscalada && novo.prioridade === 'P1' && PRIOS.includes(p) && p !== 'P1') { novo.prioridade = p; hist.push(nota(`Prioridade de volta a ${p}: a cobrança em atraso era da fatura anterior`)); }
+    delete novo.cobrancaEscalada; delete novo.prioridadeAntesCobranca;
+  }
   // O relatório da última intervenção, se está concluído e assinado pelo técnico. Os de visitas anteriores não contam.
   function riAssinadoAgora(r) {
     const l = risDeAgora(r), g = l.length ? l[l.length - 1].grupo || l[l.length - 1].id : null;
@@ -9712,7 +9726,8 @@ if (!Element.prototype.replaceChildren) {
       h('button',{class:'btn', type:'button', id:'btnPedirAss', onclick:() => abrirRI(r.id, k)}, 'Pedir assinatura do cliente'));
   }
 
-  // rap: {r, t, v}: um passo feito sem formulário («Passar já»), com os valores que a página já sabe; os erros vão para um aviso.
+  // rap: {r, t, v}: um passo feito sem formulário («Passar já», ou a data do pagamento escrita em «Dados do pedido»), com os
+  // valores que a página já sabe; os erros vão para um aviso. msg: o que dizer depois de gravar (opcional).
   async function confirmarTrans(rap) {
     if(!rap&&!validarMontantes('t-fat-v','t-valor'))return false;
     if(!rap&&!validarEntradas(F('sheetBody'),'t-'))return false;
@@ -9775,6 +9790,7 @@ if (!Element.prototype.replaceChildren) {
       if (!v && !confirm('A fatura fica sem valor: não conta nos Números e a mensagem de cobrança não diz quanto falta pagar.\n\nRegistar mesmo assim?')) { foca(F('t-fat-v')); return false; }
       Object.assign(novo, {fatura: n, dataFatura: d, valorFatura: v, ...leIva('t-fat', v), adiantamento: F('t-fat-a').checked, dataPagamento: null}); // uma fatura nova está por pagar
       if (novo.entregaTecnica?.conferidaEm && novo.folha) Object.assign(novo.folha,{fatura:n,estado:'faturada'});
+      cobrancaDoZero(novo, hist);
     }
     if (t.pago) {
       const d = val('t-pag'); if (!d) return erroT('Indica a data do pagamento: só fica concluído com ela.');
@@ -9819,7 +9835,8 @@ if (!Element.prototype.replaceChildren) {
     if (t.reabrir) { novo.reaberturas = (r.reaberturas || 0) + 1; 
       // Um trabalho fechado (pago, em garantia ou em contrato) fica à parte. Um pedido perdido retoma o que estava por acabar.
       if (r.estado === 'resolvido' || r.dataPagamento || semCobranca(r)) arquivaFecho(novo);
-      novo.motivo = null; novo.dataFecho = null; delete novo.entregaTecnica; }
+      novo.motivo = null; novo.dataFecho = null; delete novo.entregaTecnica;
+      cobrancaDoZero(novo, hist); }
     if (t.ganho) novo.dataAceite = today();
     if (t.ganho) novo.revisaoPendente = false;
     if (t.ganho && t.revVista != null && (orcTemPdf(novo) ? orcRevCliente(novo.orcamento) || 0 : 0) !== t.revVista) return erroT('O orçamento mudou depois de abrires este passo: volta atrás e confere a opção.');
@@ -9855,7 +9872,7 @@ if (!Element.prototype.replaceChildren) {
     // «Desfazer» no aviso (pedido do dono, 06/12/2026): volta ao pedido como estava, com uma linha no histórico. Não nos
     // passos que mexem no orçamento (envio, aceite), que têm versão própria.
     const comDesfazer = !t.envio && !t.ganho && !(orcEmMao(r, t) || t.maoRev != null);
-    return gravar(r.id, novo, `Passou a ${ESTADOS[t.para].l}`, comDesfazer ? {desfazer: {antes: r, de: ESTADOS[r.estado].l}} : undefined);
+    return gravar(r.id, novo, rap && rap.msg || `Passou a ${ESTADOS[t.para].l}`, comDesfazer ? {desfazer: {antes: r, de: ESTADOS[r.estado].l}} : undefined);
   }
   // A última mudança de estado de cada pedido feita neste aparelho: «Desfazer» fica no «⋯» do Próximo passo enquanto
   // ninguém mexer no pedido depois (a versão é a que a mudança gravou), e não só nos segundos do aviso.
@@ -14840,7 +14857,7 @@ if (!Element.prototype.replaceChildren) {
     if (r.porConfirmar) return null;
     if (r.estado === 'novo' || r.estado === 'visita_por_marcar') return (r.contrato && r.contrato.id) || segAceite(r) ? null : 'A';
     if (r.estado === 'espera_cliente') return r.esperaMotivo === 'pausa' ? 'B' : 'C';
-    if (r.estado === 'faturado') return 'D';
+    if (r.estado === 'faturado') return r.dataPagamento ? null : 'D';
     return null;
   }
   // Quando vence o próximo seguimento (ou a cobrança) de um pedido: uma só regra para Hoje, Números e o relógio do pedido.
@@ -14923,13 +14940,15 @@ if (!Element.prototype.replaceChildren) {
 
   // semRedeFn: o que fazer sem rede em vez de avisar (o «Sim, enviei» fica guardado no aparelho).
   const SEG_SEM_REDE = 'Sem rede: isto só se grava com rede. Tenta outra vez quando houver rede.';
-  async function segRpc(nome, args, msg, desfazerId, semRedeFn) {
+  // feito: corre logo que a base de dados aceitou, antes de reler tudo.
+  async function segRpc(nome, args, msg, desfazerId, semRedeFn, feito) {
     if (!sb || sgBusy) return false;
     if (!navigator.onLine) { if (semRedeFn) semRedeFn(); else toast(SEG_SEM_REDE); return false; }
     sgBusy = true;
     try {
       const {data, error} = await sb.rpc(nome, args || {});
       if (error) throw error;
+      if (feito) feito();
       if (msg) toast(msg, desfazerId ? {label:'Desfazer', fn: () => segRpc('seg_desfazer', {p_id: desfazerId}, 'Envio desfeito')} : null);
       sgBusy = false;
       await carregar();
@@ -14942,14 +14961,47 @@ if (!Element.prototype.replaceChildren) {
     } finally { sgBusy = false; }
   }
   // Abrir o WhatsApp ou o email não quer dizer que a mensagem saiu: só fica enviada quando a pessoa diz «Sim, enviei».
-  let envioPendente = null;
+  // Vários «Enviar» seguidos ficam todos à espera de resposta: a última em cima, as outras por baixo, cada uma com os seus botões.
+  // A lista fica neste aparelho, na conta de quem enviou: mudar de separador ou recarregar a página não a perde.
+  let envMemoria = null, envPresas = false; // envMemoria: a lista, se não couber no aparelho; envPresas: a gravar uma resposta
+  const envPerguntas = () => !eu ? [] : envMemoria || localLe('perguntas', []);
+  function envPoe(l) { envMemoria = guardaFila('perguntas', l) ? null : l; envMostra(); }
   function segEnviar(x, r) {
     const url = linkEnvio(x, r);
     if (url) abrirLink(url);
-    envioPendente = x;
-    F('envieiTxt').textContent = `Enviaste a mensagem a ${(r && r.cliente) || x.cliente || x.pedido_id}${x.passo ? ' (' + x.passo + ')' : ''}?`;
-    F('enviei').hidden = false;
+    envPoe([{id: x.id, passo: x.passo || '', pedido_id: x.pedido_id || null, cliente: (r && r.cliente) || x.cliente || x.pedido_id}].concat(envPerguntas().filter(y => y.id !== x.id)));
     return Promise.resolve(false);
+  }
+  function envMostra() {
+    const l = envPerguntas(), caixa = F('enviei'), txt = x => `Enviaste a mensagem a ${x.cliente}${x.passo ? ' (' + x.passo + ')' : ''}?`;
+    caixa.hidden = !l.length;
+    document.documentElement.classList.toggle('com-enviei', !!l.length);
+    if (!l.length) return;
+    F('envieiTxt').textContent = txt(l[0]);
+    F('envieiSim').onclick = () => envResponde(l[0], true); F('envieiNao').onclick = () => envResponde(l[0], false);
+    fill(F('envieiMais'), l.slice(1).map(x => h('div',{class:'enviei-l'}, h('span',null, txt(x)), h('span',{class:'enviei-b'},
+      h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => envResponde(x, false)}, 'Ainda não'), h('button',{class:'btn btn-sm', type:'button', onclick:() => envResponde(x, true)}, 'Sim, enviei')))));
+    caixa.querySelectorAll('button').forEach(b => { b.disabled = envPresas; });
+    document.documentElement.style.setProperty('--enviei-h', (caixa.offsetHeight + 10) + 'px');
+  }
+  // A resposta é à pergunta escrita ao lado do botão. Só sai da lista depois de gravada (ou guardada no aparelho, sem rede). A
+  // seguinte ocupa o lugar dela: por um instante os botões não respondem, para um toque a dobrar não responder às duas.
+  async function envResponde(x, sim) {
+    if (envPresas) return;
+    if (sim && sgBusy) { toast('Ainda a guardar a alteração anterior. Tenta outra vez daqui a pouco.'); return; }
+    envPresas = true; envMostra();
+    const tira = () => envPoe(envPerguntas().filter(y => y.id !== x.id)), solta = () => setTimeout(() => { envPresas = false; envMostra(); }, 400);
+    const guarda = () => { if (envGuardaUm(x)) tira(); };
+    if (!sim) { tira(); solta(); return; }
+    if (semRede()) { guarda(); solta(); return; }
+    const ok = await segRpc('seg_enviar', {p_id: x.id}, `${x.passo || 'Seguimento'} marcado como enviado`, x.id, guarda, () => { tira(); solta(); });
+    if (!ok) { solta(); carregarSeg(); } // se já não estava por enviar, a leitura tira-a (envConfere)
+  }
+  // As que já não estão por enviar (um colega marcou, o cliente respondeu, o pedido mudou ou foi apagado) deixam de perguntar.
+  function envConfere() {
+    const l = envPerguntas(); if (!l.length || !sg) return;
+    const f = l.filter(x => { const y = (sg.todos[x.pedido_id] || []).find(z => z.id === x.id); return y ? y.estado === 'pendente' && !y.fechado_em : apagarFora.has(x.pedido_id) || rows.some(r => r.id === x.pedido_id); });
+    if (f.length !== l.length) envPoe(f);
   }
   // Sem rede (na casa do cliente), o «Sim, enviei» fica guardado neste aparelho, na conta de quem o fez, e grava-se
   // quando a ligação voltar (a data do envio fica a dessa gravação). Também quando a gravação falha por falta de rede.
@@ -14957,9 +15009,10 @@ if (!Element.prototype.replaceChildren) {
   const envGuarda = l => guardaFila('envios', l);
   function envGuardaUm(x) {
     if (!envGuarda(envFila().filter(y => y.id !== x.id).concat([{id: x.id, passo: x.passo || '', pedido: x.pedido_id || null, em: new Date().toISOString()}]))) {
-      toast('Sem espaço neste aparelho: o «Sim, enviei» não ficou guardado. Marca-o outra vez quando houver rede.'); return;
+      toast('Sem espaço neste aparelho: o «Sim, enviei» não ficou guardado. Marca-o outra vez quando houver rede.'); return false;
     }
     toast('Sem rede: fica marcado como enviado quando a ligação voltar.'); renderInicio(enriquecidos()); renderOff();
+    return true;
   }
   let envAEnviar = false;
   async function envEnviaFila() {
@@ -14992,13 +15045,6 @@ if (!Element.prototype.replaceChildren) {
       carregar();
     }
   }
-  F('envieiSim').addEventListener('click', () => {
-    const x = envioPendente; envioPendente = null; F('enviei').hidden = true;
-    if (!x) return;
-    if (semRede()) { envGuardaUm(x); return; }
-    segRpc('seg_enviar', {p_id: x.id}, `${x.passo || 'Seguimento'} marcado como enviado`, x.id, () => envGuardaUm(x));
-  });
-  F('envieiNao').addEventListener('click', () => { envioPendente = null; F('enviei').hidden = true; });
   async function segAtendeu(x) {
     if (await segRpc('seg_enviar', {p_id: x.id, p_resultado: 'atendeu'})) await segRespondeu(x.pedido_id, 'atendeu o telefone');
   }
@@ -15008,6 +15054,8 @@ if (!Element.prototype.replaceChildren) {
     }
   }
 
+  // Um texto editado à mão fica como está quando os dados do pedido mudam: a base de dados marca-o (seg_refaz) e aqui avisa-se.
+  const segMudou = x => { const y = sg && (sg.todos[x.pedido_id] || []).find(z => z.id === x.id); return !!y && y.estado === 'pendente' && y.resultado === 'dados mudaram'; };
   // A pré-visualização numa linha corrida, sem a assinatura (o texto inteiro vai na mensagem).
   function previa(t) {
     const a = String(segCfg().assinatura || '').trim();
@@ -15030,12 +15078,13 @@ if (!Element.prototype.replaceChildren) {
       h('span',{class:'pill', style:'--tone:var(--info)'}, x.passo),
       h('span',{class:'pill', style:'--tone:var(--muted)'}, ico(x.canal, CANAIS[x.canal] || x.canal)),
       atraso > 0 ? h('span',{class:'dias-b', title:`atrasado ${atraso} ${atraso === 1 ? 'dia' : 'dias'}`, 'aria-label':`atrasado ${atraso} ${atraso === 1 ? 'dia' : 'dias'}`}, `${atraso}d`)
-        : h('span',{class:'sg-due', style:'--tone:var(--warn)'}, 'hoje'));
+        : h('span',{class:'sg-due', style:'--tone:var(--warn)'}, String(x.devido_em || '') > today() ? 'a ' + ddmm(x.devido_em) : 'hoje'));
     const meta = h('div',{class:'sg-meta'}, [r.dono || x.dono || 'Sem dono', r.prioridade || 'P3', r.num || null, tel ? (c.telTxt || null) : x.canal === 'email' ? (c.email || null) : (c.telTxt || null), falta || null].filter(Boolean).join(' · '));
+    const mudou = segMudou(x) ? h('p',{class:'hint alert'}, 'Os dados do pedido mudaram depois de este texto ser escrito. Confere-o antes de enviar, em «Editar o texto».') : null;
     if (editar) {
       // O que se escreve fica em sgEdit: um redesenho (leitura nova, gravação que falhou sem rede) não o apaga.
       const ed = sgEdit, canalEd = ed.canal || x.canal;
-      return h('div',{class:'sg', style:'--stripe:var(--accent)'}, head, meta, h('div',{class:'sg-ed'},
+      return h('div',{class:'sg', style:'--stripe:var(--accent)'}, head, meta, mudou, h('div',{class:'sg-ed'},
         h('label',{class:'sub', for:'sg-canal'}, 'Canal'), sel('sg-canal', Object.entries(CANAIS), canalEd),
         x.canal === 'email' ? h('input',{id:'sg-assunto', value: ed.assunto != null ? ed.assunto : x.assunto || '', 'aria-label':'Assunto', oninput: ev => { ed.assunto = ev.target.value; }}) : null,
         h('textarea',{id:'sg-texto', 'aria-label':'Texto', oninput: ev => { ed.texto = ev.target.value; }}, ed.texto != null ? ed.texto : x.rascunho || ''),
@@ -15046,7 +15095,8 @@ if (!Element.prototype.replaceChildren) {
             Object.assign(ed, {canal, texto, assunto});
             if (/[\u2014\u2013]/.test(texto + (assunto || ''))) { toast('Sem travessões: usa vírgulas ou parênteses.'); return; }
             const args = canal !== x.canal && texto === (x.rascunho || '') ? {p_id: x.id, p_canal: canal} : {p_id: x.id, p_texto: texto, p_assunto: assunto, p_canal: canal};
-            if (await segRpc('seg_editar', args, canal !== x.canal && !args.p_texto ? 'Canal mudado: texto refeito para esse canal' : 'Rascunho guardado')) sgEdit = null;
+            if (await segRpc('seg_editar', args, canal !== x.canal && !args.p_texto ? 'Canal mudado: texto refeito para esse canal' : 'Rascunho guardado', null, null,
+              () => { sgEdit = null; if (onde === 'sheet') sheetSujo = false; })) sgEdit = null; // a leitura que vem a seguir mostra já o texto guardado
           }}, 'Guardar'))));
     }
     const botoes = [];
@@ -15067,6 +15117,7 @@ if (!Element.prototype.replaceChildren) {
     return h('div',{class:'sg', style:`--stripe:var(--${atraso > 0 ? 'bad' : 'warn'})`}, head, meta,
       tel ? h('p',{class:'sg-txt full'}, h('b',null,'Guião da chamada'), x.rascunho || '(sem guião: toca em Editar)')
         : h('div',{class:'sg-txt', title: x.rascunho || ''}, x.canal === 'email' && x.assunto ? h('b',null, x.assunto) : null, previa(segTexto(x)) || '(sem texto: toca em Editar)'),
+      mudou,
       botoes.length ? h('div',{class:'sg-b'}, botoes) : null);
   }
 
@@ -15097,7 +15148,7 @@ if (!Element.prototype.replaceChildren) {
       const grupo = lista => { const o = {}; sem(lista).forEach(x => { (o[x.pedido_id] = o[x.pedido_id] || []).push(x); }); return o; };
       sg = {todos: grupo(s.data), hoje: sem(res[1].data), prox: grupo(res[2].data), viol: sem(res[3].data).filter(x => !semFat(x) && !(x.tipo === 'sem_data' && acaoDoEscritorio(rows.find(r => r.id === x.pedido_id)))), taxa: sem(res[4].data), perd: sem(res[5].data), pag: souTecnico() ? [] : res[6].data || []};
       renderSeg(); renderSegCfg(); renderInicio(enriquecidos()); renderLeads(); if (pn) renderPnFollow(); setTab(tab);
-      envEnviaFila();
+      envConfere(); envEnviaFila();
       if (currentId && !F('sheetWrap').hidden && !modo && !trans && !sheetSujo) renderSheet();
       // Se a tarefa das 07:00 ainda não correu hoje (pg_cron desligado ou atrasado), a primeira página aberta corre-a.
       if (canWrite && !sgCorreu && !semRede() && new Date().getHours() >= 7 && (!segMotor || String(segMotor.dia || '') < today())) {
@@ -17352,7 +17403,8 @@ if (!Element.prototype.replaceChildren) {
       const url = linkEnvio(x, r), tel = x.canal === 'telefone';
       const passo = x.passo || segRotulo(x.sequencia, x.numero, x.total != null ? x.total : segTotal(x.sequencia, r.prioridade));
       return hjLinha(x.dias_atraso > 0 ? 'bad' : 'warn', r.cliente || x.cliente || x.pedido_id, () => openSheet(x.pedido_id),
-        [ico(x.canal), passo, x.dias_atraso > 0 ? h('span',{class:'dias-b', title:`atrasado ${x.dias_atraso} dias`}, `${x.dias_atraso}d`) : null],
+        [ico(x.canal), passo, x.dias_atraso > 0 ? h('span',{class:'dias-b', title:`atrasado ${x.dias_atraso} dias`}, `${x.dias_atraso}d`) : null,
+          segMudou(x) ? h('span',{class:'hint alert'}, ' Dados mudaram: confere o texto') : null],
         canWrite ? h('span',{class:'hj-acoes'},
           h('button',{class:'btn btn-sm', type:'button', onclick:() => tel ? (url ? abrirLink(url) : openSheet(x.pedido_id)) : segEnviar(x, r)}, tel ? 'Ligar' : 'Enviar'),
           tel ? menu([['Atendeu', () => segAtendeu(x), 'ok'], ['Não atendeu', () => segRpc('seg_enviar', {p_id: x.id, p_resultado:'nao_atendeu'}, 'Registado: não atendeu', x.id)]]) : null) : null);
@@ -18023,7 +18075,12 @@ if (!Element.prototype.replaceChildren) {
     doc.historico = (doc.historico || []).slice(-60);
     if (doc.prioridade !== r.prioridade) doc.historico.push(nota(r.prioridade ? `P corrigido de ${r.prioridade} para ${doc.prioridade}` : `P definido: ${doc.prioridade}`));
     if (r.porConfirmar && doc.porConfirmar === false) doc.historico.push(nota('Dados confirmados; o relógio passa a contar'));
-    await gravar(r.id, doc, 'Dados guardados');
+    // A data do pagamento escrita aqui, num pedido faturado, é o passo «Pagamento recebido»: o mesmo caminho, com essa data. O
+    // «Desfazer» volta a Faturado e deixa o resto do que se escreveu.
+    const pago = doc.estado === 'faturado' && doc.dataPagamento ? transicoes({...doc, id: r.id}).find(x => x.pago) : null;
+    const feito = pago ? await confirmarTrans({r: {...doc, id: r.id, dataPagamento: r.dataPagamento || null}, t: pago, v: {'t-pag': doc.dataPagamento, 't-motivo': pago.motivo},
+      msg: `Dados guardados. Com a data do pagamento, o pedido passou a ${ESTADOS.resolvido.l}`}) : await gravar(r.id, doc, 'Dados guardados');
+    if (feito && segLigado()) carregarSeg(); // a base de dados refaz os lembretes por enviar com os dados novos (seg_refaz)
   }
   /* ---------- Apagar pedidos ----------
   // Pedido do dono (07/12/2026): apagar sem andar à procura. Entradas: o caixote em cada linha da Tabela, «Apagar o pedido»
@@ -20126,7 +20183,7 @@ if (!Element.prototype.replaceChildren) {
     if (entradaDireta) setTab(souTecnico() ? 'hoje' : 'agenda');
     entradaDireta = false;
     tbEscolhas(true); fpRepoe();
-    F_APP(); status = 'loading'; renderAll();
+    F_APP(); status = 'loading'; renderAll(); envMostra();
     autoRefresh(true);
     await carregar();
     ligarTempoReal();
@@ -20155,6 +20212,7 @@ if (!Element.prototype.replaceChildren) {
     copEsquece();
     emailPronto = null; F('toast').hidden = true; // o email preparado não passa para a conta seguinte
     Object.keys(frescas).forEach(k => { frescas[k] = null; }); Object.keys(aLer).forEach(k => { aLer[k] = 0; });
+    envMemoria = null; envMostra();
     F_LOGIN(); erroLogin(''); renderOff();
   }
   F('loginForm').addEventListener('submit', async ev => {
@@ -20182,6 +20240,7 @@ if (!Element.prototype.replaceChildren) {
     const pc = privLocal(), ncalc = Object.keys(pc).filter(k => pc[k] && pc[k].pendente).length;
     if (np) partes.push(`${np} ${np === 1 ? 'alteração feita sem rede que ainda não foi enviada' : 'alterações feitas sem rede que ainda não foram enviadas'}`);
     if (ne) partes.push(`${ne} «Sim, enviei» por gravar`);
+    const nq = envPerguntas().length; if (nq) partes.push(`${nq} ${nq === 1 ? 'mensagem' : 'mensagens'} por dizer se ${nq === 1 ? 'foi enviada' : 'foram enviadas'}`);
     if (nc) partes.push(`${nc} ${nc === 1 ? 'alteração que não entrou' : 'alterações que não entraram'} (estão em «Ver», na barra de cima)`);
     const nr = rascTodos().length;
     if (nr) partes.push(`${nr} ${nr === 1 ? 'relatório com coisas escritas por guardar' : 'relatórios com coisas escritas por guardar'}`);
@@ -20189,7 +20248,7 @@ if (!Element.prototype.replaceChildren) {
     const lista = partes.length > 1 ? partes.slice(0, -1).join(', ') + ' e ' + partes[partes.length - 1] : partes[0];
     if (!confirm(partes.length ? `Há ${lista}. Se saíres, perdem-se. Sair mesmo assim?` : 'Sair do registo neste aparelho?')) return;
     // «fila-pdfs»: a fila de PDF que já não existe (fica a limpeza dos aparelhos que a tinham).
-    ['fila', 'fila-clientes', 'fila-pdfs', 'envios', 'conflitos', 'eu', 'links', 'calc', 'gravados', 'cache-base', 'cache-seg', 'cache-agenda', 'cache-painel', 'cache-contratos', 'copia', 'hora-base', 'hora-seg', 'hora-agenda', 'hora-painel', 'hora-contratos'].forEach(localTira);
+    ['fila', 'fila-clientes', 'fila-pdfs', 'envios', 'perguntas', 'conflitos', 'eu', 'links', 'calc', 'gravados', 'cache-base', 'cache-seg', 'cache-agenda', 'cache-painel', 'cache-contratos', 'copia', 'hora-base', 'hora-seg', 'hora-agenda', 'hora-painel', 'hora-contratos'].forEach(localTira);
     rascTodos().forEach(x => rascTira(x.doc.id));
     try { localStorage.removeItem('registo-ultimo'); localStorage.removeItem('registo-envios'); } catch (e) {}
     sair();
