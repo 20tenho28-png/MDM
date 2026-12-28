@@ -1609,7 +1609,7 @@ html.tecnico #rail-prazos,html.tecnico #folhaMargem,html.tecnico #folhaModoCusto
 .ri-entrega[hidden]{display:none}
 .ri-entrega-txt{flex:1 1 220px;min-width:0}
 .ri-entrega .btn{flex:0 0 auto;min-height:48px;font-size:17px;font-weight:700;padding:8px 20px}
-@media (max-width:480px){.ri-entrega .btn{flex:1 1 100%}}
+@media (max-width:480px){.ri-entrega .btn{flex:1 1 100%}.ri-entrega .btn:has(+ .btn),.ri-entrega .btn + .btn{flex:1 1 40%;font-size:15px;padding:8px 6px}}
 /* As colunas de valores sem nenhum valor não aparecem (Bloco 4); o total dos materiais vai com a coluna do valor total. */
 .ri-t.ri-sem-vun .ri-c-vun,.ri-t.ri-sem-vtot .ri-c-vtot,.ri-t.ri-sem-vtot tfoot{display:none}
 .ri-equip{padding:8px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));background:var(--surface);border-bottom:1px solid var(--line);font-size:14px}
@@ -1628,6 +1628,8 @@ html.tecnico #rail-prazos,html.tecnico #folhaMargem,html.tecnico #folhaModoCusto
 html[data-disp=largo] .ri-eq input,html[data-disp=estreito] .ri-eq input,html[data-disp=largo] .ri-eq select,html[data-disp=estreito] .ri-eq select{min-height:44px}
 .ri-eq .ri-eq-nota{grid-column:1/-1}
 .ri-bloq{font-weight:600;color:var(--ink)}
+.ri-das-info{flex:0 1 auto;font-size:14px;font-weight:600;color:#13625a}
+.ri-das-info:empty{display:none}
 .ri-pordizer{flex:1 1 100%;border-left:3px solid var(--warn);padding:4px 0 4px 10px;color:var(--ink);overflow-wrap:anywhere}
 .acao .ri-lst{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:4px}
 .acao .ri-lst .btn{margin-left:10px;flex:0 0 auto}
@@ -2467,6 +2469,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
  #tmVisita summary{min-height:44px;line-height:1.4;padding:11px 0;font-weight:700;cursor:pointer}
  #tmVisita .tm-anterior{padding:0 12px;border:1px solid #b5d8d1;background:#e3f4ee;color:#124e47;border-radius:8px;min-width:0}
  #tmVisita .tm-anterior p{padding:0 0 12px}
+ #tmVisita .tm-semcheg{margin:8px 0 0;color:#7a4b00}
  #tmVisita .tm-horas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;gap:7px;align-items:start}
  #tmVisita .tm-hora{min-width:0}
  #tmVisita label,#tmVisita legend{display:block;font-size:15px;font-weight:650;margin:0 0 5px}
@@ -2480,6 +2483,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
  @media(max-width:640px){
   body:has(.td-c .tm-ref) #toast:not(:has(button)){pointer-events:none;bottom:auto;top:calc(6px + env(safe-area-inset-top,0px))}
  }
+ html[data-disp=telefone] body:has(.td-c .tm-ref) #toast:not(:has(button)){pointer-events:none;bottom:auto;top:calc(6px + env(safe-area-inset-top,0px))}
  #tmVisita textarea{resize:vertical;display:block;min-height:86px}
  #tmVisita .tm-opcoes,#tmPedir,#tmFimVisita,.tm-resumo{display:grid;gap:8px;min-width:0}
  #tmVisita .tm-opcoes,#tmVisita .tm-mat{margin-top:10px}
@@ -3962,11 +3966,13 @@ if (!Element.prototype.replaceChildren) {
   // A área maior usa o mesmo traço que o relatório. Cancelar mantém a assinatura anterior.
   const telaModal=F('assinaturaGrande');
   let aplicarAssinatura=null;
-  function ampliarAssinatura(campo){
+  // concluida: «Concluir e assinar» (a assinatura do técnico marca também «Obra concluída: Sim»).
+  function ampliarAssinatura(campo,concluida){
     if(!validarEntradas(F('riPg'),'ri-hora-'))return;
     const id=riId,d=riD;
     const tecnico=campo==='assTec';
     if(!d || !(tecnico?riPodeTec():riPodeCli()))return;
+    if(!tmAtivo()&&!riHorasAuto('assinar'))return;
     F('assinaturaTitulo').textContent=tecnico?'Assinatura do técnico':'Assinatura do cliente';
     F('assinaturaNome').textContent=(tecnico?d.tecResp:d.cliNome)||d.cliente||'';
     const papel=F('assinaturaTela'),ctx=papel.getContext('2d');
@@ -4006,7 +4012,7 @@ if (!Element.prototype.replaceChildren) {
       const escala=Math.min((o.width-20)/w,(o.height-12)/hh);
       c.drawImage(papel,ini,alto,w,hh,(o.width-w*escala)/2,(o.height-hh*escala)/2,w*escala,hh*escala);
       if(tecnico && d.assCli)riTecDepois=true;
-      if(tecnico&&tmAtivo()){d.concluidaSim=true;d.concluidaNao=false;}
+      if(tecnico&&(tmAtivo()||concluida)){d.concluidaSim=true;d.concluidaNao=false;}
       d[campo]=o.toDataURL('image/jpeg',.78);
       if(!tecnico)d.assinadoEm=new Date().toISOString();
       telaModal.close();
@@ -8783,10 +8789,12 @@ if (!Element.prototype.replaceChildren) {
     const lista = riLista(r), ks = (doc ? [lista.findIndex(x => x.id === doc)].filter(k => k >= 0) : fecharRIs(r, marc)).filter(k => riTemFeito(lista[k]));
     return ks.length ? ks[ks.length - 1] : -1;
   }
-  // O que esse relatório ainda não diz, e só isso se pede: o texto ou as horas. Assinado, fica como está.
+  // O que esse relatório ainda não diz, e só isso se pede: o texto ou as horas. Assinado pelo cliente, fica como está; com a
+  // assinatura do técnico, as horas que faltem ainda se pedem (uma assinatura não quer dizer que elas lá estejam).
   function fecharFalta(d) {
     if (!d) return {texto: true, horas: true};
-    if (d.assCli || d.assTec) return {texto: false, horas: false};
+    if (d.assCli) return {texto: false, horas: false};
+    if (d.assTec) return {texto: false, horas: !riTotalMin(d)};
     return {texto: !fecharFeito([d], true), horas: !(d.linhas || []).some(l => l.ini && l.fim)};
   }
   // O que foi feito está escrito: nas observações, ou numa linha que não leva só a descrição do pedido (ou, sem soTexto, nos
@@ -8795,13 +8803,13 @@ if (!Element.prototype.replaceChildren) {
     return docs.some(d => { const auto = [d.descricao, riDescCurta(d.descricao)];
       return (d.obs || []).some(o => String(o || '').trim()) || (d.linhas || []).some(l => l.desc && !auto.includes(l.desc)) || (!soTexto && (d.materiais || []).some(m => String(m.desc || '').trim())); });
   }
-  // As horas por omissão: as da marcação que se fecha, senão a de hoje na agenda (nunca antes da hora de estar no cliente),
-  // senão das 9:00 até agora.
+  // As horas por omissão: as da marcação que se fecha, senão a de hoje na agenda (numa obra, nunca antes da hora de estar no
+  // cliente), senão das 9:00 até agora.
   function fecharHoras(r, marc) {
     const hoje = today(), ag = new Date(), min = Math.floor((ag.getHours() * 60 + ag.getMinutes()) / 5) * 5, cli = riHorario(null).cliente;
     const alvo = marc != null && (agMarc || []).find(x => Number(x.id) === Number(marc) && !agVariosDias(x));
     const m = alvo || (agMarc || []).find(x => x.pedido_id === r.id && x.estado !== 'cancelada' && agDiaDe(x.inicio) === hoje && agDiaDe(x.fim) === hoje);
-    if (m) return {ini: hhmm2(Math.max(minDe(agHora(m.inicio)), cli)), fim: agHora(m.fim)};
+    if (m) return {ini: hhmm2(m.tipo === 'instalacao' ? Math.max(minDe(agHora(m.inicio)), cli) : minDe(agHora(m.inicio))), fim: agHora(m.fim)};
     const ini = r.dataVisita === hoje && minDe(r.horaVisita) != null && minDe(r.horaVisita) >= cli ? hhmm2(minDe(r.horaVisita)) : hhmm2(cli);
     return min > minDe(ini) ? {ini, fim: hhmm2(min)} : {ini: '', fim: ''}; // antes da hora de começar: em branco
   }
@@ -8819,20 +8827,23 @@ if (!Element.prototype.replaceChildren) {
     const lista = xs => xs.filter(Boolean).join(' e ');
     const mats = h('div',{id:'fc-mats'}, fecharMatLinha());
     const sub = (k, filhos) => h('div',{class:'fc-sub fields', id:'fc-sub-' + k, hidden:true}, filhos);
+    // A duração e o aviso de antes da hora, como no registo rápido.
+    const contas = () => { const el = F('fc-info'); if (el) el.textContent = [riDuracaoTxt(jaRI || {}, val('fc-ini'), val('fc-fim')), riCedoTxt(val('fc-ini'), riHorario(jaRI))].filter(Boolean).join('. '); };
+    setTimeout(contas, 0);
     const mostra = () => { const v = (document.querySelector('input[name="fc-estado"]:checked') || {}).value;
       if (F('fc-ass-box')) F('fc-ass-box').hidden = v !== 'concluido';
       F('fc-sub-falta').hidden = v !== 'falta'; F('fc-sub-voltar').hidden = v !== 'voltar'; foca(v === 'falta' ? F('fc-falta') : v === 'voltar' ? F('fc-porque') : null); };
-    return h('div',{class:'tform', id:'fcForm'},
+    return h('div',{class:'tform', id:'fcForm', oninput: contas, onchange: contas},
       h('div',{class:'t-cab'}, h('button',{class:'btn btn-ghost', type:'button', onclick:sair}, 'Cancelar'), h('b',null, 'Fechar o trabalho'), h('button',{class:'btn', type:'button', onclick:confirmarFechar}, 'Guardar')),
       h('h3',null, 'Fechar o trabalho'),
       jaRI ? h('p',{class:'hint', id:'fc-ri'}, falta.texto || falta.horas
-        ? `O relatório desta visita já está começado. Falta ${lista([falta.texto && 'o que foi feito', falta.horas && 'as horas'])}.` : `O relatório de ${ddmm(jaRI.dataInicio)} já tem o que foi feito, os materiais e as horas${jaRI.assCli ? ', e o cliente assinou' : ''}. Aqui só dizes como ficou.`) : null,
+        ? `O relatório desta visita já está começado. Falta ${lista([falta.texto && 'o que foi feito', falta.horas && 'as horas'])}.` : `O relatório de ${ddmm(jaRI.dataInicio)} já tem o que foi feito${riTotalMin(jaRI) ? ', os materiais e as horas' : ' e os materiais, mas não tem horas'}${jaRI.assCli ? ', e o cliente assinou' : ''}. Aqui só dizes como ficou.`) : null,
       !falta.texto ? null : h('div',{class:'fields'}, campo('fc-feito','O que foi feito', h('textarea',{id:'fc-feito', rows:'4', placeholder:'Por exemplo «Limpeza dos filtros e carga de gás na unidade da sala»'}), null, true)),
       jaRI ? null : h('div',{class:'block'}, h('span',{class:'lbl'}, 'Materiais usados'), mats,
         h('button',{class:'btn btn-ghost btn-sm fc-mais', type:'button', id:'fc-mais', onclick:() => {
           if (mats.children.length >= RI_MATS) { toast(`O relatório leva no máximo ${RI_MATS} materiais.`); return; }
           const l = fecharMatLinha(); mats.appendChild(l); foca(l.querySelector('.fc-md')); }}, '+ Material')),
-      !falta.horas ? null : h('div',{class:'fields'}, campo('fc-ini','Início', inp('fc-ini', hs.ini, {type:'time'})), campo('fc-fim','Fim', inp('fc-fim', hs.fim, {type:'time'}), 'As horas são opcionais.')),
+      !falta.horas ? null : h('div',{class:'fields'}, campo('fc-ini','Início', inp('fc-ini', hs.ini, {type:'time'})), campo('fc-fim','Fim', inp('fc-fim', hs.fim, {type:'time'}), 'As horas são opcionais.'), h('p',{class:'hint full', id:'fc-info', role:'status'})),
       h('div',{class:'block fc-est', role:'radiogroup', 'aria-label':'Estado'}, h('span',{class:'lbl'}, 'Estado'),
         FC_ESTADOS.map(([k, l]) => h('label',{class:'check'}, h('input',{type:'radio', name:'fc-estado', value:k, onchange:mostra}), l)),
         sub('falta', campo('fc-falta','O que falta', inp('fc-falta', (jaRI && jaRI.pecaRascunho) || '', {placeholder:'A peça ou o material'}), null, true)),
@@ -8875,6 +8886,10 @@ if (!Element.prototype.replaceChildren) {
     if (est === 'voltar' && vdata && vdata < today()) return erroT('A data para voltar não pode ser no passado.');
     const assTec = est === 'concluido' && F('fc-ass') ? F('fc-ass').valor() : '';
     if (est === 'concluido' && F('fc-ass') && !assTec) {foca(F('fc-ass')); return erroT('Falta a assinatura do técnico.');}
+    if (souTecnico() && est === 'concluido' && !ini) {
+      const k = fecharRIHoje(r, marc, doc), rel = k >= 0 ? riLista(r)[k] : null;
+      if ((!rel || riSemHoras(r, rel).length) && !confirm('Este trabalho não tem horas. Entregar assim mesmo?')) { foca(F('fc-ini-texto')); return erroT('Indica o início e o fim.'); }
+    }
     // Se o pedido mudou pelo meio (uma nota do escritório, por exemplo), lê-se outra vez e repete-se uma vez, com o que está escrito.
     const grava = async (y, repete) => {
       const op = {erro: m => { if (!op.conflito) erroT(m); else if (repete) erroT(RI_CONFLITO); }};
@@ -8926,7 +8941,6 @@ if (!Element.prototype.replaceChildren) {
     if (mats.length > livresM.length) return erroT(`O relatório de hoje só leva mais ${livresM.length} ${livresM.length === 1 ? 'material' : 'materiais'}: junta o resto em «O que foi feito».`);
     if (ini) {
       const hor = riHorario(d);
-      if (minDe(ini) < hor.cliente) return erroT(`No cliente, nunca antes das ${hhmmDe(hor.cliente)}.`);
       const novas = riLinhasCurtas(d, riPeriodos(ini, fim, hor), feito), vazias = d.linhas.map((l, k) => riLinhaVazia(l) ? k : -1).filter(k => k >= 0);
       if (novas.length > vazias.length) return erroT('O relatório de hoje já não tem linhas livres para estas horas: abre o relatório e continua numa página seguinte.');
       novas.forEach((x, k) => { d.linhas[vazias[k]] = x; });
@@ -8992,6 +9006,27 @@ if (!Element.prototype.replaceChildren) {
   const riPorEntregar = (r, d) => !!(r && d && canWrite && d.assTec && riTemFeito(d) && d.concluidaSim && fecharPode(r));
   // Depois de um conflito de versão: o pedido lido outra vez (gravar já o pediu) e, se a visita ainda se pode fechar, a agenda.
   async function relePedido(id) { await carregarUltima; if (fecharPode(rows.find(x => x.id === id))) await carregarAgenda(); }
+  // Os dias que seguem numa entrega sem uma única hora escrita (as páginas do mesmo dia contam juntas).
+  function riSemHoras(r, d) {
+    const g = d.grupo || d.id, dele = riLista(r).filter(x => (x.grupo || x.id) === g);
+    return dele.some(x => riTotalMin(x) > 0) ? [] : [d.dataInicio];
+  }
+  // Nunca se entrega um relatório com zero horas sem uma pergunta clara. Quem diz que não fica a olhar para o sítio das horas.
+  function riSemHorasOk(r, d) {
+    const dias = riSemHoras(r, d); if (!dias.length) return true;
+    if (confirm(`O relatório de ${listaE(dias.map(ddmm))} não tem horas. Entregar assim mesmo?`)) return true;
+    if (riId !== r.id || !riD) { const k = riLista(r).findIndex(x => x.id === d.id); if (k >= 0) abrirRI(r.id, k); }
+    riIrHoras(); return false;
+  }
+  function riIrHoras() {
+    if (tmAtivo()) { tmDiz('Toca em «Corrigir e voltar a assinar» para pôr as horas.'); return; }
+    const el = F('riIni-texto') || F('riPg').querySelector('.ri-wrap-int'); if (!el) return;
+    el.scrollIntoView({block:'center'}); if (el.focus) el.focus({preventScroll:true});
+  }
+  function riIrEscrever() {
+    const el = F('riPg').querySelector('input[aria-label="Observações 1"]'); if (!el) return;
+    el.scrollIntoView({block:'center'}); el.focus({preventScroll:true});
+  }
   // ri: o relatório assinado que se entrega (o que está aberto, ou o da marcação do cartão).
   // repete: a segunda tentativa, depois de o pedido ter mudado pelo meio (lê-se outra vez e confere-se tudo de novo).
   async function entregarAoEscritorio(id, ri, repete) {
@@ -9003,6 +9038,7 @@ if (!Element.prototype.replaceChildren) {
       tmDiz(mudou ? `${mudou}. O relatório está guardado: fala com o escritório.` : `Este pedido já está em «${(ESTADOS[r.estado] || ESTADOS.novo).l}»: não há nada para entregar. O relatório está guardado.`);
       return false;
     }
+    if (d && !repete && !riSemHorasOk(r, d)) return false;
     const op = {erro: m => { if (!op.conflito) toast(m); else if (repete) tmDiz(RI_CONFLITO); }};
     const ok = await fecharGrava(r, {est: 'concluido', feito: '', mats: [], ini: '', fim: '', entregar: true, ri: ri || null, op}, m => toast(m));
     if (!ok && op.conflito && !repete) { await relePedido(id); return entregarAoEscritorio(id, ri, true); }
@@ -9034,6 +9070,26 @@ if (!Element.prototype.replaceChildren) {
     return falta;
   }
   let riEntregando = false;
+  /* A faixa do técnico no relatório completo (28/12/2026): sempre à vista enquanto o relatório se pode mudar, com o que ainda
+     falta para o entregar e um botão que resolve o que vem a seguir (escrever, as horas, «Concluir e assinar», entregar).
+     «Obra concluída» não fica por adivinhar: «Concluir e assinar» marca-a, e num relatório já assinado sem ela pergunta-se. */
+  function riFaixaTec(box, d, r) {
+    const bt = (id, rot, fn, cheio) => h('button',{class:'btn' + (cheio === false ? ' btn-ghost' : ''), type:'button', id, disabled: riEntregando ? true : null, onclick:fn}, rot);
+    const diz = (...xs) => h('span',{class:'ri-entrega-txt', id:'riFaixa', role:'status'}, xs);
+    const g = d.grupo || d.id, docs = riLista(r).filter(x => x.id !== d.id && (x.grupo || x.id) === g).concat([d]);
+    const horas = riHorasContam(d), hs = horas ? ` Horas: ${horas}.` : '', feito = fecharFeito(docs), marca = sim => { d.concluidaSim = sim; d.concluidaNao = !sim; riMuda(); renderRI(); };
+    const naoFicou = cheio => bt('riNaoFicou', 'Não ficou concluída', () => { marca(false); riFecharTrabalho(); }, cheio);
+    if (d.concluidaNao && !d.concluidaSim) return [diz('A obra não ficou concluída: diz ao escritório como ficou.' + hs), bt('riFecharT', 'Fechar o trabalho', riFecharTrabalho)];
+    const falta = [feito ? '' : 'escrever o que fizeste', horas ? '' : 'pôr as horas', d.assTec ? '' : 'assinar'].filter(Boolean);
+    if (falta.length && falta[0] !== 'assinar' && !(d.assTec && riTemFeito(d))) return [diz(`Para entregar falta ${listaE(falta)}.` + hs),
+      !feito ? bt('riIrEscrever', 'Escrever', riIrEscrever) : bt('riIrHoras', 'Pôr as horas', riIrHoras)];
+    if (!d.assTec) return [diz('Falta só assinar.' + hs), bt('riIrAssinar', 'Concluir e assinar', () => ampliarAssinatura('assTec', true)), naoFicou(false)];
+    if (!d.concluidaSim) return [diz('Assinado. A obra ficou concluída?' + hs), bt('riFicou', 'Ficou concluída', () => marca(true)), naoFicou(false)];
+    if (!horas) return [diz('Assinado, mas este relatório não tem horas.'), bt('riIrHoras', 'Pôr as horas', riIrHoras), bt('riEntregar', 'Entregar ao escritório', riEntregarJa, false)];
+    return [diz(h('b',null, 'Assinado pelo técnico.'), ' A assinatura do cliente é opcional.' + hs + ' Falta só entregar ao escritório.'), bt('riEntregar', 'Entregar ao escritório', riEntregarJa)];
+  }
+  // Uma visita já fechada por acabar (falta uma peça, é preciso voltar) não tem nada para entregar: vê-se só o relatório.
+  const riVisitaFechada = d => !!d.concluidaNao && d.marcacao != null && (agMarc || []).some(m => Number(m.id) === Number(d.marcacao) && m.estado === 'feita');
   function renderRiEntrega() {
     const box = F('riEntrega'), d = riD, r = riId ? rows.find(x => x.id === riId) : null, estava = !box.hidden;
     const preparar=F('riPrepararFolha');
@@ -9045,7 +9101,15 @@ if (!Element.prototype.replaceChildren) {
     devolver.onclick=()=>{ if(riSujo)return toast('Guarda o relatório primeiro.'); fecharRI(); if(currentId!==r.id||F('sheetWrap').hidden)openSheet(r.id); if(cur()?.id===r.id)abrirTrans(tDev); };
     resumoTecnico(d,r,!preparar.hidden);
     const some = () => { box.hidden = true; fill(box); };
+    if (!(souTecnico() && riPode())) box._de = null;
     if (!(d && r && canWrite && !riVista && fecharPode(r))) return some();
+    if (souTecnico() && !tmAtivo() && riPode()) {
+      if (riVisitaFechada(d)) return some();
+      // Só se redesenha quando muda o que diz: acompanha o que se escreve, e um toque num botão dela nunca se perde.
+      const els = riFaixaTec(box, d, r), diz = els.map(x => x.id + x.textContent + (x.disabled ? '!' : '')).join('|');
+      if (box.hidden || box._de !== d || box.dataset.diz !== diz) { fill(box, els); box._de = d; box.dataset.diz = diz; }
+      box.hidden = false; return;
+    }
     if (!d.assCli && !(souTecnico() && d.assTec && d.concluidaSim && riTemFeito(d))) return some();
     const falta = riEntregaFalta(d), quem = String(d.cliNome || '').trim(), aberto = riPodeCli(), porConcluir = !!d.concluidaNao && !d.concluidaSim;
     // O que não é entregar (falta alguma coisa, ou a obra ficou por concluir) é de quem está a fazer o trabalho: enquanto
@@ -9053,10 +9117,12 @@ if (!Element.prototype.replaceChildren) {
     // escritório que abre um relatório antigo assinado sem «Sim» não vê a faixa.
     if ((falta.length || porConcluir) && !aberto && !(souTecnico() || (d.dataInicio === today() && !!meuTecnico()))) return some();
     const assinado = h('b',null, d.assCli ? `Assinado${quem ? ' por ' + quem : ' pelo cliente'}.` : 'Assinado pelo técnico. A assinatura do cliente é opcional.');
-    const semTec = d.assTec ? '' : riPodeTec() ? ' Falta a assinatura do técnico: ainda se pode assinar.' : ' O técnico não assinou este relatório.';
+    const semTec = (d.assTec ? '' : riPodeTec() ? ' Falta a assinatura do técnico: ainda se pode assinar.' : ' O técnico não assinou este relatório.') + (riSemHoras(r, d).length && !riTotalMin(d) ? ' Este relatório não tem horas.' : '');
+    // Acabou de se assinar sem dizer se a obra ficou concluída: um toque resolve, com o cliente ainda ali.
+    const ficou = aberto && !d.concluidaSim && !d.concluidaNao && riTemFeito(d) ? h('button',{class:'btn', type:'button', id:'riFicou', onclick:() => { d.concluidaSim = true; riMuda(); renderRI(); }}, 'Ficou concluída') : null;
     fill(box, falta.length
-      ? h('span',{class:'ri-entrega-txt', id:'riEntregaFalta', role:'status'}, assinado,
-          ` Para entregar ao escritório falta ${falta.join(' e ')}. ${aberto ? 'Para mudar, «limpar» a assinatura do cliente: os campos abrem outra vez e o cliente assina de novo.' : 'O relatório está fechado: para mudar, «Desbloquear», no cimo do relatório (o cliente assina outra vez).'}`)
+      ? [h('span',{class:'ri-entrega-txt', id:'riEntregaFalta', role:'status'}, assinado,
+          ` Para entregar ao escritório falta ${falta.join(' e ')}. ${aberto ? 'Para mudar, «limpar» a assinatura do cliente: os campos abrem outra vez e o cliente assina de novo.' : 'O relatório está fechado: para mudar, «Desbloquear», no cimo do relatório (o cliente assina outra vez).'}`), ficou]
       : !porConcluir && !d.assTec
         ? [h('span',{class:'ri-entrega-txt', role:'status'},assinado,' Falta a assinatura do técnico.'),
           riPodeTec() ? h('button',{class:'btn',type:'button',id:'riIrAssinar',onclick:()=>{
@@ -9090,6 +9156,7 @@ if (!Element.prototype.replaceChildren) {
     try {
       if (saving && !await esperaGravacao()) { toast('A alteração anterior ainda não acabou de guardar. Tenta outra vez daqui a pouco.'); return; }
       const doc = riD.id;
+      if (!tmAtivo() && !riHorasAuto('entregar')) return;
       if (!riEmDia()) { if (!(await guardarRI(false, true))) return; }
       if (riId !== id || !riD || riD.id !== doc || riSujo) return; // fechou, ou escreveu-se mais alguma coisa entretanto
       if (await entregarAoEscritorio(id, doc) && riId === id && riD && !riSujo) { fecharRI(); setTimeout(tdFocaDia, 60); }
@@ -9103,6 +9170,7 @@ if (!Element.prototype.replaceChildren) {
     try {
       if (saving && !await esperaGravacao()) { toast('A alteração anterior ainda não acabou de guardar. Tenta outra vez daqui a pouco.'); return; }
       const doc = riD.id, marc = riD.marcacao;
+      if (!tmAtivo() && !riHorasAuto('assinar')) return;
       if (!riEmDia()) { if (!(await guardarRI(false, true))) return; }
       if (riId !== id || !riD || riD.id !== doc || riSujo) return;
       const r = rows.find(x => x.id === id);
@@ -10252,8 +10320,15 @@ if (!Element.prototype.replaceChildren) {
     per.push([de, b]);
     return per.map(([x, y], i) => [i ? hhmm2(x % 1440) : ini, i === per.length - 1 ? fim : hhmm2(y % 1440), Math.floor(x / 1440)]);
   }
+  // «Duração 1:40 para cada um · Acaba no dia seguinte»: o que duas horas valem, dito logo ao lado delas ('' se não valem nada).
+  function riDuracaoTxt(d, ini, fim) {
+    const per = riPeriodos(ini, fim, riHorario(d)), min = riPerMin(per), n = riTecs(d).length;
+    return !min ? '' : [`Duração ${hhmmDe(min)}${n > 1 ? ' para cada um' : ''}`, per.length > 1 ? 'Sem almoço' : '', minDe(fim) < minDe(ini) ? 'Acaba no dia seguinte' : ''].filter(Boolean).join(' · ');
+  }
   // Os minutos de um ou mais períodos.
   const riPerMin = per => per.reduce((t, [ini, fim]) => t + (riDur({ini, fim}) || 0), 0);
+  // Começar antes da hora de estar no cliente é um facto: aceita-se nos três sítios onde se põem horas, e diz-se sem travar.
+  const riCedoTxt = (ini, hor) => minDe(ini) != null && minDe(ini) < hor.cliente ? `Começa antes das ${hhmm2(hor.cliente)}, a hora de estar no cliente. Se foi assim, continua.` : '';
   // Mais de 12 horas seguidas quase sempre é uma hora mal escrita: pergunta-se uma vez, e aceita-se se foi mesmo assim.
   function riLongoOk(d, ini, fim, per) {
     const min = riPerMin(per), k = ini + ' a ' + fim;
@@ -10348,8 +10423,9 @@ if (!Element.prototype.replaceChildren) {
       nomes.length ? {tecResp: nomes[0], outrosTec: nomes.slice(1).join(', ')} : {},
       mesmoDia ? {marcIni: agHora(m.inicio), marcFim: agHora(m.fim)} : {});
   }
-  // «Das» e «às» de «Preencher horas»: a hora de chegada registada, senão a da marcação, nunca antes da hora de estar no
-  // cliente; sem marcação, o horário do técnico, como sempre. Com chegada depois do fim da marcação, «às» é «Das» mais a
+  // «Das» e «às» de «Preencher horas»: a hora de chegada registada, senão a da marcação, como ela é (também antes da hora de
+  // estar no cliente). Só uma obra, que a agenda marca à hora de sair da loja, começa à hora de estar no cliente; sem
+  // marcação, o horário do técnico, como sempre. Com chegada depois do fim da marcação, «às» é «Das» mais a
   // duração da marcação, até às 23:59.
   function riHorasPadrao(d, hor) {
     const gravadas=(d.linhas||[]).filter(l=>l.ini&&l.fim&&(!l.tec||l.tec===d.tecResp));
@@ -10358,7 +10434,8 @@ if (!Element.prototype.replaceChildren) {
     // O início já escrito no registo rápido (ainda sem fim, não tem linha) vale mais do que a hora de chegada.
     const chM = minDe(d.inicioVisita) != null ? minDe(d.inicioVisita) : ch && agDiaDe(ch) === d.dataInicio ? Math.floor(minDe(agHora(ch)) / 5) * 5 : null;
     const base = chM != null ? chM : minDe(d.marcIni);
-    const ini = base == null ? hor.cliente : Math.max(base, hor.cliente), iniM = minDe(d.marcIni), fimM = minDe(d.marcFim);
+    const obra = d.marcacao != null && (agMarc || []).some(m => Number(m.id) === Number(d.marcacao) && m.tipo === 'instalacao');
+    const ini = base == null ? hor.cliente : chM == null && obra ? Math.max(base, hor.cliente) : base, iniM = minDe(d.marcIni), fimM = minDe(d.marcFim);
     if (chM != null && fimM != null && chM >= fimM && iniM != null && fimM > iniM) return {ini: hhmm2(ini), fim: hhmm2(Math.min(ini + fimM - iniM, 1439))};
     if (fimM != null && iniM != null && fimM < iniM && ini > fimM) return {ini: hhmm2(ini), fim: hhmm2(fimM)}; // acaba depois da meia-noite
     // O fim nunca fica antes do início (pedido do dono, 06/12/2026: chegar tarde não pode dar erro em «Preencher horas»):
@@ -10416,7 +10493,8 @@ if (!Element.prototype.replaceChildren) {
 // O relatório completo conserva páginas, equipas, materiais múltiplos e edição livre.
   const tmRaiz=F('tmVisita'),tmPalco=tmRaiz.parentNode;
   let tmDoc=null,tmVista=null,tmSujo=false,tmOcupado=false;
-  const tmEcran=()=>matchMedia('(max-width:640px)').matches;
+  // O telemóvel, também deitado (o tablet fica com o relatório completo).
+  const tmEcran=()=>matchMedia('(max-width:640px)').matches||document.documentElement.getAttribute('data-disp')==='telefone';
   const tmAtivo=()=>!!riD && tmDoc===riD.id && !tmRaiz.hidden;
   // O registo rápido só abre o que consegue voltar a escrever igual: um início e um fim, um texto e um material. Duas linhas
   // de horas só são um período quando são a divisão do almoço que riPeriodos faz para esse início e esse fim, com o mesmo
@@ -10425,7 +10503,7 @@ if (!Element.prototype.replaceChildren) {
   const tmTexto=d=>(d.obs||[]).map(tmLimpo).filter(Boolean).join(' ');
   // devolvido: o escritório tirou a assinatura do técnico para se corrigir, por isso «Obra concluída: Sim» ficou marcada.
   function tmSimples(d,devolvido){
-    if(!d||d.assCli||d.outrosTec||d.outrosTec2||d.horasMao||!d.marcacao||d.concluidaNao||d.pecaPendente||d.assinados?.length||d.grupo!==d.id)return false;
+    if(!d||d.assCli||d.outrosTec2||d.horasMao||!d.marcacao||d.concluidaNao||d.pecaPendente||d.assinados?.length||d.grupo!==d.id)return false;
     const linhas=d.linhas.filter(l=>!riLinhaVazia(l)), mats=d.materiais.filter(m=>m.desc||m.qtd||m.vun||m.vtot||m.stk||m.adq||m.cli);
     if(!d.visitaRapida)return !d.assTec&&!d.concluidaSim&&!linhas.length&&!mats.length&&!d.obs.some(x=>x);
     if(!!d.assTec!==!!d.concluidaSim&&!(devolvido&&!d.assTec))return false;
@@ -10496,7 +10574,15 @@ if (!Element.prototype.replaceChildren) {
   }
   function tmEntrar(r,d){
     tmFechar();
-    if(tmEcran()&&tmDisponivel(r,d)&&(r.chegadas?.[d.marcacao]||d.visitaRapida))tmDoc=d.id;
+    if(tmEcran()&&tmDisponivel(r,d))tmDoc=d.id;
+  }
+  // O início de quem começa sem tocar em «Cheguei»: a hora de agora, se se está a começar perto da hora marcada. Mais tarde do
+  // que isso já não se sabe quando começou: fica por preencher.
+  function tmInicio(r,m){
+    if(agChegada(m,r)||(!agVariosDias(m)&&agDiaDe(m.inicio)!==today()))return '';
+    const a=new Date(),min=a.getHours()*60+a.getMinutes(),hora=minDe(agHora(m.inicio));
+    const dif=min-(m.tipo==='instalacao'?Math.max(hora,riHorario(null).cliente):hora); // a obra marca-se à hora de sair da loja
+    return dif>30||dif<-120?'':hhmm2(Math.floor(min/5)*5);
   }
   function tmTopo(){
     tmPalco.scrollTop=0;
@@ -10553,13 +10639,10 @@ if (!Element.prototype.replaceChildren) {
     F('tmAdicionar').hidden=true;
   }
   function tmDuracao(){
-    const a=F('tmIni').value,b=F('tmFim').value,info=F('tmTempo'),cedo=riHorario(riD).cliente;
-    // Começar antes da hora de estar no cliente é um facto: aceita-se, e diz-se sem travar.
-    F('tmCedo').textContent=a&&minDe(a)<cedo?'Começa antes das '+hhmm2(cedo)+', a hora de estar no cliente. Se foi assim, continua.':'';
+    const a=F('tmIni').value,b=F('tmFim').value,info=F('tmTempo');
+    F('tmCedo').textContent=riCedoTxt(a,riHorario(riD));
     if(!a||!b){info.textContent='';return;}
-    const periodos=riPeriodos(a,b,riHorario(riD));
-    const min=riPerMin(periodos);
-    info.textContent=min?'Duração '+hhmmDe(min)+(periodos.length>1?' · Sem almoço':'')+(minDe(b)<minDe(a)?' · Acaba no dia seguinte':''):'O fim tem de ser depois do início.';
+    info.textContent=riDuracaoTxt(riD,a,b)||'O fim tem de ser depois do início.';
   }
   // tipo: 'rascunho', 'assinar', ou como fica a visita por acabar ('falta', 'voltar', 'orcamento'). O rascunho guarda-se
   // sempre que o relatório ainda se pode mudar, com o que houver; quem assina ou fecha a visita vê antes se ela está de pé (tmMudou).
@@ -10653,13 +10736,15 @@ if (!Element.prototype.replaceChildren) {
     const prev=tmAnterior(r,{inicio:d.dataInicio+'T12:00:00',id:d.marcacao});
     // O início é a hora a que chegou, mesmo antes da hora de estar no cliente.
     const ch=r.chegadas?.[d.marcacao],chegou=ch&&agDiaDe(ch)===d.dataInicio?hhmm2(Math.floor(minDe(agHora(ch))/5)*5):'';
-    const l=d.linhas.filter(x=>x.ini&&x.fim),ini=l[0]?.ini||d.inicioVisita||chegou||riHorasPadrao(d,riHorario(d)).ini,fim=l[l.length-1]?.fim||'';
+    const l=d.linhas.filter(x=>x.ini&&x.fim),ini=l[0]?.ini||d.inicioVisita||chegou,fim=l[l.length-1]?.fim||'';
     const obs=(d.obs||[]).filter(Boolean).join(' '),m=d.materiais.find(x=>x.desc);
+    const nomes=riTecs(d);
     const topo=h('div',{class:'tm-topo'},h('h2',{tabindex:-1},d.assTec?'Relatório assinado':'Registo da visita'),
-      h('span',null,r.id+' · '+dmaDe(d.dataInicio)),h('p',null,r.descricao||''));
+      h('span',null,r.id+' · '+dmaDe(d.dataInicio)),h('p',null,r.descricao||''),
+      nomes.length>1?h('p',{class:'tm-nomes'},h('b',null,listaE(nomes)),'. As horas valem para '+(nomes.length>2?'os '+nomes.length:'os dois')+'.'):null);
     const aviso=prev?h('details',{class:'tm-anterior'},h('summary',null,'Visita anterior · '+prev.quando),h('p',null,prev.info)):document.createDocumentFragment();
     if(d.assTec){
-      tmRaiz.replaceChildren(topo,h('div',{class:'tm-resumo'},h('b',null,ini+' a '+fim+' · '+hhmmDe(riTotalMin(d))),
+      tmRaiz.replaceChildren(topo,h('div',{class:'tm-resumo'},h('b',null,ini+' a '+fim+' · '+hhmmDe(riTotalMin(d)/nomes.length)+(nomes.length>1?' para cada um dos '+nomes.length+' técnicos':'')),
         h('p',null,obs),m?h('p',null,m.qtd+' × '+m.desc+' · '+(m.stk?'Stock':m.cli?'Cliente':'Comprado')):null,
         h('img',{src:d.assTec,alt:'Assinatura do técnico'}),h('b',null,d.tecResp||'Técnico'),h('div',{id:'tmErro',role:'alert',hidden:true})),aviso,
         tmBotao('tmCorrigir','Corrigir e voltar a assinar',()=>{
@@ -10699,7 +10784,8 @@ if (!Element.prototype.replaceChildren) {
     const formulario=h('div',{class:'tm-form',oninput:tmMuda},
       h('div',{class:'tm-horas'},campo('tmIni','Início',ini),campo('tmFim','Fim',fim),tmDecorre(d)?tmBotao('tmAgora','Agora',()=>{
         const el=F('tmFim');el.value=hhmm(new Date());el.dispatchEvent(new Event('input',{bubbles:true}));tmDuracao();
-      }):null),h('div',{id:'tmTempo',role:'status'}),h('p',{id:'tmCedo',role:'status'}),
+      }):null),ch||l.length||d.visitaRapida?null:h('p',{class:'tm-semcheg'},ini?'Não tocaste em «Cheguei»: confirma a hora de início.':'Não tocaste em «Cheguei»: põe a hora a que começaste.'),
+      h('div',{id:'tmTempo',role:'status'}),h('p',{id:'tmCedo',role:'status'}),
       h('label',{for:'tmFeito'},orcar?'O que viste?':'O que fizeste?'),
       h('textarea',{id:'tmFeito',rows:3,maxlength:'420',placeholder:orcar?'Medidas, máquinas, por onde passa a tubagem':'Trabalho realizado e resultado'},obs),
       usados,h('div',{id:'tmMateriais'}),h('div',{id:'tmErro',role:'alert',hidden:true}),fimVisita,pedir,regresso);
@@ -10732,7 +10818,10 @@ if (!Element.prototype.replaceChildren) {
     const lista = riLista(r);
     if (qual == null) qual = lista.length ? lista.length - 1 : 'novo';
     riId = id; riVista = null; riValMostra = false; riValViu = {};
-    if (qual === 'novo' || !lista[qual]) { riD = riNovo(r, lista, base || null, marc || null); riSujo = true; }
+    if (qual === 'novo' || !lista[qual]) {
+      riD = riNovo(r, lista, base || null, marc || null); riSujo = true;
+      if (marc && souTecnico() && tmEcran()) { const ini = tmInicio(r, marc); if (ini) riD.inicioVisita = ini; }
+    }
     else {
       riD = JSON.parse(JSON.stringify(lista[qual])); riSujo = false;
       // O relatório que «Fechar o trabalho» criou sem assinatura: o nome de quem assina aparece agora, para o cliente assinar.
@@ -10763,7 +10852,8 @@ if (!Element.prototype.replaceChildren) {
     F('riBarEstado').textContent = riVista ? 'Versão assinada (só leitura)' : riSujo ? (g ? 'Alterações por guardar' : 'Ainda não guardado')
       : naFila ? 'Guardado neste aparelho · envia quando houver rede' : (g && g.guardadoEm ? `Guardado a ${quando(new Date(g.guardadoEm))}` : '');
   }
-  const riMuda = () => { riSujo = true; riVer++; riEstado(); if (riD?.assTec && !riD.assCli) renderRiEntrega(); };
+  const riPorGravar = () => { if (riPode() && riDas()?.mexeu) { riSujo = true; riVer++; riEstado(); } };
+  const riMuda = () => { riSujo = true; riVer++; riEstado(); if ((riD?.assTec && !riD.assCli) || souTecnico()) renderRiEntrega(); };
   // Um campo de texto ligado ao RI (caminho «chave» ou [lista, índice, chave]). fixo: calculado, nunca se escreve.
   function riIn(obj, k, extra) {
     const x = extra || {};
@@ -10845,13 +10935,16 @@ if (!Element.prototype.replaceChildren) {
       if (!desenha) return; desenha = false;
       if (!pode() || distancia < 3) return;
       if (fecho) {d.assTec=riComprime(c);sheetSujo=true;return;}
-      const antes = !!riD.assCli;
+      const antes = !!riD.assCli, img = riComprime(c), v0 = riVer;
       if (campo === 'assTec' && antes) riTecDepois = true;
-      riD[campo] = riComprime(c);
+      if (souTecnico()) riHorasAuto('assinar', true); // antes da assinatura: é o que se está a assinar
+      const horas = riVer !== v0;
+      riD[campo] = img;
       if (campo === 'assCli') riD.assinadoEm = new Date().toISOString();
       riMuda();
       if (campo === 'assCli' && !antes) riAplicaBloqueio(); // o cliente assinou: os campos fecham
       else if (campo === 'assTec') riAplicaBloqueio();
+      if (horas) renderRI();
     };
     c.addEventListener('touchstart', ini); c.addEventListener('touchmove', move); c.addEventListener('touchend', fim); c.addEventListener('touchcancel', fim);
     c.addEventListener('mousedown', ini); c.addEventListener('mousemove', move); c.addEventListener('mouseup', fim); c.addEventListener('mouseleave', fim);
@@ -10868,10 +10961,14 @@ if (!Element.prototype.replaceChildren) {
   // Preencher horas: um período (o dia inteiro é 09:00-17:00), uma linha por técnico (o responsável e os das duas
   // linhas de «Outros Técnicos») e por meio dia, só nas linhas vazias. O que não cabe diz-se, e pode seguir numa
   // página seguinte do mesmo dia (com o total «A transportar»).
-  function riLinhasDe(d, per) {
+  // Os técnicos de um relatório: o responsável e os das duas linhas de «Outros Técnicos».
+  function riTecs(d) {
     const parte = s => String(s || '').split(/\s*[,;]\s*/);
-    const tecs = [d.tecResp].concat(parte(d.outrosTec), parte(d.outrosTec2)).map(x => String(x || '').trim()).filter(Boolean)
+    return [d.tecResp].concat(parte(d.outrosTec), parte(d.outrosTec2)).map(x => String(x || '').trim()).filter(Boolean)
       .filter((x, i, a) => a.indexOf(x) === i);
+  }
+  function riLinhasDe(d, per) {
+    const tecs = riTecs(d);
     const dia = dmaDe(d.dataInicio), novas = [];
     for (const [a, b, mais] of per) for (const t of (tecs.length ? tecs : [''])) novas.push({desc: d.descricao || '', tec: t, data: mais && d.dataInicio ? dmaDe(addDays(d.dataInicio, mais)) : dia, ini: a, fim: b});
     return novas;
@@ -10890,15 +10987,77 @@ if (!Element.prototype.replaceChildren) {
   // As linhas de horas do registo rápido e de «Fechar o trabalho»: a descrição do pedido (sem ela, o que foi feito), curta. O
   // texto inteiro do que foi feito fica nas observações.
   const riLinhasCurtas = (d, per, feito) => { const desc = riDescCurta(d.descricao || feito); return riLinhasDe(d, per).map(l => Object.assign(l, {desc})); };
+  /* «Das» e «às» contam sem mais um toque (28/12/2026): estavam preenchidos no ecrã, mas só valiam depois de «Preencher
+     horas», e havia relatórios entregues com zero horas. Agora, quando o técnico assina ou entrega e o relatório ainda não
+     tem horas, contam as que estão à vista; e as que alguém mudou contam também ao guardar. Num relatório com um só período,
+     mudá-las corrige esse período (a hora errada de um relatório devolvido, por exemplo). «Preencher horas» continua a servir
+     para juntar outro período. */
+  function riDas() {
+    const a = F('riIni'), b = F('riFim'); if (!a || !b || !riD || a._doc !== riD || tmAtivo()) return null;
+    return {ini: a.value, fim: b.value, per: riPeriodos(a.value, b.value, riHorario(riD)), mexeu: a.value !== a.dataset.base || b.value !== b.dataset.base};
+  }
+  const riComHoras = d => (d.linhas || []).filter(l => l.ini || l.fim);
+  // As horas do relatório são um só período (com a divisão do almoço e uma linha por técnico)? Devolve {ini, fim, desc}.
+  function riUnico(d) {
+    const ls = riComHoras(d); if (!ls.length || ls.some(l => !l.ini || !l.fim)) return null;
+    const ini = ls[0].ini, fim = ls[ls.length - 1].fim, certas = riLinhasDe(d, riPeriodos(ini, fim, riHorario(d)));
+    return certas.length === ls.length && certas.every((c, k) => c.ini === ls[k].ini && c.fim === ls[k].fim && c.tec === ls[k].tec && (!ls[k].data || c.data === ls[k].data) && ls[k].desc === ls[0].desc) ? {ini, fim, desc: ls[0].desc} : null;
+  }
+  // Põe um período no lugar das horas que lá estão. Uma só linha com texto e ainda sem horas fica com elas.
+  function riPoeHoras(d, per, desc) {
+    const resto = d.linhas.filter(l => !l.ini && !l.fim && !riLinhaVazia(l)), so = desc == null && resto.length === 1 && resto[0].desc ? resto[0] : null;
+    const novas = riLinhasDe(d, per).map(l => Object.assign(l, desc != null ? {desc} : so ? {desc: so.desc} : null));
+    d.linhas = novas.concat(resto.filter(l => l !== so), riVazio().linhas).slice(0, Math.max(RI_LINHAS, novas.length));
+  }
+  const riFimDe = l => minDe(l.fim) < minDe(l.ini) ? minDe(l.fim) + 1440 : minDe(l.fim);
+  const riCruza = (a, b) => minDe(a.ini) < riFimDe(b) && riFimDe(a) > minDe(b.ini);
+  // quando: 'guardar', 'assinar' ou 'entregar'. calado: sem perguntas (a sair da conta, a meio de uma assinatura). false: a
+  // pessoa quer corrigir as horas primeiro.
+  function riHorasAuto(quando, calado) {
+    const d = riD, x = d && riPode() ? riDas() : null; if (!x) return true;
+    const ls = riComHoras(d), tec = souTecnico(), aAssinar = quando !== 'guardar', voltaAs = () => { const el = F('riIni-texto'); if (el) { el.focus({preventScroll:true}); el.scrollIntoView({block:'center'}); } return false; };
+    if (!ls.length && aAssinar && tec && !calado && ['riIni', 'riFim'].some(k => { const c = F(k).closest('.md-entrada'); return F(k + '-texto').value.trim() && !c.validar(); })) return voltaAs();
+    if (!x.mexeu && (ls.length || !aAssinar || !tec)) return true;
+    // Numa página seguinte, as horas do dia estão na primeira.
+    if (!x.per.length || (!x.mexeu && riPagina(riLista(rows.find(r => r.id === riId)), d).pag > 1)) return true;
+    const u = ls.length ? riUnico(d) : null, chave = x.ini + x.fim;
+    if ((u && u.ini === x.ini && u.fim === x.fim) || F('riIni').dataset.nao === chave) return true;
+    if (!calado && !riLongoOk(d, x.ini, x.fim, x.per)) return voltaAs();
+    if (!ls.length || (u && riCruza(u, x))) { riPoeHoras(d, x.per, u ? u.desc : null); riMuda(); renderRI(); return true; }
+    if (calado) return true;
+    const tem = ls.map(l => `${l.ini || '?'} a ${l.fim || '?'}`).filter((t, i, a) => a.indexOf(t) === i).join(' e ');
+    if (!ls.some(l => l.ini && l.fim && riCruza(l, x)) && d.linhas.filter(riLinhaVazia).length >= riLinhasDe(d, x.per).length) {
+      if (confirm(`O relatório tem ${tem}. Juntar também das ${x.ini} às ${x.fim}?`)) { riLinhasDe(d, x.per).forEach(l => { d.linhas[d.linhas.findIndex(riLinhaVazia)] = l; }); riMuda(); renderRI(); }
+      else F('riIni').dataset.nao = chave;
+      return true;
+    }
+    if (!confirm(`O relatório tem ${tem}, e em «Das» e «às» está ${x.ini} a ${x.fim}. Ficam as do relatório?`)) { const h1 = F('riPg').querySelector('.ri-wrap-int'); if (h1) h1.scrollIntoView({block:'start'}); return false; }
+    F('riIni').dataset.nao = chave;
+    return true;
+  }
+  // As horas que o relatório leva se for entregue como está no ecrã: «14:00 a 15:40 (1:40)», ou '' se não leva nenhumas.
+  function riHorasContam(d) {
+    const u = riUnico(d), x = riDas(), das = x && x.per.length && (!riComHoras(d).length || (x.mexeu && u && riCruza(u, x))) ? x : null;
+    if (das || u) { const {ini, fim} = das || u, n = riTecs(d).length; return `${ini} a ${fim} (${hhmmDe(riPerMin(riPeriodos(ini, fim, riHorario(d))))}${n > 1 ? `, ${n} técnicos` : ''})`; }
+    const r = rows.find(y => y.id === riId), min = (r ? riPagina(riLista(r), d).transMin : 0) + riTotalMin(d);
+    return min ? hhmmDe(min) : '';
+  }
+  // O que «Das» e «às» valem, e o aviso de antes da hora, por baixo deles.
+  function riDasDiz() {
+    const el = F('riDasInfo'), x = riDas(); if (!el || !x) return;
+    el.textContent = [riDuracaoTxt(riD, x.ini, x.fim), riCedoTxt(x.ini, riHorario(riD))].filter(Boolean).join('. ');
+    renderRiEntrega();
+  }
   function riPreencher() {
     if(!validarEntradas(F('riAjuda')))return;
     const d = riD, hor = riHorario(d), ini = F('riIni').value, fim = F('riFim').value, per = riPeriodos(ini, fim, hor);
     if (!per.length) { toast(ini && fim ? `O fim é igual ao início (${ini}). Muda uma das horas.` : 'Escolhe a hora de início e a hora de fim em «Das» e «às».'); return; }
     if (!riLongoOk(d, ini, fim, per)) return;
-    if (minDe(ini) < hor.cliente) { toast(`No cliente, nunca antes das ${hhmmDe(hor.cliente)}.`); return; }
     const novas = riLinhasDe(d, per);
-    const fimDe=l=>minDe(l.fim)<minDe(l.ini)?minDe(l.fim)+1440:minDe(l.fim);
-    const choque=novas.some(n=>d.linhas.some(l=>l.ini&&l.fim&&l.tec===n.tec&&(!l.data||l.data===n.data)&&minDe(l.ini)<fimDe(n)&&fimDe(l)>minDe(n.ini)));
+    const choque=novas.some(n=>d.linhas.some(l=>l.ini&&l.fim&&l.tec===n.tec&&(!l.data||l.data===n.data)&&riCruza(l,n)));
+    // Um só período, e estas horas são outras para ele: é uma correção.
+    const u=choque?riUnico(d):null;
+    if(u&&(u.ini!==ini||u.fim!==fim)){riPoeHoras(d,per,u.desc);riMuda();renderRI();toast(`As horas passaram a ${ini} a ${fim}.`);return;}
     if(choque){toast('Estas horas já estão registadas. Para as corrigir, abre Horas.');return;}
     const vazias = d.linhas.map((l, i) => riLinhaVazia(l) ? i : -1).filter(i => i >= 0), n = Math.min(vazias.length, novas.length);
     for (let i = 0; i < n; i++) d.linhas[vazias[i]] = novas[i];
@@ -10960,14 +11119,15 @@ if (!Element.prototype.replaceChildren) {
       // «Das» e «às» que a pessoa já mudou ficam como as pôs, enquanto a proposta for a mesma.
       const hora = (k, id, rot) => {
         const x = F(id), fica = x && x._doc === d && x.dataset.base === hp[k] && (x.value || x._rascunho?.());
-        const c = h('input',{type:'time', id, 'data-base': hp[k], value: fica ? x.value : hp[k]});
+        const c = h('input',{type:'time', id, 'data-base': hp[k], 'data-nao': fica ? x.dataset.nao || null : null, value: fica ? x.value : hp[k], oninput: () => { riPorGravar(); riDasDiz(); }});
         c._doc = d; return entradaRapida(c, rot, true);
       };
       if (riPode()) bar.push(
         h('label',null, 'Descrição', h('input',{value: d.descricao || '', style:'width:min(340px,40vw)', 'aria-label':'Descrição para as linhas', oninput: ev => { d.descricao = ev.target.value; riMuda(); }})),
         h('span',{class:'md-par'},h('label',{for:'riIni-texto'},'Das'),hora('ini','riIni','Início')),
         h('span',{class:'md-par'},h('label',{for:'riFim-texto'},'às'),hora('fim','riFim','Fim')),
-        h('button',{class:'btn btn-sm', type:'button', onclick: riPreencher}, 'Preencher horas'),
+        h('button',{class:'btn btn-sm' + (souTecnico() ? ' btn-ghost' : ''), type:'button', onclick: riPreencher}, 'Preencher horas'),
+        h('span',{class:'ri-das-info', id:'riDasInfo', role:'status'}),
         h('label',null, 'Manutenção AC:', h('input',{type:'number', id:'riMaq', min:'1', inputmode:'numeric', 'aria-label':'Máquinas'}), 'máquinas'),
         h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: riManutencao}, 'Materiais de manutenção AC'),
         // As colunas de valores sem nenhum valor não aparecem: quem vê valores chega a elas aqui (Bloco 4).
@@ -10982,7 +11142,7 @@ if (!Element.prototype.replaceChildren) {
       if (vs.length) bar.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => riVerAssinada(vs[vs.length - 1])}, 'Ver a versão assinada'));
     }
     fill(F('riAjuda'), bar); F('riAjuda').hidden = !bar.length; repoe();
-    renderRiEntrega();
+    renderRiEntrega(); riDasDiz();
   }
   // As colunas de valores dos materiais («Val. Unit.» e «Valor Total», com o total): só aparecem quando alguma linha tem
   // valor, ou depois de «Mostrar valores» (Bloco 4). O técnico nunca as vê. Os campos ficam na página (escondidos), por
@@ -11287,6 +11447,7 @@ if (!Element.prototype.replaceChildren) {
     if(!validarEntradas(F('riPg'),'ri-hora-'))return false;
     const r = rows.find(x => x.id === riId); if (!r || !riD) return false;
     if (riVista) { if (imprimir) imprimirRI(); return true; }
+    if (canWrite && !tmAtivo() && !riHorasAuto('guardar', semPerguntas)) return false;
     const ef = semPerguntas ? {ok: true, falta: []} : riEmFalta(r, imprimir);
     if (!ef.ok) return false;
     const g = riGuardado();
@@ -16219,16 +16380,18 @@ if (!Element.prototype.replaceChildren) {
     const tmReal=tmLinhas.length&&!obraDias&&tmRel.dataInicio===agDiaDe(m.inicio);
     const tmEspera=tmRel?.concluidaNao&&r.estado==='espera_fornecedor';
     const avaria = String(r.descricao || '').split(/\n+/).map(x => x.trim()).filter(Boolean)[0] || '';
+    const porChegar = canWrite && !feita && !ch, chegar = !!quando && porChegar && !doc.existe && !porEntregar;
     const acoes = deHoje ? [
-      agComecarBt(m, quando && !porEntregar ? 'btn' : 'btn btn-ghost'),
+      agComecarBt(m, quando && !porEntregar && !chegar ? 'btn' : 'btn btn-ghost'),
       // O técnico abre a folha de obra para ler (o escritório prepara-a); preenche o relatório com «Começar».
       souTecnico() && agPedDe(m) ? h('button',{class:'btn btn-ghost', type:'button', onclick:() => abrirFolha(m.pedido_id, m)}, 'Folha de obra') : null,
       feita ? null : ch ? h('span',{class:'td-cheg tm-chegar', role:'status'}, `Chegou às ${agHora(ch)}`)
-        : canWrite ? h('button',{class:'btn btn-ghost tm-chegar', type:'button', onclick:() => agCheguei(m)}, 'Cheguei') : null,
+        : porChegar ? h('button',{class:'btn tm-chegar' + (chegar ? '' : ' btn-ghost'), type:'button', onclick:() => agCheguei(m)}, 'Cheguei') : null,
       porEntregar ? h('button',{class:'btn' + (quando ? '' : ' btn-ghost'), type:'button', onclick:() => entregarAoEscritorio(m.pedido_id, (riLista(r)[doc.i] || {}).id)}, 'Entregar ao escritório')
         : fecha ? h('button',{class:'btn btn-ghost', type:'button', onclick:() => agFeita(m)}, 'Fechar o trabalho') : null].filter(Boolean) : [];
     // O passo seguinte primeiro (no telemóvel os botões ficam uns por baixo dos outros).
     if (quando && porEntregar) acoes.unshift(acoes.pop());
+    else if (chegar) acoes.unshift(acoes.splice(acoes.findIndex(b => b.classList.contains('tm-chegar')), 1)[0]);
     return h('div',{class:'td-c' + (feita ? ' feita' : '') + (quando ? ' td-agora' : ''), role:'listitem', 'data-marc': String(m.id), style:`--tom:var(--${est.tom})`},
       quando ? h('span',{class:'td-quando'}, quando) : null,
       h('div',{class:'td-h'}, h('span',{class:'td-hora'}, tmReal?tmLinhas[0].ini:hora), h('span',{class:'td-tipo'}, `${AG_TIPO[m.tipo] || 'Marcação'} · ${tmReal?'até '+tmLinhas[tmLinhas.length-1].fim:ate}`),

@@ -71,6 +71,8 @@ try {
   await t.reload(); await esperaPronto(t);
   const card='#hjFila .td-c[data-marc="'+m.id+'"]';
   await t.locator(card+' button').filter({hasText:'Começar'}).first().click();
+  // No telemóvel abre o registo rápido, mesmo sem «Cheguei» (28/12/2026): este percurso é o do relatório completo.
+  await t.waitForSelector('#tmFeito'); await espera(500); await t.click('#tmModo');
   await t.waitForSelector('#riPg canvas');
   const ini=t.locator('#ri-hora-0-texto'),orig=await ini.inputValue();
   await ini.fill('2460');await ini.press('Enter');

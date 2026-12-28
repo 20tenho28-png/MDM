@@ -244,6 +244,155 @@ CASOS[1] = async () => {
   }
 };
 
+// ---------- 3. Nunca com zero horas sem uma pergunta, e a faixa que diz o que falta ----------
+const faixa = (p) => texto(p, '#riEntrega');
+const obs1 = '#riPg input[aria-label="Observações 1"]';
+async function comecaCompleto(p, n, id) { await p.click(card(n) + ' .td-b button:has-text("Começar")'); await p.waitForSelector('#riWrap:not([hidden]) #riPg input'); await ateQue(async () => (await ler(id)).ris?.length); await espera(400); }
+CASOS[3] = async () => {
+  // Duas pessoas no telemóvel: o registo rápido, com os nomes à vista e as horas para as duas.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 14:00`, `${SEG} 16:00`, 'reparacao', true), T = await entrar(`${SEG} 14:00`, { largura: 360, altura: 740 });
+    ok(await cheios(T.p, card(M) + ' .td-b') === 'Cheguei', '3: antes de chegar, o único botão cheio do cartão é «Cheguei»', await botoes(T.p, card(M)));
+    await captura(T.p, '3-cartao-antes');
+    await chega(T.p, M, P);
+    ok(await cheios(T.p, card(M) + ' .td-b') === 'Começar relatório', '3: depois de chegar, passa a ser «Começar relatório»', await botoes(T.p, card(M)));
+    await T.p.click(card(M) + ' button:has-text("Começar relatório")'); await T.p.waitForSelector('#riWrap:not([hidden])'); await espera(400);
+    ok(await rapido(T.p) && (await texto(T.p, '.tm-nomes')).includes(TEC) && (await texto(T.p, '.tm-nomes')).includes(AJU) && /os dois/.test(await texto(T.p, '.tm-nomes')), '3: a visita com duas pessoas abre no registo rápido, com os dois nomes', await texto(T.p, '#riWrap'));
+    if (await rapido(T.p)) { await T.relogio(`${SEG} 15:40`); await T.p.click('#tmAgora'); await T.p.fill('#tmFeito', 'Compressor trocado.'); }
+    ok(/1:40/.test(await texto(T.p, '#tmTempo')) && /para cada um/.test(await texto(T.p, '#tmTempo')), '3: a duração diz que vale para cada um', await texto(T.p, '#tmTempo'));
+    await captura(T.p, '3-duas-pessoas');
+    await assina(T.p); await captura(T.p, '3-duas-pessoas-assinado'); await T.p.click('#riEntregar');
+    const d = await entregue(P), r = d.ris[0];
+    ok(d.estado === 'por_faturar' && r.totalMin === 200 && r.linhas.filter((l) => l.ini).map((l) => l.tec).join() === `${TEC},${AJU}`, '3: chega ao escritório com 1:40 de cada técnico', [d.estado, r.totalMin, horasDe(r)]);
+    ok(T.p.dlg.length === 0, '3: sem perguntas', T.p.dlg);
+    await T.fecha('3 (duas pessoas)');
+  }
+  // Começar sem «Cheguei»: o registo rápido com a hora de agora, ou por preencher quando já é tarde.
+  for (const [h, ini, onde] of [['10:05', '10:05', 'perto da hora'], ['11:20', '', 'muito depois da hora']]) {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} ${h}`);
+    await T.p.click(card(M) + ' .td-b button:has-text("Começar")'); await T.p.waitForSelector('#riWrap:not([hidden])'); await espera(500);
+    ok(await rapido(T.p) && await valorDe(T.p, '#tmIni') === ini && /Não tocaste em «Cheguei»/.test(await texto(T.p, '.tm-semcheg')), `3: «Começar» sem «Cheguei», ${onde}, abre o registo rápido com o início ${ini || 'por preencher'}`, [await rapido(T.p), await valorDe(T.p, '#tmIni')]);
+    if (!ini) await captura(T.p, '3-sem-cheguei');
+    if (!ini && await rapido(T.p)) { await T.p.fill('#tmFim-texto', '1115'); await T.p.fill('#tmFeito', 'Filtro limpo.'); await T.p.click('#tmAssinar'); await espera(250); ok(/início/.test(await aviso(T.p)) && !(await T.p.isVisible('#assinaturaTela')), '3: e não assina sem ele', await aviso(T.p)); }
+    await T.fecha(`3 (sem chegar, ${h})`);
+  }
+  // O telemóvel deitado também tem o registo rápido.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`, { largura: 740, altura: 360 });
+    await chega(T.p, M, P); await T.p.click(card(M) + ' .td-b button:has-text("Começar")'); await T.p.waitForSelector('#riWrap:not([hidden])'); await espera(500);
+    ok(await rapido(T.p) && await T.p.evaluate(() => ['#riWrap .folha-palco', '.tm-form'].every((s) => { const e = document.querySelector(s); return e && e.scrollWidth <= e.clientWidth + 1; })), '3: o telemóvel deitado abre o registo rápido, e cabe');
+    await captura(T.p, '3-deitado');
+    await T.fecha('3 (deitado)');
+  }
+  // O relatório completo (tablet): a faixa leva pela mão, e «Das» e «às» contam sem «Preencher horas».
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 14:00`, `${SEG} 15:40`, 'reparacao', true), T = await entrar(`${SEG} 15:40`, { largura: 820, altura: 1180 });
+    await comecaCompleto(T.p, M, P);
+    ok(/falta escrever o que fizeste e assinar/.test(await faixa(T.p)) && /14:00 a 15:40/.test(await faixa(T.p)) && await cheios(T.p, '#riEntrega') === 'Escrever', '3: ao abrir, a faixa diz o que falta para entregar e as horas que contam', await faixa(T.p));
+    await captura(T.p, '3-completo-1');
+    await T.p.click('#riIrEscrever').catch(() => {}); ok(await T.p.evaluate((s) => document.activeElement === document.querySelector(s), obs1), '3: «Escrever» leva ao sítio certo');
+    await T.p.fill(obs1, 'Compressor trocado.');
+    ok(/Falta só assinar/.test(await faixa(T.p)) && await cheios(T.p, '#riEntrega') === 'Concluir e assinar', '3: escrito o texto, falta só assinar', await faixa(T.p));
+    await assina(T.p, '#riIrAssinar').catch(() => {});
+    ok(/Falta só entregar/.test(await faixa(T.p)) && /1:40, 2 técnicos/.test(await faixa(T.p)), '3: assinado, falta só entregar, com as horas à vista', await faixa(T.p));
+    await captura(T.p, '3-completo-2');
+    await T.p.click('#riEntregar').catch(() => {});
+    const d = await entregue(P), r = d.ris[0];
+    ok(d.estado === 'por_faturar' && r.totalMin === 200 && horasDe(r) === '14:00-15:40 14:00-15:40' && r.concluidaSim, '3: e as horas de «Das» e «às» foram com o relatório, sem mais um toque', [d.estado, r.totalMin, horasDe(r)]);
+    ok(T.p.dlg.length === 0, '3: sem perguntas', T.p.dlg);
+    await T.fecha('3 (completo)');
+  }
+  // Assinado pelo botão de cima, sem dizer se ficou concluída: diz-se e resolve-se num toque.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 14:00`, `${SEG} 15:00`), T = await entrar(`${SEG} 15:00`, { largura: 820, altura: 1180 });
+    await comecaCompleto(T.p, M, P); await T.p.fill(obs1, 'Gás reposto.'); await assina(T.p, '#riTelaTec');
+    ok(/ficou concluída\?/.test(await faixa(T.p)) && !(await T.p.isVisible('#riEntregar')), '3: assinado sem «Obra concluída», a faixa pergunta', await faixa(T.p));
+    await captura(T.p, '3-concluida');
+    await T.p.click('#riFicou').catch(() => {}); await espera(200);
+    ok(await T.p.isVisible('#riEntregar') && await T.p.isChecked('#riPg input[aria-label="Obra concluída: sim"]'), '3: um toque marca «Sim» e fica pronto a entregar', await faixa(T.p));
+    // O cliente assina a seguir: continua pronto.
+    await assina(T.p, '#riTelaCli'); await T.p.click('#riEntregar').catch(() => {});
+    const d = await entregue(P);
+    ok(d.estado === 'por_faturar' && !!d.ris[0].assCli && horasDe(d.ris[0]) === '14:00-15:00', '3: e entrega-se, com o cliente a assinar por último', [d.estado, horasDe(d.ris[0])]);
+    await T.fecha('3 (concluída)');
+  }
+  // Devolvido por a hora estar errada: mudar «às» e assinar muda mesmo a hora.
+  {
+    const P = await cria({ estado: 'em_execucao' }), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`);
+    await bd.sql(`update public.marcacoes set estado = 'feita' where id = ${M}`);
+    await mudaPedido(P, { ris: [ri('riHora', M, SEG, { linhas: [linha('10:00', '10:45')], obs: ['Sonda trocada.'], concluidaSim: true })], relatorioDevolvido: { ri: 'riHora', motivo: 'A hora de saída está errada', em: `${SEG}T12:00:00.000Z`, por: 'Escritório Teste' } });
+    const T = await entrar(`${SEG} 12:30`, { largura: 820, altura: 1180 });
+    await T.p.click('#hjFila .td-dev button:has-text("Corrigir o relatório")'); await T.p.waitForSelector('#riFim-texto'); await espera(300);
+    await T.p.fill('#riFim-texto', '1100'); await assina(T.p, '#riTelaTec'); await T.p.click('#riEntregar').catch(() => {});
+    const d = await entregue(P);
+    ok(d.estado === 'por_faturar' && horasDe(d.ris[0]) === '10:00-11:00' && d.ris[0].totalMin === 60, '3: num relatório devolvido, mudar «às» para 11:00 e assinar deixa lá 11:00', [d.estado, horasDe(d.ris[0])]);
+    await T.fecha('3 (devolvido, hora errada)');
+  }
+  // Outro período em «Das» e «às» pergunta se é para juntar; e «Preencher horas» continua a juntar.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 09:00`, `${SEG} 10:00`); await mudaPedido(P, { ris: [ri('riDois', M, SEG, { linhas: [linha('09:00', '10:00')], obs: ['Diagnóstico.'] })] });
+    const T = await entrar(`${SEG} 15:00`, { largura: 820, altura: 1180 });
+    await T.p.click(card(M) + ' button:has-text("Continuar")'); await T.p.waitForSelector('#riIni-texto'); await espera(300);
+    await T.p.fill('#riIni-texto', '1400'); await T.p.fill('#riFim-texto', '1500'); await T.p.click('#riGuardar');
+    const r = await ateQue(async () => { const x = (await ler(P)).ris[0]; return x.totalMin === 120 ? x : null; }, 4000) || (await ler(P)).ris[0];
+    ok(horasDe(r) === '09:00-10:00 14:00-15:00' && T.p.dlg.some((x) => /Juntar/.test(x)), '3: outro período em «Das» e «às» junta-se depois de perguntar', [horasDe(r), T.p.dlg]);
+    await T.fecha('3 (dois períodos)');
+  }
+  // Zero horas: pergunta, no cartão e em «Fechar o trabalho», e dizer que não deixa tudo como está.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 14:00`, `${SEG} 15:00`); await mudaPedido(P, { ris: [ri('riZero', M, SEG, { obs: ['Sonda trocada.'], concluidaSim: true, assTec: ASS })] });
+    const T = await entrar(`${SEG} 15:00`);
+    T.p.aceita = false; await T.p.click(card(M) + ' button:has-text("Entregar ao escritório")'); await espera(500);
+    ok(T.p.dlg.some((x) => /não tem horas/.test(x)) && (await ler(P)).estado === 'visita_marcada' && await T.p.isVisible('#riWrap'), '3: entregar um relatório sem horas pergunta primeiro, e dizendo que não abre-o', [T.p.dlg, (await ler(P)).estado]);
+    await fechaRI(T.p).catch(() => {}); T.p.aceita = true; T.p.dlg.length = 0;
+    if ((await ler(P)).estado === 'visita_marcada') await T.p.click(card(M) + ' button:has-text("Entregar ao escritório")').catch(() => {});
+    ok((await entregue(P)).estado === 'por_faturar' && T.p.dlg.filter((x) => /não tem horas/.test(x)).length === 1, '3: e dizendo que sim entrega', T.p.dlg);
+    const Q = await cria(), N = await marca(Q, `${SEG} 14:00`, `${SEG} 15:00`); await reler(T.p);
+    await T.p.evaluate(() => { document.getElementById('toast').hidden = true; });
+    await T.p.click(card(N) + ' button:has-text("Fechar o trabalho")'); await T.p.waitForSelector('#fcForm'); await espera(200);
+    await T.p.fill('#fc-feito', 'Filtro limpo.'); await T.p.fill('#fc-ini-texto', ''); await T.p.fill('#fc-fim-texto', ''); await T.p.check('input[name="fc-estado"][value="concluido"]');
+    await T.p.locator('#fc-ass').scrollIntoViewIfNeeded(); await espera(200); await risca(T.p, '#fc-ass');
+    T.p.aceita = false; T.p.dlg.length = 0; await T.p.locator('#fcForm button:has-text("Guardar")').locator('visible=true').first().click(); await espera(500);
+    ok(T.p.dlg.some((x) => /não tem horas/.test(x)) && (await ler(Q)).estado === 'visita_marcada', '3: «Fechar o trabalho» sem horas também pergunta', [T.p.dlg, await texto(T.p, '#t-err')]);
+    T.p.aceita = true;
+    await T.fecha('3 (zero horas)');
+  }
+};
+
+// ---------- 9. Antes das 09:00, nos três sítios ----------
+CASOS[9] = async () => {
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 08:00`, `${SEG} 09:00`), T = await entrar(`${SEG} 09:00`, { largura: 820, altura: 1180 });
+    await comecaCompleto(T.p, M, P);
+    ok(await valorDe(T.p, '#riIni') === '08:00' && await valorDe(T.p, '#riFim') === '09:00' && /antes das 09:00.*continua/.test(await texto(T.p, '#riDasInfo')), '9: no relatório completo, a visita das 08:00 propõe 08:00 a 09:00 e avisa sem travar', [await valorDe(T.p, '#riIni'), await valorDe(T.p, '#riFim'), await texto(T.p, '#riDasInfo')]);
+    await captura(T.p, '9-completo');
+    await T.p.click('#riAjuda button:has-text("Preencher horas")'); await espera(200);
+    ok(await valorDe(T.p, '#riDurTotal') === '1:00', '9: e «Preencher horas» aceita', await valorDe(T.p, '#riDurTotal'));
+    await T.fecha('9 (completo)');
+  }
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 08:00`, `${SEG} 09:00`), T = await entrar(`${SEG} 09:00`);
+    await T.p.click(card(M) + ' button:has-text("Fechar o trabalho")'); await T.p.waitForSelector('#fcForm'); await espera(300);
+    ok(await valorDe(T.p, '#fc-ini') === '08:00' && await valorDe(T.p, '#fc-fim') === '09:00', '9: «Fechar o trabalho» propõe as horas da visita', [await valorDe(T.p, '#fc-ini'), await valorDe(T.p, '#fc-fim')]);
+    await T.p.fill('#fc-fim-texto', '0845'); await T.p.fill('#fc-feito', 'Filtro limpo.');
+    ok(/0:45/.test(await texto(T.p, '#fc-info')) && /antes das 09:00.*continua/.test(await texto(T.p, '#fc-info')), '9: com o mesmo aviso', await texto(T.p, '#fc-info'));
+    await captura(T.p, '9-fechar');
+    await T.p.check('input[name="fc-estado"][value="concluido"]'); await T.p.locator('#fc-ass').scrollIntoViewIfNeeded(); await espera(200); await risca(T.p, '#fc-ass');
+    await T.p.locator('#fcForm button:has-text("Guardar")').locator('visible=true').first().click();
+    const d = await entregue(P);
+    ok(d.estado === 'por_faturar' && horasDe(d.ris[0]) === '08:00-08:45' && d.ris[0].totalMin === 45, '9: e entrega 08:00 a 08:45', [d.estado, await texto(T.p, '#t-err')]);
+    await T.fecha('9 (fechar)');
+  }
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 08:00`, `${SEG} 09:00`), T = await entrar(`${SEG} 08:00`);
+    await comeca(T.p, M, P); await T.p.fill('#tmFim-texto', '0845'); await T.p.fill('#tmFeito', 'Filtro limpo.');
+    ok(/antes das 09:00.*continua/.test(await texto(T.p, '#tmCedo')), '9: o registo rápido diz o mesmo');
+    await assina(T.p); await T.p.click('#riEntregar');
+    ok(horasDe((await entregue(P)).ris[0]) === '08:00-08:45', '9: e entrega');
+    await T.fecha('9 (rápido)');
+  }
+};
+
 // CASOS-SEGUINTES
 
 try {

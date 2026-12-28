@@ -12,7 +12,8 @@ async function entrar(h){
   const ctx=await aparelho({largura:390,altura:844,tatil:true});
   await ctx.clock.setFixedTime(hora(h));
   const p=await abre(ctx);
-  p.on('dialog',d=>d.accept().catch(()=>{}));
+  p.dlg=[];p.aceita=true;
+  p.on('dialog',d=>{p.dlg.push(d.message());(p.aceita?d.accept():d.dismiss()).catch(()=>{});});
   await entra(p,CONTAS.tecnico);
   await p.waitForSelector('#hjFila .td-agora');
   await espera(350);
@@ -49,8 +50,11 @@ try{
   ok(await p.inputValue('#tmIni-texto')==='14:00'&&!await p.inputValue('#tmFim-texto'),'A chegada propõe o início, sem assumir o fim previsto');
   await p.fill('#tmFim-texto','2461');await p.tap('#tmAssinar');
   ok(!await p.isVisible('#assinaturaGrande')&&await p.isVisible('#tmFim-aviso'),'Uma hora impossível bloqueia a assinatura');
-  await p.fill('#tmFim-texto','1359');await p.tap('#tmAssinar');
-  ok(!await p.isVisible('#assinaturaGrande')&&await p.isVisible('#tmErro'),'Fim antes do início tem aviso');
+  // Um fim antes do início é do dia seguinte (a visita que passa da meia-noite): aqui daria 22:59 sem o almoço, e pergunta antes de assinar.
+  await p.fill('#tmFim-texto','1359');p.aceita=false;await p.tap('#tmAssinar');
+  ok(!await p.isVisible('#assinaturaGrande')&&await p.isVisible('#tmErro')&&/22:59/.test(p.dlg.join()),'Fim antes do início tem aviso',p.dlg);p.aceita=true;
+  await p.fill('#tmFim-texto','1400');await p.tap('#tmAssinar');
+  ok(!await p.isVisible('#assinaturaGrande')&&await p.isVisible('#tmErro'),'Fim igual ao início também');
   await p.fill('#tmFim-texto','1430');await p.tap('#tmAssinar');
   ok(!await p.isVisible('#assinaturaGrande')&&await p.isVisible('#tmErro'),'Sem descrição não se assina');
   await p.fill('#tmFeito','Diagnóstico da sonda.');
@@ -115,7 +119,9 @@ try{
   const outro=PED(3);
   await bd.sql("update public.pedidos set dados=dados||jsonb_build_object('estado','visita_marcada','tipo','reparacao') where id='"+outro+"';insert into public.marcacoes(pedido_id,tipo,tecnicos,inicio,fim,estado,origem) select '"+outro+"','reparacao',array[id],'"+dia+" 17:00+00','"+dia+" 18:00+00','confirmada','escritorio' from public.tecnicos where nome='Técnico Teste'");
   const full=await entrar('17:00'),w=full.p;
+  // Começar sem «Cheguei» também abre o registo rápido (28/12/2026): daí passa-se ao completo.
   await w.tap('#hjFila .td-agora button:has-text("Começar")');
+  await w.waitForSelector('#tmFeito');await espera(700);await w.tap('#tmModo');
   await w.waitForSelector('#riIni-texto');await espera(700);
   await w.fill('#riFim-texto','1730');
   await w.tap('#riAjuda button:has-text("Preencher horas")');
