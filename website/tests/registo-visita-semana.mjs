@@ -666,6 +666,68 @@ CASOS[7] = async () => {
   await T.fecha('7');
 };
 
+// ---------- 8. O cliente assina no resumo, antes da entrega ----------
+CASOS[8] = async () => {
+  const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`, { largura: 360, altura: 740 });
+  await escreve(T.p, T.relogio, M, P, `${SEG} 10:45`, 'Sonda trocada.'); await assina(T.p);
+  ok(await T.p.isVisible('#tmCliente') && await valorDe(T.p, '#tmCliNome') === 'Contacto 2' && await T.p.isVisible('#riEntregar'), '8: o resumo assinado tem «Assinatura do cliente», com o nome do contacto, e já se pode entregar sem ela', await botoes(T.p, '#riWrap'));
+  await captura(T.p, '8-resumo');
+  await T.p.fill('#tmCliNome', 'D. Outra Fictícia').catch(() => {}); await assina(T.p, '#tmCliente').catch(() => {});
+  ok(await T.p.isVisible('.tm-cliente img') && /D\. Outra Fictícia/.test(await texto(T.p, '.tm-cliente')) && /Falta só entregar/.test(await texto(T.p, '#riEntrega')), '8: o cliente assina ali, e continua a faltar só entregar', [await texto(T.p, '.tm-cliente'), await texto(T.p, '#riEntrega')]);
+  await captura(T.p, '8-cliente');
+  // Guardar, fechar e abrir outra vez: continua no resumo, com as duas assinaturas.
+  await T.p.click('#riGuardar'); await ateQue(async () => !!(await ler(P)).ris[0].assCli); await espera(300); await fechaRI(T.p); await abreCartao(T.p, M);
+  ok(await rapido(T.p) && await T.p.isVisible('.tm-cliente img'), '8: guardado e aberto outra vez, está como ficou');
+  // Corrigir tira as duas, e a versão que o cliente assinou fica guardada.
+  await T.p.click('#tmCorrigir'); await espera(300);
+  ok(T.p.dlg.some((x) => /e a do cliente/.test(x)) && await T.p.isVisible('#tmFeito'), '8: corrigir avisa que o cliente assina outra vez', T.p.dlg);
+  await T.p.fill('#tmFeito', 'Sonda do quarto trocada.'); await assina(T.p); await assina(T.p, '#tmCliente').catch(() => {}); await T.p.click('#riEntregar');
+  const d = await entregue(P), r = d.ris[0];
+  ok(d.estado === 'por_faturar' && !!r.assTec && !!r.assCli && r.cliNome === 'D. Outra Fictícia' && obsDe(r) === 'Sonda do quarto trocada.' && r.assinados?.length === 1 && obsDe(r.assinados[0].ri) === 'Sonda trocada.', '8: entrega-se com as duas assinaturas, e a versão assinada antes fica guardada', [d.estado, !!r.assCli, r.cliNome, r.assinados?.length]);
+  await T.fecha('8');
+};
+
+// ---------- 10. Dois toques seguidos no mesmo sítio ----------
+CASOS[10] = async () => {
+  const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`, { largura: 360, altura: 740 });
+  const doisToques = async (sel, ms = 90) => { const b = await T.p.locator(sel).locator('visible=true').first().boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2; await T.p.touchscreen.tap(x, y); await espera(ms); await T.p.touchscreen.tap(x, y); await espera(500); };
+  await chega(T.p, M, P);
+  await doisToques(card(M) + ' button:has-text("Começar relatório")');
+  ok(await T.p.isVisible('#tmAssinar') && !(await T.p.isVisible('#tmRegresso')) && !(await T.p.isVisible('#tmPedir')), '10: dois toques em «Começar relatório» só abrem o relatório', await botoes(T.p, '#tmVisita'));
+  await captura(T.p, '10-comecar');
+  await T.relogio(`${SEG} 10:45`); await T.p.tap('#tmAgora'); await T.p.fill('#tmFeito', 'Sonda trocada.'); await espera(550); await T.p.tap('#tmAssinar'); await T.p.waitForSelector('#assinaturaTela'); await espera(300); await risca(T.p, '#assinaturaTela'); await espera(550);
+  await doisToques('#assinaturaAplicar');
+  ok(T.p.dlg.length === 0 && await T.p.isVisible('.tm-resumo img') && await T.p.isVisible('#riEntregar'), '10: dois toques em «Usar assinatura» não pedem para a retirar', [T.p.dlg, await botoes(T.p, '#tmVisita')]);
+  // Passado meio segundo, o mesmo sítio volta a contar; e dois toques no mesmo botão contam os dois.
+  const c = await T.p.locator('#tmCorrigir').boundingBox(); await T.p.touchscreen.tap(c.x + c.width / 2, c.y + c.height / 2); await espera(400);
+  ok(T.p.dlg.length === 1, '10: um toque de propósito, depois disso, conta', T.p.dlg);
+  await T.fecha('10');
+  const Q = await cria(), N = await marca(Q, `${SEG} 10:00`, `${SEG} 11:00`), U = await entrar(`${SEG} 10:00`, { largura: 820, altura: 1180 });
+  await comecaCompleto(U.p, N, Q);
+  const b = await U.p.locator('#riEqMais').boundingBox(); await U.p.touchscreen.tap(b.x + 20, b.y + 15); await espera(120); await U.p.touchscreen.tap(b.x + 20, b.y + 15); await espera(300);
+  ok((await U.p.$$('.ri-eq')).length === 2, '10: dois toques em «+ Equipamento» juntam dois', (await U.p.$$('.ri-eq')).length);
+  await U.fecha('10 (o mesmo botão)');
+};
+
+// ---------- 11. O motivo da devolução, enquanto se corrige ----------
+CASOS[11] = async () => {
+  for (const [largura, altura] of [[360, 740], [820, 1180]]) {
+    const P = await cria({ estado: 'em_execucao' }), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), motivo = 'Falta dizer que gás foi reposto e quanto';
+    await bd.sql(`update public.marcacoes set estado = 'feita' where id = ${M}`);
+    await mudaPedido(P, { ris: [ri('riDev', M, SEG, { visitaRapida: true, linhas: [linha('10:00', '10:45')], obs: ['Gás reposto.'], concluidaSim: true })], relatorioDevolvido: { ri: 'riDev', motivo, em: `${SEG}T12:00:00.000Z`, por: 'Escritório Teste' } });
+    const T = await entrar(`${SEG} 12:30`, { largura, altura });
+    await T.p.click('#hjFila .td-dev button:has-text("Corrigir o relatório")'); await T.p.waitForSelector('#riWrap:not([hidden])'); await espera(300);
+    const v = await T.p.evaluate(() => { const e = document.getElementById('riMotivo'), r = e.getBoundingClientRect(); return { t: e.innerText, topo: r.top, fundo: r.bottom, alt: innerHeight }; });
+    ok(v.t.includes(motivo) && v.topo >= 0 && v.fundo < v.alt / 2, `11: a ${largura}x${altura}, o motivo da devolução está no cimo do relatório`, v);
+    await captura(T.p, `11-${largura}`);
+    await T.p.evaluate(() => { const s = document.querySelector('#riWrap .folha-palco'); s.scrollTop = s.scrollHeight; }); await espera(150);
+    ok((await texto(T.p, '#riMotivo')).includes(motivo) && await T.p.evaluate(() => document.getElementById('riMotivo').getBoundingClientRect().top >= 0), `11: e continua à vista a deslizar (${largura})`);
+    await (largura < 640 ? assina(T.p) : assina(T.p, '#riIrAssinar').catch(() => assina(T.p, '#riTelaTec'))); await T.p.click('#riEntregar');
+    ok((await entregue(P)).estado === 'por_faturar', `11: e entrega-se (${largura})`);
+    await T.fecha(`11 (${largura})`);
+  }
+};
+
 // CASOS-SEGUINTES
 
 try {

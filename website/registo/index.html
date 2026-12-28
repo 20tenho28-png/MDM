@@ -1631,7 +1631,8 @@ html[data-disp=largo] .ri-eq input,html[data-disp=estreito] .ri-eq input,html[da
 .ri-eq .ri-eq-nota{grid-column:1/-1}
 .ri-bloq{font-weight:600;color:var(--ink)}
 .ri-recup{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;padding:4px max(14px,env(safe-area-inset-right,0px)) 4px max(14px,env(safe-area-inset-left,0px));background:#e6f4f0;color:#124e47;font-size:14px;line-height:1.35;border-bottom:1px solid #b5d8d1}
-.ri-recup[hidden],.ri-dias[hidden]{display:none}
+.ri-recup[hidden],.ri-dias[hidden],.ri-motivo[hidden]{display:none}
+.ri-motivo{flex:none;max-height:28vh;overflow:auto;padding:9px max(14px,env(safe-area-inset-right,0px)) 9px max(14px,env(safe-area-inset-left,0px));background:#fff4dc;color:#5a3a00;font-size:15px;line-height:1.35;border-bottom:1px solid #e6c789;overflow-wrap:anywhere}
 .ri-dias{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px max(14px,env(safe-area-inset-right,0px)) 6px max(14px,env(safe-area-inset-left,0px));background:#fff;border-bottom:1px solid var(--line);font-size:14px}
 .ri-dias .chip{min-height:44px;font-variant-numeric:tabular-nums}
 @media (max-width:640px){.ri-dias{flex-wrap:nowrap;overflow-x:auto}.ri-dias b,.ri-dias .chip{flex:none;white-space:nowrap}}
@@ -1787,7 +1788,7 @@ html body.a-imprimir .folha textarea{font-size:inherit!important;min-height:0}
   body.a-imprimir-ri .ri-pg *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body.a-imprimir-ri > *:not(#riWrap){display:none!important}
   body.a-imprimir-ri #riWrap{position:static;display:block;background:#fff}
-  body.a-imprimir-ri #riWrap .folha-bar,body.a-imprimir-ri #riWrap .ri-recup,body.a-imprimir-ri #riWrap .ri-dias,body.a-imprimir-ri #riWrap .ri-ajuda,body.a-imprimir-ri #riWrap .ri-equip,body.a-imprimir-ri #riWrap .ri-entrega,body.a-imprimir-ri .ri-limpar{display:none!important}
+  body.a-imprimir-ri #riWrap .folha-bar,body.a-imprimir-ri #riWrap .ri-recup,body.a-imprimir-ri #riWrap .ri-dias,body.a-imprimir-ri #riWrap .ri-motivo,body.a-imprimir-ri #riWrap .ri-ajuda,body.a-imprimir-ri #riWrap .ri-equip,body.a-imprimir-ri #riWrap .ri-entrega,body.a-imprimir-ri .ri-limpar{display:none!important}
   body.a-imprimir-ri #riWrap .folha-palco{padding:0;overflow:visible}
   body.a-imprimir-ri .ri-pg{box-shadow:none;margin:0;zoom:1!important}
   body.a-imprimir-ri .ri-pg input.rf{background:transparent!important}
@@ -2517,6 +2518,9 @@ body:has(.janela-mdm[open]){overflow:hidden}
  #tmVisita [aria-invalid=true]{border-color:#ad2c20!important}
  #tmVisita .tm-resumo img{display:block;max-width:100%;height:72px;object-fit:contain;object-position:left;border-bottom:1px solid #c5d4db}
  #tmVisita .tm-resumo p{font-size:16px}
+ #tmVisita .tm-cliente{display:grid;gap:8px;padding:13px 14px;background:white;border:1px solid #cfdee6;border-radius:10px;min-width:0}
+ #tmVisita .tm-cliente label{margin:0;font-size:14px;color:#385666}
+ #tmVisita .tm-cliente img{display:block;max-width:100%;height:60px;object-fit:contain;object-position:left;border-bottom:1px solid #c5d4db}
  #riWrap.tm-curto .ri-entrega{padding:10px 14px calc(12px + env(safe-area-inset-bottom))}
  #riWrap.tm-curto #riEntregar{width:100%;min-height:48px}
  @media(max-width:370px){
@@ -3203,6 +3207,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
       <button class="btn btn-sm" type="button" id="riImprimir">Guardar e imprimir</button>
     </div>
   </div>
+  <div class="ri-motivo no-print" id="riMotivo" role="note" hidden></div>
   <div class="ri-recup no-print" id="riRecuperado" role="status" hidden></div>
   <div class="ri-dias no-print" id="riDias" role="group" aria-label="Os relatórios desta obra" hidden></div>
   <div class="folha-palco">
@@ -4031,7 +4036,7 @@ if (!Element.prototype.replaceChildren) {
       if(!tecnico)d.assinadoEm=new Date().toISOString();
       telaModal.close();
       riMuda();rascGuarda();renderRI();
-      if(tmAtivo()&&tecnico){tmTopo();return;}
+      if(tmAtivo()){if(tecnico)tmTopo();else F('riEntregar')?.focus({preventScroll:true});return;}
       F('riPg').querySelector('canvas[aria-label="'+(tecnico?'Assinatura do técnico':'Assinatura do cliente')+'"]')?.scrollIntoView({block:'center'});
     };
     telaModal.showModal();
@@ -4050,7 +4055,7 @@ if (!Element.prototype.replaceChildren) {
       const a=inicio,b=ev.changedTouches[0];inicio=null;
       if(!a || !b || botao.disabled || a.identifier!==b.identifier || ev.touches.length || !ev.cancelable)return;
       if(Math.hypot(b.clientX-a.clientX,b.clientY-a.clientY)>12 || !botao.contains(document.elementFromPoint(b.clientX,b.clientY)))return;
-      ev.preventDefault();botao.click();
+      ev.preventDefault();if(!toqueRepetido())botao.click();
     },{passive:false});
   }
   telaModal.addEventListener('close',()=>{
@@ -10594,7 +10599,7 @@ if (!Element.prototype.replaceChildren) {
   const tmTexto=d=>(d.obs||[]).map(tmLimpo).filter(Boolean).join(' ');
   // devolvido: o escritório tirou a assinatura do técnico para se corrigir, por isso «Obra concluída: Sim» ficou marcada.
   function tmSimples(d,devolvido){
-    if(!d||d.assCli||d.outrosTec2||d.horasMao||!d.marcacao||d.concluidaNao||d.pecaPendente||d.assinados?.length||d.grupo!==d.id)return false;
+    if(!d||(d.assCli&&!d.assTec)||d.outrosTec2||d.horasMao||!d.marcacao||d.concluidaNao||d.pecaPendente||d.assinados?.length||d.grupo!==d.id)return false;
     const linhas=d.linhas.filter(l=>!riLinhaVazia(l)), mats=d.materiais.filter(m=>m.desc||m.qtd||m.vun||m.vtot||m.stk||m.adq||m.cli);
     if(!d.visitaRapida)return !d.assTec&&!d.concluidaSim&&!linhas.length&&!mats.length&&!d.obs.some(x=>x);
     if(!!d.assTec!==!!d.concluidaSim&&!(devolvido&&!d.assTec))return false;
@@ -10846,8 +10851,9 @@ if (!Element.prototype.replaceChildren) {
     a.hidden=ativo?!!d.assTec:!(tmEcran()&&tmDisponivel(r,d));
     a.textContent=ativo?'Relatório completo':'Registo rápido';
     if(!ativo){tmVista=null;tmRaiz.replaceChildren();return;}
-    if(tmVista===d&&tmRaiz.dataset.ass===String(!!d.assTec))return;
-    tmVista=d;tmRaiz.dataset.ass=String(!!d.assTec);
+    const ass=[!!d.assTec,!!d.assCli].join();
+    if(tmVista===d&&tmRaiz.dataset.ass===ass)return;
+    tmVista=d;tmRaiz.dataset.ass=ass;
     const m0=riMarcDe(d),prev=tmAnterior(r,{inicio:d.dataInicio+'T12:00:00',id:d.marcacao},m0&&agVariosDias(m0)?d.dataInicio:null);
     // O início é a hora a que chegou, mesmo antes da hora de estar no cliente.
     const ch=r.chegadas?.[d.marcacao],chegou=ch&&agDiaDe(ch)===d.dataInicio?hhmm2(Math.floor(minDe(agHora(ch))/5)*5):'';
@@ -10862,8 +10868,14 @@ if (!Element.prototype.replaceChildren) {
       tmRaiz.replaceChildren(topo,h('div',{class:'tm-resumo'},h('b',null,ini+' a '+fim+' · '+hhmmDe(riTotalMin(d)/nomes.length)+(nomes.length>1?' para cada um dos '+nomes.length+' técnicos':'')),
         h('p',null,obs),m?h('p',null,m.qtd+' × '+m.desc+' · '+(m.stk?'Stock':m.cli?'Cliente':'Comprado')):null,
         h('img',{src:d.assTec,alt:'Assinatura do técnico'}),h('b',null,d.tecResp||'Técnico'),h('div',{id:'tmErro',role:'alert',hidden:true})),aviso,
+        // O cliente assina aqui se quiser: a entrega não espera por ele.
+        h('div',{class:'tm-cliente'},d.assCli?[h('img',{src:d.assCli,alt:'Assinatura do cliente'}),h('b',null,d.cliNome||'Cliente'),h('p',null,'O cliente assinou.')]
+          :[h('label',{for:'tmCliNome'},'Quem assina pelo cliente (opcional)'),
+            h('input',{id:'tmCliNome',type:'text',value:d.cliNome||'',autocomplete:'off',readonly:riPodeCli()?null:true,oninput:ev=>{d.cliNome=ev.target.value;riMuda();}}),
+            tmBotao('tmCliente','Assinatura do cliente',()=>{if(saving||riEntregando){toast('Aguarda que a gravação termine.');return;}ampliarAssinatura('assCli');})]),
         tmBotao('tmCorrigir','Corrigir e voltar a assinar',()=>{
-          if(riEntregando||saving||!riPode()||!confirm('Retirar a tua assinatura para corrigir o relatório?'))return;
+          if(riEntregando||saving||riEntregue()||!(riPode()||d.assCli)||!confirm(d.assCli?'Retirar a tua assinatura e a do cliente para corrigir o relatório? Os dois assinam outra vez.':'Retirar a tua assinatura para corrigir o relatório?'))return;
+          if(d.assCli)riTiraCliente();
           d.assTec='';d.concluidaSim=false;riMuda();renderRI();tmTopo();
         }));
       return;
@@ -11097,6 +11109,17 @@ if (!Element.prototype.replaceChildren) {
   }
   const riPorGravar = () => { if (riPode() && riDas()?.mexeu) { riSujo = true; riVer++; riEstado(); rascMarca(); } };
   const riMuda = () => { riSujo = true; riVer++; rascMarca(); riEstado(); if ((riD?.assTec && !riD.assCli) || souTecnico()) renderRiEntrega(); };
+  /* Dois toques seguidos no mesmo sítio (28/12/2026): o primeiro muda de ecrã, e o segundo acertava no botão que apareceu por
+     baixo («Começar relatório» abria «É preciso voltar»; «Usar assinatura» pedia para a retirar). Um segundo toque com o
+     dedo, no mesmo sítio e em menos de meio segundo, só conta se for no mesmo botão. */
+  let toqueAntes = null, toqueAgora = null;
+  const toqueCara = el => { const b = el && el.closest && el.closest('button,a,input,select,textarea,label,summary'); return b ? b.tagName + '|' + b.id + '|' + b.textContent.trim() : ''; };
+  document.addEventListener('pointerdown', ev => { if (ev.isPrimary) { toqueAntes = toqueAgora; toqueAgora = {x: ev.clientX, y: ev.clientY, t: ev.timeStamp, dedo: ev.pointerType !== 'mouse', cara: toqueCara(ev.target)}; } }, true);
+  function toqueRepetido() {
+    const a = toqueAntes, b = toqueAgora;
+    return !!(a && b && b.dedo && a.cara && b.cara && a.cara !== b.cara && b.t - a.t < 500 && Math.hypot(b.x - a.x, b.y - a.y) < 40);
+  }
+  document.addEventListener('click', ev => { if (ev.isTrusted && ev.detail > 0 && toqueRepetido()) { ev.preventDefault(); ev.stopImmediatePropagation(); } }, true);
   // Um campo de texto ligado ao RI (caminho «chave» ou [lista, índice, chave]). fixo: calculado, nunca se escreve.
   function riIn(obj, k, extra) {
     const x = extra || {};
@@ -11340,11 +11363,18 @@ if (!Element.prototype.replaceChildren) {
     const g = riGuardado();
     if (g && g.assCli && !riD._desbloq) {
       if (!confirm('Desbloquear apaga a assinatura do cliente: o relatório volta a poder mudar e o cliente assina outra vez. A versão assinada fica guardada e o histórico regista a mudança. Desbloquear?')) return;
+    }
+    riTiraCliente(); riMuda(); renderRI();
+  }
+  // Tira a assinatura do cliente; se já estava guardada, a versão que ele assinou fica no relatório.
+  function riTiraCliente() {
+    const g = riGuardado();
+    if (g && g.assCli && !riD._desbloq) {
       const copia = JSON.parse(JSON.stringify(g)); delete copia.assinados;
       riD.assinados = (riD.assinados || []).concat([{assinadoEm: g.assinadoEm || null, nome: g.cliNome || '', desbloqueadoEm: new Date().toISOString(), por: meuNome(), ri: copia}]);
       riD._desbloq = true;
     }
-    riD.assCli = ''; riD.assinadoEm = null; riMuda(); renderRI();
+    riD.assCli = ''; riD.assinadoEm = null;
   }
   function riVerAssinada(v) { riVista = v || null; renderRI(); }
   function renderRiAjuda() {
@@ -11526,7 +11556,7 @@ if (!Element.prototype.replaceChildren) {
     entradasDocumento(F('riPg'));riColunas(); riCalcHoras(); riEstado(); renderRiEquip(); repoe();
     rotulosTabelas(F('riPg'));
     atalhosDocumento('riAtalhos',F('riPg'),[['Horas','.ri-wrap-int'],['Materiais','.ri-wrap-mat'],['Observações','.ri-obs'],['Assinaturas','.ri-bottom']]);
-    tmRender(r,d);riDiasDiz();
+    tmRender(r,d);riDiasDiz();riMotivoDiz();
   }
 
   /* Equipamentos do RI (tarefa 3.3): só no ecrã (não vão para o papel). Cada linha tem marca, modelo, série, gás, carga,
@@ -11575,6 +11605,12 @@ if (!Element.prototype.replaceChildren) {
   const RI_EQ_OUTRA = 'Esta série já está na ficha noutro equipamento, de outra marca: fica à parte';
   const RI_EQ_NAO_SERIE = 'Isso não é um n.º de série: indica a marca ou o modelo';
   const riEqCliente = r => chaveCli(r.cliente || '');
+  // Porque é que o escritório devolveu este relatório: à vista enquanto se corrige (também nos outros dias da mesma obra).
+  function riMotivoDiz() {
+    const box = F('riMotivo'), r = rows.find(x => x.id === riId), dev = r && riD && !riVista ? devolvidoDe(r) : null;
+    const deste = dev && (dev.ri === riD.id || (!!dev.ri && riOutrosDias(r, riD).some(x => x.id === dev.ri)));
+    box.hidden = !deste; fill(box, deste ? [h('b',null, 'Devolvido para corrigir: '), dev.motivo] : null);
+  }
   function riDiasDiz() {
     const box = F('riDias'), r = rows.find(x => x.id === riId), d = riVista ? null : riD, m = riMarcDe(d) || (d && {id: d.marcacao});
     const dias = !d || !r || d.marcacao == null ? [] : [d].concat(riOutrosDias(r, d).filter(x => (x.grupo || x.id) === x.id)).sort((a, b) => String(a.dataInicio).localeCompare(String(b.dataInicio)));
