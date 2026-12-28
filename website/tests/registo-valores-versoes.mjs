@@ -69,7 +69,7 @@ try {
     await notas(p, P4, 'Da página antiga');
     ok(await ateQue(async () => (await inteiro(P4)).dados.notas === 'Da página antiga') && igual(dinheiro((await inteiro(P4)).dados), dinheiro(comValores(8))), '2: grava, com os valores');
     await escritorio(P4, { cliente: 'Visto na página antiga' });
-    ok(await naLista(p, P4, 'Visto na página antiga'), '2: e recebe em tempo real');
+    ok(await naLista(p, P4, 'Visto na página antiga'), '2: e recebe em tempo real', [stub.enviados.slice(-3).map((x) => x.tabela), stub.sockets.size, await p.evaluate(() => [(document.activeElement || {}).id, document.getElementById('sheetWrap').hidden])]);
     ok(ctx.erros.length === 0 && ctx.consola.length === 0, '2: sem erros', [ctx.erros, ctx.consola]);
     await ctx.close();
   }

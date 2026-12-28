@@ -457,7 +457,8 @@ try {
   await E.page.fill('#d-desc','Visita de teste');
   await E.page.fill('#d-contacto', '900 000 020');
   await E.page.click('#t-ok');
-  await E.page.waitForSelector('#sheetWrap:not([hidden]) .passo-bar', { timeout: 8000 });
+  // Falhou uma vez no CI sem se perceber porquê: se voltar a acontecer, diz o que está no ecrã.
+  await E.page.waitForSelector('#sheetWrap:not([hidden]) .passo-bar', { timeout: 8000 }).catch(async (e) => { console.log('ECRÃ', JSON.stringify(await E.page.evaluate(() => ['toast', 't-err', 'sheetTitle', 'sheetSub', 'offBar'].map((k) => [k, (document.getElementById(k) || {}).innerText]).concat([['folha', document.getElementById('sheetWrap').hidden], ['corpo', document.getElementById('sheetBody').innerText.slice(0, 400)]])))); throw e; });
   await espera(300);
   const fn6 = await E.page.evaluate(() => ({ topo: document.getElementById('sheet').scrollTop,
     // Os botões cheios no primeiro ecrã (sem deslizar).
