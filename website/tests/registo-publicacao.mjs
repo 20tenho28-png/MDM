@@ -55,6 +55,9 @@ try {
   r = corre('publica.py', nova);
   ok(r.rc === 0 && fs.existsSync(path.join(nova, 'index.html')), '1: uma pasta nova publica-se', [r.rc, r.texto.slice(-300)]);
   ok(fs.existsSync(path.join(nova, MARCA)), '1: o publica.py deixa o ficheiro ' + MARCA + ' na pasta que gera');
+  // Os planos e as notas da equipa vivem ao lado da app. Dois chegaram a ir para o site, porque só se tiravam alguns nomes.
+  const documentos = fs.readdirSync(path.join(nova, 'registo'), { recursive: true }).filter((f) => /\.(md|sql|py)$/i.test(String(f)));
+  ok(documentos.length === 0, '1: nenhum documento interno, SQL ou script do registo vai para o site', documentos);
 
   fs.writeFileSync(path.join(nova, 'resto.txt'), 'sobra de uma publicação anterior');
   r = corre('publica.py', nova);

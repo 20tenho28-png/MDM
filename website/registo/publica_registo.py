@@ -43,10 +43,10 @@ def carimba(out):
 
 
 def copia(root, out, nao_publicar):
-    # registo de pedidos da equipa (registo/, uso interno): só a app; o LEIA-ME, o SQL do Supabase e este ficheiro ficam
-    # no repositório
+    # registo de pedidos da equipa (registo/, uso interno): só a app; os documentos (.md, todos), o SQL do Supabase e este
+    # ficheiro ficam no repositório. Com uma lista de nomes, um plano novo ia parar ao site sem ninguém dar por isso.
     shutil.copytree(root / "registo", out / "registo",
-                    ignore=lambda pasta, nomes: [n for n in nomes if n in nao_publicar or n in FORA or n.endswith(".py")])
+                    ignore=lambda pasta, nomes: [n for n in nomes if n in nao_publicar or n in FORA or n.endswith((".py", ".md"))])
     carimba(out)
     # página pública para o cliente escolher o dia da visita (marcar/?t=<código>, registo/supabase/agenda.sql)
     shutil.copytree(root / "marcar", out / "marcar")
@@ -54,6 +54,7 @@ def copia(root, out, nao_publicar):
 
 def confere(out):
     problemas = []
+    problemas += [f"registo/{f.name}: um documento interno não pode ir para o site" for f in sorted((out / "registo").rglob("*.md"))]
     pagina, ficheiro = out / "registo/index.html", out / "registo/versao.txt"
     m = VERSAO_RE.findall(pagina.read_text(encoding="utf-8")) if pagina.exists() else []
     versao = ficheiro.read_text(encoding="utf-8").strip() if ficheiro.exists() else ""
