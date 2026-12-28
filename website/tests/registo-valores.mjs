@@ -74,7 +74,7 @@ async function semente() {
     aceite: { rev: 2, k: 'A', titulo: 'Gama económica', marca: 'Midea', base: Math.round(v('aceite base em cêntimos') * 100), unico: true },
     ultimoPdf: { rev: 2, data: '2026-04-20', emitidoEm: EM(4), conteudo: conteudo('PDF 2') }, anteriores: [{ rev: 1, data: '2026-04-10', emitidoEm: EM(4), conteudo: conteudo('PDF 1') }] };
   const nota = (em, texto, por) => ({ em, texto, por: por || 'Escritório Teste' });
-  const faturacao = () => ({ valor: v('valor'), valorFatura: v('valorFatura'), fatura: 'FT TESTE/9001', dataFatura: '2025-03-17', dataPagamento: null, adiantamento: true, probabilidade: 73, garantiaSemCobranca: false });
+  const faturacao = () => ({ valor: v('valor'), valorFatura: v('valorFatura'), faturaIva: 23, faturaTotal: v('total da fatura com IVA'), fatura: 'FT TESTE/9001', dataFatura: '2025-03-17', dataPagamento: null, adiantamento: true, probabilidade: 73, garantiaSemCobranca: false });
   const p4 = { ...faturacao(), estado: 'em_execucao', dataPagamento: '2025-04-19', cobrancaEscalada: '2025-05-21', prioridadeAntesCobranca: 'P2', folha, orcamento, obra: { equipa: 'Técnico Teste', adjudicadoEm: '2026-04-25' },
     ris: [relatorio('riX1', 'relatório', { assinados: [{ assinadoEm: EM(4), nome: 'Contacto 4', desbloqueadoEm: EM(5), por: 'Técnico Teste', ri: relatorio('riX1', 'relatório assinado') }], pdf: { caminho: `${P4}/x.pdf`, por: 'Escritório Teste', de: EM(5) } }), relatorio('riX2', 'segundo relatório')],
     proximaAcao: `Ligar ao cliente por causa dos ${teur('próxima ação')} do sinal`,
@@ -90,7 +90,7 @@ async function semente() {
   // O orçamento enviado (sequência C) e as faturas por pagar (D): os rascunhos escreve-os o motor.
   await bd.sql(`update public.pedidos set dados = dados || ${j({ valor: v('valor do orçamento enviado'), dataEnvio: '2026-01-05', esperaMotivo: 'decisao' })} where id = ${lit(P3)};
     update public.pedidos set dados = dados || ${j({ ...faturacao(), estado: 'faturado', prioridade: 'P2', entrouNoEstado: '2025-03-20T09:00:00.000Z' })} where id = ${lit(P5)};
-    insert into public.pedidos (id, dados) select '${P8}', dados || ${j({ cliente: 'Cliente Fictício Oito', valorFatura: v('fatura do lembrete'), entrouNoEstado: '2025-03-22T09:00:00.000Z', fatura: 'FT TESTE/9003' })} from public.pedidos where id = ${lit(P5)};
+    insert into public.pedidos (id, dados) select '${P8}', dados || ${j({ cliente: 'Cliente Fictício Oito', valorFatura: v('fatura do lembrete'), faturaTotal: v('fatura do lembrete, com IVA'), entrouNoEstado: '2025-03-22T09:00:00.000Z', fatura: 'FT TESTE/9003' })} from public.pedidos where id = ${lit(P5)};
     update public.seguimentos set ancora = '2025-03-17', devido_em = '2025-03-17' where sequencia = 'D' and numero = 0;`);
   // O lembrete de um dos faturados fica por enviar; o outro já passou à gerência.
   await bd.sql(`update public.pedidos set dados = dados || '{"dataFatura": null}' where id = ${lit(P8)};

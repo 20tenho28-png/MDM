@@ -2356,6 +2356,8 @@ body:has(.janela-mdm[open]){overflow:hidden}
   .md-follow{margin:10px 0;border:1px solid #c8d9e3;border-radius:7px;padding:8px 12px}
   .md-follow summary{color:#075b79;cursor:pointer;font-size:14px;font-weight:600;line-height:28px}
   .md-follow[open] summary{margin-bottom:10px}
+  .fat-iva{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fat-iva select{flex:1 1 130px;min-width:0}.fat-total{font-weight:700;font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .fat-escolha{background:#fff8e6;border:1px solid #e3cf9b;border-radius:7px;padding:10px 12px}.fat-escolha .chips{flex-wrap:wrap;margin-top:8px}.fat-escolha .chip{min-height:40px;font-weight:600}
   .fechos-t{width:100%;border-collapse:collapse;font-size:14px}.fechos-t td{padding:4px 6px 4px 0;border-top:1px solid var(--line)}.fechos-t td+td{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   #sheetBody:has(>.tform .md-etapa)>:not(.tform,.ficha-topo){display:none}
   #sheetBody:has(>.tform .md-etapa)>.ficha-topo{padding-bottom:6px}
@@ -7707,7 +7709,7 @@ if (!Element.prototype.replaceChildren) {
      passam para «fechosAnteriores», com os relatórios que lhes deram origem, e a folha nova só conta os que vierem depois.
      Nada se apaga: vê-se na ficha e continua a contar nos Números, na exportação e na procura. Tem dinheiro lá dentro, por
      isso o técnico não o recebe (val_campos, supabase/valores.sql). */
-  const FECHO_CAMPOS = ['fatura', 'dataFatura', 'valorFatura', 'dataPagamento', 'adiantamento', 'garantiaSemCobranca', 'semFatura'];
+  const FECHO_CAMPOS = ['fatura', 'dataFatura', 'valorFatura', 'faturaIva', 'faturaTotal', 'dataPagamento', 'adiantamento', 'garantiaSemCobranca', 'semFatura'];
   const fechosDe = r => (r && Array.isArray(r.fechosAnteriores) ? r.fechosAnteriores : []).filter(f => f && typeof f === 'object');
   // Todas as faturas de um pedido (as dos trabalhos já fechados e a de agora), e todas as folhas com número.
   const faturasDe = r => fechosDe(r).concat(r).filter(f => f.fatura || f.dataFatura || f.valorFatura != null);
@@ -7928,7 +7930,7 @@ if (!Element.prototype.replaceChildren) {
     if(!pago&&!gar&&!espera)return null;
     return h('div',{class:'md-fecho'+(espera?' pendente':''),role:'status'},
       h('strong',null,espera?'Em aberto · A aguardar pagamento':gar?(sem==='contrato'?'Pedido fechado · Contrato, sem fatura':'Pedido fechado · Garantia sem cobrança'):'Pedido fechado · Pagamento recebido'),
-      h('span',null,[r.folha?.num?'Folha '+r.folha.num:'',!gar&&r.fatura?'Fatura '+r.fatura:'',gar?'0,00 €':r.valorFatura!=null?eur2(r.valorFatura):'',pago?'Pago em '+r.dataPagamento.split('-').reverse().join('/'):gar&&r.dataFecho?'Fechado em '+r.dataFecho.split('-').reverse().join('/'):''].filter(Boolean).join(' · ')));
+      h('span',null,[r.folha?.num?'Folha '+r.folha.num:'',!gar&&r.fatura?'Fatura '+r.fatura:'',gar?'0,00 €':faturaTxt(r),pago?'Pago em '+r.dataPagamento.split('-').reverse().join('/'):gar&&r.dataFecho?'Fechado em '+r.dataFecho.split('-').reverse().join('/'):''].filter(Boolean).join(' · ')));
   }
   // Os trabalhos já fechados deste pedido (reaberto depois): uma linha cada, com a folha e a fatura por dentro.
   function blocoFechos(r){
@@ -7939,7 +7941,7 @@ if (!Element.prototype.replaceChildren) {
       const tit=sem==='contrato'?'Contrato, sem fatura':sem?'Garantia sem cobrança':f.fatura?`Fatura ${f.fatura}, ${pago?'paga':'por receber'}`:pago?'Pago, sem número de fatura':f.motivo||'Trabalho fechado';
       const linhas=((fo&&fo.linhas)||[]).filter(l=>numDe(l.qtd));
       return h('details',{class:'md-follow'},h('summary',null,[tit,!sem&&f.valorFatura!=null?eur2(f.valorFatura)+' sem IVA':'',fo&&fo.num?'Folha '+fo.num:''].filter(Boolean).join(' · ')),
-        h('p',null,[f.dataFatura?'Fatura de '+dma(f.dataFatura):'',pago?'Pago em '+dma(f.dataPagamento):'',sem&&f.dataFecho?'Fechado em '+dma(f.dataFecho):'',fo?'Custo interno '+eur2(fo.totalCustos||0):'',f.guardadoEm?'Reaberto a '+dma(iso(new Date(f.guardadoEm))):''].filter(Boolean).join(' · ')),
+        h('p',null,[f.dataFatura?'Fatura de '+dma(f.dataFatura):'',f.faturaTotal!=null?eur2(f.faturaTotal)+' com IVA':'',pago?'Pago em '+dma(f.dataPagamento):'',sem&&f.dataFecho?'Fechado em '+dma(f.dataFecho):'',fo?'Custo interno '+eur2(fo.totalCustos||0):'',f.guardadoEm?'Reaberto a '+dma(iso(new Date(f.guardadoEm))):''].filter(Boolean).join(' · ')),
         linhas.length?h('table',{class:'fechos-t'},h('tbody',null,linhas.map(l=>h('tr',null,h('td',null,l.desc||''),h('td',null,String(l.qtd).replace('.',',')),h('td',null,eur2(totalLinha(l,'debito'))))))):null);
     }));
   }
@@ -7952,7 +7954,8 @@ if (!Element.prototype.replaceChildren) {
     a.hidden=!ativa;
     F('folhaWrap').classList.toggle('md-conferencia',ativa);
     if(!ativa)return;
-    F('mdCusto').textContent='Custo interno '+eur2(totaisFolha(fol,'custos').total);
+    const doOrc=faturaProposta(rows.find(x=>x.id===folId)||{}).aceite;
+    F('mdCusto').textContent='Custo interno '+eur2(totaisFolha(fol,'custos').total)+(doOrc!=null?' · Orçamento aceite '+eur2(doOrc):'');
     F('mdDebito').textContent='Com fatura '+eur2(totaisFolha(fol,'debito').total)+(ct?' · Em contrato 0,00 €':' · Em garantia 0,00 €');
   }
   async function conferirPara(destino){
@@ -8619,6 +8622,68 @@ if (!Element.prototype.replaceChildren) {
       onclick: ev => { ev.stopPropagation(); passoJa(r.id); }, onmousedown: ev => ev.stopPropagation(), ontouchstart: ev => ev.stopPropagation()}, cls.indexOf('tb-ja') >= 0 || cls.indexOf('k-ja') >= 0 ? '→' : 'Passar já');
   }
 
+  /* O que a fatura propõe, sem IVA. Com orçamento aceite é o valor aceite; se a folha der outro, mostram-se os dois e escolhe-se.
+     O que os ficheiros SAF-T já dizem que se faturou desse orçamento (um adiantamento) desconta-se; se já cobre tudo, é
+     provável que seja esta mesma fatura, e só se avisa. O orçamento de um trabalho já fechado não se cobra outra vez. */
+  function faturaProposta(r) {
+    const folha = r.folha && Number(r.folha.totalDebito) > 0 ? num2(r.folha.totalDebito) : null, valor = num2(r.valor);
+    const gasto = fechosDe(r).some(f => f.aceite && f.aceite.dataAceite === r.dataAceite && (f.aceite.num || null) === (r.num || null) && num2(f.aceite.valor) === valor);
+    const aceite = r.dataAceite && valor > 0 && !gasto ? valor : null, minhas = new Set(faturasDe(r).map(f => f.fatura).filter(Boolean));
+    const docs = aceite != null && r.num ? mesesOrd().flatMap(m => faturacao[m].docs).filter(d => d.orc === r.num && docConta(d) && !minhas.has(d.n)) : [];
+    const ja = num2(docs.reduce((t, d) => t + docConta(d) * d.liquido, 0)), parte = ja > 0 && ja < (aceite || 0) - 0.005;
+    const orc = aceite == null ? null : parte ? num2(aceite - ja) : aceite;
+    return {aceite, orc, ja, parte, docs: docs.map(d => d.n), folha, resto: folha == null ? null : num2(folha - (parte ? ja : 0)), dif: orc != null && folha != null ? num2(folha - aceite) : 0, v: orc != null ? orc : folha != null ? folha : gasto ? null : r.valor};
+  }
+  /* O IVA de uma fatura. O valor que se escreve é sempre sem IVA (é o que os Números somam); o total com IVA é o que o cliente
+     paga e o que a mensagem de cobrança leva. A taxa vem do orçamento aceite; sem ele, 23 %, à vista e mudável. Um orçamento
+     com várias taxas dá «misto»: a mesma proporção do orçamento. Uma fatura de antes de isto existir não tem taxa, e não se inventa. */
+  const FAT_IVAS = [['23', '23 %'], ['13', '13 %'], ['6', '6 %'], ['0', '0 % (isento ou autoliquidação)']];
+  function faturaIvaDe(r) {
+    const o = r.orcamento, a = o && o.aceite, c = a && orcPdfDaRev(o, a.rev), op = c && c.opcoes.find(x => x.k === a.k);
+    if (!op || faturaProposta(r).aceite == null) return {taxa: '23', fator: null};
+    const t = orcTotOp(c, op), taxas = Object.keys(t.porTaxa).filter(k => t.porTaxa[k].base);
+    if (orcAutoliq(c)) return {taxa: '0', fator: null};
+    return taxas.length === 1 ? {taxa: taxas[0], fator: null} : t.base > 0 ? {taxa: 'misto', fator: t.comIva / t.base, nome: 'Do orçamento (' + taxas.sort((x, y) => y - x).join(' % e ') + ' %)'} : {taxa: '23', fator: null};
+  }
+  // Em cêntimos inteiros, como as contas do orçamento.
+  const faturaComIva = (v, taxa, fator) => v == null || Number.isNaN(v) || !taxa ? null : taxa === 'misto' ? (fator ? num2(v * fator) : null) : (emCent(v) + Math.sign(v) * Math.floor((Math.abs(emCent(v)) * Number(taxa) + 50) / 100)) / 100;
+  // Uma fatura em texto: o total que o cliente paga, se se souber; senão o valor, a dizer que é sem IVA.
+  const faturaTxt = f => f.faturaTotal != null ? eur2(f.faturaTotal) + (String(f.faturaIva) === '0' ? '' : ' com IVA') : f.valorFatura != null ? eur2(f.valorFatura) + ' sem IVA' : '';
+  // O campo do IVA ao lado do valor (t-fat ou d-fat), com o total que daí sai. d: {taxa, fator, nome}; vazio: ainda não se sabe.
+  function campoIva(p, d) {
+    const tot = h('output',{id: p + '-total', for: p + '-v ' + p + '-iva', class:'fat-total'});
+    const s = sel(p + '-iva', FAT_IVAS.concat(d.taxa === 'misto' ? [['misto', d.nome || 'Como está na fatura']] : []), d.taxa, d.taxa ? null : 'Por indicar');
+    s.setAttribute('aria-label', 'Taxa de IVA da fatura');
+    const conta = () => { const v = parseValor(val(p + '-v')), t = faturaComIva(v, s.value, d.fator); tot.textContent = t == null ? (v == null || Number.isNaN(v) ? '' : 'Escolhe a taxa') : eur2(t); };
+    s.addEventListener('change', conta);
+    setTimeout(() => { const v = F(p + '-v'); if (!v) return; ['input', 'change', 'focusout'].forEach(e => v.addEventListener(e, () => setTimeout(conta, 0))); conta(); }, 0);
+    s._conta = conta; s._fator = d.fator;
+    return h('div',{class:'f'}, h('label',{for: p + '-iva'}, 'Total com IVA (€)'), h('div',{class:'fat-iva'}, tot, s));
+  }
+  // O que se grava do IVA: a taxa e o total. Sem valor ou sem taxa, nada.
+  function leIva(p, v) { const s = F(p + '-iva'), t = s ? faturaComIva(v, s.value, s._fator) : null; return {faturaIva: t == null || s.value === 'misto' ? null : Number(s.value), faturaTotal: t}; }
+  // O formulário da fatura: o que se propõe, de onde vem, e a escolha quando o orçamento aceite e a folha não dão o mesmo.
+  function camposFatura(r) {
+    const x = faturaProposta(r), ja = r.valorFatura != null && !r.dataPagamento, v = ja ? r.valorFatura : x.v, de = ja ? '' : x.orc != null ? 'orc' : x.folha != null ? 'folha' : '';
+    const nFolha = `Folha ${r.folha && r.folha.num || 'de obra'}${x.parte ? ', menos o já faturado' : ''}`, nOrc = x.parte ? 'Resto do orçamento aceite' : 'Orçamento aceite';
+    const chips = !x.dif ? null : [[nOrc, x.orc], [nFolha, x.resto]].map(([nome, q]) => h('button',{class:'chip', type:'button', 'data-valor': String(q), onclick:() => { F('t-fat-v').value = montanteTxt(q); F('t-fat-v').dispatchEvent(new Event('input', {bubbles: true})); }}, `${nome} · ${eur2(q)}`));
+    const pinta = () => { const q = parseValor(val('t-fat-v')); (chips || []).forEach(b => b.setAttribute('aria-pressed', String(q != null && Math.abs(q - Number(b.dataset.valor)) < 0.005))); };
+    const adiant = h('p',{class:'hint alert', id:'t-fat-adiant'}, 'O cliente pagou um adiantamento, e o registo não sabe de quanto foi. Se já tem fatura, desconta-o ao valor desta.');
+    adiant.hidden = !r.adiantamento || x.parte;
+    const iva = ja && r.faturaTotal != null ? {taxa: r.faturaIva == null ? 'misto' : String(r.faturaIva), fator: r.faturaIva == null && Number(r.valorFatura) ? r.faturaTotal / r.valorFatura : null} : faturaIvaDe(r);
+    setTimeout(() => { if (chips && F('t-fat-v')) { F('t-fat-v').addEventListener('input', pinta); pinta(); } }, 0);
+    return [
+      campo('t-fat-v','Valor sem IVA (€)', inp('t-fat-v', montanteTxt(v), {inputmode:'decimal'}), de === 'orc' ? `Do orçamento aceite${r.num ? ' ' + r.num : ''} (podes mudar).` : de === 'folha' ? `Da folha ${r.folha.num || 'de obra'} (podes mudar).` : null),
+      campoIva('t-fat', iva),
+      chips ? h('div',{class:'f full fat-escolha', id:'t-fat-escolha'}, h('span',{class:'lbl', id:'t-fat-esc-l'}, `O orçamento aceite e a folha não dão o mesmo: a folha dá ${x.dif > 0 ? 'mais' : 'menos'} ${eur2(Math.abs(x.dif))}. Escolhe o que se faturou.`),
+        h('div',{class:'chips', role:'group', 'aria-labelledby':'t-fat-esc-l'}, chips)) : null,
+      x.ja > 0 ? h('p',{class:'hint alert', id:'t-fat-ja'}, x.parte ? `Já se faturaram ${eur2(x.ja)} deste orçamento (${x.docs.join(', ')}): faltam ${eur2(x.orc)} dos ${eur2(x.aceite)} aceites.`
+        : `Os ficheiros SAF-T já têm ${x.docs.join(', ')} deste orçamento, com ${eur2(x.ja)}. Se não é esta fatura, confere se ainda há alguma coisa a cobrar.`) : null,
+      r.fatura && r.dataPagamento ? h('p',{class:'hint alert'}, `A fatura ${r.fatura}${r.valorFatura != null ? ` (${eur2(r.valorFatura)})` : ''} já está paga e fica guardada à parte. Confere se o valor desta não leva trabalho que já foi cobrado.`) : null,
+      riPorAssinar(r) ? h('p',{class:'hint alert', id:'t-fat-nota'}, `O cliente ainda não assinou o RI de ${ddmm(riPorAssinar(r).dataInicio || today())}. Podes registar a fatura na mesma.`) : null,
+      h('div',{class:'f'}, h('span',{class:'lbl'},'Adiantamento'), h('label',{class:'check'}, h('input',{type:'checkbox', id:'t-fat-a', checked: r.adiantamento ? true : null, onchange: ev => { adiant.hidden = !ev.target.checked || x.parte; }}), 'O cliente pagou um adiantamento')), adiant];
+  }
+
   function formTrans(r) {
     const t = trans;
     const p = r.prioridade || 'P3';
@@ -8636,18 +8701,13 @@ if (!Element.prototype.replaceChildren) {
     if (t.ri) els.push(h('div',{class:'fields'}, campo('t-ri','Data do RI', inp('t-ri', (risDeAgora(r).slice(-1)[0] || {}).dataInicio || today(), {type:'date'})), campo('t-ri-n','N.º do RI (opcional)', inp('t-ri-n', (r.obra && r.obra.riNum) || (risDeAgora(r).slice(-1)[0] || {}).num || ''))));
     if((t.fatura||t.pago||t.semFatura)&&!souTecnico()&&verValores()){
       const base=t.semFatura?(t.escolhe?'0,00 € a cobrar':t.semFatura==='contrato'?'Contrato · 0,00 € a cobrar':'Garantia · 0,00 € a cobrar'):t.pago?'Confirmar o recebimento integral':'Registar uma fatura já emitida';
-      const texto=t.semFatura?'Custo interno '+eur2(r.folha?.totalCustos||0)+' · Sem fatura nem pagamento.':t.pago?[r.fatura,r.valorFatura!=null?eur2(r.valorFatura):'', 'O pedido será fechado.'].filter(Boolean).join(' · '):'Confere o total com a fatura emitida. O pedido fica aberto até ao pagamento.';
+      const texto=t.semFatura?'Custo interno '+eur2(r.folha?.totalCustos||0)+' · Sem fatura nem pagamento.':t.pago?[r.fatura,faturaTxt(r), 'O pedido será fechado.'].filter(Boolean).join(' · '):'Confere o total com IVA na fatura emitida. O pedido fica aberto até ao pagamento.';
       els.push(h('div',{class:'md-etapa'},h('strong',null,base),h('span',null,texto)));
     }
     if (t.fatura) els.push(h('div',{class:'fields'}, campo('t-fat-n','N.º da fatura', inp('t-fat-n', temFatura(r) ? r.fatura : '', {placeholder:'FT 2600/000082'})), campo('t-fat-d','Data da fatura', inp('t-fat-d', today(), {type:'date'})),
-      // O valor vem da folha de obra (o débito ao cliente), senão da fatura já escrita ou do orçamento; muda-se aqui.
-      // Um valor de fatura já escrito pelo escritório fica; a folha só sugere quando ainda não há valor.
-      campo('t-fat-v','Valor da fatura (€)', inp('t-fat-v', montanteTxt(r.valorFatura != null && !r.dataPagamento ? r.valorFatura : r.folha && r.folha.totalDebito || r.valor), {inputmode:'decimal'}),
-        (r.valorFatura == null || r.dataPagamento) && r.folha && r.folha.totalDebito ? `Da folha ${r.folha.num || 'de obra'} (podes mudar).` : null),
-      r.fatura && r.dataPagamento ? h('p',{class:'hint alert'}, `A fatura ${r.fatura}${r.valorFatura != null ? ` (${eur2(r.valorFatura)})` : ''} já está paga e fica guardada à parte. Confere se o valor desta não leva trabalho que já foi cobrado.`) : null,
-      riPorAssinar(r) ? h('p',{class:'hint alert', id:'t-fat-nota'}, `O cliente ainda não assinou o RI de ${ddmm(riPorAssinar(r).dataInicio || today())}. Podes registar a fatura na mesma.`) : null,
-      h('div',{class:'f'}, h('span',{class:'lbl'},'Adiantamento'), h('label',{class:'check'}, h('input',{type:'checkbox', id:'t-fat-a', checked: r.adiantamento ? true : null}), 'O cliente pagou um adiantamento'))));
-    if (t.pago) els.push(h('div',{class:'fields'}, campo('t-pag','Data do pagamento', inp('t-pag', today(), {type:'date'}), r.fatura ? `Fatura ${r.fatura}${r.dataFatura ? ' de ' + ddmm(r.dataFatura) : ''}${r.valorFatura != null ? ', ' + eur(r.valorFatura) : ''}.` : null)));
+      // Um valor de fatura já escrito pelo escritório fica; senão propõe-se (faturaProposta) e muda-se aqui.
+      camposFatura(r)));
+    if (t.pago) els.push(h('div',{class:'fields'}, campo('t-pag','Data do pagamento', inp('t-pag', today(), {type:'date'}), r.fatura ? `Fatura ${r.fatura}${r.dataFatura ? ' de ' + ddmm(r.dataFatura) : ''}${faturaTxt(r) ? ', ' + faturaTxt(r) : ''}.` : null)));
     if (t.pausa && para === 'espera_cliente') els.push(h('div',{class:'block'}, h('span',{class:'lbl'}, 'O que falta (vai na mensagem ao cliente)'),
       h('div',{class:'sg-faltas'}, FALTAS.map((f, i) => h('label',{class:'check'}, h('input',{type:'checkbox', id:'t-falta-' + i, checked: (r.falta || []).indexOf(f) >= 0 ? true : null}), f.charAt(0).toUpperCase() + f.slice(1)))),
       campo('t-falta-o','Outro (opcional)', inp('t-falta-o', (r.falta || []).filter(f => FALTAS.indexOf(f) < 0).join(', '), {placeholder:'por exemplo planta da casa'}), null, true)));
@@ -9222,7 +9282,8 @@ if (!Element.prototype.replaceChildren) {
       const v = parseValor(val('t-fat-v')); if (Number.isNaN(v)) return erroT('O valor não é um número.');
       if (r.fatura && r.dataPagamento && r.fatura !== n) arquivaFecho(novo, true);
       // O valor do orçamento fica em «valor»; o da fatura em «valorFatura».
-      Object.assign(novo, {fatura: n, dataFatura: d, valorFatura: v, adiantamento: F('t-fat-a').checked, dataPagamento: null}); // uma fatura nova está por pagar
+      if (!v && !confirm('A fatura fica sem valor: não conta nos Números e a mensagem de cobrança não diz quanto falta pagar.\n\nRegistar mesmo assim?')) { foca(F('t-fat-v')); return false; }
+      Object.assign(novo, {fatura: n, dataFatura: d, valorFatura: v, ...leIva('t-fat', v), adiantamento: F('t-fat-a').checked, dataPagamento: null}); // uma fatura nova está por pagar
       if (novo.entregaTecnica?.conferidaEm && novo.folha) Object.assign(novo.folha,{fatura:n,estado:'faturada'});
     }
     if (t.pago) {
@@ -13921,7 +13982,7 @@ if (!Element.prototype.replaceChildren) {
     const c = cfgSeg || {}, S = c.sequencias || SEG_PADRAO.sequencias, T = c.textos || {};
     const ro = !canWrite ? true : null;
     const area = (id, v, lbl) => h('div',null, h('label',{for:id}, lbl), h('textarea',{id, readonly: ro}, v || ''));
-    const blocos = [h('p',{class:'note', style:'margin:0'}, 'Os textos podem levar {nome}, {orc}, {valor}, {falta}, {fatura}, {data_fatura}, {valor_fatura}, {dias} e {assinatura}. Curtos, educados, sem travessões. Os dias contam do envio da mensagem inicial, do orçamento ou da fatura; ao fim de semana e nos feriados passam para o dia útil seguinte. Os P1 usam metade dos intervalos. Depois do último seguimento enviado espera-se os dias indicados em baixo antes de dar o pedido por perdido, e a perda nunca cai ao sábado, ao domingo nem num feriado. Um pedido já aceite, em execução ou por faturar nunca se perde sozinho: fica com uma ação interna para decidir.'),
+    const blocos = [h('p',{class:'note', style:'margin:0'}, 'Os textos podem levar {nome}, {orc}, {valor}, {falta}, {fatura}, {data_fatura}, {valor_fatura} (o total, já com as palavras «com IVA»), {dias} e {assinatura}. Curtos, educados, sem travessões. Os dias contam do envio da mensagem inicial, do orçamento ou da fatura; ao fim de semana e nos feriados passam para o dia útil seguinte. Os P1 usam metade dos intervalos. Depois do último seguimento enviado espera-se os dias indicados em baixo antes de dar o pedido por perdido, e a perda nunca cai ao sábado, ao domingo nem num feriado. Um pedido já aceite, em execução ou por faturar nunca se perde sozinho: fica com uma ação interna para decidir.'),
       h('div',{class:'sgc-g'},
         h('div',null, h('label',{for:'sgc-chefe'}, 'Admin (recebe a cobrança em atraso)'), inp('sgc-chefe', c.chefe || '', {list:'sgc-chefe-l', readonly: ro}), h('datalist',{id:'sgc-chefe-l'}, donosConhecidos().map(d => h('option',{value:d})))),
         h('div',null, h('label',{for:'sgc-dono-site'}, 'Dono dos pedidos do site'), donoSiteSel(c.donoSite, ro)),
@@ -15858,13 +15919,15 @@ if (!Element.prototype.replaceChildren) {
     // Por faturar: o que falta à vista (o RI sem a assinatura do cliente, a folha por preparar) e o passo certo no botão:
     // primeiro «Preparar a folha» (vem do RI), depois «Registar fatura» (pedido do dono, 06/12/2026).
     const sinal = t => h('span',{class:'chip chip-sinal'}, t);
+    const porFaturarTxt = r => { if (!verValores()) return ''; const q = faturaProposta(r), fo = q.folha != null ? `Folha ${r.folha.num || ''}: ${eur2(q.folha)}`.replace(' :', ':') : '';
+      return [q.orc != null ? `${q.parte ? 'Resto do orçamento aceite' : 'Orçamento aceite'}: ${eur2(q.orc)}` : fo || (q.v ? eur(q.v) : ''), q.dif ? fo : ''].filter(Boolean).map(y => ' · ' + y).join(''); };
     const fat = all.filter(x => x.r.estado === 'por_faturar').sort(ordem)
       .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id),
-        // Com a folha guardada, o valor é o da folha (o mesmo que «Registar fatura» traz), não o valor antigo do pedido.
-        [`Por faturar${!verValores() ? '' : x.r.folha && x.r.folha.totalDebito ? ` · Folha ${x.r.folha.num || ''}: ${eur2(x.r.folha.totalDebito)}`.replace(' :', ':') : x.r.valor ? ' · ' + eur(x.r.valor) : ''}`, riPorAssinar(x.r) ? sinal('RI por assinar') : null, !x.r.folha ? sinal('Folha por preparar') : null],
+        // O mesmo que «Registar fatura» propõe: o orçamento aceite ou a folha guardada, e os dois se forem diferentes.
+        [`Por faturar${porFaturarTxt(x.r)}`, riPorAssinar(x.r) ? sinal('RI por assinar') : null, !x.r.folha ? sinal('Folha por preparar') : null],
         paraConferir(x.r) ? bt('Conferir relatório',()=>confereEntrega(x.r.id),true) : !x.r.folha && canWrite ? bt('Preparar a folha', () => abrirFolha(x.r.id, marcacaoAtivaDe(x.r)), true) : passo(x.r.id, 'fat', 'Registar fatura')))
       .concat(all.filter(x => x.r.estado === 'faturado' && !x.r.dataPagamento && dFat(x.r) && dFat(x.r) < addDays(hoje, -30)).sort((a, b) => dFat(a.r).localeCompare(dFat(b.r)))
-        .map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.fatura || 'Fatura'} de ${ddmm(dFat(x.r))}, por receber${x.r.valorFatura != null ? ' · ' + eur(x.r.valorFatura) : ''}`, passo(x.r.id, 'pago', 'Registar pagamento'))));
+        .map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.fatura || 'Fatura'} de ${ddmm(dFat(x.r))}, por receber${faturaTxt(x.r) ? ' · ' + faturaTxt(x.r) : ''}`, passo(x.r.id, 'pago', 'Registar pagamento'))));
     let cts = [];
     if (!ctLigado()) try { cts = clientes().lista.filter(c => c.contrato && c.proxima && c.motivos.indexOf('manutencao') >= 0).sort((a, b) => String(a.proxima).localeCompare(String(b.proxima))); } catch (e) { cts = []; }
     const ct = cts.map(c => hjLinha(c.proxima < hoje ? 'warn' : 'info', c.nome, () => openFicha(c.k), `Visita prevista a ${ddmmaa(c.proxima)}${c.cadencia ? ` · de ${c.cadencia} em ${c.cadencia} ${c.cadencia === 1 ? 'mês' : 'meses'}` : ''}`,
@@ -16440,7 +16503,8 @@ if (!Element.prototype.replaceChildren) {
       !novo && !souTecnico() && (r.fatura || ['por_faturar','faturado','resolvido'].includes(r.estado)) ? [
         campo('d-fat-n','N.º da fatura', inp('d-fat-n', r.fatura)),
         campo('d-fat-d','Data da fatura', inp('d-fat-d', r.dataFatura, {type:'date'})),
-        campo('d-fat-v','Valor da fatura (€)', inp('d-fat-v', montanteTxt(r.valorFatura), {inputmode:'decimal'})),
+        campo('d-fat-v','Valor da fatura sem IVA (€)', inp('d-fat-v', montanteTxt(r.valorFatura), {inputmode:'decimal'})),
+        campoIva('d-fat', r.faturaTotal != null ? {taxa: r.faturaIva == null ? 'misto' : String(r.faturaIva), fator: r.faturaIva == null && Number(r.valorFatura) ? r.faturaTotal / r.valorFatura : null} : {taxa: r.valorFatura == null ? '23' : ''}),
         campo('d-pag','Data do pagamento', inp('d-pag', r.dataPagamento, {type:'date'})),
         h('div',{class:'f full'}, h('label',{class:'check'}, h('input',{type:'checkbox', id:'d-fat-a', checked: r.adiantamento ? true : null}), 'O cliente pagou um adiantamento'))] : null,
       campo('d-pasta','Pasta ou ficheiro', inp('d-pasta', r.pasta, {placeholder:'Ligação da Drive ou caminho'}), pastaAux, true),
@@ -16467,7 +16531,7 @@ if (!Element.prototype.replaceChildren) {
       dataImposta: F('d-dimp').checked, prioridade: val('d-prio') || 'P3', descricao: val('d-desc') || null,
       dataPedido: val('d-dped') || null, pasta: val('d-pasta') || null, notas: val('d-notas') || null,
       canal: val('d-canal') || null, contactoNome: val('d-cnome').replace(/\s+/g,' ') || null,
-      ...(F('d-fat-n') ? {fatura: val('d-fat-n') || null, dataFatura: val('d-fat-d') || null, valorFatura: vf, dataPagamento: val('d-pag') || null, adiantamento: F('d-fat-a').checked} : {}),
+      ...(F('d-fat-n') ? {fatura: val('d-fat-n') || null, dataFatura: val('d-fat-d') || null, valorFatura: vf, ...leIva('d-fat', vf), dataPagamento: val('d-pag') || null, adiantamento: F('d-fat-a').checked} : {}),
       ...(F('d-num') ? Object.assign(doOrc ? {} : {num: n || null, seq: m ? Number(m[1]) : null, ano: m ? Number(m[2]) : null}, valorDoOrc || !temValor ? {} : {valor: v}, {dataEnvio: val('d-denv') || null, porConfirmar: F('d-conf').checked}) : {}),
     });
   }

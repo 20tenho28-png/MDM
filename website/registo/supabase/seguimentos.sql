@@ -355,6 +355,23 @@ returns text language sql immutable set search_path = public as $$
       else btrim(d ->> 'falta') end, ''), 'a informação em falta');
 $$;
 
+-- O valor de uma fatura num texto para o cliente: o total com IVA, que é o que ele paga (dados.faturaTotal). Só com 0 % não se
+-- escreve «com IVA». Nulo quando não se sabe a taxa: o valor sem IVA nunca vai numa cobrança.
+create or replace function public.seg_valor_fatura(d jsonb)
+returns text language sql immutable set search_path = public as $$
+  select public.seg_eur(t) || case when public.seg_numero(d ->> 'faturaIva') = 0 then '' else ' com IVA' end
+  from (select public.seg_numero(d ->> 'faturaTotal') as t) x where t is not null;
+$$;
+-- O texto com esse valor no sítio de «quem» ({valor_fatura}). Sem valor, sai a frase que o levava, com os parênteses ou as
+-- vírgulas: a mensagem fica sem valor em vez de levar um valor errado.
+create or replace function public.seg_poe_valor(texto text, quem text, v text)
+returns text language sql immutable set search_path = public as $$
+  select case when v is not null then replace(texto, quem, v) else
+    replace(regexp_replace(regexp_replace(texto, '[[:space:]]*\([[:space:]]*' || e || '[[:space:]]*\)', '', 'g'),
+      ',?[[:space:]]+no (valor|montante|total) de ' || e || ',?', '', 'g'), quem, 'o valor da fatura') end
+  from (select regexp_replace(quem, '([{}.()])', '\\\1', 'g') as e) x;
+$$;
+
 -- O rascunho de um passo, com o nome, o ORC, o valor, a fatura e o que falta já preenchidos.
 create or replace function public.seg_texto(cfg jsonb, seq text, num int, canal text, d jsonb, hoje date, out assunto text, out texto text)
 language plpgsql stable set search_path = public as $$
@@ -371,11 +388,12 @@ begin
     ['{falta}', public.seg_falta(d)],
     ['{fatura}', coalesce(d ->> 'fatura', '')],
     ['{data_fatura}', coalesce(to_char(dfat, 'DD/MM/YYYY'), '')],
-    ['{valor_fatura}', public.seg_eur(coalesce(public.seg_numero(d ->> 'valorFatura'), public.seg_numero(d ->> 'valor')))],
     ['{dias}', coalesce((hoje - dfat)::text, '')],
     ['{assinatura}', coalesce(cfg ->> 'assinatura', '')]];
   texto := coalesce(t ->> case canal when 'email' then 'email' when 'telefone' then 'telefone' else 'whatsapp' end, '');
   assunto := case when canal = 'email' then t ->> 'email_assunto' end;
+  texto := public.seg_poe_valor(texto, '{valor_fatura}', public.seg_valor_fatura(d));
+  assunto := public.seg_poe_valor(assunto, '{valor_fatura}', public.seg_valor_fatura(d));
   for i in 1 .. array_length(subs, 1) loop
     texto := replace(texto, subs[i][1], subs[i][2]);
     assunto := replace(assunto, subs[i][1], subs[i][2]);
@@ -1032,6 +1050,21 @@ declare r record;
 begin
   for r in select id, dados from public.pedidos loop
     perform public.seg_sincronizar(r.id, r.dados);
+  end loop;
+end $$;
+
+-- As cobranças que já estavam preparadas levavam o valor sem IVA: trocam-no pelo total com IVA ou, sem ele, ficam sem valor. Só se
+-- mexe nesse número, tal como o motor o escreveu; o resto do texto fica, também o que o escritório lá mudou. Correr outra vez não muda nada.
+do $$
+declare r record; v_velho text;
+begin
+  for r in select s.id, s.rascunho, p.dados from public.seguimentos s join public.pedidos p on p.id = s.pedido_id
+           where s.sequencia = 'D' and s.estado = 'pendente' and s.fechado_em is null and s.rascunho is not null loop
+    v_velho := public.seg_eur(coalesce(public.seg_numero(r.dados ->> 'valorFatura'), public.seg_numero(r.dados ->> 'valor')));
+    if v_velho <> '' and strpos(replace(r.rascunho, v_velho || ' com IVA', ''), v_velho) > 0 then
+      update public.seguimentos set rascunho = public.seg_poe_valor(r.rascunho, v_velho, public.seg_valor_fatura(r.dados)),
+        assunto = public.seg_poe_valor(assunto, v_velho, public.seg_valor_fatura(r.dados)) where id = r.id;
+    end if;
   end loop;
 end $$;
 

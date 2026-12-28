@@ -4,10 +4,15 @@
       horas e os materiais sem mexer nos preços nem no que o escritório escreveu à mão. Nada muda sozinho.
    B. Um pedido fechado que reabre começa uma folha nova, só com os relatórios novos. A folha, a fatura, o pagamento e a
       garantia de antes ficam guardados: veem-se na ficha e continuam a contar nos Números, na exportação e na procura.
+   C. Com orçamento aceite, a fatura propõe o valor aceite. Se a folha der outro, mostram-se os dois com a diferença e
+      escolhe-se com um toque. O que já se faturou desse orçamento desconta-se; um adiantamento de que não se sabe o valor diz-se.
+   D. O valor da fatura escreve-se sem IVA e vê-se ao lado o total com IVA, à taxa do orçamento ou a 23 %. A mensagem de
+      cobrança leva esse total; uma fatura antiga sem taxa não leva valor nenhum. Uma fatura sem valor pergunta.
    O relógio da página está fixo numa quarta-feira às 11:00.
    Uso: node website/tests/registo-dinheiro.mjs (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
-import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, ok, bd, fim, rebentou, stub } from './registo/comum.mjs';
+import path from 'node:path';
+import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, REGISTO, ok, bd, fim, rebentou, stub } from './registo/comum.mjs';
 
 const DIA = '2028-03-08', ANO = 2028;
 const TRAV = /[\u2013\u2014]/;
@@ -250,6 +255,141 @@ try {
     ok(!/TESTE\/720|Já fechado antes|77,77/.test(await t.innerText('#sheet')), 'B4: nem na ficha dele');
     ok(t.context().erros.length === 0, 'B4: sem erros no telemóvel', t.context().erros);
     await t.context().close();
+  });
+
+  // ---------- C. O orçamento aceite ----------
+  const valorF = (q) => q.inputValue('#t-fat-v'), totalF = async (q) => limpo(await q.innerText('#t-fat-total'));
+  const chips = (q) => q.evaluate(() => [...document.querySelectorAll('#t-fat-escolha .chip')].map((b) => b.textContent.replace(/[\u00a0\u202f]/g, ' ') + (b.getAttribute('aria-pressed') === 'true' ? ' *' : '')));
+  const abreFatura = async (q, id) => { await vai(q, id); await q.locator('#sheetBody .passo-bar button', { hasText: 'Fatura emitida' }).first().click(); await faturaForm(q); };
+  const ACEITE = (num, valor, extra = {}) => ({ num, seq: 55, ano: ANO, valor, dataEnvio: '2028-02-20', dataAceite: '2028-02-25', ...extra });
+  const conferido = (nome, k, num, linhasF, extra = {}) => entregue(nome, [relatorio(k, [[T, '09:00', '11:00']])], { entregaTecnica: CONF(k), folha: folhaFeita(num, linhasF, { totalDebito: linhasF.reduce((t, l) => t + l.qtd * (l.venda ?? l.custo), 0), totalCustos: 100 }), ...extra });
+  await parte('C1', async () => {
+    const id = await entregue('Cliente Fictício Orçado', [relatorio('riK', [[T, '09:00', '13:00'], [T, '14:00', '17:00']], [['Aparelho fictício', '2']])], ACEITE(`ORC0055_${ANO}`, 1200));
+    await confere(p, id);
+    ok(/Orçamento aceite 1 200,00 €/.test(limpo(await p.innerText('#mdSaida'))), 'C1: a conferência mostra o orçamento aceite', limpo(await p.innerText('#mdSaida')));
+    await preco(p, 'mat', 0, '300'); await p.click('#mdFatura'); await faturaForm(p); await foto(p, 'C1-escolha');
+    const t = limpo(await p.innerText('#t-fat-escolha'));
+    ok(await valorF(p) === '1200' && /a folha dá menos 400,00 €/.test(t), 'C1: propõe o valor aceite e diz a diferença para a folha', [await valorF(p), t]);
+    const num = (await dados(id)).folha.num;
+    ok((await chips(p)).join() === `Orçamento aceite · 1 200,00 € *,Folha ${num} · 800,00 €`, 'C1: mostra os dois valores', await chips(p));
+    await p.locator('#t-fat-escolha .chip').nth(1).click(); await espera(60);
+    ok(await valorF(p) === '800' && await totalF(p) === '984,00 €' && /800,00 € \*$/.test((await chips(p))[1]), 'C1: um toque escolhe a folha, com o total ao lado', [await valorF(p), await totalF(p), await chips(p)]);
+    await p.locator('#t-fat-escolha .chip').first().click(); await espera(60);
+    await p.fill('#t-fat-n', 'FT TESTE/800'); await p.click('#t-ok'); await ateQue(async () => (await dados(id)).estado === 'faturado', 5000);
+    const d = await dados(id);
+    ok(d.valorFatura === 1200 && d.faturaIva === 23 && d.faturaTotal === 1476 && d.folha.totalDebito === 800, 'C1: fica o que se escolheu, e a folha não muda', [d.valorFatura, d.faturaIva, d.faturaTotal]);
+  });
+  await parte('C2', async () => {
+    const igual = await conferido('Cliente Fictício Igual', 'riL', `101/${ANO}`, [L('mo', 'Mão de obra: técnico', 2, 25), L('mat', 'Aparelho fictício', 1, 350)], ACEITE(`ORC0056_${ANO}`, 400));
+    await abreFatura(p, igual);
+    ok(await valorF(p) === '400' && !await p.isVisible('#t-fat-escolha') && /Do orçamento aceite ORC0056/.test(await p.innerText('.tform')), 'C2: com os dois iguais não há nada para escolher', await valorF(p));
+    const semAceite = await conferido('Cliente Fictício Sem Aceite', 'riM', `102/${ANO}`, [L('mo', 'Mão de obra: técnico', 2, 25)], ACEITE(`ORC0057_${ANO}`, 900, { dataAceite: null }));
+    await abreFatura(p, semAceite);
+    ok(await valorF(p) === '50' && !await p.isVisible('#t-fat-escolha'), 'C2: um orçamento por aceitar não se propõe: vale a folha', await valorF(p));
+    // Em Hoje lê-se o mesmo que a fatura vai propor.
+    const dif = await conferido('Cliente Fictício Diferente', 'riN', `103/${ANO}`, [L('mo', 'Mão de obra: técnico', 2, 25)], ACEITE(`ORC0058_${ANO}`, 40));
+    await fecha(p); await relê(p); await p.evaluate(() => { location.hash = '#hoje'; }); await espera(400);
+    const hoje = limpo(await p.evaluate(() => document.getElementById('hsFat').innerText));
+    await abreFatura(p, dif);
+    ok(await valorF(p) === '40' && /a folha dá mais 10,00 €/.test(limpo(await p.innerText('#t-fat-escolha'))), 'C2: também quando a folha dá mais', limpo(await p.innerText('#t-fat-escolha')));
+    ok(/Orçamento aceite: 40,00 € · Folha 103\/2028: 50,00 €|Ver todos/.test(hoje), 'C2: «Hoje» diz os dois', hoje.slice(0, 700));
+  });
+  await parte('C3', async () => {
+    // Um adiantamento: sabe-se que houve, mas não de quanto.
+    const id = await conferido('Cliente Fictício Sinal', 'riO', `104/${ANO}`, [L('mat', 'Aparelho fictício', 1, 1000)], ACEITE(`ORC0059_${ANO}`, 1000, { adiantamento: true }));
+    await abreFatura(p, id);
+    ok(await valorF(p) === '1000' && /não sabe de quanto foi/.test(await p.innerText('#t-fat-adiant')), 'C3: com um adiantamento de valor desconhecido, diz que é preciso descontá-lo', await valorF(p));
+    await p.uncheck('#t-fat-a'); ok(!await p.isVisible('#t-fat-adiant'), 'C3: sem adiantamento, o aviso sai');
+    // Com a fatura do adiantamento nos ficheiros SAF-T, desconta-se.
+    const doc = (n, liq, orc) => ({ n, tipo: 'FT', estado: 'N', data: '2028-02-26', cliente: 'Cliente Fictício Sinal', liquido: liq, iva: num(liq * 0.23), bruto: num(liq * 1.23), desc: 'Adiantamento', ivaBase: { 23: liq }, refs: [], orc, por: 'teste' }), num = (x) => Math.round(x * 100) / 100;
+    const mes = { mes: '2028-02', periodo: { de: '2028-02-01', ate: '2028-02-29' }, ficheiro: 'teste.xml', docs: [doc('FT TESTE/901', 400, `ORC0059_${ANO}`), doc('FT TESTE/902', 40, `ORC0058_${ANO}`)], recibos: [] };
+    await bd.sql(`insert into public.faturacao (mes, dados) values ('2028-02', ${js(mes)})`);
+    await p.reload(); await esperaPronto(p); await abreFatura(p, id); await foto(p, 'C3-adiantamento');
+    ok(await valorF(p) === '600' && /Já se faturaram 400,00 € deste orçamento \(FT TESTE\/901\): faltam 600,00 € dos 1 000,00 € aceites/.test(limpo(await p.innerText('#t-fat-ja'))) && !await p.isVisible('#t-fat-adiant') && !await p.isVisible('#t-fat-escolha'), 'C3: o que já se faturou do orçamento desconta-se', [await valorF(p), await p.isVisible('#t-fat-ja') && limpo(await p.innerText('#t-fat-ja'))]);
+    await bd.sql(`update public.pedidos set dados = jsonb_set(dados, '{folha,totalDebito}', '900'), versao = versao + 1 where id = '${id}'`); await abreFatura(p, id);
+    ok((await chips(p)).join() === `Resto do orçamento aceite · 600,00 € *,Folha 104/${ANO}, menos o já faturado · 500,00 €` && /menos 100,00 €/.test(limpo(await p.innerText('#t-fat-escolha'))), 'C3: e também à folha, quando ela dá outro valor', await chips(p));
+    await bd.sql(`delete from public.faturacao where mes = '2028-02'`); await p.reload(); await esperaPronto(p);
+  });
+  await parte('C4', async () => {
+    // Reaberto depois de cobrado: o orçamento gasto não se cobra outra vez; um aceite novo, sim.
+    const id = await poe('Cliente Fictício Outra Vez', { estado: 'resolvido', motivo: 'Pago', dataFecho: DIA, ...ACEITE(`ORC0060_${ANO}`, 700), fatura: 'FT TESTE/810', dataFatura: DIA, valorFatura: 700, dataPagamento: DIA, ris: [relatorio('riP1', [[T, '09:00', '10:00']])], entregaTecnica: CONF('riP1'), folha: folhaFeita(`105/${ANO}`, [L('mo', 'Mão de obra: técnico', 1, 25)], { totalDebito: 25 }) });
+    await vai(p, id); await reabre(p, id);
+    const d = await dados(id), novo = { estado: 'por_faturar', ris: d.ris.concat([relatorio('riP2', [[T, '09:00', '11:00']])]), entregaTecnica: CONF('riP2'), folha: folhaFeita(`106/${ANO}`, [L('mo', 'Mão de obra: técnico', 2, 25)], { totalDebito: 50 }) };
+    await muda(id, novo); await abreFatura(p, id);
+    ok(await valorF(p) === '50' && !await p.isVisible('#t-fat-escolha'), 'C4: o orçamento que já se cobrou não volta a propor-se', await valorF(p));
+    await muda(id, { valor: 900, dataAceite: DIA }); await abreFatura(p, id);
+    ok(await valorF(p) === '900', 'C4: um orçamento aceite depois de reabrir propõe-se', await valorF(p));
+  });
+
+  // ---------- D. Com e sem IVA ----------
+  const orcReg = (num, linhasO, extra = {}) => { const c = { recomendada: 'A', opcoes: [{ k: 'A', titulo: 'Única', marca: '', linhas: linhasO }], comuns: [], cliente: { nome: 'x', tipo: extra.autoliquidacao ? 'empresa' : 'particular' }, ...extra }, base = linhasO.reduce((t, l) => t + l.qtd * l.preco, 0);
+    return { v: 1, num, rev: 1, emitidoEm: DIA + 'T08:00:00.000Z', enviadoRev: 1, hash: 'x', ...c, aceite: { rev: 1, k: 'A', titulo: 'Única', marca: '', base: Math.round(base * 100), unico: true }, ultimoPdf: { rev: 1, conteudo: c } }; };
+  await parte('D1', async () => {
+    const id = await conferido('Cliente Fictício Iva', 'riQ', `107/${ANO}`, [L('mat', 'Peça fictícia', 1, 120.85)]);
+    await abreFatura(p, id);
+    const f = limpo(await p.innerText('.tform'));
+    ok(await valorF(p) === '120,85' && /Valor sem IVA \(€\)/.test(f) && await totalF(p) === '148,65 €' && await p.inputValue('#t-fat-iva') === '23', 'D1: o campo diz «sem IVA» e o total com IVA está ao lado, a 23 %', [await valorF(p), await totalF(p), await p.inputValue('#t-fat-iva')]);
+    await p.selectOption('#t-fat-iva', '6'); ok(await totalF(p) === '128,10 €', 'D1: a taxa muda-se ali mesmo', await totalF(p));
+    await p.selectOption('#t-fat-iva', '23'); await p.fill('#t-fat-v', '100'); await espera(50);
+    ok(await totalF(p) === '123,00 €', 'D1: o total acompanha o valor', await totalF(p));
+    await p.fill('#t-fat-v', '120,85'); await p.fill('#t-fat-n', 'FT TESTE/820'); await p.click('#t-ok'); await ateQue(async () => (await dados(id)).estado === 'faturado', 5000); await espera(300);
+    const d = await dados(id);
+    ok(d.valorFatura === 120.85 && d.faturaIva === 23 && d.faturaTotal === 148.65, 'D1: guarda o valor sem IVA, a taxa e o total', [d.valorFatura, d.faturaIva, d.faturaTotal]);
+    await vai(p, id);
+    ok(/148,65 € com IVA/.test(limpo(await p.innerText('.md-fecho'))), 'D1: na ficha lê-se o que o cliente tem a pagar', limpo(await p.innerText('.md-fecho')));
+    await p.locator('#sheetBody .passo-bar button', { hasText: 'Pagamento recebido' }).first().click(); await p.waitForSelector('#t-pag-texto');
+    ok(/148,65 € com IVA/.test(limpo(await p.innerText('.tform'))), 'D1: e ao receber o pagamento também', limpo(await p.innerText('.tform')));
+    // Um orçamento do registo com duas taxas, e um com autoliquidação.
+    const misto = orcReg(`ORC0061_${ANO}`, [{ desc: 'Aparelho', qtd: 1, preco: 1000, iva: 23 }, { desc: 'Mão de obra', qtd: 1, preco: 200, iva: 6 }]);
+    const idM = await conferido('Cliente Fictício Duas Taxas', 'riR', `108/${ANO}`, [L('mat', 'Aparelho', 1, 1200)], { ...ACEITE(`ORC0061_${ANO}`, 1200), orcamento: misto });
+    await abreFatura(p, idM);
+    ok(await totalF(p) === '1 442,00 €' && /23 % e 6 %/.test(await p.locator('#t-fat-iva option:checked').textContent()), 'D1: com duas taxas no orçamento, o total é o do orçamento', [await totalF(p), await p.locator('#t-fat-iva option:checked').textContent()]);
+    const idZ = await conferido('Cliente Fictício Autoliquidação', 'riS', `109/${ANO}`, [L('mat', 'Aparelho', 1, 500)], { ...ACEITE(`ORC0062_${ANO}`, 500), orcamento: orcReg(`ORC0062_${ANO}`, [{ desc: 'Obra', qtd: 1, preco: 500, iva: 23 }], { autoliquidacao: true }) });
+    await abreFatura(p, idZ);
+    ok(await totalF(p) === '500,00 €' && await p.inputValue('#t-fat-iva') === '0', 'D1: com autoliquidação, o total não leva IVA', [await totalF(p), await p.inputValue('#t-fat-iva')]);
+  });
+  await parte('D2', async () => {
+    // Os textos da cobrança, os três contactos nos três canais.
+    const fat = { cliente: 'Cliente Fictício Iva', contactoNome: 'D. Marta', fatura: 'FT TESTE/820', dataFatura: '2028-01-05', valor: 999, valorFatura: 120.85 };
+    const texto = async (d, k, canal) => limpo((await bd.json(`select texto from public.seg_texto(public.seg_cfg(), 'D', ${k}, '${canal}', ${js(d)}, '2028-02-10')`))[0].texto);
+    const com = [], sem = [];
+    for (const k of [1, 2, 3]) for (const canal of ['whatsapp', 'email', 'telefone']) { com.push(await texto({ ...fat, faturaIva: 23, faturaTotal: 148.65 }, k, canal)); sem.push(await texto(fat, k, canal)); }
+    ok(com.every((t) => t.includes('148,65 € com IVA') && !/120,85|999/.test(t)), 'D2: a cobrança leva o total com IVA e di-lo', com);
+    ok(com[0].startsWith('Olá D. Marta, lembramos que a fatura FT TESTE/820 de 05/01/2028, no valor de 148,65 € com IVA, ainda consta por liquidar.'), 'D2: o resto da frase não muda', com[0]);
+    ok(sem.every((t) => !/€|120,85|999|\{|\(\s*\)|no valor de| ,|  /.test(t)), 'D2: uma fatura antiga, sem taxa, não leva valor nenhum', sem);
+    ok(sem[0].startsWith('Olá D. Marta, lembramos que a fatura FT TESTE/820 de 05/01/2028 ainda consta por liquidar.') && sem[3].startsWith('Olá D. Marta, a fatura FT TESTE/820 de 05/01/2028 continua por liquidar.'), 'D2: e a frase fica inteira', [sem[0], sem[3]]);
+    ok((await texto({ ...fat, faturaIva: 0, faturaTotal: 120.85 }, 1, 'whatsapp')).includes('no valor de 120,85 €, ainda'), 'D2: sem IVA a cobrar, não diz «com IVA»', await texto({ ...fat, faturaIva: 0, faturaTotal: 120.85 }, 1, 'whatsapp'));
+    // As que já estavam preparadas com o valor sem IVA, antes desta mudança; uma delas mexida pelo escritório.
+    const a = await poe('Cliente Fictício Preparada', { estado: 'faturado', fatura: 'FT TESTE/830', dataFatura: '2028-01-05', valorFatura: 1120.85 }), b = await poe('Cliente Fictício Preparada Dois', { estado: 'faturado', fatura: 'FT TESTE/831', dataFatura: '2028-01-05', valorFatura: 100, faturaIva: 23, faturaTotal: 123 });
+    const velho = (id, t) => bd.sql(`insert into public.seguimentos (pedido_id, sequencia, ciclo, numero, entrada, devido_em, canal, rascunho) select pedido_id, 'D', ciclo, 1, entrada, '2028-02-04', 'whatsapp', $t$${t}$t$ from public.seguimentos where pedido_id = '${id}' and sequencia = 'D' and numero = 0`);
+    await velho(a, 'Bom dia, a fatura FT TESTE/830 (1 120,85 €) está por pagar. Posso ligar às 15h?'); await velho(b, 'Olá, a fatura FT TESTE/831, no valor de 100,00 €, ainda consta por liquidar.');
+    for (let volta = 0; volta < 2; volta++) for (const f of ['seguimentos.sql', 'valores.sql']) bd.sqlFicheiro(path.join(REGISTO, 'supabase', f), 'registo');
+    stub.esquece();
+    const r = async (id) => limpo((await bd.json(`select rascunho from public.seguimentos where pedido_id = '${id}' and numero = 1`))[0].rascunho);
+    ok(await r(a) === 'Bom dia, a fatura FT TESTE/830 está por pagar. Posso ligar às 15h?', 'D2: uma cobrança já preparada perde o valor sem IVA e mais nada', await r(a));
+    ok(await r(b) === 'Olá, a fatura FT TESTE/831, no valor de 123,00 € com IVA, ainda consta por liquidar.', 'D2: ou passa a levar o total, se se souber; correr outra vez não muda nada', await r(b));
+  });
+  await parte('D3', async () => {
+    // Uma fatura de antes: a taxa está por indicar até alguém a dizer.
+    const id = await poe('Cliente Fictício Fatura Antiga', { estado: 'faturado', fatura: 'FT TESTE/840', dataFatura: '2028-01-05', valorFatura: 200 });
+    await vai(p, id);
+    ok(/200,00 € sem IVA/.test(limpo(await p.innerText('.md-fecho'))), 'D3: a ficha diz que o valor é sem IVA', limpo(await p.innerText('.md-fecho')));
+    await p.keyboard.press('e'); await p.waitForSelector('#d-fat-v'); await espera(100);
+    ok(await p.inputValue('#d-fat-iva') === '' && /Escolhe a taxa/.test(await p.innerText('#d-fat-total')) && /Valor da fatura sem IVA/.test(await p.innerText('#fsDados')), 'D3: a taxa não se inventa', [await p.inputValue('#d-fat-iva'), await p.innerText('#d-fat-total')]);
+    await p.fill('#d-notas', 'x'); await p.locator('#sheetBody button', { hasText: 'Guardar dados' }).click(); await ateQue(async () => (await dados(id)).notas === 'x', 5000);
+    ok((await dados(id)).faturaTotal == null, 'D3: guardar outra coisa não lhe põe taxa', (await dados(id)).faturaTotal);
+    await espera(300); if (!await p.isVisible('#d-fat-iva')) { await p.keyboard.press('e'); await p.waitForSelector('#d-fat-iva'); }
+    await p.selectOption('#d-fat-iva', '23'); await p.locator('#sheetBody button', { hasText: 'Guardar dados' }).click(); await ateQue(async () => (await dados(id)).faturaTotal != null, 5000);
+    const d = await dados(id);
+    ok(d.faturaTotal === 246 && d.faturaIva === 23 && d.valorFatura === 200, 'D3: escolhida a taxa, fica o total', [d.faturaTotal, d.faturaIva, d.valorFatura]);
+  });
+  await parte('D4', async () => {
+    const id = await conferido('Cliente Fictício Sem Valor', 'riU', `110/${ANO}`, [L('mat', 'Peça fictícia', 1, 10)]);
+    await abreFatura(p, id); p.dialogos.length = 0; p.recusa = true;
+    await p.fill('#t-fat-n', 'FT TESTE/850'); await p.fill('#t-fat-v', ''); await p.click('#t-ok'); await espera(400);
+    ok(p.dialogos.length === 1 && /sem valor/.test(p.dialogos[0]) && !TRAV.test(p.dialogos[0]) && (await dados(id)).estado === 'por_faturar', 'D4: uma fatura sem valor pergunta, e cancelar não a regista', [p.dialogos, (await dados(id)).estado]);
+    p.recusa = false; await p.click('#t-ok'); await ateQue(async () => (await dados(id)).estado === 'faturado', 5000);
+    ok((await dados(id)).fatura === 'FT TESTE/850' && (await dados(id)).valorFatura == null, 'D4: quem confirma regista-a sem valor');
   });
 
   ok(p.context().erros.length === 0, 'sem erros de JavaScript', p.context().erros);

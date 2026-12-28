@@ -48,7 +48,7 @@ end $$;
 -- trabalhos que já estavam fechados quando o pedido reabriu.
 create or replace function public.val_campos()
 returns text[] language sql immutable set search_path = public as $$
-  select array['valor', 'valorFatura', 'fatura', 'dataFatura', 'dataPagamento', 'adiantamento', 'probabilidade', 'cobrancaEscalada',
+  select array['valor', 'valorFatura', 'faturaIva', 'faturaTotal', 'fatura', 'dataFatura', 'dataPagamento', 'adiantamento', 'probabilidade', 'cobrancaEscalada',
     'prioridadeAntesCobranca', 'garantiaSemCobranca', 'custo', 'custos', 'custoUnit', 'venda', 'vendas', 'preco', 'precos', 'margem', 'margens',
     'lucro', 'totalCustos', 'totalDebito', 'vun', 'vtot', 'fechosAnteriores'];
 $$;
