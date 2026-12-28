@@ -150,6 +150,7 @@ export function criaStub({ sql = sqlBd } = {}) {
   // perdeResposta: (pedido) => boolean; a base de dados faz o que se pediu mas a resposta não chega à página (rede que cai a meio).
   const stub = { registo: [], cortado: false, semSessao: false, atraso: 0, sockets: new Set(), pasta: null, assinados: [], validade: 3600, enviados: [], perdeResposta: null };
   const canais = new Map(); // ws → Map(tópico → {claims, papel, ligacoes: [{id, event, table}]})
+  const aLigar = new Map(); // ws → Map(tópico → o pedido de ligação que ligaCanal ainda está a tratar)
   let ouvinte = null, ultimaMudanca = 0;
   const links = new Map(); // token → {bucket, nome, ate}
 
@@ -387,16 +388,21 @@ export function criaStub({ sql = sqlBd } = {}) {
       if (msg.event === 'phx_join') {
         const pc = ((msg.payload && msg.payload.config && msg.payload.config.postgres_changes) || []).map((f, i) => ({ ...f, id: 1000 + i }));
         resp({ status: 'ok', response: { postgres_changes: pc } });
-        if (ouvinte) ligaCanal(ws, msg, pc).catch(() => {});
+        if (ouvinte) { aLigar.set(ws, (aLigar.get(ws) || new Map()).set(msg.topic, msg)); ligaCanal(ws, msg, pc).catch((e) => console.log('stub: o canal do tempo real não ligou:', String((e && e.message) || e).slice(0, 200))); }
       } else if (msg.event === 'access_token' && ouvinte) {
         const c = canais.get(ws) && canais.get(ws).get(msg.topic);
         if (c && msg.payload && msg.payload.access_token) Object.assign(c, claimsDe({ authorization: 'Bearer ' + msg.payload.access_token }));
+        // A página liga o canal com a chave pública e diz logo a seguir quem é. Se isso chega com o canal ainda a ligar (a consulta de
+        // ligaCanal), fica no pedido de ligação: perdê-lo deixava o canal como anon, sem nenhum aviso até ao fim (só em máquinas lentas).
+        const a = !c && aLigar.get(ws) && aLigar.get(ws).get(msg.topic);
+        if (a && msg.payload && msg.payload.access_token) a.payload = { ...a.payload, access_token: msg.payload.access_token };
       } else if (msg.event === 'phx_leave') {
         if (canais.get(ws)) canais.get(ws).delete(msg.topic);
+        if (aLigar.get(ws)) aLigar.get(ws).delete(msg.topic);
         resp({ status: 'ok', response: {} });
       } else if (msg.event === 'heartbeat' || msg.event === 'access_token' || msg.event === 'phx_leave') resp({ status: 'ok', response: {} });
     });
-    ws.onClose(() => { stub.sockets.delete(ws); canais.delete(ws); });
+    ws.onClose(() => { stub.sockets.delete(ws); canais.delete(ws); aLigar.delete(ws); });
   }
 
   async function ligaCanal(ws, msg, pc) {
@@ -404,6 +410,8 @@ export function criaStub({ sql = sqlBd } = {}) {
     const fora = pc.filter((f) => f.table && !pub.has(f.table));
     const sistema = (status, message) => ws.send(JSON.stringify({ topic: msg.topic, event: 'system', payload: { extension: 'postgres_changes', status, message, channel: String(msg.topic).replace(/^realtime:/, '') }, ref: null }));
     if (fora.length) return sistema('error', `Unable to subscribe to changes with given parameters. Please check Realtime is enabled for the given connect parameters: [schema: public, table: ${fora[0].table}]`);
+    if (!aLigar.get(ws) || aLigar.get(ws).get(msg.topic) !== msg) return; // saiu do canal, ou ligou-o outra vez, entretanto
+    aLigar.get(ws).delete(msg.topic);
     if (!canais.has(ws)) canais.set(ws, new Map());
     canais.get(ws).set(msg.topic, { ...claimsDe({ authorization: 'Bearer ' + ((msg.payload && msg.payload.access_token) || '') }), ligacoes: pc });
     sistema('ok', 'Subscribed to PostgreSQL');
