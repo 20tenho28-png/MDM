@@ -7916,6 +7916,25 @@ if (!Element.prototype.replaceChildren) {
     if(!base.showPicker)contentor.classList.add('md-alternativa');
     return contentor;
   }
+  // Um documento aberto redesenha-se sozinho (acabou de gravar, ganhou número): isso não pode apagar a data ou a hora que
+  // se está a escrever nem tirar o cursor do campo. Chama-se antes de redesenhar; o que devolve chama-se depois. Só repõe
+  // no mesmo documento aberto (doc, o próprio objeto: fechar e abrir outra vez não traz restos) e onde o valor de baixo não
+  // mudou por outra razão.
+  function guardaEscrita(raiz,doc){
+    const campos=()=>Array.from(raiz.querySelectorAll('input,textarea,select'));
+    const mesmo=!!doc&&raiz._doc===doc;raiz._doc=doc;
+    if(!mesmo)return ()=>{};
+    const antes=campos(),a=document.activeElement,i=antes.indexOf(a);
+    const meio=antes.filter(e=>e._rascunho).map(e=>({id:e.id,valor:e.value,r:e._rascunho()})).filter(x=>x.r);
+    const cursor=i<0?null:[a.selectionStart,a.selectionEnd],rotulo=i<0?'':a.getAttribute('aria-label');
+    return ()=>{
+      for(const x of meio){const e=F(x.id);if(e&&e._repor&&!e.readOnly&&!e.disabled&&e.value===x.valor)e._repor(x.r);}
+      const e=campos()[i],f=document.activeElement;
+      if(!e||e.getAttribute('aria-label')!==rotulo||(f&&f!==document.body))return;
+      e.focus({preventScroll:true});
+      if(cursor[0]!=null)try{e.setSelectionRange(cursor[0],cursor[1]);}catch{}
+    };
+  }
   function validarEntradas(raiz,prefixo=''){
     if(!raiz)return true;
     for(const cel of raiz.querySelectorAll('.md-entrada')){
@@ -9598,6 +9617,7 @@ if (!Element.prototype.replaceChildren) {
 
   function renderFolha() {
     const r = rows.find(x => x.id === folId); if (!r || !fol) return;
+    const repoe = guardaEscrita(F('folha'), fol);
     if (folLeitura()) folModo = 'leitura';
     const ler = folModo === 'leitura', edita = folEdita();
     F('folhaModoVisita').setAttribute('aria-pressed', String(folModo === 'visita'));
@@ -9697,7 +9717,7 @@ if (!Element.prototype.replaceChildren) {
     const nomes = falta.map(([l]) => String(l.desc || '').trim() || FOL_GRUPO_NOME[l.g]).join(', ');
     fill(F('folhaAviso'), [h('span',null, h('b',null, falta.length === 1 ? '1 linha sem preço: ' : `${falta.length} linhas sem preço: `), nomes, '. Põe o preço de venda, ou guarda assim.'),
       h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'folhaSemPrecoOk', onclick:() => { folAvisoFecha(); guardarFolha(imprimir, true); }}, imprimir ? 'Guardar e imprimir assim' : 'Guardar assim')]);
-    F('folhaAviso').hidden = false;
+    F('folhaAviso').hidden = false; F('folhaAviso').dataset.tipo = 'preco';
     const el = F('folha').querySelector(`tr[data-i="${falta[0][1]}"] input[aria-label="Preço unitário"]`); if (el) foca(el, true);
   }
   async function guardarFolha(imprimir, semPrecoOk) {
@@ -10389,7 +10409,7 @@ if (!Element.prototype.replaceChildren) {
   }
   function riVerAssinada(v) { riVista = v || null; renderRI(); }
   function renderRiAjuda() {
-    const d = riD, bar = [];
+    const d = riD, bar = [], repoe = guardaEscrita(F('riAjuda'), riVista ? null : d);
     controlosRI();
     if (riVista) {
       const v = riVista;
@@ -10397,10 +10417,16 @@ if (!Element.prototype.replaceChildren) {
         h('button',{class:'btn btn-sm', type:'button', onclick:() => riVerAssinada(null)}, 'Voltar ao relatório'));
     } else {
       const hor = riHorario(d), hp = riHorasPadrao(d, hor);
+      // «Das» e «às» que a pessoa já mudou ficam como as pôs, enquanto a proposta for a mesma.
+      const hora = (k, id, rot) => {
+        const x = F(id), fica = x && x._doc === d && x.dataset.base === hp[k] && (x.value || x._rascunho?.());
+        const c = h('input',{type:'time', id, 'data-base': hp[k], value: fica ? x.value : hp[k]});
+        c._doc = d; return entradaRapida(c, rot, true);
+      };
       if (riPode()) bar.push(
         h('label',null, 'Descrição', h('input',{value: d.descricao || '', style:'width:min(340px,40vw)', 'aria-label':'Descrição para as linhas', oninput: ev => { d.descricao = ev.target.value; riMuda(); }})),
-        h('span',{class:'md-par'},h('label',{for:'riIni-texto'},'Das'),entradaRapida(h('input',{type:'time',id:'riIni',value:hp.ini}),'Início',true)),
-        h('span',{class:'md-par'},h('label',{for:'riFim-texto'},'às'),entradaRapida(h('input',{type:'time',id:'riFim',value:hp.fim}),'Fim',true)),
+        h('span',{class:'md-par'},h('label',{for:'riIni-texto'},'Das'),hora('ini','riIni','Início')),
+        h('span',{class:'md-par'},h('label',{for:'riFim-texto'},'às'),hora('fim','riFim','Fim')),
         h('button',{class:'btn btn-sm', type:'button', onclick: riPreencher}, 'Preencher horas'),
         h('label',null, 'Manutenção AC:', h('input',{type:'number', id:'riMaq', min:'1', inputmode:'numeric', 'aria-label':'Máquinas'}), 'máquinas'),
         h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: riManutencao}, 'Materiais de manutenção AC'),
@@ -10414,7 +10440,7 @@ if (!Element.prototype.replaceChildren) {
       const vs = d.assinados || [];
       if (vs.length) bar.push(h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => riVerAssinada(vs[vs.length - 1])}, 'Ver a versão assinada'));
     }
-    fill(F('riAjuda'), bar); F('riAjuda').hidden = !bar.length;
+    fill(F('riAjuda'), bar); F('riAjuda').hidden = !bar.length; repoe();
     renderRiEntrega();
   }
   // As colunas de valores dos materiais («Val. Unit.» e «Valor Total», com o total): só aparecem quando alguma linha tem
@@ -10445,7 +10471,7 @@ if (!Element.prototype.replaceChildren) {
   }
   function renderRI() {
     const r = rows.find(x => x.id === riId); if (!r || !riD) return;
-    const d = riDoc(), pg = riPagina(riLista(r), d), pode = riPode();
+    const d = riDoc(), pg = riPagina(riLista(r), d), pode = riPode(), repoe = guardaEscrita(F('riPg'), riVista ? null : d);
     F('riBarTitulo').textContent = `Relatório de intervenção · ${d.cliente || r.cliente || ''}`;
     F('riGuardar').hidden = !canWrite || !!riVista || riEntregue(); F('riPdf').hidden = !canWrite || !!riVista; F('riImprimir').hidden = !canWrite;
     F('riImprimir').textContent = riVista ? 'Imprimir' : 'Guardar e imprimir';
@@ -10553,7 +10579,7 @@ if (!Element.prototype.replaceChildren) {
                 h('div',{class:'ri-row'}, h('span',{class:'ri-ln'}, riIn(d.cliObs, 2, {label:'Observações do cliente 3', cli:1}))))),
             h('div',{class:'ri-accept'}, 'A Assinatura do Cliente determina a aceitação do conteúdo do Relatório, atendendo às Observações'))),
         h('footer',{class:'ri-pfoot'}, RI_RODAPE.map(t => h('div',null, t)))));
-    entradasDocumento(F('riPg'));riColunas(); riCalcHoras(); riEstado(); renderRiEquip();
+    entradasDocumento(F('riPg'));riColunas(); riCalcHoras(); riEstado(); renderRiEquip(); repoe();
     rotulosTabelas(F('riPg'));
     atalhosDocumento('riAtalhos',F('riPg'),[['Horas','.ri-wrap-int'],['Materiais','.ri-wrap-mat'],['Observações','.ri-obs'],['Assinaturas','.ri-bottom']]);
     tmRender(r,d);
