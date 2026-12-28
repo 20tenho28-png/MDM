@@ -346,7 +346,7 @@ end $$;
 --   seguimentos fechados e a visita cancelada, e ficava esquecido. O que nasceu depois da cópia (uma marcação nova) fica.
 --   Os seguimentos a correr recomeçam a contar de hoje (copias.recomecar), e a resposta diz até quando.
 -- * Numa linha de outra tabela só volta ela e, se tinha sido apagada, o que se apagou com ela.
--- * Um número de pedido apagado pode já ser de outro pedido (o registo reutiliza o último). Nesse caso recusa, e repõe-se
+-- * Um número de pedido apagado pode já ser de outro pedido (antes de valores.sql o registo reutilizava o último). Nesse caso recusa, e repõe-se
 --   com um número livre: select copias.repor(12, 'pedidos', 'PED0004_2026', 'PED0099_2026');
 create or replace function copias.repor(p_copia bigint, p_tabela text, p_chave text, p_como text default null)
 returns text language plpgsql set search_path = '' set timezone = 'UTC' as $$
