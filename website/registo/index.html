@@ -1473,6 +1473,10 @@ html[data-disp=largo]:not(.ver-tabela) #lista,html[data-disp=estreito]:not(.ver-
 .tipo-sug{font-size:13.5px;color:var(--ink-2);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .tipo-sug[hidden]{display:none}
 .novo-mais{display:flex;flex-direction:column;gap:2px}
+/* A origem do pedido novo: uma linha só, à vista. A lista que guarda o valor fica fora do ecrã. */
+.origem-novo .chips{flex-wrap:wrap;padding:2px;margin:-2px}
+@media (max-width:640px){.origem-novo .chips{gap:4px}.origem-novo .chip{flex:1 1 auto;justify-content:center;padding:6px 7px}}
+.origem-novo select{position:absolute;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;border:0!important;overflow:hidden;clip-path:inset(50%);pointer-events:none}
 .ja-aberto{grid-column:1/-1;margin:0;border:1px solid var(--warn);border-left-width:4px;border-radius:10px;padding:10px 12px;background:var(--surface)}
 .ja-aberto[hidden]{display:none}
 .ja-aberto .ja-bts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
@@ -3317,16 +3321,15 @@ if (!Element.prototype.replaceChildren) {
     F('t-ok').textContent = chamada && val('n-acao') === 'Marcar a visita' && agPronto() && !souTecnico() && !semRede() ? 'Guardar e ver horários' : 'Registar pedido';
   }
   function validaChamada() {
-    if (exigeChamada('contacto')) {
-      const t = val('d-contacto'), n = t.replace(/[^0-9]/g, '');
-      const internacional = /^(?:\+|00)/.test(t) && !/^(?:\+|00)351/.test(n === t ? t : t.replace(/[^0-9+]/g,''));
-      const tam = internacional ? n.replace(/^00/, '').length : telNorm(t).length;
-      if (!/^\+?[\d\s().-]+$/.test(t) || (internacional ? tam < 8 || tam > 15 : tam !== 9))
-        return ['Indica um telefone com 9 algarismos ou inclui o indicativo internacional.', 'd-contacto'];
+    // Basta um número válido no texto: a ficha do cliente traz dois telefones, notas e nomes, e isso não se recusa.
+    if (exigeChamada('contacto') && !telefonesDe(val('d-contacto')).length) {
+      const t = val('d-contacto');
+      return [(!t ? 'Falta o telefone.' : t.includes('@') ? 'Aqui só há um email: escreve também o telefone.' : 'Este telefone não está certo: escreve os 9 algarismos, ou o indicativo do país antes do número.')
+        + ' Se não foi uma chamada, muda «Como chegou», em cima.', 'd-contacto'];
     }
-    if (exigeChamada('localidade') && !val('d-localidade')) return ['Indica a morada da intervenção.', 'd-localidade'];
-    if (exigeChamada('tipo') && !val('d-tipo')) return ['Escolhe o tipo de trabalho.', 'd-tipo'];
-    if (exigeChamada('desc') && !val('d-desc')) return ['Descreve o motivo da chamada.', 'd-desc'];
+    if (exigeChamada('localidade') && !val('d-localidade')) return ['Falta a morada do trabalho. Se ainda não a sabes toda, escreve a localidade.', 'd-localidade'];
+    if (exigeChamada('tipo') && !val('d-tipo')) return ['Falta o tipo de trabalho: escolhe um da lista.', 'd-tipo'];
+    if (exigeChamada('desc') && !val('d-desc')) return ['Falta o motivo: escreve em poucas palavras o que o cliente pediu.', 'd-desc'];
     return null;
   }
   function mostraRegras(forcar) {
@@ -7757,7 +7760,9 @@ if (!Element.prototype.replaceChildren) {
     const tarefas=Array.from(new Set((d.linhas||[]).map(x=>x.desc).filter(Boolean))).join(' · ');
     const horas=[d.horasNormais,d.horasExtras&&d.horasExtras!=='0:00'?d.horasExtras+' extra':''].filter(Boolean).join(' + ');
     const diferente=(a,b)=>a&&b&&norm(a).replace(/\s/g,'')!==norm(b).replace(/\s/g,'');
-    const divergente=diferente(d.morada,r.localidade)||(telNorm(d.contacto)&&telNorm(r.contacto)&&telNorm(d.contacto)!==telNorm(r.contacto))||diferente(d.cliente,r.cliente);
+    const tels=x=>telefonesDe(x).map(y=>y.num),tr=tels(r.contacto),td=tels(d.contacto);
+    // Com dois telefones na ficha, basta que o do relatório seja um deles.
+    const divergente=diferente(d.morada,r.localidade)||(tr.length&&td.length&&!td.some(x=>tr.includes(x)))||diferente(d.cliente,r.cliente);
     const ico=typeof d.assTec==='string'&&/^data:image\/(?:jpeg|png|gif);base64,/.test(d.assTec)?h('img',{src:d.assTec,alt:'Assinatura do técnico'}):null;
     fill(box,h('div',null,h('strong',null,(d.cliente||r.cliente)+' · '+(d.dataInicio?d.dataInicio.split('-').reverse().join('/'):'Intervenção')),
       h('p',null,feito||tarefas||'Consulta as linhas do relatório.'),
@@ -12921,7 +12926,10 @@ if (!Element.prototype.replaceChildren) {
     const f = fichas[chaveCli(r.cliente || '')] || {};
     const txt = [r.contacto, f.telefone, f.email].filter(Boolean).join(' ');
     const email = (/[^\s,;<>()]+@[^\s,;<>()]+\.[a-z]{2,}/i.exec(txt) || [])[0] || '';
-    const m = /(?:\+|00)?\d[\d\s.\-]{7,}\d/.exec([r.contacto, f.telefone].filter(Boolean).join(' / '));
+    const quais = [r.contacto, f.telefone].filter(Boolean).join(' / '), certo = telefonesDe(quais)[0];
+    if (certo) return {email, tel: certo.num, telTxt: certo.txt};
+    // Nenhum número certo (dados antigos ou a meio): mostra-se o que lá está, como sempre.
+    const m = /(?:\+|00)?\d[\d\s.\-]{7,}\d/.exec(quais);
     let tel = m ? m[0].replace(/\D/g, '') : '';
     if (tel.indexOf('00') === 0) tel = tel.slice(2);
     if (tel.length === 9) tel = '351' + tel;
@@ -15746,17 +15754,31 @@ if (!Element.prototype.replaceChildren) {
   }
 
   /* ---------- Dados do pedido ---------- */
+  // Como chegou o pedido novo: as origens à vista no cimo do formulário, um toque para mudar. Fica antes do nome, por isso
+  // quem regista uma chamada (a origem já vem em Telefone) não passa por aqui com o Tab. O valor continua no «d-origem».
+  const ORIGEM_NOVO = ['telefone', 'whatsapp', 'email', 'site', 'outro'];
+  function campoOrigem(atual) {
+    const ks = ORIGEM_NOVO.concat(origensEscolher(atual).map(([k]) => k).filter(k => !ORIGEM_NOVO.includes(k)));
+    const s = sel('d-origem', ks.map(k => [k, ORIGENS[k]]), atual);
+    s.tabIndex = -1; s.setAttribute('aria-hidden', 'true');
+    const bts = ks.map(k => h('button',{class:'chip', type:'button', 'data-origem':k, onclick:() => { s.value = k; s.dispatchEvent(new Event('change', {bubbles: true})); }}, ORIGENS[k]));
+    const pinta = () => bts.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.origem === s.value)));
+    s.addEventListener('change', pinta); pinta();
+    return h('div',{class:'f full origem-novo'}, h('span',{class:'lbl', id:'d-origem-lbl'}, 'Como chegou'),
+      h('div',{class:'chips', role:'group', 'aria-labelledby':'d-origem-lbl'}, bts, s), h('span',{class:'aux', id:'d-origem-aux', role:'status', hidden:true}));
+  }
   function camposDados(r, novo) {
     const sug = sugerirP(r);
     const pastaAux = /^https?:\/\//i.test(r.pasta || '') ? h('a',{href:r.pasta, target:'_blank', rel:'noopener'}, 'Abrir ligação') : null;
     return h('div',{class:'fields'},
+      novo ? campoOrigem(r.origem) : null,
       campo('d-cliente','Cliente', inp('d-cliente', r.cliente), null, true),
       campo('d-contacto','Contacto', inp('d-contacto', r.contacto, {placeholder:'Telefone ou email'})),
       campo('d-canal','Canal preferido para seguimentos', sel('d-canal', Object.entries(CANAIS), r.canal || canalDe(r)), 'O que o cliente usa: os seguimentos saem por aqui.'),
       campo('d-cnome','Nome nas mensagens (opcional)', inp('d-cnome', r.contactoNome, {placeholder:'Por exemplo D. Marta'}), 'Senão vai o nome do cliente.'),
       campo('d-localidade','Localidade ou morada', inp('d-localidade', r.localidade)),
       campo('d-tipo','Tipo', sel('d-tipo', Object.entries(TIPOS), r.tipo, 'Escolher…')),
-      campo('d-origem','Origem', sel('d-origem', origensEscolher(r.origem), r.origem, 'Escolher…')),
+      novo ? null : campo('d-origem','Origem', sel('d-origem', origensEscolher(r.origem), r.origem, 'Escolher…')),
       campo('d-unid','Unidades', inp('d-unid', r.unidades, {inputmode:'numeric', placeholder:'Nº de máquinas'})),
       h('div',{class:'f'}, h('span',{class:'lbl'},'Data'), h('label',{class:'check'}, h('input',{type:'checkbox', id:'d-dimp', checked: r.dataImposta ? true : null}), 'Data imposta pelo cliente')),
       campo('d-prio','Prioridade', sel('d-prio', PRIOS.map(p => [p, PRIO_NOME[p]]), r.prioridade || sug.p), `Pelas regras: ${sug.p} (${sug.why}).`, true),
@@ -16000,7 +16022,25 @@ if (!Element.prototype.replaceChildren) {
     // Uma caixa a toda a largura, por baixo do contacto e da morada, com as duas saídas escritas (Bloco 2, ponto 8).
     const aviso = h('div',{class:'ja-aberto', role:'status', hidden:true}), avisoSt = {outro: null, mexidos: new Set(), inicio: {}};
     const depoisDaMorada = F('d-localidade').closest('.f'); depoisDaMorada.parentNode.insertBefore(aviso, depoisDaMorada.nextSibling);
-    const avisa = () => avisoJaAberto(aviso, avisoSt);
+    // Um email escrito no contacto quer dizer que o pedido não foi uma chamada: a origem passa a «Email» e diz-se, até a
+    // pessoa escolher uma. O email que veio da ficha do cliente não conta: quem ligou pode só ter o email na ficha.
+    let origemMao = false, origemSo = false, origemPeloEmail = false, emailDaFicha = null;
+    const origemAte = k => { origemSo = true; try { F('d-origem').value = k; F('d-origem').dispatchEvent(new Event('change', {bubbles: true})); } finally { origemSo = false; } avisoSt.mexidos.delete('d-origem'); };
+    const origemNota = () => {
+      const c = val('d-contacto'), chamada = val('d-origem') === 'telefone', el = F('d-origem-aux');
+      const txt = origemPeloEmail ? 'Passou a Email porque o contacto é um email. Se foi uma chamada, toca em «Telefone».'
+        : chamada && c.includes('@') && !telefonesDe(c).length ? 'Só há o email deste cliente. Se ligou, escreve também o telefone. Se escreveu, toca em «Email».' : '';
+      if (el.textContent !== txt) el.textContent = txt;
+      el.hidden = !txt;
+    };
+    F('d-contacto').addEventListener('input', () => {
+      const c = val('d-contacto');
+      if (origemMao) return;
+      if (c.includes('@') && !origemPeloEmail && val('d-origem') !== 'email' && emailNorm(c) !== emailDaFicha) { origemPeloEmail = true; origemAte('email'); }
+      else if (!c.includes('@') && origemPeloEmail) { origemPeloEmail = false; origemAte(base.origem); }
+    });
+    F('d-origem').addEventListener('change', () => { if (!origemSo) { origemMao = true; origemPeloEmail = false; } origemNota(); });
+    const avisa = de => { avisoJaAberto(aviso, avisoSt); if (de === 'ficha') emailDaFicha = emailNorm(val('d-contacto')) || null; origemNota(); };
     F('d-cliente').addEventListener('input', avisa); F('d-contacto').addEventListener('input', avisa);
     preparaChamada();
     F('d-origem').addEventListener('change',()=>{erroNovoLimpa(); preparaChamada();});
@@ -16015,7 +16055,7 @@ if (!Element.prototype.replaceChildren) {
       e.addEventListener('input', mexe); e.addEventListener('change', mexe);
     });
     // Aberto a partir de um cliente (o nome já vem escrito): avisa logo e o foco começa no primeiro campo por preencher.
-    avisa();
+    avisa('ficha');
     // Um nome com mais de uma pessoa por trás (telefones diferentes): não se adivinha, a lista mostra-as para escolher.
     const escolher = novoEscolher; novoEscolher = false;
     if (escolher && val('d-cliente')) { foca(F('d-cliente')); curto.sugere(); return; }
@@ -16040,6 +16080,34 @@ if (!Element.prototype.replaceChildren) {
     if (/^\s*00/.test(t)) d = d.slice(2);
     if (d.startsWith('351') && (fora || d.length > 9)) d = d.slice(3);
     return d;
+  }
+  // Os telefones válidos que estão num texto, pela ordem em que aparecem: {txt, num}, com num a começar pelo indicativo do
+  // país. O contacto escreve-se como se ouve («912 000 111 / 213 000 222», «912 000 333 (filha Ana)», «(+351) 912.000.111»):
+  // vale o que lá estiver certo, e o texto não se muda. É por aqui que a chamada se aceita e que «Ligar» e «WhatsApp»
+  // escolhem o número (o primeiro). Válido: 9 algarismos, com ou sem o 351, ou 8 a 15 com o indicativo de outro país.
+  function telefonesDe(t) {
+    // d: os algarismos, com o «+» à frente se o tiver. Devolve o número com o indicativo, ou '' se não estiver certo.
+    const num = d => {
+      const fora = /^(\+|00)[1-9]/.test(d), n = d.replace(/^(\+|00)/, '');
+      if (n.startsWith('351') && (fora || n.length > 9)) return n.length === 12 ? n : '';
+      return fora ? (n.length >= 8 && n.length <= 15 ? n : '') : n.length === 9 ? '351' + n : '';
+    };
+    const xs = [], semEmail = String(t || '').replace(/[^\s,;<>()]+@[^\s,;<>()]*/g, ' | ');
+    for (const troco of semEmail.match(/\(?(?:\+|00)?\(?\d[\d\s.()\-]*/g) || []) {
+      // Dois números só com um espaço entre eles separam-se pelos grupos de algarismos («912 000 111 213 000 222»).
+      const gs = Array.from(troco.matchAll(/\+?\d+/g)), junta = (a, b) => gs.slice(a, b).map(g => g[0]).join('');
+      for (let a = 0; a < gs.length; a++) {
+        if (a && /^00(?!351)/.test(gs[a][0])) continue; // a meio, «001» é o fim de um código postal, não um indicativo
+        for (let b = a + 1; b <= gs.length; b++) {
+          const n = num(junta(a, b)), fim = b === gs.length;
+          // Um número português a meio do troço começa por 2, 3 ou 6 a 9; um de fora só acaba onde começa outro.
+          if (!n || !(n.startsWith('351') ? (fim && !a) || /^351(?!351)[236-9]/.test(n) : fim || num(junta(b, gs.length)))) continue;
+          xs.push({num: n, txt: troco.slice(gs[a].index, gs[b - 1].index + gs[b - 1][0].length).replace(/[()]/g, '').replace(/\s+/g, ' ')});
+          a = b - 1; break;
+        }
+      }
+    }
+    return xs;
   }
   // O último pedido de um cliente (pela chave das fichas) e o que o registo já sabe dele para um pedido novo.
   const ultimoPedidoDe = k => rows.filter(r => chaveCli(r.cliente || '') === k).sort((a, b) => String(b.id).localeCompare(String(a.id)))[0] || null;
@@ -16118,10 +16186,10 @@ if (!Element.prototype.replaceChildren) {
   // renderNovo). O que se usa pouco fica em «Mais dados».
   function novoCurto(avisa) {
     const campoDe = id => F(id) && F(id).closest('.f');
-    // À vista ficam só o cliente, o contacto, a morada, o tipo e a descrição: o que já vem preenchido (origem, P, dono,
+    // À vista ficam só a origem, o cliente, o contacto, a morada, o tipo e a descrição: o que já vem preenchido (P, dono,
     // data e próxima ação) e o que se usa pouco vai para «Mais dados», e a linha de resumo diz o que vai ser gravado.
     const donos = F('n-dono').closest('.fields');
-    const raros = ['d-origem','d-unid','d-prio','n-dono','n-data','n-acao','d-dimp','d-canal','d-cnome','d-dped','d-pasta','d-notas'].map(campoDe).filter(Boolean);
+    const raros = ['d-unid','d-prio','n-dono','n-data','n-acao','d-dimp','d-canal','d-cnome','d-dped','d-pasta','d-notas'].map(campoDe).filter(Boolean);
     const det = h('details',{class:'mais-dados'}, h('summary',null, `Mais dados (${raros.length})`), h('div',{class:'fields'}, raros));
     const fs = F('d-cliente').closest('.fields');
     fs.parentNode.insertBefore(h('div',{class:'novo-mais'}, h('p',{class:'hint', id:'novoResumo'}), det), fs.nextSibling);
@@ -16156,7 +16224,7 @@ if (!Element.prototype.replaceChildren) {
       auto = a; sheetSujo = true;
       // Um erro que a escolha resolveu («Falta o nome do cliente.») sai, com a marca do campo.
       const inv = F('sheetBody').querySelector('[aria-invalid]'); if (inv && val(inv.id)) erroNovoLimpa();
-      fechar.forEach(f => f()); avisa(); novoResumo(); foca(val('d-tipo') ? F('d-desc') : F('d-tipo'));
+      fechar.forEach(f => f()); avisa('ficha'); novoResumo(); foca(val('d-tipo') ? F('d-desc') : F('d-tipo'));
     };
     // Mesmo o nome exato só importa dados quando há uma escolha explícita.
     const clientesConhecidos = () => {
