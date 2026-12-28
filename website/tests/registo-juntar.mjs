@@ -492,7 +492,9 @@ CASOS[6] = async () => {
   const t = await abreEscolha(T.p); await foto(T.p, '6-apagado');
   ok(/outra pessoa apagou o pedido/.test(t) && /O que fizeste está guardado aqui/.test(t), '6: e diz-se o que aconteceu', t);
   await T.p.click('.pop.conflitos button:has-text("Repor o pedido")');
-  const d = await ateQue(() => ler(P), 6000);
+  // Com um número novo: o do pedido apagado pode já ser de outro, e não volta a servir.
+  const l = await ateQue(async () => (await bd.json(`select id, dados from public.pedidos where dados ->> 'cliente' = '${c[0].doc.cliente}'`))[0], 6000), d = l && l.dados;
+  ok(!!l && l.id !== P && textos(d).some((x) => x.includes(`(era o ${P})`)), '6: reposto, o pedido tem um número novo e diz qual era', l && l.id);
   ok(!!d && d.estado === 'por_faturar' && d.ris[0].assTec.length > 200 && textos(d).some((x) => /apagado entretanto, reposto/.test(x)), '6: «Repor o pedido» traz o trabalho de volta', d && [d.estado, textos(d).slice(-1)]);
   await T.fecha('6');
 };

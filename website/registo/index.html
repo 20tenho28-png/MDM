@@ -18565,6 +18565,7 @@ if (!Element.prototype.replaceChildren) {
       // O autor das linhas que o técnico envia é ele (a base de dados não aceita outro): quem as escreveu fica dito na linha.
       if (apagado && !versao && souTecnico()) doc.historico = (doc.historico || []).map(l => l && l.por && l.por !== meuNome() ? Object.assign({}, l, {texto: `${l.texto} (${histPor(l)})`}) : l);
       if (!igual) doc.historico = (doc.historico || []).slice(-60).concat([nota(apagado && !versao ? porCima : porCima + ' da versão que entrou entretanto')]);
+      if (apagado) pedUsado(x.id);
       const ev = igual ? eventoDe(x) : porCima, g = versao ? await sb.rpc('guardar_pedido', {p_id: id, p_dados: doc, p_versao: versao, p_evento: ev}) : await gravaNumeroNovo(doc, ev, x.erro === 'duplicado' || apagado ? '' : x.id);
       if (g.error) return naoFoi(g.error, 'Sem rede: tenta outra vez quando houver rede.');
       if (g.id) id = g.id;
