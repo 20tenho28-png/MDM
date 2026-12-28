@@ -10,6 +10,8 @@
       responde a partir do Postgres com o papel e as claims da sessão; qualquer outro endereço fora de 127.0.0.1 (as
       letras do Google) recebe uma resposta vazia, sem rede. O Chromium arranca também com a resolução de nomes desligada
       (só 127.0.0.1 resolve): mesmo que algo fugisse às rotas, não chegava a lado nenhum, e a suite falha se acontecer.
+      O proxy do ambiente (HTTPS_PROXY) troca-se por uma armadilha local que só anota: se o Chromium voltar a usá-lo, a
+      tentativa fica em «tentativas», não sai da máquina, e a suite falha em fim(), já com o browser fechado.
    4. As suites usam ok() para cada verificação e acabam com fim(), que fecha tudo e sai com 1 se alguma falhou.
 
    Uma suite corre sozinha (node website/tests/registo-entrada.mjs): se o Postgres de teste não estiver ligado, liga-o e
@@ -69,16 +71,30 @@ let servidor = null, browser = null, liguei = false;
 export let BASE = '';
 export const stub = criaStub();
 export const escapes = [];
+export const tentativas = [];
+let armadilha = null;
+async function armaArmadilha() {
+  armadilha = http.createServer((req, res) => { tentativas.push(req.url); res.writeHead(403); res.end(); });
+  armadilha.on('connect', (req, sock) => { tentativas.push(req.url); sock.on('error', () => {}); sock.end('HTTP/1.1 403 Forbidden\r\n\r\n'); });
+  await new Promise((r) => armadilha.listen(0, '127.0.0.1', r));
+  armadilha.unref();
+  for (const k of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy']) process.env[k] = `http://127.0.0.1:${armadilha.address().port}`;
+}
+// Um contexto sem o stub nem as rotas: só para provar que, mesmo assim, o browser não chega ao Supabase verdadeiro.
+export const contextoSemRotas = () => browser.newContext();
 
 // Liga o Postgres (se preciso), repõe a cópia limpa, o servidor local e o Chromium.
 export async function prepara(nome) {
   nomeSuite = nome;
   if (!bd.ligado()) { bd.arranca(); liguei = true; }
   bd.repoe();
+  await armaArmadilha();
   servidor = estatico();
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   BASE = `http://127.0.0.1:${servidor.address().port}`;
-  browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
+  // Sem proxy («--no-proxy-server» não chega: a variável de ambiente ganha-lhe): com HTTPS_PROXY no ambiente era o proxy que resolvia os nomes, e um pedido que fugisse às rotas (por exemplo um que
+  // estivesse a meio quando o contexto fecha) saía da máquina em direção à base de dados verdadeira.
+  browser = await chromium.launch({ args: ['--proxy-server=direct://', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
   for (const [sinal, rc] of [['SIGINT', 130], ['SIGTERM', 143]]) process.on(sinal, async () => { await arruma(); process.exit(rc); });
 }
 
@@ -86,6 +102,7 @@ async function arruma() {
   try { stub.limpaArmazem(); } catch (e) { /* sem ficheiros */ }
   try { if (browser) await browser.close(); } catch (e) { /* já fechado */ }
   try { if (servidor) servidor.close(); } catch (e) { /* já fechado */ }
+  try { if (armadilha) armadilha.close(); } catch (e) { /* já fechada */ }
   if (liguei) { try { bd.para(); } catch (e) { /* já parado */ } liguei = false; }
 }
 
@@ -186,6 +203,8 @@ export const semDialogos = (page) => (page.__dialogos || []).length === 0;
 // Fecha tudo, escreve o resumo e sai (1 se alguma verificação falhou).
 export async function fim() {
   ok(escapes.length === 0, 'nenhum pedido ao Supabase fugiu ao stub', escapes);
+  try { if (browser) await browser.close(); } catch (e) { /* já fechado */ } // antes de contar: era ao fechar que se escapava
+  ok(!tentativas.some((x) => /supabase/i.test(x)), 'nenhuma tentativa de ligação ao Supabase verdadeiro, nem ao fechar o browser', tentativas);
   await arruma();
   const s = ((Date.now() - t0) / 1000).toFixed(1);
   console.log(`${nomeSuite}: ${oks} verificações certas, ${falhas} falhadas (${s} s)`);
