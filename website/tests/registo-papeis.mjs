@@ -114,8 +114,11 @@ try {
   ok(r.status === 403, '3: o técnico não escreve em orcamento_calculo', r);
   r = await api(E.page, 'POST', '/rest/v1/orcamento_calculo', { pedido_id: PED(3), dados: { teste: 1 } });
   ok(r.status === 201, '3: o escritório escreve em orcamento_calculo', r);
-  r = await api(T.page, 'GET', '/rest/v1/pedidos?select=id');
+  // Pela vista sem valores (valores.sql); a tabela, que os tem, fica-lhe fechada (registo-valores.mjs).
+  r = await api(T.page, 'GET', '/rest/v1/v_pedidos?select=id');
   ok(r.status === 200 && r.corpo.length === 6, '3: o técnico lê os pedidos (precisa deles na rua)', r.corpo && r.corpo.length);
+  r = await api(T.page, 'GET', '/rest/v1/pedidos?select=id');
+  ok(r.status === 200 && r.corpo.length === 0, '3: o técnico não lê a tabela dos pedidos, que tem os valores', r.corpo && r.corpo.length);
 
   // 4. Diretamente no Postgres, com as claims do técnico.
   const comoTecnico = (q) => bd.sql(`begin; set local role authenticated; set local request.jwt.claims to '{"role":"authenticated","email":"${CONTAS.tecnico.email}"}'; ${q}; commit;`);

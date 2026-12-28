@@ -59,16 +59,19 @@ try {
   ok(seq[0] && !seq[0].u, 'anon não usa a sequência dos eventos', seq);
 
   // a equipa continua a ler e a escrever, com a RLS por cima
-  for (const papel of ['chefe', 'escritorio', 'tecnico']) {
-    const n = (await como(...equipa(papel), `select count(*) from public.pedidos`)).trim();
+  // (o técnico, pela vista sem valores: valores.sql fecha-lhe a tabela)
+  for (const [papel, onde] of [['chefe', 'pedidos'], ['escritorio', 'pedidos'], ['tecnico', 'v_pedidos']]) {
+    const n = (await como(...equipa(papel), `select count(*) from public.${onde}`)).trim();
     ok(Number(n) > 0, `${papel} lê os pedidos`, n);
   }
   ok(await recusado(equipa('chefe'), `insert into public.eventos (pedido_id, texto) values ('PED0001_2026', 'nota da equipa')`) === null, 'a equipa acrescenta eventos');
   const intruso = (await como(...equipa('intruso'), `select count(*) from public.pedidos`)).trim();
   ok(intruso === '0', 'quem tem sessão mas não está em colaboradores não vê pedidos', intruso);
+  ok((await como(...equipa('intruso'), `select count(*) from public.v_pedidos`)).trim() === '0', 'nem pela vista sem valores');
+  for (const t of ['v_pedidos', 'v_clientes', 'v_pedidos_leve', 'pedidos_sinal', 'clientes_sinal']) ok(await recusado(ANON, `select * from public.${t}`) === '42501', `anon: ler ${t} é recusado`);
 
   // ---------- live-db-4: funções de apoio e de gravação fechadas a anon ----------
-  for (const f of ['autorizado()', 'papel()', 'do_escritorio()', 'guardar_pedido(text, jsonb, integer, text)', 'apagar_pedido(text)']) {
+  for (const f of ['autorizado()', 'papel()', 'do_escritorio()', 'guardar_pedido(text, jsonb, integer, text)', 'guardar_pedido_tecnico(text, jsonb, integer, text)', 'guardar_cliente(text, jsonb, integer)', 'apagar_pedido(text)']) {
     const p = await bd.json(`select has_function_privilege('anon', 'public.${f}', 'execute') as anon, has_function_privilege('authenticated', 'public.${f}', 'execute') as aut`);
     ok(p[0] && !p[0].anon && p[0].aut, `${f}: anon não corre, authenticated corre`, p);
   }
