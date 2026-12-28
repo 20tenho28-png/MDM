@@ -86,7 +86,8 @@ Estados: Por fazer, Em curso, Em revisão, Feita, Bloqueada (com a razão).
 | 5.3 | O técnico no terreno (Bloco 4) | 2 | Suite `registo-tecnico-terreno` | | Código feito (pedido n.º 89) |
 | 5.4 | Filtros iguais em todas as vistas, favoritos, histórico ao lado da ficha (Bloco 5) | 2 | Suite `registo-flexibilidade` | | Código feito e revisto (pedido n.º 89) |
 | 5.5 | Escritório pela agenda, visita no telemóvel em oito toques, entrega e conferência, campos e nomes em Definições (Bloco 6 e entrega de um colega do dono, 27/12/2026) | 2 | Suites `registo-escritorio`, `registo-campos`, `registo-visita-movel` e as que as completam | | Código feito e revisto (pedido n.º 89) |
-| 5.6 | Piloto: um técnico e o escritório usam o registo a sério durante duas semanas | | O técnico usa-o em 8 de 10 dias; nenhuma hora nem valor corrigido à mão por culpa da app | Contas, ensaio nos aparelhos, publicar | Por fazer |
+| 5.6 | Preparar a publicação: valores fechados ao técnico na base, cópia de segurança semanal, lista de publicação e de volta atrás ensaiada | 3 | Suites `registo-valores`, `registo-seguranca`, `registo-copias` e `registo-publicar` | Autorizar a publicação | Código feito e revisto (pedido n.º 89); falta correr o SQL na base real |
+| 5.7 | Piloto: um técnico e o escritório usam o registo a sério durante duas semanas | | O técnico usa-o em 8 de 10 dias; nenhuma hora nem valor corrigido à mão por culpa da app | Contas, ensaio nos aparelhos, publicar | Por fazer |
 
 As tarefas 2.x só começam depois da 1.4, e as 3.x depois das 2.x, salvo decisão do dono. Decisão de 30/11/2026: 2.1, 2.3, 2.5 e 3.3 avançam já.
 
