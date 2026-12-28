@@ -1519,7 +1519,9 @@ html[data-disp=largo] .hj-fila,html[data-disp=estreito] .hj-fila{display:block}
 .td-b{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:6px}
 .td-b .btn,.td-b .td-cheg{min-height:52px;font-size:17px;font-weight:700;padding:8px 10px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.15}
 .td-b .btn-ghost{border:2px solid var(--ink);color:var(--ink)}
-.td-cheg{border:2px dashed var(--line);border-radius:8px;color:var(--ink)}
+.td-cheg{border:2px dashed var(--line);border-radius:8px;color:var(--ink);background:none;font-family:inherit}
+button.td-cheg{flex-direction:column;gap:1px;cursor:pointer}
+.td-cheg small{font-size:12.5px;font-weight:600;color:var(--ink-2);text-decoration:underline;text-underline-offset:2px}
 @media (max-width:480px){.td-b{grid-template-columns:1fr}}
 .td-c .hint.alert{font-size:15px;color:var(--ink);border-left:4px solid var(--warn);padding:2px 0 2px 8px}
 .td-amanha{margin-top:16px}
@@ -2492,6 +2494,8 @@ body:has(.janela-mdm[open]){overflow:hidden}
   body:has(.td-c .tm-ref) #toast:not(:has(button)){pointer-events:none;bottom:auto;top:calc(6px + env(safe-area-inset-top,0px))}
  }
  html[data-disp=telefone] body:has(.td-c .tm-ref) #toast:not(:has(button)){pointer-events:none;bottom:auto;top:calc(6px + env(safe-area-inset-top,0px))}
+ /* Em «O meu dia», o aviso com «Desfazer» também fica em cima: em baixo tapava o botão seguinte do cartão. */
+ html[data-disp=telefone] body:has(.td-c .tm-ref):has(#riWrap[hidden]):has(#sheetWrap[hidden]) #toast{bottom:auto;top:calc(6px + env(safe-area-inset-top,0px))}
  #tmVisita textarea{resize:vertical;display:block;min-height:86px}
  #tmVisita .tm-opcoes,#tmPedir,#tmFimVisita,.tm-resumo{display:grid;gap:8px;min-width:0}
  #tmVisita .tm-opcoes,#tmVisita .tm-mat{margin-top:10px}
@@ -8316,6 +8320,30 @@ if (!Element.prototype.replaceChildren) {
     });
     agendaAVista();
   }
+  // Uma visita para orçamento, ou um trabalho? A marcação diz (é do tipo «visita» e nada foi ainda aceite); sem ela, o tipo do
+  // pedido.
+  function visitaOrcamento(r) {
+    if (r.estado !== 'visita_marcada' || r.dataAceite || r.obra?.adjudicadoEm) return false;
+    const m = fecharMarcDe(r) || marcacaoAtivaDe(r) || (agMarc || []).filter(x => x.pedido_id === r.id && x.estado !== 'cancelada').slice(-1)[0];
+    return m ? m.tipo === 'visita' : !['reparacao', 'manutencao'].includes(r.tipo);
+  }
+  // O que o técnico tem a fazer num pedido que é dele fazer (28/12/2026): começar, continuar ou entregar o relatório, senão
+  // «Fechar o trabalho». Antes o botão azul era «Visita feita: fazer orçamento», com «Passar já» ao lado, e um toque a meio de
+  // uma reparação tirava-lha das mãos. Devolve {rot, fn}, {espera} (a visita é noutro dia), ou null (vale o passo de sempre).
+  function fichaTrabalho(r) {
+    if (!souTecnico() || !canWrite || !fecharPode(r) || visitaOrcamento(r)) return null;
+    const m = agLigado() ? fecharMarcDe(r) : null, pend = tdPorEntregar().find(x => x.r.id === r.id);
+    if (m) {
+      const doc = agDocDe(m, r), d = doc.tipo === 'ri' && doc.existe ? riLista(r)[doc.i] : null;
+      if (d && riPorEntregar(r, d)) return {rot: 'Entregar ao escritório', fn: () => entregarAoEscritorio(r.id, d.id)};
+      return {rot: tdDiaGuardado(m) ? 'Ver o dia de hoje' : d ? 'Continuar o relatório' : 'Começar o relatório', fn: () => agComecar(m)};
+    }
+    if (pend) return riPorEntregar(r, pend.d) ? {rot: 'Entregar ao escritório', fn: () => entregarAoEscritorio(r.id, pend.d.id)} : {rot: 'Acabar o relatório', fn: () => abrirRI(r.id, pend.k)};
+    const prox = marcacaoAtivaDe(r), dia = prox ? agDiaDe(prox.inicio) : r.dataVisita;
+    if (r.estado === 'visita_marcada' && dia && dia > today()) return {espera: `Visita a ${ddmm(dia)}, ainda por fazer`};
+    if (prox && dia > today()) return {espera: `Obra a ${ddmm(dia)}, ainda por fazer`};
+    return r.estado === 'em_execucao' && !riLista(r).length && agFalta(r) ? null : {rot: 'Fechar o trabalho', fn: () => abrirFechar(r.id)};
+  }
   // O passo seguinte da ficha. Devolve {t} (a mudança do botão cheio), {agenda} (marca-se pela agenda), ou {espera} (o
   // passo não é de quem está a ver: diz-se de quem se espera, sem botão cheio; {sec} é a resposta mais provável, discreta).
   function fichaPasso(r) {
@@ -8326,6 +8354,7 @@ if (!Element.prototype.replaceChildren) {
     const bola = (ESTADOS[r.estado] || {}).bola;
     // O relatório devolvido: o passo seguinte é do técnico, que o corrige, assina e entrega outra vez.
     if (devolvidoDe(r)) return souTecnico() ? {corrigir: true} : {espera: 'Com o técnico'};
+    const trab = fichaTrabalho(r); if (trab) return trab.espera ? trab : {trabalho: trab};
     const doEsc = souTecnico() && (r.estado === 'faturado' || (x => !!x && !T.some(t => t.id === x.id))(transicoes(r, true).filter(normal)[0]));
     if (doEsc) return {espera: 'Com o escritório'};
     if (bola && bola !== 'MDM') return {espera: bola === 'cliente' ? 'À espera do cliente' : 'À espera do fornecedor', sec: normais[0] || null};
@@ -8397,6 +8426,7 @@ if (!Element.prototype.replaceChildren) {
       const textoPasso=t=>t.id==='f_orc'&&marcada&&new Date(marcada.inicio)>new Date()?'Após a visita · Preparar orçamento':t.label;
       if (fp.conferir) bts.push(h('button',{class:'btn btn-pri', type:'button', id:'btnPrincipal', onclick:()=>confereEntrega(r.id)},'Conferir relatório'));
       else if (fp.corrigir) bts.push(h('button',{class:'btn btn-pri', type:'button', id:'btnPrincipal', onclick:()=>corrigeRelatorio(r.id)},'Corrigir o relatório'));
+      else if (fp.trabalho) bts.push(h('button',{class:'btn btn-pri', type:'button', id:'btnPrincipal', onclick: fp.trabalho.fn}, fp.trabalho.rot));
       else if (fp.agenda) bts.push(h('button',{class:'btn btn-pri', type:'button', id:'btnPrincipal', onclick:() => marcarPelaAgenda(r, fp.agenda)}, fp.agenda === 'instalacao' ? 'Marcar a instalação' : 'Marcar a visita'));
       else if (fp.t) bts.push(h('button',{class:'btn btn-pri', type:'button', id:'btnPrincipal', onclick:() => abrirTrans(fp.t)}, textoPasso(fp.t)));
       else if (fp.sec) bts.push(h('button',{class:'btn btn-ghost', type:'button', id:'btnPassoSec', onclick:() => abrirTrans(fp.sec)}, textoPasso(fp.sec)));
@@ -8579,7 +8609,7 @@ if (!Element.prototype.replaceChildren) {
     if (!canWrite || !r || !ABERTOS.includes(r.estado)) return null;
     if (devolvidoDe(r)) return null;
     const t = transicoes(r).filter(x => (!x.fecho && !x.pausa && !x.seguimento && !x.devolver) || (x.pago && !souTecnico()))[0];
-    if (souTecnico() && t?.para==='por_faturar' && fecharPode(r)) return null;
+    if (souTecnico() && fecharPode(r) && (t?.para==='por_faturar' || !visitaOrcamento(r))) return null; // o trabalho fecha-se pelo relatório, nunca num toque
     if (!t || !t.para || t.soAcao || t.pedeVisita || t.envio || t.fatura || t.ganho || t.reabrir || t.revisao || (t.fecho && !t.motivo) || (t.ri && !riLista(r).length) || orcEmMao(r, t)) return null;
     if (r.estado === 'visita_marcada' && ['f_orc', 'f_exec', 'f_res'].indexOf(t.id) >= 0 && visitaFutura(r)) return null; // a visita ainda não aconteceu: pergunta no formulário
     return t;
@@ -15116,15 +15146,54 @@ if (!Element.prototype.replaceChildren) {
     await guardarRI(false, true);
     renderInicio(enriquecidos()); renderAgenda();
   }
+  // A chegada a uma visita: t é a hora (ou null, para a tirar). Fica no pedido, com uma linha no histórico; se o pedido mudou
+  // pelo meio, lê-se outra vez e repete-se uma vez. acao: o botão do aviso.
+  const agVisitaTxt = m => `${(AG_TIPO[m.tipo] || 'Marcação').toLowerCase()} de ${ddmm(agDiaDe(m.inicio))} às ${agHora(m.inicio)}${eu && eu.nome ? ', ' + eu.nome : ''}`;
+  async function agGravaChegada(m, t, texto, msg, acao, repete) {
+    if (saving && !await esperaGravacao()) { toast('A alteração anterior ainda não acabou de guardar. Tenta outra vez daqui a pouco.'); return false; }
+    const r = agPedDe(m); if (!r || !canWrite) return false;
+    const novo = JSON.parse(JSON.stringify(r)), antes = agChegou(m, r); delete novo.id;
+    const cinco = x => { const h5 = minDe(agHora(x)); return hhmm2(Math.floor(h5 / 5) * 5); };
+    // Só as chegadas das últimas marcações: o pedido não cresce sem fim.
+    const ch = Object.assign({}, novo.chegadas || {}); if (t) ch[m.id] = t.toISOString(); else delete ch[m.id];
+    novo.chegadas = Object.keys(ch).slice(-20).reduce((o, k) => { o[k] = ch[k]; return o; }, {});
+    // O relatório já começado que ainda só tem a hora da chegada velha acompanha a correção.
+    if (antes && novo.ris) novo.ris.forEach(d => { if (Number(d.marcacao) === Number(m.id) && !riComHoras(d).length && d.inicioVisita === cinco(antes)) d.inicioVisita = t ? cinco(t) : ''; });
+    novo.historico = (novo.historico || []).slice(-60);
+    novo.historico.push(nota(texto));
+    const op = {manter: true, calado: true, erro: x => { if (!op.conflito || repete) toast(x); }};
+    if (!await gravar(r.id, novo, msg, op)) {
+      if (!op.conflito || repete) return false;
+      await relePedido(r.id); return agGravaChegada(m, t, texto, msg, acao, true);
+    }
+    toast(msg + ((agPedDe(m) || {})._pendente ? '. Sem rede: fica guardado neste aparelho e grava quando houver rede' : ''), acao || null);
+    renderAll();
+    return true;
+  }
   function agCheguei(m) {
     const r = agPedDe(m); if (!r || !canWrite) return;
-    const agora = new Date(), novo = JSON.parse(JSON.stringify(r)); delete novo.id;
-    // Só as chegadas das últimas marcações: o pedido não cresce sem fim.
-    const ch = Object.assign({}, novo.chegadas || {}, {[m.id]: agora.toISOString()});
-    novo.chegadas = Object.keys(ch).slice(-20).reduce((o, k) => { o[k] = ch[k]; return o; }, {});
-    novo.historico = (novo.historico || []).slice(-60);
-    novo.historico.push(nota(`Cheguei ao cliente às ${hhmm(agora)} (${(AG_TIPO[m.tipo] || 'Marcação').toLowerCase()} de ${ddmm(agDiaDe(m.inicio))} às ${agHora(m.inicio)}${eu && eu.nome ? ', ' + eu.nome : ''})`));
-    gravar(r.id, novo, `Chegada registada às ${hhmm(agora)}`, {manter: true});
+    const agora = new Date(), hora = hhmm(agora), antes = agChegou(m, r);
+    // Muito antes da hora, quase sempre é o cartão do cliente errado: e a hora ia inventar um início de trabalho.
+    if (new Date(m.inicio) - agora > 2 * 36e5 && !confirm(`A visita a ${m.cliente || r.cliente || 'este cliente'} é às ${agHora(m.inicio)}, e são ${hora}. Já chegaste mesmo a este cliente?`)) return;
+    agGravaChegada(m, agora, `Cheguei ao cliente às ${hora} (${agVisitaTxt(m)})`, `Chegada registada às ${hora}`,
+      {label: 'Desfazer', fn: () => agGravaChegada(m, antes ? new Date(antes) : null, `Chegada das ${hora} desfeita (${agVisitaTxt(m)})`, 'Chegada desfeita')});
+  }
+  // A hora de chegada corrige-se no próprio cartão, num toque.
+  function agCorrigeChegada(botao, m) {
+    const ch = agChegada(m); if (!ch || !canWrite) return;
+    const err = h('p',{class:'err', hidden:true, role:'alert'}), erra = t => { err.textContent = t; err.hidden = false; };
+    const guarda = async () => {
+      if (!validarEntradas(botaoPop(), 'ch-hora')) return;
+      const [hh, mm] = val('ch-hora').split(':').map(Number), t = new Date(ch); t.setHours(hh, mm, 0, 0);
+      if (t > new Date()) return erra('Essa hora ainda não chegou.');
+      if (hhmm(t) === agHora(ch)) return fechaPop();
+      fechaPop();
+      agGravaChegada(m, t, `Hora de chegada corrigida de ${agHora(ch)} para ${hhmm(t)} (${agVisitaTxt(m)})`, `Chegada corrigida para as ${hhmm(t)}`);
+    };
+    const botaoPop = () => F('ch-hora').closest('.pop');
+    abrePop(botao, [h('h4',null, 'A que horas chegaste?'), entradaRapida(inp('ch-hora', agHora(ch), {type:'time'}), 'Hora de chegada', true), err,
+      h('div',{class:'row-end'}, h('button',{class:'btn btn-ghost', type:'button', onclick:() => { fechaPop(); agGravaChegada(m, null, `Chegada das ${agHora(ch)} retirada (${agVisitaTxt(m)})`, 'Chegada retirada'); }}, 'Ainda não cheguei'),
+        h('button',{class:'btn', type:'button', onclick: guarda}, 'Guardar'))], 'mudar');
   }
   const AG_PED_EST = {novo:{l:'Novo', ic:'novo', te:'warn'}, visita_por_marcar:{l:'Visita por marcar', ic:'relogio', te:'info'}, em_execucao:{l:'Obra por marcar', ic:'obra', te:'copper'}};
   const agPedEstDe = e => AG_PED_EST[e] || {l: (ESTADOS[e] || {}).l || 'Por marcar', ic:'relogio', te:'ink-2'};
@@ -16626,7 +16695,8 @@ if (!Element.prototype.replaceChildren) {
       agComecarBt(m, quando && !porEntregar && !chegar ? 'btn' : 'btn btn-ghost'),
       // O técnico abre a folha de obra para ler (o escritório prepara-a); preenche o relatório com «Começar».
       souTecnico() && agPedDe(m) ? h('button',{class:'btn btn-ghost', type:'button', onclick:() => abrirFolha(m.pedido_id, m)}, 'Folha de obra') : null,
-      feita ? null : ch ? h('span',{class:'td-cheg tm-chegar', role:'status'}, `Chegou às ${agHora(ch)}`)
+      feita ? null : ch ? (canWrite ? h('button',{class:'td-cheg tm-chegar', type:'button', title:'Corrigir a hora de chegada', onclick: ev => agCorrigeChegada(ev.currentTarget, m)}, `Chegou às ${agHora(ch)}`, h('small',null, 'Corrigir'))
+          : h('span',{class:'td-cheg tm-chegar', role:'status'}, `Chegou às ${agHora(ch)}`))
         : porChegar ? h('button',{class:'btn tm-chegar' + (chegar ? '' : ' btn-ghost'), type:'button', onclick:() => agCheguei(m)}, 'Cheguei') : null,
       porEntregar ? h('button',{class:'btn' + (quando ? '' : ' btn-ghost'), type:'button', onclick:() => entregarAoEscritorio(m.pedido_id, (riLista(r)[doc.i] || {}).id)}, 'Entregar ao escritório')
         : fecha ? h('button',{class:'btn btn-ghost', type:'button', onclick:() => agFeita(m)}, 'Fechar o trabalho') : null].filter(Boolean) : [];
