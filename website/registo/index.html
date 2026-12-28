@@ -9183,16 +9183,27 @@ if (!Element.prototype.replaceChildren) {
     return docs.some(d => { const auto = [d.descricao, riDescCurta(d.descricao)];
       return (d.obs || []).some(o => String(o || '').trim()) || (d.linhas || []).some(l => l.desc && !auto.includes(l.desc)) || (!soTexto && (d.materiais || []).some(m => String(m.desc || '').trim())); });
   }
-  // As horas por omissão: as da marcação que se fecha, senão a de hoje na agenda (numa obra, nunca antes da hora de estar no
-  // cliente), senão das 9:00 até agora.
+  // As horas por omissão. No próprio dia, para o técnico: da chegada (sem ela, da hora da marcação) até agora (28/12/2026). Num dia
+  // anterior, e para o escritório, que não esteve lá: as da marcação que se fecha, senão a de hoje na agenda, com a chegada se a
+  // houver. Sem marcação, das 9:00 até agora. deMarc: que horas vêm da marcação (a página pede para as confirmar).
   function fecharHoras(r, marc) {
-    const hoje = today(), ag = new Date(), min = Math.floor((ag.getHours() * 60 + ag.getMinutes()) / 5) * 5, cli = riHorario(null).cliente;
-    const alvo = marc != null && (agMarc || []).find(x => Number(x.id) === Number(marc) && !agVariosDias(x));
+    const hoje = today(), ag = new Date(), agora = ag.getHours() * 60 + ag.getMinutes(), min = Math.floor(agora / 5) * 5, hor = riHorario(null), cli = hor.cliente;
+    const esta = marc != null && (agMarc || []).find(x => Number(x.id) === Number(marc)), alvo = esta && !agVariosDias(esta) ? esta : null;
     const m = alvo || (agMarc || []).find(x => x.pedido_id === r.id && x.estado !== 'cancelada' && agDiaDe(x.inicio) === hoje && agDiaDe(x.fim) === hoje);
-    if (m) return {ini: hhmm2(m.tipo === 'instalacao' ? Math.max(minDe(agHora(m.inicio)), cli) : minDe(agHora(m.inicio))), fim: agHora(m.fim)};
+    // O relatório já começado pode ter o início corrigido à mão.
+    const ini0 = esta ? fecharRIs(r, marc).map(k => riLista(r)[k].inicioVisita).filter(Boolean)[0] : '', dia = esta && !alvo ? hoje : m ? agDiaDe(m.inicio) : hoje;
+    const d = m || esta ? riHorasPadrao({marcacao: (esta || m).id, dataInicio: dia, inicioVisita: ini0 || '', marcIni: m ? agHora(m.inicio) : '', marcFim: m ? agHora(m.fim) : '', linhas: []}, hor, r) : null;
+    if (souTecnico() && d && (m || d.chegou) && tmDecorre({dataInicio: dia})) {
+      const a = minDe(d.ini);
+      if (dia === hoje && a > agora) return {ini: '', fim: ''}; // antes da hora de começar: em branco
+      return {ini: d.ini, fim: a === agora ? '' : hhmm2(agora), deMarc: d.chegou ? '' : 'ini'};
+    }
+    if (m) return d;
     const ini = r.dataVisita === hoje && minDe(r.horaVisita) != null && minDe(r.horaVisita) >= cli ? hhmm2(minDe(r.horaVisita)) : hhmm2(cli);
     return min > minDe(ini) ? {ini, fim: hhmm2(min)} : {ini: '', fim: ''}; // antes da hora de começar: em branco
   }
+  // A hora que vem da marcação é uma proposta: diz-se ao lado dela, enquanto ninguém a mudar.
+  const riDeMarcTxt = (ini, fim) => fim === 'dur' ? 'Fim: pela duração da marcação, confirma' : ini && fim ? 'Hora da marcação, confirma' : ini ? 'Início: hora da marcação, confirma' : fim ? 'Fim: hora da marcação, confirma' : '';
   function fecharMatLinha() {
     const linha = h('div',{class:'fc-mat'},
       h('input',{class:'fc-md', type:'text', autocomplete:'off', placeholder:'Material', 'aria-label':'Material'}),
@@ -9209,7 +9220,7 @@ if (!Element.prototype.replaceChildren) {
     const sub = (k, filhos) => h('div',{class:'fc-sub fields', id:'fc-sub-' + k, hidden:true}, filhos);
     // A duração e o aviso de antes da hora, como no registo rápido.
     const chave = `fc-${r.id}-${trans.marc != null ? trans.marc : trans.doc || 0}`, mexe = () => { contas(); fcMarca(); };
-    const contas = () => { const el = F('fc-info'); if (el) el.textContent = [riDuracaoTxt(jaRI || {}, val('fc-ini'), val('fc-fim')), riCedoTxt(val('fc-ini'), riHorario(jaRI))].filter(Boolean).join('. '); };
+    const contas = () => { const el = F('fc-info'); if (el) el.textContent = [riDuracaoTxt(jaRI || {}, val('fc-ini'), val('fc-fim')), riDeMarcTxt(/ini|tudo/.test(hs.deMarc) && val('fc-ini') === hs.ini, /fim|dur|tudo/.test(hs.deMarc) && val('fc-fim') === hs.fim && hs.deMarc), riCedoTxt(val('fc-ini'), riHorario(jaRI))].filter(Boolean).join('. '); };
     const mostra = () => { const v = (document.querySelector('input[name="fc-estado"]:checked') || {}).value;
       if (F('fc-ass-box')) { F('fc-ass-box').hidden = v !== 'concluido'; if (v === 'concluido') F('fc-ass').mostra(); }
       F('fc-sub-falta').hidden = v !== 'falta'; F('fc-sub-voltar').hidden = v !== 'voltar'; foca(v === 'falta' ? F('fc-falta') : v === 'voltar' ? F('fc-porque') : null); };
@@ -9470,7 +9481,7 @@ if (!Element.prototype.replaceChildren) {
   }
   function riIrHoras() {
     if (tmAtivo()) { tmDiz('Toca em «Corrigir e voltar a assinar» para pôr as horas.'); return; }
-    const el = F('riIni-texto') || F('riPg').querySelector('.ri-wrap-int'); if (!el) return;
+    const el = (F('riIni') && F('riIni').value && !F('riFim').value ? F('riFim-texto') : F('riIni-texto')) || F('riPg').querySelector('.ri-wrap-int'); if (!el) return;
     el.scrollIntoView({block:'center'}); if (el.focus) el.focus({preventScroll:true});
   }
   function riIrEscrever() {
@@ -9563,10 +9574,16 @@ if (!Element.prototype.replaceChildren) {
     const bt = (id, rot, fn, cheio) => h('button',{class:'btn' + (cheio === false ? ' btn-ghost' : ''), type:'button', id, disabled: riEntregando ? true : null, onclick:fn}, rot);
     const diz = (...xs) => h('span',{class:'ri-entrega-txt', id:'riFaixa', role:'status'}, xs);
     const g = d.grupo || d.id, docs = riLista(r).filter(x => x.id !== d.id && (x.grupo || x.id) === g).concat([d]);
-    const horas = riHorasContam(d), hs = horas ? ` Horas: ${horas}.` : '', feito = fecharFeito(docs), marca = sim => { d.concluidaSim = sim; d.concluidaNao = !sim; riMuda(); renderRI(); };
+    const horas = riHorasContam(d), dm = horas ? riDasMarc() : '', hs = horas ? ` Horas: ${horas}.${dm ? ` ${dm}.` : ''}` : '', feito = fecharFeito(docs), marca = sim => { d.concluidaSim = sim; d.concluidaNao = !sim; riMuda(); renderRI(); };
     const naoFicou = cheio => bt('riNaoFicou', 'Não ficou concluída', () => { marca(false); riFecharTrabalho(); }, cheio);
     if (d.concluidaNao && !d.concluidaSim) return [diz('A obra não ficou concluída: diz ao escritório como ficou.' + hs), bt('riFecharT', 'Fechar o trabalho', riFecharTrabalho)];
     const falta = [feito ? '' : 'escrever o que fizeste', horas ? '' : 'pôr as horas', d.assTec ? '' : riDiaDoMeio(r, d) ? 'guardar o dia' : 'assinar'].filter(Boolean);
+    // Escrito o que se fez, falta a hora a que se acabou: quase sempre é agora, e um toque põe-na e segue.
+    if (feito && !horas && !d.assTec && riSoFim(d)) {
+      const meio = riDiaDoMeio(r, d);
+      return [diz(`Início às ${F('riIni').value}${riDasMarc() ? ' (hora da marcação, confirma)' : ''}. Falta a hora a que acabaste e ${meio ? 'guardar o dia' : 'assinar'}.`), meio ? bt('riAgoraGuarda', 'Acabei agora: ' + riSegueRot(d).replace(/^./, c => c.toLowerCase()), () => { riAgora(); riContinuaObra(); }) : bt('riAgoraAssina', 'Acabei agora: assinar', () => { riAgora(); ampliarAssinatura('assTec', true); }),
+        bt('riIrHoras', 'Pôr as horas', riIrHoras, false)];
+    }
     if (falta.length && !['assinar', 'guardar o dia'].includes(falta[0]) && !(d.assTec && riTemFeito(d))) return [diz(`${falta.includes('guardar o dia') ? 'Falta' : 'Para entregar falta'} ${listaE(falta)}.` + hs),
       !feito ? bt('riIrEscrever', 'Escrever', riIrEscrever) : bt('riIrHoras', 'Pôr as horas', riIrHoras)];
     if (!d.assTec && riDiaDoMeio(r, d)) {
@@ -11306,25 +11323,28 @@ if (!Element.prototype.replaceChildren) {
       mesmoDia ? {marcIni: agHora(m.inicio), marcFim: agHora(m.fim)} : {});
   }
   // «Das» e «às» de «Preencher horas»: a hora de chegada registada, senão a da marcação, como ela é (também antes da hora de
-  // estar no cliente). Só uma obra, que a agenda marca à hora de sair da loja, começa à hora de estar no cliente; sem
+  // estar no cliente). No próprio dia, para o técnico, o fim fica por preencher, como no registo rápido: a hora marcada ainda
+  // não é a hora a que se saiu (28/12/2026). deMarc: que horas vêm da marcação; chegou: o início é o da chegada. Só uma obra, que a agenda marca à hora de sair da loja, começa à hora de estar no cliente; sem
   // marcação, o horário do técnico, como sempre. Com chegada depois do fim da marcação, «às» é «Das» mais a
   // duração da marcação, até às 23:59.
-  function riHorasPadrao(d, hor) {
+  function riHorasPadrao(d, hor, ped) {
     const gravadas=(d.linhas||[]).filter(l=>l.ini&&l.fim&&(!l.tec||l.tec===d.tecResp));
     if(gravadas.length)return {ini:gravadas[0].ini,fim:gravadas[gravadas.length-1].fim};
-    const r = riId ? rows.find(x => x.id === riId) : null, ch = d.marcacao != null && r && r.chegadas ? r.chegadas[d.marcacao] : null;
+    const r = ped || (riId ? rows.find(x => x.id === riId) : null), ch = d.marcacao != null && r && r.chegadas ? r.chegadas[d.marcacao] : null;
     // O início já escrito no registo rápido (ainda sem fim, não tem linha) vale mais do que a hora de chegada.
     const chM = minDe(d.inicioVisita) != null ? minDe(d.inicioVisita) : ch && agDiaDe(ch) === d.dataInicio ? Math.floor(minDe(agHora(ch)) / 5) * 5 : null;
     const base = chM != null ? chM : minDe(d.marcIni);
     const obra = d.marcacao != null && (agMarc || []).some(m => Number(m.id) === Number(d.marcacao) && m.tipo === 'instalacao');
     const ini = base == null ? hor.cliente : chM == null && obra ? Math.max(base, hor.cliente) : base, iniM = minDe(d.marcIni), fimM = minDe(d.marcFim);
-    if (chM != null && fimM != null && chM >= fimM && iniM != null && fimM > iniM) return {ini: hhmm2(ini), fim: hhmm2(Math.min(ini + fimM - iniM, 1439))};
-    if (fimM != null && iniM != null && fimM < iniM && ini > fimM) return {ini: hhmm2(ini), fim: hhmm2(fimM)}; // acaba depois da meia-noite
+    const chegou = chM != null, deMarc = chegou ? (fimM != null ? 'fim' : '') : base != null ? 'tudo' : '';
+    if (!ped && souTecnico() && tmDecorre(d)) return {ini: hhmm2(ini), fim: '', deMarc: chegou || base == null ? '' : 'ini', chegou};
+    if (chM != null && fimM != null && chM >= fimM && iniM != null && fimM > iniM) return {ini: hhmm2(ini), fim: hhmm2(Math.min(ini + fimM - iniM, 1439)), deMarc: 'dur', chegou};
+    if (fimM != null && iniM != null && fimM < iniM && ini > fimM) return {ini: hhmm2(ini), fim: hhmm2(fimM), deMarc, chegou}; // acaba depois da meia-noite
     // O fim nunca fica antes do início (pedido do dono, 06/12/2026: chegar tarde não pode dar erro em «Preencher horas»):
     // sem hora melhor, o início mais a duração da marcação (ou 1 hora), até às 23:59.
     const fim = fimM != null && fimM > ini ? fimM : hor.fim;
-    if (fim > ini) return {ini: hhmm2(ini), fim: hhmm2(fim)};
-    return {ini: hhmm2(ini), fim: hhmm2(Math.min(ini + (iniM != null && fimM != null && fimM > iniM ? fimM - iniM : 60), 1439))};
+    if (fim > ini) return {ini: hhmm2(ini), fim: hhmm2(fim), deMarc, chegou};
+    return {ini: hhmm2(ini), fim: hhmm2(Math.min(ini + (iniM != null && fimM != null && fimM > iniM ? fimM - iniM : 60), 1439)), deMarc, chegou};
   }
   function riDur(l) { const a = minDe(l.ini), b = minDe(l.fim); if (a == null || b == null) return null; let d = b - a; if (d < 0) d += 1440; return d; }
   function riTotalMin(d) { return (d.linhas || []).reduce((t, l) => t + (riDur(l) || 0), 0); }
@@ -12043,7 +12063,7 @@ if (!Element.prototype.replaceChildren) {
     riId = id; riVista = null; riValMostra = false; riValViu = {};
     if (qual === 'novo' || !lista[qual]) {
       riD = riNovo(r, lista, base || null, marc || null); riSujo = true; riPartida = {}; riEnviado = {};
-      if (marc && souTecnico() && tmEcran()) { const ini = tmInicio(r, marc); if (ini) riD.inicioVisita = ini; }
+      if (marc && souTecnico()) { const ini = tmInicio(r, marc); if (ini) riD.inicioVisita = ini; }
     }
     else {
       riD = JSON.parse(JSON.stringify(lista[qual])); riSujo = false;
@@ -12294,9 +12314,18 @@ if (!Element.prototype.replaceChildren) {
   // O que «Das» e «às» valem, e o aviso de antes da hora, por baixo deles.
   function riDasDiz() {
     const el = F('riDasInfo'), x = riDas(); if (!el || !x) return;
-    el.textContent = [riDuracaoTxt(riD, x.ini, x.fim), riCedoTxt(x.ini, riHorario(riD))].filter(Boolean).join('. ');
+    el.textContent = [riDuracaoTxt(riD, x.ini, x.fim), riDasMarc(), riCedoTxt(x.ini, riHorario(riD))].filter(Boolean).join('. ');
     renderRiEntrega();
   }
+  // «Das» e «às» ainda são as da marcação, e o relatório não tem outras: diz-se, para se confirmarem.
+  function riDasMarc() {
+    const de = id => { const e = F(id); return e && e.value === e.dataset.base ? e.dataset.marc : ''; };
+    return !riDas() || riComHoras(riD).length ? '' : riDeMarcTxt(de('riIni'), de('riFim'));
+  }
+  // «Agora»: acabou-se a esta hora.
+  function riAgora() { const el = F('riFim'); if (!el) return; el.value = hhmm(new Date()); el.dispatchEvent(new Event('input', {bubbles: true})); }
+  // Falta só a hora a que se acabou, e a visita ainda pode estar a decorrer.
+  const riSoFim = d => { const x = souTecnico() && tmDecorre(d) && !riComHoras(d).length ? riDas() : null; return !!x && !!x.ini && !x.fim; };
   function riPreencher() {
     if(!validarEntradas(F('riAjuda')))return;
     const d = riD, hor = riHorario(d), ini = F('riIni').value, fim = F('riFim').value, per = riPeriodos(ini, fim, hor);
@@ -12375,13 +12404,14 @@ if (!Element.prototype.replaceChildren) {
       // «Das» e «às» que a pessoa já mudou ficam como as pôs, enquanto a proposta for a mesma.
       const hora = (k, id, rot) => {
         const x = F(id), fica = x && x._doc === d && x.dataset.base === hp[k] && (x.value || x._rascunho?.());
-        const c = h('input',{type:'time', id, 'data-base': hp[k], 'data-nao': fica ? x.dataset.nao || null : null, value: fica ? x.value : hp[k], oninput: () => { riPorGravar(); riDasDiz(); }});
+        const c = h('input',{type:'time', id, 'data-base': hp[k], 'data-marc': hp[k] && (hp.deMarc === k || hp.deMarc === 'tudo' || (hp.deMarc === 'dur' && k === 'fim')) ? hp.deMarc : null, 'data-nao': fica ? x.dataset.nao || null : null, value: fica ? x.value : hp[k], oninput: () => { riPorGravar(); riDasDiz(); }});
         c._doc = d; return entradaRapida(c, rot, true);
       };
       if (riPode()) bar.push(
         h('label',null, 'Descrição', h('input',{value: d.descricao || '', style:'width:min(340px,40vw)', 'aria-label':'Descrição para as linhas', oninput: ev => { d.descricao = ev.target.value; riMuda(); }})),
         h('span',{class:'md-par'},h('label',{for:'riIni-texto'},'Das'),hora('ini','riIni','Início')),
-        h('span',{class:'md-par'},h('label',{for:'riFim-texto'},'às'),hora('fim','riFim','Fim')),
+        h('span',{class:'md-par'},h('label',{for:'riFim-texto'},'às'),hora('fim','riFim','Fim'),
+          souTecnico() && tmDecorre(d) ? h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'riAgora', title:'O fim é a hora de agora', onclick: riAgora}, 'Agora') : null),
         h('button',{class:'btn btn-sm' + (souTecnico() ? ' btn-ghost' : ''), type:'button', onclick: riPreencher}, 'Preencher horas'),
         h('span',{class:'ri-das-info', id:'riDasInfo', role:'status'}),
         h('label',null, 'Manutenção AC:', h('input',{type:'number', id:'riMaq', min:'1', inputmode:'numeric', 'aria-label':'Máquinas'}), 'máquinas'),

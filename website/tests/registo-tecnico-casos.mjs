@@ -287,6 +287,78 @@ CASOS[3] = async () => {
   }
 };
 
+// ---------- 4. As horas no próprio dia ----------
+CASOS[4] = async () => {
+  // O relatório completo no tablet: chega às 10:40, sai às 12:40. Seis toques, a assinatura e o texto.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:40`, { largura: 1180, altura: 820 }), p = T.p;
+    await comeca(p, M, P);
+    ok(await valorDe(p, '#riIni') === '10:40' && await valorDe(p, '#riFim') === '' && await p.isVisible('#riAgora'), '4: no tablet, o início é a chegada, o fim fica por preencher e há «Agora» ao lado', [await valorDe(p, '#riIni'), await valorDe(p, '#riFim'), await p.isVisible('#riAgora')]);
+    await captura(p, '4-tablet');
+    await T.relogio(`${SEG} 12:40`); await toca(p, '#riIrEscrever'); await p.keyboard.type('Compressor trocado.'); await espera(300);
+    await captura(p, '4-tablet-faixa');
+    await assina(p, await p.isVisible('#riAgoraAssina') ? '#riAgoraAssina' : '#riIrAssinar'); await toca(p, '#riEntregar');
+    const d = await entregue(P);
+    ok(horasDe(d.ris[0]) === '10:40-12:00 13:00-12:40' || horasDe(d.ris[0]) === '10:40-12:40', '4: e entrega a hora a que saiu', horasDe(d.ris[0]));
+    ok(d.estado === 'por_faturar' && p.toques <= 6 && !p.dlg.length, '4: em seis toques, sem perguntas', [d.estado, p.toques, p.dlg]);
+    await T.fecha('4 (tablet)');
+  }
+  // «Agora» ao lado de «às»; e sem fim, entregar pergunta.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 14:00`, `${SEG} 15:00`), T = await entrar(`${SEG} 14:05`, { largura: 820, altura: 1180 }), p = T.p;
+    await comeca(p, M, P); await poe(p, '#riPg input[aria-label="Observações 1"]', 'Gás reposto.'); await T.relogio(`${SEG} 14:35`);
+    ok(/hora a que acabaste/.test(await texto(p, '#riEntrega')), '4: a faixa diz que falta a hora a que acabou', await texto(p, '#riEntrega'));
+    await assina(p, '#riTelaTec'); if (await p.isVisible('#riFicou')) await toca(p, '#riFicou');
+    p.aceita = false; await toca(p, '#riEntregar'); await espera(400);
+    ok(p.dlg.some((x) => /não tem horas/.test(x)) && (await ler(P)).estado === 'visita_marcada', '4: entregar sem fim pergunta', [p.dlg, (await ler(P)).estado]);
+    p.aceita = true; p.dlg.length = 0;
+    if (await p.isVisible('#riAgora')) await toca(p, '#riAgora');
+    ok(await valorDe(p, '#riFim') === '14:35' && /14:05 a 14:35/.test(await texto(p, '#riEntrega')), '4: «Agora» põe a hora, e conta', [await valorDe(p, '#riFim'), await texto(p, '#riEntrega')]);
+    await toca(p, '#riEntregar'); const d = await entregue(P);
+    ok(d.estado === 'por_faturar' && horasDe(d.ris[0]) === '14:05-14:35' && !p.dlg.length, '4: e segue com o relatório', [horasDe(d.ris[0]), p.dlg]);
+    await T.fecha('4 (agora)');
+  }
+  // Uma visita de um dia anterior: vale a hora da marcação, e diz-se.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`); await mudaPedido(P, { ris: [ri('riVelho', M, SEG, { obs: ['Sonda trocada.'], marcIni: '10:00', marcFim: '11:00' })] });
+    const T = await entrar(`${TER} 09:00`, { largura: 820, altura: 1180 }), p = T.p;
+    await toca(p, '#hjFila .td-porent button:has-text("Acabar o relatório")'); await p.waitForSelector('#riIni-texto'); await espera(300);
+    ok(await valorDe(p, '#riIni') === '10:00' && await valorDe(p, '#riFim') === '11:00' && !(await p.isVisible('#riAgora')), '4: no dia seguinte continua a valer a hora da marcação', [await valorDe(p, '#riIni'), await valorDe(p, '#riFim')]);
+    ok(/hora da marcação, confirma/i.test(await texto(p, '#riDasInfo')) && /hora da marcação, confirma/i.test(await texto(p, '#riEntrega')), '4: e a página diz que é a da marcação', [await texto(p, '#riDasInfo'), await texto(p, '#riEntrega')]);
+    await captura(p, '4-dia-anterior');
+    await poe(p, '#riIni-texto', '1010'); await poe(p, '#riFim-texto', '1130'); await espera(200);
+    ok(!/marcação/.test(await texto(p, '#riDasInfo')), '4: mudadas, já não o diz', await texto(p, '#riDasInfo'));
+    await T.fecha('4 (dia anterior)');
+  }
+  // Num dia anterior em que se chegou depois do fim marcado: «às» é a chegada mais a duração da marcação, até às 23:59.
+  for (const [ch, de, ate, ini, fim] of [['12:30', '10:00', '11:00', '12:30', '13:30'], ['23:15', '18:00', '19:30', '23:15', '23:59']]) {
+    const P = await cria(), M = await marca(P, `${SEG} ${de}`, `${SEG} ${ate}`); await mudaPedido(P, { chegadas: { [M]: `${SEG}T${ch}:00.000Z` }, ris: [ri('riTarde', M, SEG, { obs: ['Sonda trocada.'], marcIni: de, marcFim: ate })] });
+    const T = await entrar(`${TER} 09:00`, { largura: 820, altura: 1180 }), p = T.p;
+    await toca(p, '#hjFila .td-porent button:has-text("Acabar o relatório")'); await p.waitForSelector('#riIni-texto'); await espera(300);
+    ok(await valorDe(p, '#riIni') === ini && await valorDe(p, '#riFim') === fim && /duração da marcação, confirma/.test(await texto(p, '#riDasInfo')), `4: num dia anterior, chegada às ${ch} depois do fim marcado: ${ini} a ${fim}`, [await valorDe(p, '#riIni'), await valorDe(p, '#riFim'), await texto(p, '#riDasInfo')]);
+    await T.fecha('4 (chegada tarde)');
+  }
+  // «Fechar o trabalho»: da chegada até agora.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:12`), p = T.p;
+    await toca(p, card(M) + ' .tm-chegar'); await T.relogio(`${SEG} 10:32`); await fechar(p, M);
+    ok(await valorDe(p, '#fc-ini') === '10:10' && await valorDe(p, '#fc-fim') === '10:32' && !/marcação/.test(await texto(p, '#fc-info')), '4: «Fechar o trabalho» propõe da chegada até à hora atual', [await valorDe(p, '#fc-ini'), await valorDe(p, '#fc-fim'), await texto(p, '#fc-info')]);
+    await captura(p, '4-fechar');
+    await T.fecha('4 (fechar)');
+  }
+  // Sem «Cheguei», o início é o da marcação e diz-se; num dia anterior, as duas horas são as dela.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 11:20`), p = T.p;
+    await fechar(p, M);
+    ok(await valorDe(p, '#fc-ini') === '10:00' && await valorDe(p, '#fc-fim') === '11:20' && /hora da marcação, confirma/i.test(await texto(p, '#fc-info')), '4: sem «Cheguei», o início é a hora da marcação, e diz-se', [await valorDe(p, '#fc-ini'), await valorDe(p, '#fc-fim'), await texto(p, '#fc-info')]);
+    await T.fecha('4 (sem chegar)');
+    await mudaPedido(P, { ris: [ri('riOntem', M, SEG, { obs: ['Sonda trocada.'], concluidaNao: true })] });
+    const U = await entrar(`${TER} 09:00`), q = U.p; await toca(q, '#hjFila .td-porent button:has-text("Fechar o trabalho")'); await q.waitForSelector('#fcForm'); await espera(300);
+    ok(await valorDe(q, '#fc-ini') === '10:00' && await valorDe(q, '#fc-fim') === '11:00' && /hora da marcação, confirma/i.test(await texto(q, '#fc-info')), '4: no dia seguinte, as duas horas são as da marcação, e diz-se', [await valorDe(q, '#fc-ini'), await valorDe(q, '#fc-fim'), await texto(q, '#fc-info')]);
+    await U.fecha('4 (fechar no dia seguinte)');
+  }
+};
+
 try {
   await prepara('registo-tecnico-casos');
   stub.validade = 3 * 366 * 86400;
