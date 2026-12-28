@@ -3417,6 +3417,9 @@ if (!Element.prototype.replaceChildren) {
   const pad = n => String(n).padStart(2,'0');
   const iso = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
   const today = () => iso(new Date());
+  // O dia de um instante em Lisboa. «criado» está em UTC: um pedido registado às 00:30 de 1 de julho ainda lá diz 30 de
+  // junho. Só a última hora do dia em UTC pode mudar de dia, por isso só essa se calcula (há listas com centenas de pedidos).
+  const diaLisboa = t => { const s = String(t || ''), d = /T23:/.test(s) ? new Date(s) : null; return d && !isNaN(d) ? d.toLocaleDateString('sv-SE', {timeZone:'Europe/Lisbon'}) : s.slice(0, 10); };
   const addDays = (s,n) => { const [y,m,d] = s.split('-').map(Number); return iso(new Date(y,m-1,d+n)); };
   const ddmm = s => { if (!s) return ''; const [, m, d] = s.slice(0,10).split('-'); return `${d}/${m}`; };
   const hhmm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -3722,7 +3725,7 @@ if (!Element.prototype.replaceChildren) {
     const u = ultimoContacto(r); if (!u) return false;
     return (Date.now() - new Date(u).getTime()) > 30 * 86400000;
   }
-  const novoDesdeOntem = r => r.estado === 'novo' || String(r.dataPedido || (r.criado || '').slice(0,10)) >= addDays(today(), -1);
+  const novoDesdeOntem = r => r.estado === 'novo' || dataPedidoDe(r) >= addDays(today(), -1);
 
   /* ---------- Regras de entrada do P ---------- */
   function sugerirP(d) {
@@ -4218,12 +4221,14 @@ if (!Element.prototype.replaceChildren) {
   ];
 
   /* ---------- Painel ---------- */
-  const dataPedidoDe = r => String(r.dataPedido || (r.criado || '').slice(0,10) || '');
+  const dataPedidoDe = r => String(r.dataPedido || diaLisboa(r.criado) || '');
   const fechado = r => !ABERTOS.includes(r.estado);
   const valorN = r => Number(r.valor) || 0;
   // Ganho: orçamento aceite (dataAceite) ou resolvido com orçamento; a data é a do aceite, senão a do fecho.
   const dataGanho = r => r.garantiaSemCobranca ? null : r.dataAceite || (r.estado === 'resolvido' && r.num ? r.dataFecho : null) || null;
-  const irPara = (estado, quem, cli) => { fEstado = estado; dono = quem || ''; fPrio = ''; fCli = cli || null; F('fVista').value = 'abertos'; setTab('gerir'); renderAll(); };
+  // Um número (em Hoje, nas fugas, no «Ver todos» do Procurar) abre exatamente os pedidos que contou: sai tudo o que podia
+  // esconder algum (a procura, o dono, a prioridade, o cliente e a vista de antes) e os grupos recolhidos vêm abertos.
+  const irPara = (estado, quem, cli, q) => { fpAplica({estado, dono: quem, cli, q}); tbVerTudo = fpFiltros(); setTab('gerir'); renderAll(); };
 
   function renderKpis(all) {
     const ab = all.filter(x => ABERTOS.includes(x.r.estado));
@@ -4245,7 +4250,7 @@ if (!Element.prototype.replaceChildren) {
       tile('Bola com a MDM', mdm.length, `${ab.length} pedidos abertos`, '', () => irPara('abertos')),
       tile('Atrasados', verm.length, verm.length ? 'Decidir hoje na triagem' : 'Nada fora do prazo', verm.length ? 'bad' : '', () => irPara('vermelhos')),
       tile('Vencem hoje', hoje.length, hoje.length ? 'Confirmar quem faz' : 'Nada para hoje', hoje.length ? 'warn' : '', () => irPara('hoje')),
-      tile('Sem contacto há 30 dias', s30.length, s30.length ? 'Fechar ou dar ação para hoje' : 'Nenhum parado', s30.length ? 'warn' : '', () => irPara('abertos')),
+      tile('Sem contacto há 30 dias', s30.length, s30.length ? 'Fechar ou dar ação para hoje' : 'Nenhum parado', s30.length ? 'warn' : '', () => irPara('sem30')),
       tile('Novos esta semana', novos7.length, novos7.length ? `${novos7.filter(r => !fechado(r)).length} ainda abertos` : 'Nenhum pedido nos últimos 7 dias', '', () => irPara('todos')),
       tile('Orçamentos à espera', orcs.length, orcs.length ? `${eur(soma(orcs.map(x => x.r)))} s/IVA à espera de resposta` : 'Nenhum orçamento enviado por decidir', '', () => irPara('espera_cliente')),
       tile('Ganhos em 90 dias', ganhos.length, ganhos.length ? `${eur(soma(ganhos))} s/IVA aceites` : 'Nenhum orçamento aceite', ganhos.length ? 'good' : '', () => irPara('todos')),
@@ -4424,10 +4429,12 @@ if (!Element.prototype.replaceChildren) {
 
   /* ---------- Gerir pedidos: filtros numa linha e tabela com ações rápidas ---------- */
   let fEstado = 'abertos', fOrdem = 'prio', fPrio = '';
+  // Os que têm «true» no fim só aparecem na lista «Estado» quando estão a ser usados: são onde leva um número de Hoje ou das
+  // fugas. O número e a lista usam a mesma regra, por isso dizem sempre o mesmo.
   const ESTADO_FILTROS = () => [
     ['abertos', 'Todos os abertos', x => ABERTOS.includes(x.r.estado)],
     ['vermelhos', 'Atrasados', atrasado],
-    ['alertas', 'Alertas', x => x.sem === 'vermelho'],
+    ['alertas', 'Alertas', (mais => x => x.sem === 'vermelho' || !!mais[x.r.id])(alertasAMais())],
     ['hoje', 'Vencem hoje', x => x.sem === 'amarelo'],
     ['confirmar', 'Por confirmar', x => ABERTOS.includes(x.r.estado) && x.r.porConfirmar],
     ['semdados', 'Sem dono, ação ou data', x => ABERTOS.includes(x.r.estado) && (!x.r.dono || !x.r.proximaAcao || !x.r.dataProximaAcao)],
@@ -4440,7 +4447,24 @@ if (!Element.prototype.replaceChildren) {
     ['resolvido', 'Resolvidos', x => x.r.estado === 'resolvido'],
     ['perdido', 'Perdidos', x => x.r.estado === 'perdido'],
     ['todos', 'Todos os pedidos', () => true],
+    ['mdm_atraso', 'Prazo do passo passado, com a MDM', x => DA_MDM.includes(x.r.estado) && atrasado(x) && !x.r.porConfirmar, true],
+    ['fornecedor_atraso', 'Fornecedor em atraso', x => x.r.estado === 'espera_fornecedor' && atrasado(x), true],
+    ['obra_passo', 'Obra com passo por fazer', x => x.r.estado === 'em_execucao' && obraFalta(x.r) && x.r.obra && x.r.obra.dataInstalacao && x.r.obra.dataInstalacao <= addDays(today(), 2), true],
+    ['pagamento_atraso', 'Pagamento em atraso', x => x.r.estado === 'faturado' && atrasado(x), true],
+    ['ganho_sem_fatura', 'Ganho sem fatura nos SAF-T', (falta => x => falta(x.r))(semFaturaSaft()), true],
+    ['por_pagar60', 'Por pagar há mais de 60 dias', x => porPagar60De(x.r), true],
+    ['hoje_orcamentos', 'Orçamentos a tratar', orcamentoATratar, true],
+    ['hoje_faturas', 'Por faturar e por receber', x => x.r.estado === 'por_faturar' || porReceber30(x.r), true],
   ];
+  // Ganhos sem fatura: pedido fechado com orçamento que não aparece em nenhum ficheiro SAF-T posterior ao fecho.
+  function semFaturaSaft() {
+    let ms = null, orcs = null;
+    return r => {
+      if (!(r.num && (r.estado === 'resolvido' || r.estado === 'faturado' || r.estado === 'por_faturar') && r.dataFecho && !r.fatura)) return false;
+      if (!ms) { ms = mesesOrd(); orcs = new Set(ms.flatMap(m => faturacao[m].docs.map(d => d.orc).filter(Boolean))); }
+      return ms.length > 0 && ms[ms.length - 1] >= r.dataFecho.slice(0, 7) && !orcs.has(r.num);
+    };
+  }
   const VISTA_ESTADO = {abertos:'abertos', mdm:'abertos', vermelhos:'vermelhos', hoje:'hoje', fechados:'todos', todos:'todos'};
   const ICO = {
     ok: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -4546,10 +4570,14 @@ if (!Element.prototype.replaceChildren) {
   }
 
   const URG_NOME = {P1:'Urgente', P2:'Alta', P3:'Normal'};
-  function renderMosaico(all) {
+  // Os botões da urgência e os mosaicos por cima da lista (só no telemóvel): os mesmos pedidos da lista, antes da prioridade,
+  // que se escolhe aqui. Nos outros ecrãs não se veem, por isso não se desenham.
+  const mosEcra = window.matchMedia('(max-width:767.98px)');
+  if (mosEcra.addEventListener) mosEcra.addEventListener('change', () => { if (status === 'ok') renderAll(); });
+  function renderMosaico(xs) {
     const leg = F('mosLeg'), box = F('mosaico');
-    if (status !== 'ok') { leg.replaceChildren(); box.replaceChildren(); return; }
-    const ab = all.filter(x => ABERTOS.includes(x.r.estado)).sort(ordem);
+    if (status !== 'ok' || !mosEcra.matches) { leg.replaceChildren(); box.replaceChildren(); return; }
+    const ab = xs.filter(x => ABERTOS.includes(x.r.estado)).sort(ordem);
     const set = v => { fPrio = fPrio === v ? '' : v; renderAll(); };
     const bts = PRIOS.map(p => h('button',{type:'button', class:`u-${p}`, 'aria-pressed': String(fPrio === p), onclick:() => set(p)}, URG_NOME[p], h('b',null, String(ab.filter(x => x.pe.p === p).length))));
     if (fPrio) bts.push(h('button',{type:'button', class:'todos', onclick:() => set('')}, 'Ver todos'));
@@ -4571,15 +4599,19 @@ if (!Element.prototype.replaceChildren) {
   function fpSelects(all) {
     const filtros = ESTADO_FILTROS();
     if (!filtros.some(f => f[0] === fEstado)) fEstado = 'abertos';
-    F('fEstado').replaceChildren(...filtros.map(([k, l, fn]) => h('option',{value:k}, `${l} ${all.filter(fn).length}`)));
+    F('fEstado').replaceChildren(...filtros.filter(f => !f[3] || f[0] === fEstado).map(([k, l, fn]) => h('option',{value:k}, `${l} ${all.filter(fn).length}`)));
     F('fEstado').value = fEstado;
-    const donos = [...new Set(rows.map(r => r.dono || 'Sem dono'))].sort();
+    // Um dono sem pedidos (um favorito antigo, por exemplo) continua escolhido, com a lista vazia a dizer porquê: tirá-lo
+    // sem avisar mostrava os pedidos de toda a gente com o nome dele no favorito.
+    const donos = [...new Set(rows.map(r => r.dono || 'Sem dono').concat(dono || []))].sort();
     F('fDono').replaceChildren(h('option',{value:''},'Dono'), ...donos.map(d => h('option',{value:d}, d)));
-    if (!donos.includes(dono)) dono = '';
     F('fDono').value = dono;
     F('fOrdem').value = fOrdem; F('fPrio').value = fPrio;
     return filtros;
   }
+  const donoSemPedidos = () => !!dono && !rows.some(r => (r.dono || 'Sem dono') === dono);
+  const fpVazio = () => !rows.length ? 'Ainda não há pedidos. Usa «Adicionar pedido» quando chegar o primeiro.'
+    : !donoSemPedidos() ? 'Nenhum pedido com estes filtros.' : dono === 'Sem dono' ? 'Todos os pedidos têm dono.' : `${dono} não tem nenhum pedido. Escolhe outro dono ou toca em «Limpar».`;
   // A ordem escolhida no cabeçalho da Tabela (só com a coluna à vista, como lá): vale também na lista e no Quadro.
   function fpOrdemCol() { const o = tbOrdemLe(TB_PED); return o ? tbColunas(TB_PED).find(c => c.id === o.col && !c.oculta) || null : null; }
   function fpOrdena(xs) { const c = fpOrdemCol(); return c ? tbOrdena(TB_PED, xs, c, tbOrdemLe(TB_PED).dir) : xs; }
@@ -4592,19 +4624,19 @@ if (!Element.prototype.replaceChildren) {
     const acaoAVista = tbColunas(TB_PED).some(c => c.id === 'proximaAcao' && !c.oculta);
     procPorque = {};
     const casa = x => { const b = procuraBate(procuraCampos(x.r), pal); if (b && b.motivo) procPorque[x.r.id] = {m: b.motivo, p: b.termo, tabela: !(acaoAVista && b.motivo[0] === 'acao')}; return !!b; };
-    let lista = all.filter(fn)
+    const semPrio = all.filter(fn)
       .filter(x => vista !== 'mdm' || DA_MDM.includes(x.r.estado))
       .filter(x => vista !== 'fechados' || !ABERTOS.includes(x.r.estado))
       .filter(x => !dono || (x.r.dono || 'Sem dono') === dono)
-      .filter(x => !fPrio || x.pe.p === fPrio)
       .filter(x => !q || casa(x))
       .filter(x => !fCli || chaveCli(x.r.cliente || '') === fCli.k);
-    const dp = r => String(r.dataPedido || (r.criado || '').slice(0,10));
+    const lista = semPrio.filter(x => !fPrio || x.pe.p === fPrio);
+    const dp = dataPedidoDe;
     if (fOrdem === 'antigo') lista.sort((a, b) => dp(a.r).localeCompare(dp(b.r)) || String(a.r.id).localeCompare(String(b.r.id)));
     else if (fOrdem === 'recente') lista.sort((a, b) => dp(b.r).localeCompare(dp(a.r)) || String(b.r.id).localeCompare(String(a.r.id)));
     else if (fOrdem === 'cliente') lista.sort((a, b) => String(a.r.cliente || '').localeCompare(String(b.r.cliente || ''), 'pt'));
     else lista.sort(ordem);
-    return {lista, casa, q};
+    return {lista, casa, q, semPrio}; // semPrio: antes da prioridade, para os botões da urgência no telemóvel
   }
   // O que está ativo, para as etiquetas: [chave, texto, como se tira].
   function fpEtiquetas() {
@@ -4624,7 +4656,11 @@ if (!Element.prototype.replaceChildren) {
     if (c) e.push(['ordem', 'Ordem: ' + c.nome + (tbOrdemLe(TB_PED).dir === -1 ? ', ao contrário' : ''), () => { localTira(TB_PED.ls.ordem); }]);
     return e;
   }
-  function fpGrupo(g) { TB_PED.grupo = g; try { localStorage.setItem(TB_PED.ls.grupo, g); } catch (e) {} }
+  function fpGrupo(g) { TB_PED.grupo = g; localGuarda(TB_PED.ls.grupo, g); }
+  // O que está a filtrar, num texto. tbVerTudo: os filtros com que se chegou de um número (irPara); enquanto forem os
+  // mesmos, os grupos da Tabela vêm abertos.
+  let tbVerTudo = '';
+  const fpFiltros = () => JSON.stringify([fEstado, F('fVista').value, dono, fPrio, query.trim(), fCli ? fCli.k : '']);
   const fpTab = () => tab === 'pipeline' || tab === 'gerir' ? tab : ultimaVista.gerir === 'pipeline' ? 'pipeline' : 'gerir';
   function fpPadrao() { return {estado: 'abertos', vista: 'abertos', dono: '', prio: '', q: '', cli: null, grupo: TB_PED.grupoPadrao, ordem: null}; }
   function fpAtual() {
@@ -4655,8 +4691,9 @@ if (!Element.prototype.replaceChildren) {
     }
     fpPronto = true;
   }
-  function fpEsquece() { fpPronto = false; fEstado = 'abertos'; dono = ''; fPrio = ''; query = ''; fCli = null; F('q').value = ''; F('fVista').value = 'abertos'; fpAssin = ''; fill(F('fAtivos'), null); }
-  function fpLimpar() { fpAplica(fpPadrao()); renderAll(); (F('fFav') || F('q')).focus(); }
+  function fpEsquece() { fpPronto = false; fEstado = 'abertos'; dono = ''; fPrio = ''; query = ''; fCli = null; F('q').value = ''; F('fVista').value = 'abertos'; fpAssin = ''; tbVerTudo = ''; tbEscolhas(false); fill(F('fAtivos'), null); }
+  function fpLimpa() { fpAplica(fpPadrao()); TB_PED.fechados = {}; localTira(TB_PED.ls.fechados); renderAll(); }
+  function fpLimpar() { fpLimpa(); (F('fFav') || F('q')).focus(); }
   // A barra dos filtros anda com a vista: fica por cima da Tabela (ou da lista) e por cima do Quadro.
   function fpPoeBarra(t) {
     const b = F('fBarra'), casa = F(t === 'pipeline' ? 'fBarraQuadro' : 'fBarraLista');
@@ -4677,7 +4714,7 @@ if (!Element.prototype.replaceChildren) {
     const tira = (fn, i) => { fn(); renderAll(); const cs = box.querySelectorAll('.fa-chip'); (cs[Math.min(i, cs.length - 1)] || F('fFav')).focus(); };
     fill(box,
       ets.map(([k, txt, fn], i) => h('button',{class:'fa-chip', type:'button', 'data-k': k, 'aria-label': 'Tirar ' + txt, title: 'Tirar', onclick:() => tira(fn, i)}, txt, h('span',{class:'fa-x', 'aria-hidden':'true'}, '✕'))),
-      ets.length ? h('button',{class:'f-limpar', type:'button', id:'fLimpar', title:'Tirar todos os filtros, a procura, o agrupamento e a ordem', onclick: fpLimpar}, 'Limpar') : null,
+      ets.length ? h('button',{class:'f-limpar', type:'button', id:'fLimpar', title:'Tirar todos os filtros, a procura, o agrupamento e a ordem, e abrir os grupos recolhidos', onclick: fpLimpar}, 'Limpar') : null,
       h('span',{class:'f-sep', 'aria-hidden':'true'}),
       fv.lista.map(x => { const on = favChave(x.f) === agora; return h('button',{class:'fav-chip', type:'button', 'aria-pressed': String(on), 'aria-label': 'Favorito ' + x.nome + (fv.omissao === x.nome ? ' (abre por omissão)' : ''),
         title: on ? 'É o que está à vista' : 'Usar este favorito', onclick:() => favUsa(x)}, h('span',{'aria-hidden':'true'}, fv.omissao === x.nome ? '★ ' : '☆ '), x.nome); }),
@@ -4774,8 +4811,9 @@ if (!Element.prototype.replaceChildren) {
   window.addEventListener('resize', () => { try { tbAltura(); } catch (e) {} });
   function renderListaJa(all) {
     const box = F('lista');
-    if (status !== 'ok') { box.replaceChildren(stateMsg()); F('listaCount').textContent = ''; return; }
-    const {lista, casa, q} = pedidosFiltrados(all);
+    if (status !== 'ok') { renderMosaico([]); box.replaceChildren(stateMsg()); F('listaCount').textContent = ''; return; }
+    const {lista, casa, q, semPrio} = pedidosFiltrados(all);
+    renderMosaico(semPrio);
     fpDesenha();
     F('listaCount').textContent = `${lista.length} ${lista.length === 1 ? 'pedido' : 'pedidos'}`;
     F('btnSelecionar').hidden = !canWrite;
@@ -4791,7 +4829,7 @@ if (!Element.prototype.replaceChildren) {
     qFechados = fechados.map(x => x.r.id); qLista = lista.map(x => x.r.id);
     F('qMais').hidden = !(fechados.length && lista.length); fill(F('qMais'), fechados.length && lista.length ? vazioFechados() : null);
     renderTabela(lista);
-    if (!lista.length) { box.replaceChildren(head, fechados.length ? h('p',{class:'t-vazio'}, vazioFechados()) : h('p',{class:'t-vazio'}, rows.length ? 'Nenhum pedido com estes filtros.' : 'Ainda não há pedidos. Usa «Adicionar pedido» quando chegar o primeiro.')); return; }
+    if (!lista.length) { box.replaceChildren(head, fechados.length ? h('p',{class:'t-vazio'}, vazioFechados()) : h('p',{class:'t-vazio'}, fpVazio())); return; }
     box.replaceChildren(head, ...fpOrdena(lista).map(linha));
   }
 
@@ -4813,12 +4851,34 @@ if (!Element.prototype.replaceChildren) {
   let cfgProb = null;
   // Um quadro (tabela ao estilo do monday) é descrito por um objeto q: onde se desenha, que colunas tem, como agrupa, lê e
   // grava. As funções tb* servem os dois quadros (Pedidos e Contactos). Cada quadro guarda o seu estado: configuração
-  // partilhada (config), agrupamento, grupos recolhidos e larguras (localStorage de cada pessoa).
+  // partilhada (config), larguras (de cada aparelho) e agrupamento e grupos recolhidos (de cada conta: tbEscolhas).
   function tbQuadro(q) {
     q.cfg = null; q.pendente = false; q.mapa = {}; q.grupo = q.grupoPadrao; q.fechados = {}; q.larg = {};
-    try { q.grupo = localStorage.getItem(q.ls.grupo) || q.grupoPadrao; q.fechados = JSON.parse(localStorage.getItem(q.ls.fechados) || '{}') || {}; } catch (e) {}
     try { q.larg = JSON.parse(localStorage.getItem(q.ls.larg) || '{}') || {}; } catch (e) {}
     return q;
+  }
+  // Ao entrar, cada conta encontra o seu agrupamento e os seus grupos recolhidos; ao sair, o quadro volta ao que é de origem:
+  // quem entra a seguir no mesmo computador não fica com pedidos escondidos por outra pessoa. Até 28/12/2026 as duas chaves
+  // não levavam a conta: o agrupamento antigo passa para a primeira conta que entra; os grupos recolhidos deitam-se fora.
+  function tbEscolhas(entrou) {
+    [TB_PED, TB_CLI].forEach(q => {
+      q.grupo = q.grupoPadrao; q.fechados = {}; q.tempDe = '';
+      if (!entrou) return;
+      try {
+        const kg = 'registo-' + q.ls.grupo, velho = localStorage.getItem(kg);
+        if (velho && !localLe(q.ls.grupo, null)) localGuarda(q.ls.grupo, velho);
+        localStorage.removeItem(kg); localStorage.removeItem('registo-' + q.ls.fechados);
+      } catch (e) {}
+      q.grupo = localLe(q.ls.grupo, null) || q.grupoPadrao; q.fechados = localLe(q.ls.fechados, null) || {};
+    });
+  }
+  // Os grupos recolhidos que valem agora. Durante uma procura, e quando se chega de um número (q.abreTudo), vêm todos abertos:
+  // um resultado não pode ficar escondido. O que se recolher aí vale só enquanto isso durar; depois volta a escolha da pessoa.
+  function tbFechados(q) {
+    const de = q.abreTudo();
+    if (!de) { q.tempDe = ''; return q.fechados; }
+    if (q.tempDe !== de) { q.tempDe = de; q.temp = {}; }
+    return q.temp;
   }
   const tbCfg = (q = TB_PED) => ({ocultas: (q.cfg && q.cfg.ocultas) || q.ocultasPadrao, extra: (q.cfg && q.cfg.extra) || []});
   const probDe = r => r.probabilidade != null && r.probabilidade !== '' ? Number(r.probabilidade) : Number(((cfgProb || {})[r.estado] != null ? cfgProb : PROB_PADRAO)[r.estado] || 0);
@@ -5071,7 +5131,7 @@ if (!Element.prototype.replaceChildren) {
       return d * dir || a.i - b.i;
     }).map(z => z.x);
   }
-  function tbAgruparEm(q, g) { q.grupo = g; try { localStorage.setItem(q.ls.grupo, g); } catch (e) {} renderAll(); }
+  function tbAgruparEm(q, g) { q.grupo = g; localGuarda(q.ls.grupo, g); renderAll(); }
   function tbAgrupar(g) { tbAgruparEm(TB_PED, g); }
 
   // A tabela: um <tbody> por grupo (cabeçalho com cor, linhas, «+ Adicionar» e totais).
@@ -5111,12 +5171,13 @@ if (!Element.prototype.replaceChildren) {
       cOrd === c ? h('span',{class:'tb-seta', 'aria-hidden':'true'}, ord.dir === 1 ? '▲' : '▼') : null, c.fixa || !canWrite ? null : h('button',{class:'tb-hm', type:'button', 'aria-label':'Opções da coluna ' + c.nome, onclick: ev => { ev.stopPropagation(); tbMenuCabecalho(q, ev.currentTarget, c); }}, '⋯'),
       h('span',{class:'tb-rz', 'aria-hidden':'true', title:'Arrastar para mudar a largura'}))),
       h('th',{class:'tb-mais'}, canWrite ? h('button',{type:'button', 'aria-label':'Juntar ou esconder colunas', title:'Colunas', onclick: ev => tbMenuColunas(q, ev.currentTarget)}, '+') : null)));
+    const fechados = tbFechados(q), doDono = fechados === q.fechados;
     const corpos = ordemG.map(k => {
       const g = grupos[k], fk = q.grupo + '|' + k;
-      const fechado = fk in q.fechados ? !!q.fechados[fk] : !!(q.fechadoPadrao && q.fechadoPadrao(q, k));
+      const fechado = fk in fechados ? !!fechados[fk] : !!(doDono && q.fechadoPadrao && q.fechadoPadrao(q, k));
       const t = q.totais(g);
       const cab = h('tr',{class:'tb-gh', style:`--g:${g.cor}`}, h('td',{colspan: String(cols.length + 1)},
-        h('button',{type:'button', class:'tb-gt', 'data-fk': fk, 'aria-expanded': String(!fechado), 'aria-label': `${g.nome}, ${g.xs.length} ${g.xs.length === 1 ? q.textos.um : q.textos.varios}`, onclick:() => { q.fechados[fk] = !fechado; try { localStorage.setItem(q.ls.fechados, JSON.stringify(q.fechados)); } catch (e) {} renderAll();
+        h('button',{type:'button', class:'tb-gt', 'data-fk': fk, 'aria-expanded': String(!fechado), 'aria-label': `${g.nome}, ${g.xs.length} ${g.xs.length === 1 ? q.textos.um : q.textos.varios}`, onclick:() => { fechados[fk] = !fechado; if (doDono) localGuarda(q.ls.fechados, fechados); renderAll();
           const b = Array.prototype.slice.call(F(q.box).querySelectorAll('.tb-gt')).find(e => e.getAttribute('data-fk') === fk); if (b && !tatil()) b.focus(); }},
           h('span',{class:'tb-chev'}, fechado ? '▸' : '▾'), g.nome), h('span',{class:'tb-gn'}, ` ${g.xs.length} ${g.xs.length === 1 ? q.textos.um : q.textos.varios}${t.resumo}`)));
       if (fechado) return h('tbody',{class:'tb-g', style:`--g:${g.cor}`, 'data-k': k}, cab);
@@ -5132,7 +5193,7 @@ if (!Element.prototype.replaceChildren) {
   // O quadro dos Pedidos: uma linha por pedido (x = {r, rel, sem, pe} da lista).
   const TB_PED = tbQuadro({
     box: 'tabela', agrupar: 'tbAgrupar', estilo: 'tbLarg', pre: 'k-', chaveCfg: 'colunas',
-    ls: {larg: 'registo-larguras', grupo: 'registo-agrupar', fechados: 'registo-grupos-fechados', ordem: 'ordenar-pedidos'},
+    ls: {larg: 'registo-larguras', grupo: 'agrupar', fechados: 'grupos-fechados', ordem: 'ordenar-pedidos'},
     base: TB_BASE, ocultasPadrao: TB_OCULTAS_PADRAO, grupoPadrao: 'estado',
     agrupadoresBase: [['estado','Passo'], ['dono','Dono'], ['prioridade','Prioridade'], ['tipo','Tipo'], ['zona','Zona'], ['mes','Mês'], ['trimestre','Trimestre'], ['nenhum','Sem grupos']],
     agrupaveis: ['dono','prioridade','tipo','estado'], num: ['valor','prob','previsao'], dinheiro: ['valor'],
@@ -5146,7 +5207,8 @@ if (!Element.prototype.replaceChildren) {
     obrigatorio: (x, c, curto) => !c.extra && tbObrigatorio(x.r, c.id) ? (curto ? 'Um pedido aberto tem sempre dono.' : 'Um pedido aberto tem sempre dono, próxima ação e data.') : null,
     validar: (x, c, v) => c.id === 'probabilidade' && (v < 0 || v > 100) ? 'A probabilidade vai de 0 a 100.' : null,
     aviso: (x, c) => c.id === 'probabilidade' ? `Vazio volta ao valor do passo (${Number(((cfgProb || {})[x.r.estado] != null ? cfgProb : PROB_PADRAO)[x.r.estado] || 0)}%).` : null,
-    vazio: () => vazioTabela ? vazioTabela() : rows.length ? 'Nenhum pedido com estes filtros.' : 'Ainda não há pedidos.',
+    vazio: () => vazioTabela ? vazioTabela() : fpVazio(),
+    abreTudo: () => query.trim() || (tbVerTudo && tbVerTudo === fpFiltros()) ? fpFiltros() : '',
     classeLinha: x => (ABERTOS.includes(x.r.estado) ? '' : ' fechado') + (selecao && selecao.indexOf(x.r.id) >= 0 ? ' sel' : ''),
     // A última célula: a escolher vários, a caixa da seleção; senão, o caixote de apagar (só Admin e escritório).
     acaoLinha: x => {
@@ -6520,7 +6582,7 @@ if (!Element.prototype.replaceChildren) {
     const novos = lista.filter(c => c.primeira && mesesEntre(c.primeira, ref) < 3).length;
     const contratos = lista.filter(c => c.contrato).length;
     cliUltima = {ref, lista};
-    const tile = (l, v, s, tone, filtro) => h('button',{class:'kpi' + (tone ? ' t-' + tone : ''), type:'button', onclick:() => { cliEstado = filtro; F('cliEstado').value = filtro; setTab('contactos'); }},
+    const tile = (l, v, s, tone, filtro) => h('button',{class:'kpi' + (tone ? ' t-' + tone : ''), type:'button', onclick:() => { cliEstado = filtro; F('cliEstado').value = filtro; cliQ = ''; F('cliQ').value = ''; setTab('contactos'); }},
       h('span',{class:'k-l'}, l), h('span',{class:'k-v'}, temDados ? v : '\u00a0'), h('span',{class:'k-s'}, temDados ? s : ' '));
     F('cliKpis').replaceChildren(
       tile('Clientes', String(lista.length), `${ativos12} com fatura nos últimos 12 meses`, '', ''),
@@ -6604,7 +6666,7 @@ if (!Element.prototype.replaceChildren) {
     const vis = xs.slice(0, 200);
     fill(box, vis.map(c => linhaCliente(c, ref)), xs.length > vis.length ? h('p',{class:'note vis', style:'padding:10px 12px'}, `A mostrar ${vis.length} de ${xs.length}. Pesquisa para ver os outros.`) : null);
   }
-  const verPedidosDe = c => { query = ''; F('q').value = ''; irPara('todos', '', {k: c.k, nome: c.nome}); };
+  const verPedidosDe = c => irPara('todos', '', {k: c.k, nome: c.nome});
   const cliTexto = (campo, v) => v == null || v === '' ? 'vazio' : campo === 'prioridade' ? ((PRIO_CLI.find(p => p[0] === v) || [0, v])[1]) : campo === 'tipoCliente' ? ((TIPO_CLI.find(p => p[0] === v) || [0, v])[1]) : campo === 'proximoContacto' ? ddmm(v) : String(v);
   // Guardar uma célula: só esse campo, com o valor que a pessoa via (se um colega o mudou entretanto, recusa), histórico e «Desfazer».
   async function cliGuardar(x, alvo, valor, rotulo, antesTxt, depoisTxt, motivo) {
@@ -6653,7 +6715,7 @@ if (!Element.prototype.replaceChildren) {
   const ddmmaa = d => d ? `${ddmm(d)}/${String(d).slice(2, 4)}` : '';
   const TB_CLI = tbQuadro({
     box: 'cliTabela', agrupar: 'cliAgrupar', estilo: 'tbLargCli', pre: 'kc-', chaveCfg: 'colunas_clientes',
-    ls: {larg: 'registo-larguras-cli', grupo: 'registo-agrupar-cli', fechados: 'registo-grupos-fechados-cli'},
+    ls: {larg: 'registo-larguras-cli', grupo: 'agrupar-cli', fechados: 'grupos-fechados-cli'},
     base: TB_CLI_BASE, ocultasPadrao: ['contacto','localidade','nif','morada','faturas','ritmo','contactado','notas'], grupoPadrao: 'situacao',
     agrupadoresBase: [['situacao','Situação'], ['dono','Dono'], ['prioridade','Prioridade'], ['tipoCliente','Tipo'], ['localidade','Localidade'], ['nenhum','Sem grupos']],
     agrupaveis: ['situacao','dono','prioridade','tipoCliente','localidade'], num: ['pedidos','valorAberto','total12','porCobrar','faturas'], dinheiro: [],
@@ -6675,6 +6737,7 @@ if (!Element.prototype.replaceChildren) {
     vazio: () => cliUltima && cliUltima.lista.length ? 'Nenhum cliente com estes filtros.' : 'Ainda não há clientes. Junta os SAF-T em Faturação ou adiciona um cliente.',
     classeLinha: c => c.estado === 'ignorado' ? ' fechado' : '',
     fechadoPadrao: (q, k) => q.grupo === 'situacao' && k === 'ignorado',
+    abreTudo: () => cliQ.trim(),
     grupoDe: c => {
       const g = TB_CLI.grupo, f = c.cfg;
       if (g === 'situacao') return {k: c.estado, nome: MOTIVO[c.estado], cor: TOM_MOTIVO[c.estado], ordem: CLI_SIT_ORD.indexOf(c.estado)};
@@ -6891,26 +6954,22 @@ if (!Element.prototype.replaceChildren) {
   const regraPasso = k => { const v = prazosAtuais()[k] || PRAZOS_PADRAO[k]; if (!v) return k === 'visita_marcada' ? 'folha da visita até ao dia útil seguinte' : ''; const u = ESTADOS[k].un; return `${['P1','P2','P3'].map(p => String(v[p]).replace('.', ',')).join(' / ')} ${u === 'h' ? 'h úteis' : u === 'd' ? 'dias' : 'dias úteis'}`; };
 
   function fugas(all, cli) {
-    const hoje = today();
-    const ab = all.filter(x => ABERTOS.includes(x.r.estado));
     const conta = m => cli.lista.filter(c => c.estado === m).length;
-    // Ganhos sem fatura: pedido resolvido com orçamento que não aparece em nenhum ficheiro SAF-T posterior ao fecho.
-    const ms = mesesOrd();
-    const orcsFat = new Set(ms.flatMap(m => faturacao[m].docs.map(d => d.orc).filter(Boolean)));
-    const semFatura = rows.filter(r => r.num && (r.estado === 'resolvido' || r.estado === 'faturado' || r.estado === 'por_faturar') && r.dataFecho && ms.length && ms[ms.length - 1] >= r.dataFecho.slice(0, 7) && !orcsFat.has(r.num) && !r.fatura);
+    // O número de cada regra conta-se com o filtro da lista que o toque abre (ESTADO_FILTROS): não podem dizer coisas diferentes.
+    const fs = ESTADO_FILTROS(), regra = (t, sub, k, tom) => [t, sub, all.filter(fs.find(f => f[0] === k)[2]).length, tom, () => irPara(k)];
     const lista = [
-      ['Pedido aberto sem dono, próxima ação ou data', 'a regra base: sem isto fica a vermelho', ab.filter(x => !x.r.dono || !x.r.proximaAcao || !x.r.dataProximaAcao).length, 'bad', () => irPara('semdados')],
-      ['Visita marcada sem data', 'passo 3: a PAT precisa de data, hora e técnico', ab.filter(x => x.r.estado === 'visita_marcada' && !x.r.dataVisita).length, 'bad', () => irPara('visita_sem_data')],
-      ['Próxima ação com a data passada', 'alguém prometeu uma coisa e ainda não a fez', ab.filter(x => x.r.dataProximaAcao && x.r.dataProximaAcao < hoje).length, 'bad', () => irPara('acao_atrasada')],
-      ['Prazo do passo passado com a bola na MDM', 'responder, marcar, orçamentar, instalar ou faturar fora do prazo; o P sobe na próxima mudança', ab.filter(x => DA_MDM.includes(x.r.estado) && x.rel && x.rel.vence && x.rel.atrasoH > 0 && !x.r.porConfirmar).length, 'bad', () => irPara('vermelhos')],
-      ['Seguimento ao cliente em atraso', 'passo 5: ligar a 3 / 5 / 7 dias e repetir', ab.filter(x => x.r.estado === 'espera_cliente' && x.rel && x.rel.vence && x.rel.atrasoH > 0).length, 'warn', () => irPara('seg_vencido')],
-      ['Três seguimentos sem resposta', 'passo 5: fechar como perdido «sem resposta», salvo data combinada', ab.filter(x => x.r.estado === 'espera_cliente' && x.r.esperaMotivo === 'decisao' && (x.r.seguimentos || 0) >= 3).length, 'warn', () => irPara('seg3')],
-      ['Pergunta ao fornecedor em atraso', 'encomenda sem data de entrega confirmada', ab.filter(x => x.r.estado === 'espera_fornecedor' && x.rel && x.rel.vence && x.rel.atrasoH > 0).length, 'warn', () => irPara('espera_fornecedor')],
-      ['Obra com passo por fazer e instalação a menos de 2 dias', 'passos 6 e 7: adjudicado, encomendado, material, data, véspera', ab.filter(x => x.r.estado === 'em_execucao' && obraFalta(x.r) && x.r.obra && x.r.obra.dataInstalacao && x.r.obra.dataInstalacao <= addDays(hoje, 2)).length, 'warn', () => irPara('em_execucao')],
-      ['30 dias sem contacto com o cliente', 'fechar com motivo ou dar ação para hoje', ab.filter(x => semContacto30(x.r)).length, 'warn', () => irPara('sem30')],
-      ['Pagamento em atraso (faturado há mais de 30 dias)', 'passo 9: cobrar', ab.filter(x => x.r.estado === 'faturado' && x.rel && x.rel.vence && x.rel.atrasoH > 0).length, 'bad', () => irPara('faturado')],
-      ['Ganho sem fatura nos ficheiros SAF-T', 'o orçamento não aparece em nenhuma fatura dos meses carregados', semFatura.length, 'warn', () => irPara('todos')],
-      ['Dados por confirmar', 'pedidos importados: confirmar para o relógio contar', ab.filter(x => x.r.porConfirmar).length, 'warn', () => irPara('confirmar')],
+      regra('Pedido aberto sem dono, próxima ação ou data', 'a regra base: sem isto fica a vermelho', 'semdados', 'bad'),
+      regra('Visita marcada sem data', 'passo 3: a PAT precisa de data, hora e técnico', 'visita_sem_data', 'bad'),
+      regra('Próxima ação com a data passada', 'alguém prometeu uma coisa e ainda não a fez', 'acao_atrasada', 'bad'),
+      regra('Prazo do passo passado com a bola na MDM', 'responder, marcar, orçamentar, instalar ou faturar fora do prazo; o P sobe na próxima mudança', 'mdm_atraso', 'bad'),
+      regra('Seguimento ao cliente em atraso', 'passo 5: ligar a 3 / 5 / 7 dias e repetir', 'seg_vencido', 'warn'),
+      regra('Três seguimentos sem resposta', 'passo 5: fechar como perdido «sem resposta», salvo data combinada', 'seg3', 'warn'),
+      regra('Pergunta ao fornecedor em atraso', 'encomenda sem data de entrega confirmada', 'fornecedor_atraso', 'warn'),
+      regra('Obra com passo por fazer e instalação a menos de 2 dias', 'passos 6 e 7: adjudicado, encomendado, material, data, véspera', 'obra_passo', 'warn'),
+      regra('30 dias sem contacto com o cliente', 'fechar com motivo ou dar ação para hoje', 'sem30', 'warn'),
+      regra('Pagamento em atraso (faturado há mais de 30 dias)', 'passo 9: cobrar', 'pagamento_atraso', 'bad'),
+      regra('Ganho sem fatura nos ficheiros SAF-T', 'o orçamento não aparece em nenhuma fatura dos meses carregados', 'ganho_sem_fatura', 'warn'),
+      regra('Dados por confirmar', 'pedidos importados: confirmar para o relógio contar', 'confirmar', 'warn'),
       ['Clientes com fatura por cobrar', 'recibo em falta há mais de 30 dias (SAF-T)', conta('cobrar'), 'bad', () => irCli('cobrar')],
       ['Clientes com manutenção a vencer', 'no ritmo do contrato ou um ano depois da instalação', conta('manutencao'), 'warn', () => irCli('manutencao')],
       ['Clientes a esfriar', 'passaram do seu ritmo sem nova fatura', conta('frio'), 'warn', () => irCli('frio')],
@@ -6956,7 +7015,7 @@ if (!Element.prototype.replaceChildren) {
     const fp = pedidosFiltrados(all).lista;
     const ab = fp.filter(x => PASSOS.some(p => p[0] === x.r.estado));
     const fora = fp.length - ab.length, ag = TB_PED.grupo !== 'estado' && TB_PED.grupo !== 'nenhum' ? tbAgrupadores(TB_PED).find(a => a[0] === TB_PED.grupo) : null;
-    F('fQuadro').textContent = `${fp.length} ${fp.length === 1 ? 'pedido' : 'pedidos'}`
+    F('fQuadro').textContent = `${fp.length} ${fp.length === 1 ? 'pedido' : 'pedidos'}` + (donoSemPedidos() ? ` · ${fpVazio()}` : '')
       + (fora ? ` · ${fora} ${fora === 1 ? 'fechado' : 'fechados'} sem coluna no Quadro (${fora === 1 ? 'vê-se' : 'veem-se'} na Tabela)` : '')
       + (ag ? ` · No Quadro as colunas são sempre os passos: «Agrupar: ${ag[1]}» vale na Tabela` : '');
     fpDesenha();
@@ -6976,7 +7035,7 @@ if (!Element.prototype.replaceChildren) {
             h('span',{class:'kn'}, h('span',{class:'kp'}, pe.p), r.cliente || 'Sem nome'),
             h('span',{class:'ka'}, falta ? `Falta: ${falta[1].toLowerCase()}` : `${r.dono || 'Sem dono'} · ${acaoTxt(r.proximaAcao) || 'sem ação'}`),
             r.porConfirmar ? h('span',{class:'tag-conf'}, 'por confirmar') : h('span',{class:'kt'}, tempoTxt(r, rel))), bja);
-        }) : h('p',{class:'vazio'}, 'Nenhum pedido neste passo.')));
+        }) : h('p',{class:'vazio'}, all.some(x => x.r.estado === k) ? 'Nenhum com estes filtros.' : 'Nenhum pedido neste passo.')));
     }));
     // Funil
     const d90 = addDays(today(), -90);
@@ -7505,7 +7564,7 @@ if (!Element.prototype.replaceChildren) {
     // Primeiro a vista que está à frente; as outras desenham-se a seguir, uma por vez, sem prender o toque (no iPad antigo
     // desenhar tudo de uma vez levava meio segundo). Um novo desenho antes de acabar recomeça a fila; mudar de vista
     // desenha logo o que ainda faltar dessa vista.
-    const fila = [['painel', () => renderKpis(all)], ['gerir', () => renderMosaico(all)], ['gerir', () => renderLista(all)], ['painel', () => renderHoje(all)],
+    const fila = [['painel', () => renderKpis(all)], ['gerir', () => renderLista(all)], ['painel', () => renderHoje(all)],
       ['painel', () => renderVisitas(all)], ['painel', () => renderFila(all)], ['painel', () => renderDonos(all)], ['painel', renderMeses], ['painel', renderValor],
       ['painel', renderOrigem], ['painel', renderAtividade], ['prazos', renderPrazos], ['prazos', renderEquipa], ['faturacao', renderFaturacao],
       ['clientes contactos', renderClientes], ['prazos', renderExport], ['pipeline', () => renderPipeline(all)], ['seguimentos', renderSeg], ['prazos', renderSegCfg],
@@ -15317,6 +15376,17 @@ if (!Element.prototype.replaceChildren) {
     const r = cur(), t = r && canWrite ? transicoes(r).find(x => x.id === tid) : null;
     if (t) abrirTrans(t);
   }
+  // As regras das listas e dos números de Hoje, à parte: são também filtros de Pedidos (ESTADO_FILTROS), para «Ver todos (N)»
+  // e os mosaicos abrirem exatamente os pedidos que contaram.
+  // Orçamento por fazer, ou enviado e sem resposta com o seguimento já devido.
+  const orcamentoATratar = x => x.r.estado === 'orcamento_por_fazer' || (x.r.estado === 'espera_cliente' && x.r.esperaMotivo === 'decisao'
+    && ((segLigado() && sg && sg.hoje.some(y => y.pedido_id === x.r.id)) || (x.r.dataProximaAcao && x.r.dataProximaAcao <= today()) || x.sem === 'vermelho'));
+  const diaFatura = r => r.dataFatura || String(r.entrouNoEstado || '').slice(0, 10);
+  const porReceber30 = r => r.estado === 'faturado' && !r.dataPagamento && !!diaFatura(r) && diaFatura(r) < addDays(today(), -30);
+  const porPagar60De = r => r.estado === 'faturado' && !r.dataPagamento && !!r.dataFatura && r.dataFatura < addDays(today(), -60);
+  // Os pedidos com um alerta que não vem do prazo nem da ação: uma regra do motor quebrada, ou uma marcação em conflito.
+  const agConflitos = () => agLigado() ? agMarc.filter(m => agConf[m.id] && new Date(m.fim) > new Date()) : [];
+  function alertasAMais() { const o = {}; if (segLigado() && sg) sg.viol.forEach(v => { o[v.pedido_id] = 1; }); agConflitos().forEach(m => { o[m.pedido_id] = 1; }); return o; }
   // Modo simples: o dia do dono e do escritório em três listas curtas, cada linha com uma só ação. Os orçamentos por
   // fazer e os enviados sem resposta (com o seguimento já devido); o que falta faturar e as faturas por pagar há mais de
   // 30 dias; e os clientes com contrato e a visita a vencer (a regra de «A contactar» para a manutenção).
@@ -15328,12 +15398,10 @@ if (!Element.prototype.replaceChildren) {
     const bt = (rot, fn, cheio) => h('button',{class:'btn btn-sm' + (cheio ? '' : ' btn-ghost'), type:'button', onclick:fn}, rot);
     const passo = (id, tid, rot) => canWrite ? bt(rot, () => passoRapido(id, tid), true) : bt('Abrir', () => openSheet(id));
     const tom = x => x.sem === 'vermelho' ? 'bad' : 'warn';
-    const devido = x => (segLigado() && sg && sg.hoje.some(y => y.pedido_id === x.r.id)) || (x.r.dataProximaAcao && x.r.dataProximaAcao <= hoje) || x.sem === 'vermelho';
     const orc = all.filter(x => x.r.estado === 'orcamento_por_fazer').sort(ordem)
       .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id), `Por fazer${x.r.revisaoPendente ? ' (revisão pedida)' : ''} · ${x.r.dono || 'sem dono'}`, passo(x.r.id, 'enviado', 'Registar envio')))
-      .concat(all.filter(x => x.r.estado === 'espera_cliente' && x.r.esperaMotivo === 'decisao' && devido(x)).sort(ordem)
+      .concat(all.filter(x => x.r.estado === 'espera_cliente' && orcamentoATratar(x)).sort(ordem)
         .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.num || 'Orçamento'} enviado${x.r.dataEnvio ? ' a ' + ddmm(x.r.dataEnvio) : ''}, sem resposta${x.r.valor && verValores() ? ' · ' + eur(x.r.valor) : ''}`, passo(x.r.id, 'seg', 'Seguimento'))));
-    const dFat = r => r.dataFatura || String(r.entrouNoEstado || '').slice(0, 10);
     // Por faturar: o que falta à vista (o RI sem a assinatura do cliente, a folha por preparar) e o passo certo no botão:
     // primeiro «Preparar a folha» (vem do RI), depois «Registar fatura» (pedido do dono, 06/12/2026).
     const sinal = t => h('span',{class:'chip chip-sinal'}, t);
@@ -15342,14 +15410,14 @@ if (!Element.prototype.replaceChildren) {
         // Com a folha guardada, o valor é o da folha (o mesmo que «Registar fatura» traz), não o valor antigo do pedido.
         [`Por faturar${!verValores() ? '' : x.r.folha && x.r.folha.totalDebito ? ` · Folha ${x.r.folha.num || ''}: ${eur2(x.r.folha.totalDebito)}`.replace(' :', ':') : x.r.valor ? ' · ' + eur(x.r.valor) : ''}`, riPorAssinar(x.r) ? sinal('RI por assinar') : null, !x.r.folha ? sinal('Folha por preparar') : null],
         paraConferir(x.r) ? bt('Conferir relatório',()=>confereEntrega(x.r.id),true) : !x.r.folha && canWrite ? bt('Preparar a folha', () => abrirFolha(x.r.id, marcacaoAtivaDe(x.r)), true) : passo(x.r.id, 'fat', 'Registar fatura')))
-      .concat(all.filter(x => x.r.estado === 'faturado' && !x.r.dataPagamento && dFat(x.r) && dFat(x.r) < addDays(hoje, -30)).sort((a, b) => dFat(a.r).localeCompare(dFat(b.r)))
-        .map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.fatura || 'Fatura'} de ${ddmm(dFat(x.r))}, por receber${x.r.valorFatura != null ? ' · ' + eur(x.r.valorFatura) : ''}`, passo(x.r.id, 'pago', 'Registar pagamento'))));
+      .concat(all.filter(x => porReceber30(x.r)).sort((a, b) => diaFatura(a.r).localeCompare(diaFatura(b.r)))
+        .map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.fatura || 'Fatura'} de ${ddmm(diaFatura(x.r))}, por receber${x.r.valorFatura != null ? ' · ' + eur(x.r.valorFatura) : ''}`, passo(x.r.id, 'pago', 'Registar pagamento'))));
     let cts = [];
     if (!ctLigado()) try { cts = clientes().lista.filter(c => c.contrato && c.proxima && c.motivos.indexOf('manutencao') >= 0).sort((a, b) => String(a.proxima).localeCompare(String(b.proxima))); } catch (e) { cts = []; }
     const ct = cts.map(c => hjLinha(c.proxima < hoje ? 'warn' : 'info', c.nome, () => openFicha(c.k), `Visita prevista a ${ddmmaa(c.proxima)}${c.cadencia ? ` · de ${c.cadencia} em ${c.cadencia} ${c.cadencia === 1 ? 'mês' : 'meses'}` : ''}`,
       canWrite ? bt('Novo pedido', () => abrirNovoPara(c.nome), true) : bt('Ver ficha', () => openFicha(c.k))));
-    hjLista('hsOrc', 'hsOrcCount', orc, 'Nenhum orçamento à tua espera.', () => irPara('orcamento_por_fazer'), 6);
-    hjLista('hsFat', 'hsFatCount', fat, 'Nada por faturar nem por receber.', () => irPara('por_faturar'), 6);
+    hjLista('hsOrc', 'hsOrcCount', orc, 'Nenhum orçamento à tua espera.', () => irPara('hoje_orcamentos'), 6);
+    hjLista('hsFat', 'hsFatCount', fat, 'Nada por faturar nem por receber.', () => irPara('hoje_faturas'), 6);
     // Com a tabela dos contratos: as visitas deste mês e as atrasadas; sem ela, a regra antiga de «A contactar».
     if (ctLigado()) renderHojeContratos(bt);
     else hjLista('hsCt', 'hsCtCount', ct, 'Nenhum contrato com visita a vencer.', () => setTab('clientes'), 6);
@@ -15395,24 +15463,25 @@ if (!Element.prototype.replaceChildren) {
     });
     // Alertas: fora do prazo, sem próxima ação, conflitos na agenda
     const verm = all.filter(x => ABERTOS.includes(x.r.estado) && x.sem === 'vermelho').sort(ordem);
-    const al = verm.map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), [h('span',{class:'prio p-' + x.pe.p}, x.pe.p), motivoVermelho(x.r, x.rel)],
-      h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => openSheet(x.r.id)}, 'Abrir')));
-    const jaAl = {}; verm.forEach(x => { jaAl[x.r.id] = 1; });
-    if (segLigado() && sg) sg.viol.forEach(v => { if (jaAl[v.pedido_id]) return; jaAl[v.pedido_id] = 1; al.push(hjLinha('warn', v.cliente || v.pedido_id, () => openSheet(v.pedido_id), v.texto || 'Sem próxima ação',
-      h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => openSheet(v.pedido_id)}, 'Abrir'))); });
-    if (agLigado()) {
-      const vistos = {};
-      agMarc.filter(m => agConf[m.id] && new Date(m.fim) > new Date()).forEach(m => { if (vistos[m.pedido_id]) return; vistos[m.pedido_id] = 1;
-        al.push(hjLinha('bad', m.cliente || m.pedido_id, () => { setTab('agenda'); agSemana = agSeg(agDiaDe(m.inicio)); agSel = m.id; renderAgenda(); }, [ico('cal'), agConf[m.id][0]],
-          h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { setTab('agenda'); agSemana = agSeg(agDiaDe(m.inicio)); agSel = m.id; renderAgenda(); }}, 'Ver'))); });
-    }
-    hjLista('hjEnv', 'hjEnvCount', linhasEnv, segTabela === false ? 'O motor de seguimentos ainda não está instalado.' : 'Nada para enviar hoje.', () => setTab('seguimentos'));
-    hjLista('hjVis', 'hjVisCount', linhasVis, 'Nenhuma visita hoje.', () => setTab('agenda'), 6);
+    // Uma linha por pedido, para «Ver todos (N)» abrir exatamente N: um conflito na agenda junta-se à linha que já lá está.
+    const alertas = [], naLista = {}, btAl = (rot, fn) => h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:fn}, rot);
+    verm.forEach(x => { alertas.push(naLista[x.r.id] = {tom: 'bad', nome: x.r.cliente || x.r.id, abre: () => openSheet(x.r.id), sub: [h('span',{class:'prio p-' + x.pe.p}, x.pe.p), motivoVermelho(x.r, x.rel)], bts: [btAl('Abrir', () => openSheet(x.r.id))]}); });
+    if (segLigado() && sg) sg.viol.forEach(v => { const abre = () => openSheet(v.pedido_id); if (!naLista[v.pedido_id]) alertas.push(naLista[v.pedido_id] = {tom: 'warn', nome: v.cliente || v.pedido_id, abre, sub: [v.texto || 'Sem próxima ação'], bts: [btAl('Abrir', abre)]}); });
+    const vistos = {};
+    agConflitos().forEach(m => { if (vistos[m.pedido_id]) return; vistos[m.pedido_id] = 1;
+      const ver = () => { setTab('agenda'); agSemana = agSeg(agDiaDe(m.inicio)); agSel = m.id; renderAgenda(); }, a = naLista[m.pedido_id];
+      if (a) { a.tom = 'bad'; a.sub.push(' · ', ico('cal'), agConf[m.id][0]); a.bts.unshift(btAl('Ver na agenda', ver)); }
+      else alertas.push({tom: 'bad', nome: m.cliente || m.pedido_id, abre: ver, sub: [ico('cal'), agConf[m.id][0]], bts: [btAl('Ver', ver)]}); });
+    const al = alertas.map(a => hjLinha(a.tom, a.nome, a.abre, a.sub, a.bts.length > 1 ? h('span',{class:'hj-acoes'}, a.bts) : a.bts[0]));
+    // Os seguimentos, as visitas e as leads também se abrem sem o filtro ou a semana que lá tinham ficado.
+    const verSeg = () => { sgDono = ''; setTab('seguimentos'); renderSeg(); }, verVis = () => { setTab('agenda'); if (agLigado()) agMesAbre(hoje); };
+    hjLista('hjEnv', 'hjEnvCount', linhasEnv, segTabela === false ? 'O motor de seguimentos ainda não está instalado.' : 'Nada para enviar hoje.', verSeg);
+    hjLista('hjVis', 'hjVisCount', linhasVis, 'Nenhuma visita hoje.', verVis, 6);
     hjLista('hjAl', 'hjAlCount', al, 'Tudo dentro do prazo.', () => irPara('alertas'));
     const tile = (l, v, tone, fn) => h('button',{class:'kpi' + (tone && v ? ' t-' + tone : ''), type:'button', onclick:fn}, h('span',{class:'k-l'}, l), h('span',{class:'k-v'}, String(v)));
     fill(F('hjKpis'),
-      tile('Para enviar', env.length, 'warn', () => setTab('seguimentos')),
-      tile('Visitas hoje', vis.length, '', () => setTab('agenda')),
+      tile('Para enviar', env.length, 'warn', verSeg),
+      tile('Visitas hoje', vis.length, '', verVis),
       tile('Atrasados', all.filter(atrasado).length, 'bad', () => irPara('vermelhos')),
       tile('Por marcar', agLigado() ? agPor.length : rows.filter(r => r.estado === 'visita_por_marcar').length, 'warn', () => agLigado() ? setTab('agenda') : irPara('visita_por_marcar')));
     F('hjBadge').textContent = env.length + verm.length ? String(env.length + verm.length) : '';
@@ -15659,7 +15728,7 @@ if (!Element.prototype.replaceChildren) {
     sd.onchange = () => muda('dono', sd.value);
     fill(box, vis.length ? vis.map(ldLinha) : h('p',{class:'empty'}, todas.length ? 'Nenhuma lead com estes filtros.' : 'Nenhuma lead à espera de decisão.'));
   }
-  F('hjLeads').addEventListener('click', () => setTab('leads'));
+  F('hjLeads').addEventListener('click', () => { ldFiltro = {sinal:'', canal:'', dono:''}; setTab('leads'); renderLeads(); });
   // A entrada de Hoje para a caixa (também no modo simples, onde a barra não tem a vista).
   // Os pedidos registados neste aparelho nesta sessão: em Hoje não contam como mais uma lead por decidir enquanto estiverem
   // em ordem (dono, próxima ação e data em dia, sem nada à espera), porque quem os registou acabou de os decidir (pedido do
@@ -15679,7 +15748,7 @@ if (!Element.prototype.replaceChildren) {
   // A fila: os pedidos em aberto pela ordem do trabalho (o mais urgente primeiro), os meus ou os da equipa.
   // O chefe é o de Seguimentos › Definições; sem chefe escolhido, ninguém vê os números aqui (os técnicos usam o mesmo iPad).
   const souChefe = () => !!((eu && eu.papel === 'chefe') || (segCfg().chefe && segCfg().chefe === meuNome()));
-  const porPagar60 = () => rows.filter(r => r.estado === 'faturado' && !r.dataPagamento && r.dataFatura && r.dataFatura < addDays(today(), -60));
+  const porPagar60 = () => rows.filter(porPagar60De);
   function paraDecidir(all) {
     const out = [], visto = {};
     const poe = (x, porque) => { if (!visto[x.r.id]) { visto[x.r.id] = 1; out.push({x, porque}); } };
@@ -15703,9 +15772,9 @@ if (!Element.prototype.replaceChildren) {
     // de 06/12/2026): sem «Previsão em aberto», «Faturado no mês» nem «Por pagar +60 dias».
     const semFat = !verValores();
     fill(box,
-      semFat ? null : tile('Previsão em aberto', kEur(ab.reduce((t, r) => t + previsaoDe(r), 0)), '', () => { tabelaNoTablet = true; setTab('gerir'); tbAgrupar('estado'); }),
+      semFat ? null : tile('Previsão em aberto', kEur(ab.reduce((t, r) => t + previsaoDe(r), 0)), '', () => { tabelaNoTablet = true; fpGrupo('estado'); irPara('abertos'); }),
       semFat ? null : tile('Faturado no mês', mensal ? `${kEur(noMes)} de ${kEur(mensal)}` : kEur(noMes), '', () => setTab('painel')),
-      semFat ? null : tile('Por pagar +60 dias', p60.length, p60.length ? 'warn' : '', () => irPara('faturado')),
+      semFat ? null : tile('Por pagar +60 dias', p60.length, p60.length ? 'warn' : '', () => irPara('por_pagar60')),
       tile('Para decidir', decidir.length, decidir.length ? 'warn' : '', () => { try { localStorage.setItem('registo-fila', 'decidir'); } catch (e) {} renderFila(all); }));
   }
   /* O cartão de uma marcação em «O meu dia» (tarefa 4.2): a hora, o tipo e o estado; o cliente (abre o pedido); a morada
@@ -16458,6 +16527,9 @@ if (!Element.prototype.replaceChildren) {
         if (tipo && !r._pendente && !semRede()) {
           agAbrir('sheet',id,tipo,null,'sug');
         } else if (tipo && r._pendente) toast('Pedido guardado neste aparelho. Quando houver rede, abre a ficha para marcar.');
+        // Com um filtro ativo, o pedido acabado de registar pode não estar na lista nem no Quadro que ficam por trás da ficha.
+        if ((tab === 'gerir' || tab === 'pipeline') && !pedidosFiltrados(enriquecidos()).lista.some(x => x.r.id === id))
+          toast(`${r && r._pendente ? 'Pedido guardado neste aparelho; grava quando houver rede.' : `${id} registado.`} Não aparece aqui por causa do filtro.`, {label:'Limpar', fn: fpLimpa});
         focoDepoisDeCriar(id); return;
       }
       if (!o.duplicado) break;
@@ -16690,7 +16762,7 @@ if (!Element.prototype.replaceChildren) {
     const out = [];
     if (peds.length) {
       out.push(h('h4',null, `Pedidos (${peds.length})`), peds.slice(0, 8).map(r => linhaPedidoProcura(r, motivos[r.id].motivo, motivos[r.id].termo)));
-      if (peds.length > 8) out.push(h('button',{class:'btn btn-ghost btn-sm pr-mais', type:'button', onclick:() => { fechaProcura(); query = qq; F('q').value = qq; fEstado = 'todos'; fCli = null; tabelaNoTablet = false; setTab('gerir'); renderAll(); }}, `Ver todos (${peds.length})`));
+      if (peds.length > 8) out.push(h('button',{class:'btn btn-ghost btn-sm pr-mais', type:'button', onclick:() => { fechaProcura(); tabelaNoTablet = false; irPara('todos', '', null, qq); }}, `Ver todos (${peds.length})`));
     }
     if (clis.length) out.push(h('h4',null, `Clientes (${clis.length})`), clis.slice(0, 8).map(k => {
       const ab = rows.filter(r => chaveCli(r.cliente || '') === k && ABERTOS.includes(r.estado)).length;
@@ -16773,7 +16845,16 @@ if (!Element.prototype.replaceChildren) {
   }, true);
   // A procura espera que se pare de escrever (no iPad antigo cada tecla redesenhava a lista inteira).
   let qEspera = null;
-  const qJa = () => { clearTimeout(qEspera); qEspera = null; const all = status === 'ok' ? enriquecidos() : []; renderLista(all); if (tab === 'pipeline') renderPipeline(all); fpGuarda(); };
+  const qJa = () => {
+    clearTimeout(qEspera); qEspera = null;
+    const all = status === 'ok' ? enriquecidos() : [];
+    renderLista(all);
+    // O Quadro usa a mesma procura. Se não está à frente, fica por desenhar e refaz-se ao abri-lo (desenharVista): sem isto
+    // mostrava os pedidos da procura anterior, sem nenhum filtro à vista.
+    porDesenhar = porDesenhar.filter(x => x[0] !== 'pipeline');
+    if (tab === 'pipeline') renderPipeline(all); else porDesenhar.push(['pipeline', () => renderPipeline(all)]);
+    fpGuarda();
+  };
   F('q').addEventListener('input', e => { query = e.target.value; qSel = null; clearTimeout(qEspera); qEspera = setTimeout(qJa, 200); });
   // Teclado na pesquisa: Enter abre o único resultado ou a linha realçada; as setas andam nas linhas (o foco fica no
   // campo, para continuar a escrever); Esc limpa.
@@ -17460,7 +17541,7 @@ if (!Element.prototype.replaceChildren) {
     F('userTxt').textContent = eu.nome;
     if (entradaDireta) setTab(souTecnico() ? 'hoje' : 'agenda');
     entradaDireta = false;
-    fpRepoe();
+    tbEscolhas(true); fpRepoe();
     F_APP(); status = 'loading'; renderAll();
     autoRefresh(true);
     await carregar();

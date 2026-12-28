@@ -13,6 +13,14 @@
    4. Histórico ao lado da ficha no computador (#fichaLado), com o autor de cada entrada; as antigas dizem «autor não
       registado». No tablet e no telemóvel fica no fim da ficha, como estava. O técnico lê-o sem euros nem cobranças.
    5. Teclado e leitores de ecrã: etiquetas, favoritos e grupos são botões com nome; Enter e Esc funcionam.
+   6. (28/12/2026) O que se vê bate certo com os filtros à vista: no computador, no tablet e no telemóvel, o que muda numa
+      vista refaz a outra, já desenhada, nos dois sentidos (procura, dono, ordem, favorito, urgência do telemóvel).
+   7. Um número abre exatamente os pedidos que contou, com filtros e grupos recolhidos esquecidos de antes: os de Hoje, os
+      «Ver todos», as fugas, uma a uma, e o «Ver todos» do Procurar.
+   8. Grupos recolhidos: abrem-se durante uma procura, são de cada conta e «Limpar» reabre-os.
+   9. O autor no histórico do que a base escreve: o nome de quem tocou, «automático» no motor, «site» no pedido do site.
+  10. Um pedido novo que o filtro esconde: a mensagem diz-o, com «Limpar», e a coluna vazia do Quadro diz porquê. O favorito
+      de um dono sem pedidos mostra zero e diz porquê. O mês de um pedido sem data é o da hora de Lisboa.
    Uso: node website/tests/registo-flexibilidade.mjs (ou website/tests/registo/correr.sh). */
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
 
@@ -443,6 +451,227 @@ try {
   ok(hi.listas === 1 && hi.noCorpo && !hi.aoLado && hi.entradas.some((e) => /Chefe Teste/.test(e.por)), 'E4: telemóvel: o histórico fica no fim da ficha, com o autor', [hi.listas, hi.noCorpo, hi.aoLado]);
   ok(hi.paginaLargura <= hi.janela[0] + 1, 'E4: telemóvel: a ficha não alarga a página', [hi.paginaLargura, hi.janela]);
   ok(M.ctx.erros.length === 0 && M.ctx.consola.length === 0, 'E: sem erros de JavaScript nem na consola', M.ctx.erros.concat(M.ctx.consola));
+
+  // ================= F. O que se vê bate certo com os filtros à vista (revisão de 28/12/2026) =================
+  for (const x of [C, T, D, M]) await x.ctx.close();
+  bd.repoe();
+  await bd.sql(`insert into public.segredos (nome, hash) values ('site_entrada', encode(extensions.digest('chave-de-teste', 'sha256'), 'hex')) on conflict (nome) do update set hash = excluded.hash`);
+  const ha = (d) => new Date(Date.now() - d * 864e5).toISOString();
+  const NOVO = (i) => `PED${String(100 + i).padStart(4, '0')}_${ANO}`;
+  const mete = (id, o) => bd.sql(`insert into public.pedidos (id, dados) values ('${id}', '${JSON.stringify({ contacto: '900 000 080', localidade: 'Rua Inventada 9, 1000-009 Lisboa', tipo: 'reparacao', origem: 'telefone', prioridade: 'P3', estado: 'novo',
+    criado: ha(20), entrouNoEstado: ha(20), ultimoContacto: ha(2), dataPedido: ha(20).slice(0, 10), proximaAcao: 'Ligar ao cliente de teste', dataProximaAcao: hojeLx(), acumuladoH: 0, seguimentos: 0, historico: [], ...o }).replace(/'/g, "''")}'::jsonb)`);
+  // Doze pedidos novos com o prazo passado, dois deles sem dono; e um caso de cada regra das fugas e dos números de Hoje, com
+  // outro parecido que não conta.
+  for (let i = 1; i <= 12; i++) await mete(NOVO(i), { cliente: `Cliente Fictício Lote ${String(i).padStart(2, '0')}`, dono: i > 10 ? null : i % 2 ? 'Chefe Teste' : 'Escritório Teste', prioridade: i % 3 ? 'P3' : 'P2' });
+  const amanha = new Date(Date.now() + 864e5).toISOString().slice(0, 10), emDias = (d) => new Date(Date.now() + d * 864e5).toISOString().slice(0, 10);
+  await mete(NOVO(21), { cliente: 'Cliente Fictício Fornecedor A', dono: 'Chefe Teste', estado: 'espera_fornecedor', esperaDe: 'em_execucao', dataProximaAcao: emDias(5) });
+  await mete(NOVO(22), { cliente: 'Cliente Fictício Fornecedor B', dono: 'Chefe Teste', estado: 'espera_fornecedor', esperaDe: 'em_execucao', entrouNoEstado: ha(0), dataProximaAcao: emDias(5) });
+  await mete(NOVO(23), { cliente: 'Cliente Fictício Obra A', dono: 'Chefe Teste', estado: 'em_execucao', num: `ORC0090_${ANO}`, dataAceite: ha(3).slice(0, 10), obra: { dataInstalacao: amanha }, entrouNoEstado: ha(0), dataProximaAcao: emDias(5) });
+  await mete(NOVO(24), { cliente: 'Cliente Fictício Obra B', dono: 'Chefe Teste', estado: 'em_execucao', num: `ORC0091_${ANO}`, dataAceite: ha(3).slice(0, 10), obra: { dataInstalacao: emDias(20) }, entrouNoEstado: ha(0), dataProximaAcao: emDias(5) });
+  await mete(NOVO(25), { cliente: 'Empresa Fictícia Fatura A', dono: 'Escritório Teste', estado: 'faturado', fatura: `FT 80/${ANO}`, dataFatura: ha(80).slice(0, 10), valorFatura: 100, entrouNoEstado: ha(80), dataProximaAcao: emDias(5) });
+  await mete(NOVO(26), { cliente: 'Empresa Fictícia Fatura B', dono: 'Escritório Teste', estado: 'faturado', fatura: `FT 81/${ANO}`, dataFatura: ha(45).slice(0, 10), valorFatura: 100, entrouNoEstado: ha(45), dataProximaAcao: emDias(5) });
+  await mete(NOVO(27), { cliente: 'Empresa Fictícia Fatura C', dono: 'Escritório Teste', estado: 'faturado', fatura: `FT 82/${ANO}`, dataFatura: ha(2).slice(0, 10), valorFatura: 100, entrouNoEstado: ha(2), dataProximaAcao: emDias(5) });
+  await mete(NOVO(28), { cliente: 'Cliente Fictício Orçamento', dono: 'Escritório Teste', estado: 'orcamento_por_fazer', entrouNoEstado: ha(0), dataProximaAcao: emDias(5) });
+  await mete(NOVO(29), { cliente: 'Cliente Fictício Por Faturar', dono: 'Escritório Teste', estado: 'por_faturar', entrouNoEstado: ha(0), dataProximaAcao: emDias(5), num: `ORC0092_${ANO}`, dataFecho: ha(65).slice(0, 10) });
+  for (let i = 30; i <= 36; i++) await mete(NOVO(i), { cliente: `Empresa Fictícia Atrasada ${i}`, dono: 'Escritório Teste', estado: 'faturado', fatura: `FT ${i}/${ANO}`, dataFatura: ha(50).slice(0, 10), valorFatura: 10, entrouNoEstado: ha(50), dataProximaAcao: emDias(5) });
+  for (let i = 40; i <= 46; i++) await mete(NOVO(i), { cliente: `Cliente Fictício Por Orçamentar ${i}`, dono: 'Escritório Teste', estado: 'orcamento_por_fazer', entrouNoEstado: ha(0), dataProximaAcao: emDias(5) });
+  // Duas marcações à mesma hora, com o mesmo técnico: um conflito na agenda em dois pedidos (um deles já com alerta).
+  await bd.sql(`insert into public.marcacoes (pedido_id, tipo, tecnicos, inicio, fim) select p, 'visita', array[t.id], date_trunc('hour', now()) + interval '9 days', date_trunc('hour', now()) + interval '9 days 1 hour' from public.tecnicos t, unnest(array['${NOVO(1)}', '${NOVO(28)}']) p`);
+
+  const visiveis = (page) => page.evaluate(() => { const vis = (x) => x.offsetParent !== null; const de = (s) => [...document.querySelectorAll(s)].filter(vis).map((e) => e.getAttribute('data-id'));
+    const t = de('#tabela tr.tb-r'); return { linhas: (t.length ? t : de('#lista .t-row')).sort(), cartoes: de('#board .kcard').sort(), mosaico: [...document.querySelectorAll('#mosaico .tile .tn')].filter(vis).map((e) => e.textContent).sort(),
+      urgencia: [...document.querySelectorAll('#mosLeg button b')].filter(vis).map((e) => Number(e.textContent)).reduce((a, b) => a + b, 0) }; });
+  const recarrega = async (page, conta) => { await page.reload(); await page.waitForFunction((x) => document.getElementById('userTxt').textContent === x, conta.nome); await page.waitForLoadState('networkidle'); await espera(500); };
+  const procura = async (page, t) => { await page.fill('#q', t); await espera(500); };
+
+  // ---- 6. Nos dois sentidos, em três ecrãs ----
+  for (const [ecra, disp] of [['computador', {}], ['tablet', { largura: 1024, altura: 768, tatil: true }], ['telemóvel', { largura: 390, altura: 844, tatil: true }]]) {
+    const X = await entrar(CONTAS.chefe, disp), P = X.page;
+    await vai(P, 'gerir'); const tudo = (await visiveis(P)).linhas;
+    await vai(P, 'pipeline'); ok((await visiveis(P)).cartoes.length === tudo.length && tudo.length > 30, `F6 ${ecra}: (preparação) o Quadro mostra todos os abertos`, [tudo.length, (await visiveis(P)).cartoes.length]);
+    // Procurar na Tabela, com o Quadro já desenhado, e abri-lo.
+    await vai(P, 'gerir'); await procura(P, 'Lote 0'); await vai(P, 'pipeline');
+    let v = await visiveis(P); b = await barra(P);
+    ok(v.cartoes.length === 9 && b.chips.some((c) => /^Procura: Lote 0/.test(c)) && /^9 pedidos/.test(b.quadro), `F6 ${ecra}: a procura feita na lista vale no Quadro já desenhado`, [v.cartoes.length, b.chips, b.quadro]);
+    // O caso da revisão: recarregar no Quadro com a procura, apagá-la na lista e voltar.
+    await recarrega(P, CONTAS.chefe); await vai(P, 'gerir'); await procura(P, ''); await vai(P, 'pipeline');
+    v = await visiveis(P); b = await barra(P);
+    ok(v.cartoes.length === tudo.length && !b.chips.length && n(b.quadro) === tudo.length, `F6 ${ecra}: apagar a procura na lista devolve todos os pedidos ao Quadro, sem etiquetas`, [v.cartoes.length, tudo.length, b.chips, b.quadro]);
+    // Ao contrário: mudar no Quadro e ver a lista; e com Esc, em vez de apagar à mão.
+    await procura(P, 'Lote 1'); await vai(P, 'gerir'); v = await visiveis(P);
+    ok(v.linhas.length === 3, `F6 ${ecra}: a procura feita no Quadro vale na lista`, v.linhas);
+    if (ecra === 'telemóvel') ok(v.mosaico.length === 3 && v.mosaico.every((x) => /Lote 1/.test(x)) && v.urgencia === 3, 'F6 telemóvel: os botões da urgência e os mosaicos por cima da lista seguem a procura', [v.mosaico, v.urgencia]);
+    await P.focus('#q'); await P.keyboard.press('Escape'); await espera(400); await vai(P, 'pipeline');
+    ok((await visiveis(P)).cartoes.length === tudo.length, `F6 ${ecra}: Esc na procura da lista também refaz o Quadro`);
+    // O dono, na lista e de volta no Quadro; a urgência, no telemóvel.
+    await vai(P, 'gerir'); await P.selectOption('#fDono', 'Sem dono'); await espera(300); await vai(P, 'pipeline'); v = await visiveis(P);
+    ok(v.cartoes.length === 2, `F6 ${ecra}: o dono escolhido na lista vale no Quadro`, v.cartoes);
+    if (ecra === 'telemóvel') {
+      await vai(P, 'gerir'); v = await visiveis(P);
+      ok(v.mosaico.length === 2 && v.urgencia === 2, 'F6 telemóvel: os mosaicos seguem o dono', [v.mosaico, v.urgencia]);
+      await limpa(P); await P.locator('#mosLeg button', { hasText: 'Alta' }).click(); await espera(300);
+      const deP2 = (await visiveis(P)).linhas; await vai(P, 'pipeline'); v = await visiveis(P);
+      ok(deP2.length > 0 && deP2.length < tudo.length && JSON.stringify(v.cartoes) === JSON.stringify(deP2), 'F6 telemóvel: a urgência escolhida nos botões vale no Quadro', [deP2.length, v.cartoes.length]);
+    }
+    await limpa(P);
+    if (ecra === 'computador') {
+      // A ordem e um favorito, com a outra vista já desenhada.
+      await vai(P, 'gerir'); await procura(P, 'Lote 0'); await guardaFav(P, 'Lote zero'); await limpa(P); await vai(P, 'pipeline'); await vai(P, 'gerir');
+      await P.click('#tabela th[data-col=cliente] .tb-ord'); await P.click('#tabela th[data-col=cliente] .tb-ord'); await espera(200); await vai(P, 'pipeline');
+      const nomesQ = (await barra(P)).cartoesNovo.filter((x) => /Lote/.test(x));
+      ok(nomesQ.length === 12 && JSON.stringify(nomesQ) === JSON.stringify(nomesQ.slice().sort().reverse()), 'F6 computador: a ordem mudada na Tabela vale no Quadro já desenhado', nomesQ);
+      await P.locator('#fAtivos .fav-chip', { hasText: 'Lote zero' }).click(); await espera(400);
+      ok((await visiveis(P)).linhas.length === 9 && (await barra(P)).tab === '#gerir', 'F6 computador: um favorito tocado no Quadro leva à Tabela com os pedidos dele');
+      await vai(P, 'pipeline'); ok((await visiveis(P)).cartoes.length === 9, 'F6 computador: e ao voltar o Quadro mostra os mesmos');
+    }
+    ok(X.ctx.erros.length === 0, `F6 ${ecra}: sem erros de JavaScript`, X.ctx.erros);
+    await X.ctx.close();
+  }
+
+  // ---- 7. Um número abre exatamente os pedidos que contou ----
+  const F = await entrar(CONTAS.chefe), FP = F.page;
+  // Filtros esquecidos de propósito: uma procura, um dono, a prioridade, uma vista e um grupo recolhido.
+  const esquece = async () => {
+    await vai(FP, 'gerir'); await limpa(FP);
+    const novoG = FP.locator('#tabela tbody.tb-g .tb-gt', { hasText: 'Novo' }); if (await novoG.getAttribute('aria-expanded') === 'true') { await novoG.click(); await espera(200); }
+    await FP.selectOption('#fDono', 'Chefe Teste'); await FP.evaluate(() => { const e = document.getElementById('fPrio'); e.value = 'P1'; e.dispatchEvent(new Event('change')); }); await procura(FP, 'nada disto existe');
+  };
+  // Depois do toque: a contagem escrita, as linhas à vista e nenhum filtro de antes nas etiquetas.
+  const bate = async (N, nome) => {
+    await espera(350); const v = await visiveis(FP); b = await barra(FP);
+    ok(N > 0 && b.tab === '#gerir' && n(b.conta) === N && v.linhas.length === N && !b.chips.some((c) => /^(Procura|Dono|Prioridade|Cliente|Vista)/.test(c)), `F7: ${nome} (${N}) abre exatamente esses pedidos`, [N, b.conta, v.linhas.length, b.chips]);
+    return v.linhas;
+  };
+  await esquece(); await vai(FP, 'hoje');
+  let kpi = FP.locator('#hjKpis .kpi', { hasText: 'Atrasados' }), N = Number(await kpi.locator('.k-v').textContent());
+  await kpi.click(); const atr = await bate(N, 'Hoje › «Atrasados»');
+  ok(atr.filter((x) => /^PED01(0\d|1[0-2])_/.test(x)).length === 12, 'F7: (preparação) entre eles os doze do lote', atr);
+  await captura(FP, 'chefe-numero-atrasados');
+  await esquece(); await vai(FP, 'hoje');
+  let vt = FP.locator('#hjAl .hj-mais'); N = n(await vt.textContent());
+  await vt.click(); const alt = await bate(N, 'Hoje › Alertas › «Ver todos»');
+  ok(alt.includes(NOVO(1)) && alt.includes(NOVO(28)), 'F7: os alertas incluem os pedidos com um conflito na agenda', alt);
+  for (const [caixa, nome] of [['#hsOrc', 'Orçamentos › «Ver todos»'], ['#hsFat', 'Por faturar e por receber › «Ver todos»']]) {
+    await esquece(); await vai(FP, 'hoje');
+    vt = FP.locator(`${caixa} .hj-mais`); N = n(await vt.textContent().catch(() => '')); await vt.click({ timeout: 3000 }).catch(() => {}); await bate(N, `Hoje › ${nome}`);
+  }
+  // No tablet o Admin tem ainda os números do negócio.
+  // As fugas, uma a uma.
+  await limpa(FP); await vai(FP, 'pipeline');
+  const nf = await FP.$$eval('#fugas .fuga', (xs) => xs.map((x) => [x.querySelector('.ft').firstChild.textContent, Number(x.querySelector('.fi').textContent)]));
+  const dePedidos = nf.filter((x) => !/^Clientes/.test(x[0]));
+  ok(['Pedido aberto sem dono', 'Prazo do passo passado', 'Pergunta ao fornecedor', 'Obra com passo por fazer', 'Pagamento em atraso', 'Ganho sem fatura'].every((k) => dePedidos.some((x) => x[0].indexOf(k) === 0)), 'F7: (preparação) há fugas de cada tipo', nf);
+  ok((dePedidos.find((x) => /fornecedor/.test(x[0])) || [])[1] === 1 && (dePedidos.find((x) => /^Obra/.test(x[0])) || [])[1] === 1, 'F7: (preparação) o parecido que não conta fica de fora', dePedidos);
+  for (const [nome, N1] of dePedidos) { await esquece(); await vai(FP, 'pipeline'); await FP.locator('#fugas .fuga', { hasText: nome }).click(); await bate(N1, `fuga «${nome}»`); }
+  // «Ver todos» do Procurar.
+  await esquece(); await FP.click('#btnProcurar'); await FP.fill('#procQ', 'Lote'); await espera(450);
+  vt = FP.locator('#procRes .pr-mais'); N = n(await vt.textContent()); await vt.click(); await espera(400);
+  let vv = await visiveis(FP); b = await barra(FP);
+  ok(N === 12 && n(b.conta) === 12 && vv.linhas.length === 12 && b.q === 'Lote' && !b.chips.some((c) => /^(Dono|Prioridade|Cliente)/.test(c)), 'F7: «Ver todos (12)» do Procurar abre os 12', [N, b.conta, vv.linhas.length, b.chips]);
+
+  // ---- 8. Grupos recolhidos ----
+  await limpa(FP); await FP.selectOption('#tbAgrupar', 'dono'); await espera(300);
+  await FP.locator('#tabela tbody.tb-g .tb-gt', { hasText: 'Chefe Teste' }).click(); await espera(250);
+  ok((await grupos(FP)).find((x) => x.nome === 'Chefe Teste').aberto === false, 'F8: (preparação) o grupo do chefe recolhido');
+  await procura(FP, 'Lote 03');
+  g = await grupos(FP); vv = await visiveis(FP);
+  ok(vv.linhas.length === 1 && vv.linhas[0] === NOVO(3) && g.every((x) => x.aberto), 'F8: durante uma procura os grupos abrem-se: o resultado vê-se', [vv.linhas, g.map((x) => [x.nome, x.aberto])]);
+  await FP.locator('#tabela tbody.tb-g .tb-gt', { hasText: 'Chefe Teste' }).click(); await espera(250);
+  ok((await grupos(FP)).find((x) => x.nome === 'Chefe Teste').aberto === false, 'F8: recolher durante a procura continua a funcionar');
+  await procura(FP, 'Lote 02'); await procura(FP, '');
+  g = await grupos(FP);
+  ok(g.find((x) => x.nome === 'Chefe Teste').aberto === false && g.find((x) => x.nome === 'Escritório Teste').aberto, 'F8: acabada a procura, volta a escolha da pessoa', g.map((x) => [x.nome, x.aberto]));
+  await recarrega(FP, CONTAS.chefe);
+  g = await grupos(FP);
+  ok(g.length > 1 && g.find((x) => x.nome === 'Chefe Teste').aberto === false, 'F8: e continua depois de recarregar', g.map((x) => [x.nome, x.aberto]));
+  // Outra conta no mesmo computador: nem o agrupamento nem os grupos recolhidos.
+  const troca = async (conta) => { await FP.evaluate(() => document.getElementById('btnSair').click()); await entra(FP, conta); await FP.waitForFunction((x) => document.getElementById('userTxt').textContent === x, conta.nome); await FP.waitForLoadState('networkidle'); await espera(500); await vai(FP, 'gerir'); };
+  await troca(CONTAS.escritorio);
+  g = await grupos(FP); b = await barra(FP);
+  ok(b.grupo === 'estado' && g.every((x) => x.aberto) && (await visiveis(FP)).linhas.length === n(b.conta), 'F8: quem entra a seguir no mesmo computador não herda grupos recolhidos nem o agrupamento', [b.grupo, g.map((x) => [x.nome, x.aberto]), b.conta]);
+  await FP.locator('#tabela tbody.tb-g .tb-gt', { hasText: 'Faturado' }).click(); await espera(200);
+  await troca(CONTAS.chefe);
+  g = await grupos(FP); b = await barra(FP);
+  ok(b.grupo === 'dono' && g.find((x) => x.nome === 'Chefe Teste').aberto === false && g.find((x) => x.nome === 'Escritório Teste').aberto, 'F8: o chefe volta a entrar e tem as escolhas dele', [b.grupo, g.map((x) => [x.nome, x.aberto])]);
+  await limpa(FP); await FP.selectOption('#tbAgrupar', 'dono'); await espera(300);
+  ok((await grupos(FP)).every((x) => x.aberto), 'F8: «Limpar» reabre os grupos recolhidos', (await grupos(FP)).map((x) => [x.nome, x.aberto]));
+  // As chaves antigas, sem conta: o agrupamento aproveita-se, os grupos recolhidos não.
+  await FP.evaluate(() => { Object.keys(localStorage).filter((k) => /^registo-(agrupar|grupos-fechados)/.test(k)).forEach((k) => localStorage.removeItem(k)); localStorage.setItem('registo-agrupar', 'tipo'); localStorage.setItem('registo-grupos-fechados', '{"tipo|reparacao":true}'); });
+  const FN = await abre(F.ctx, '#gerir'); // uma janela nova: a que está aberta guarda o que tinha à vista
+  await FN.waitForFunction((x) => document.getElementById('userTxt').textContent === x, CONTAS.chefe.nome); await FN.waitForLoadState('networkidle'); await espera(500);
+  g = await grupos(FN); b = await barra(FN);
+  ok(b.grupo === 'tipo' && g.length > 1 && g.every((x) => x.aberto) && await FN.evaluate(() => !localStorage.getItem('registo-agrupar') && !localStorage.getItem('registo-grupos-fechados')), 'F8: o agrupamento guardado antes desta versão passa para a conta; os grupos recolhidos deitam-se fora', [b.grupo, g.map((x) => [x.nome, x.aberto])]);
+  await FN.close();
+  await limpa(FP);
+
+  // ---- 10. Um pedido novo que o filtro esconde; o favorito de um dono sem pedidos; o mês ----
+  await vai(FP, 'pipeline'); await FP.selectOption('#fDono', 'Sem dono'); await espera(300);
+  const colunas = () => FP.$$eval('#board .col', (cs) => Object.fromEntries(cs.map((c) => [c.getAttribute('data-estado'), (c.querySelector('.vazio') || { textContent: '' }).textContent])));
+  let col = await colunas();
+  ok(col.faturado === 'Nenhum com estes filtros.' && col.visita_marcada !== undefined && col.novo === '', 'F10: uma coluna com pedidos escondidos diz «Nenhum com estes filtros.»', col);
+  ok(Object.entries(col).filter(([, t]) => t === 'Nenhum pedido neste passo.').every(([k]) => k !== 'faturado' && k !== 'orcamento_por_fazer') && Object.values(col).includes('Nenhum pedido neste passo.'), 'F10: uma coluna mesmo vazia continua a dizer «Nenhum pedido neste passo.»', col);
+  const registaNovo = async (nome) => { await FP.click('#railNovo'); await FP.waitForSelector('#d-cliente', { state: 'visible' }); await espera(200); await FP.fill('#d-cliente', nome); await FP.fill('#d-contacto', '900 000 091'); await FP.fill('#d-localidade', 'Rua Inventada 91, 1000-091 Lisboa');
+    await FP.selectOption('#d-tipo', 'reparacao'); await FP.fill('#d-desc', 'Avaria de teste'); await FP.click('#t-ok'); return ateQue(async () => ((await bd.json(`select id from public.pedidos where dados ->> 'cliente' = '${nome}'`))[0] || {}).id); };
+  const idN = await registaNovo('Cliente Fictício Escondido'); await espera(400);
+  const aviso1 = await FP.textContent('#toast');
+  ok(idN && aviso1.includes(`${idN} registado. Não aparece aqui por causa do filtro.`) && await FP.isVisible('#toast button'), 'F10: um pedido novo que o filtro esconde: a mensagem diz porquê, com «Limpar»', aviso1);
+  await captura(FP, 'chefe-novo-escondido');
+  await FP.locator('#toast button', { hasText: 'Limpar' }).click({ timeout: 3000 }).catch(() => {}); await espera(400);
+  ok(await FP.evaluate(() => !document.getElementById('sheetWrap').hidden) && (await visiveis(FP)).cartoes.includes(idN), 'F10: «Limpar» na mensagem mostra-o no Quadro, sem fechar a ficha');
+  await FP.click('#btnClose'); await espera(300);
+  const idV = await registaNovo('Cliente Fictício À Vista'); await espera(400);
+  ok(idV && !/filtro/.test(await FP.textContent('#toast')), 'F10: sem filtro, a mensagem é a de sempre', await FP.textContent('#toast'));
+  await FP.click('#btnClose'); await espera(300);
+
+  await vai(FP, 'gerir'); await FP.selectOption('#fDono', 'Escritório Teste'); await guardaFav(FP, 'Do escritório'); await limpa(FP);
+  await bd.sql(`update public.pedidos set dados = dados || '{"dono": "Chefe Teste"}' where dados ->> 'dono' = 'Escritório Teste'`);
+  await recarrega(FP, CONTAS.chefe);
+  await FP.locator('#fAtivos .fav-chip', { hasText: 'Do escritório' }).click(); await espera(400);
+  vv = await visiveis(FP); b = await barra(FP);
+  const vazio = await FP.evaluate(() => [...document.querySelectorAll('.t-vazio')].filter((e) => e.offsetParent).map((e) => e.textContent).join(' '));
+  ok(vv.linhas.length === 0 && b.conta === '0 pedidos' && b.dono === 'Escritório Teste' && b.chips.some((c) => c === 'Dono: Escritório Teste') && /Escritório Teste não tem nenhum pedido/.test(vazio), 'F10: o favorito de um dono sem pedidos mostra zero e diz porquê', [vv.linhas.length, b.conta, b.chips, vazio]);
+  await captura(FP, 'chefe-dono-sem-pedidos');
+  await vai(FP, 'pipeline'); b = await barra(FP);
+  ok(b.cartoes.length === 0 && /^0 pedidos/.test(b.quadro) && /Escritório Teste não tem nenhum pedido/.test(b.quadro), 'F10: no Quadro também', b.quadro);
+  await limpa(FP); await vai(FP, 'gerir');
+
+  await mete(`PED0190_${ANO}`, { cliente: 'Cliente Fictício Meia-noite', dono: 'Chefe Teste', dataPedido: null, criado: '2026-06-30T23:30:00.000Z' });
+  await mete(`PED0191_${ANO}`, { cliente: 'Cliente Fictício Inverno', dono: 'Chefe Teste', dataPedido: null, criado: '2026-01-31T23:30:00.000Z' });
+  await recarrega(FP, CONTAS.chefe); await FP.selectOption('#tbAgrupar', 'mes'); await espera(300);
+  const mesDe = (id) => FP.evaluate((x) => { const l = document.querySelector(`#tabela tr.tb-r[data-id="${x}"]`); return l ? l.closest('tbody').querySelector('.tb-gt').textContent.replace(/[▸▾]/g, '').trim() : null; }, id);
+  ok(await mesDe(`PED0190_${ANO}`) === 'julho de 2026' && await mesDe(`PED0191_${ANO}`) === 'janeiro de 2026', 'F10: o mês de um pedido sem data é o da hora de Lisboa (00:30 de 1 de julho é julho; de inverno não muda)', [await mesDe(`PED0190_${ANO}`), await mesDe(`PED0191_${ANO}`)]);
+
+  // ---- 9. O autor do que a base escreve ----
+  const como = (email, s) => bd.sql(`begin; set local role authenticated; set local request.jwt.claims to '${JSON.stringify({ role: 'authenticated', email })}'; ${s}; commit;`);
+  await bd.sql(`update public.pedidos set dados = dados || '{"dono": "Escritório Teste"}' where id = '${P2}'`);
+  await como(CONTAS.escritorio.email, `select public.agenda_marcar('${P2}', 'visita', (select array_agg(id) from public.tecnicos), now() + interval '20 days', now() + interval '20 days 1 hour', null, null)`);
+  await como(CONTAS.escritorio.email, `select public.agenda_cancelar((select max(id) from public.marcacoes where pedido_id = '${P2}'))`);
+  await como(CONTAS.escritorio.email, `select public.seg_enviar((select id from public.seguimentos where pedido_id = '${P2}' and estado = 'pendente' and fechado_em is null order by id desc limit 1))`);
+  await bd.sql(`select public.seg_patch('${P2}', '{}'::jsonb, 'Rascunho pronto: teste', 'motor')`);
+  const doSite = (await bd.sql(`begin; set local role anon; select public.pedido_do_site('chave-de-teste', 'Cliente Fictício do Site', '900 000 092', null, 'Lisboa', 'reparacao', 'Avaria de teste', 'REF-F9', 'contacto'); commit;`)).trim();
+  await recarrega(FP, CONTAS.chefe); await abrePedido(FP, P2);
+  hi = await historico(FP);
+  const por = (re) => (hi.entradas.find((x) => re.test(x.txt)) || {}).por;
+  ok(['marcada para', 'cancelada', 'enviado por'].every((t) => por(new RegExp(t)) === 'por Escritório Teste'), 'F9: marcar, cancelar e enviar um seguimento ficam com o nome de quem o fez', hi.entradas.slice(0, 6));
+  ok(por(/Rascunho pronto/) === 'automático', 'F9: o que o motor fez diz «automático»', por(/Rascunho pronto/));
+  ok(por(/Pedido de teste registado/) === 'autor não registado', 'F9: a entrada antiga, sem autor, continua com «autor não registado»', hi.entradas.slice(-1));
+  await captura(FP, 'chefe-historico-autores');
+  await abrePedido(FP, doSite); hi = await historico(FP);
+  ok(hi.entradas.length > 0 && hi.entradas.every((x) => x.por === 'site'), 'F9: o que veio do site diz «site»', hi.entradas);
+  await FP.keyboard.press('Escape');
+  ok(F.ctx.erros.length === 0 && F.ctx.consola.length === 0, 'F: sem erros de JavaScript nem na consola', F.ctx.erros.concat(F.ctx.consola));
+  await F.ctx.close();
+
+  // No tablet o Admin tem ainda os números do negócio: «Por pagar +60 dias» abre só essas faturas.
+  const G = await entrar(CONTAS.chefe, { largura: 1180, altura: 820, tatil: true });
+  await vai(G.page, 'gerir'); await procura(G.page, 'nada disto existe'); await vai(G.page, 'hoje');
+  kpi = G.page.locator('#hjDono .kpi', { hasText: 'Por pagar +60 dias' }); N = Number(await kpi.locator('.k-v').textContent());
+  await kpi.click(); await espera(400); vv = await visiveis(G.page); b = await barra(G.page);
+  ok(N === 1 && vv.linhas.length === 1 && vv.linhas[0] === NOVO(25) && b.conta === '1 pedido', 'F7 tablet: «Por pagar +60 dias» abre exatamente essas faturas', [N, vv.linhas, b.conta]);
+  await vai(G.page, 'gerir'); await limpa(G.page); await procura(G.page, 'nada disto existe'); await vai(G.page, 'hoje');
+  await G.page.locator('#hjDono .kpi', { hasText: 'Previsão em aberto' }).click(); await espera(500); b = await barra(G.page);
+  ok(b.q === '' && !b.chips.length && n(b.conta) > 30, 'F7 tablet: «Previsão em aberto» abre todos os abertos, sem a procura de antes', [b.q, b.chips, b.conta]);
+  ok(G.ctx.erros.length === 0, 'F7 tablet: sem erros de JavaScript', G.ctx.erros);
 
   await fim();
 } catch (e) { await rebentou(e); }
