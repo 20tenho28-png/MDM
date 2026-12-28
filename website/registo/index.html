@@ -1069,6 +1069,10 @@ details.sec-d[open] > summary::after{content:"Esconder"}
 .hj-leads-u{color:var(--bad);font-weight:600}
 .hj-leads-ir{margin-left:auto;color:var(--accent);font-weight:600}
 @media (hover:hover){.hj-leads:hover{background:var(--sunk)}}
+/* Hoje: o aviso da cópia no computador (só o Admin, ao fim de 7 dias) */
+.cop-av{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:0 0 14px;padding:8px 14px;font-size:14px;color:var(--ink-2);border:1px solid var(--line);border-radius:10px}
+.cop-av[hidden]{display:none}
+.cop-av span{flex:1 1 260px}
 .ld .ld-sinais{margin-bottom:10px}
 .ld-filtros{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:14px}
 .ld-filtros .chips{flex:1 1 320px;min-width:0}
@@ -2575,6 +2579,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
   <div id="v-hoje" role="tabpanel" aria-labelledby="tab-hoje" hidden>
     <p class="hj-ola" id="hjOla"></p>
     <button class="hj-leads" type="button" id="hjLeads" hidden></button>
+    <div class="cop-av" id="hjCopia" hidden></div>
     <div class="hj-grid hj-simples" id="hjSimples" hidden>
       <section aria-labelledby="h-hs-orc">
         <div class="sec-h"><h2 id="h-hs-orc">Orçamentos</h2><span class="count" id="hsOrcCount"></span></div>
@@ -3093,6 +3098,10 @@ body:has(.janela-mdm[open]){overflow:hidden}
         <section aria-labelledby="h-export">
           <div class="sec-h"><h2 id="h-export">Exportar</h2></div>
           <div class="panel" style="padding:14px;display:flex;flex-direction:column;gap:10px" id="export"></div>
+        </section>
+        <section aria-labelledby="h-copia" id="copSec" hidden>
+          <div class="sec-h"><h2 id="h-copia">Cópia de segurança</h2></div>
+          <div class="panel" style="padding:14px;display:flex;flex-direction:column;gap:10px" id="copia"></div>
         </section>
         <section aria-labelledby="h-equipa">
           <div class="sec-h"><h2 id="h-equipa">Equipa</h2></div>
@@ -7313,6 +7322,71 @@ if (!Element.prototype.replaceChildren) {
       h('div',{class:'row-end'}, h('button',{class:'btn', type:'button', disabled: status !== 'ok' || !n, onclick: descarregarCSV}, `Exportar CSV (${n})`),
         h('button',{class:'btn btn-ghost', type:'button', disabled: status !== 'ok' || !cliUltima, onclick:() => baixarCSV(gerarCSVClientes(cliUltima.lista), `clientes-mdm-${today()}.csv`)}, `Exportar clientes (${cliUltima ? cliUltima.lista.length : 0})`)));
   }
+  /* ---------- Cópia de segurança no computador (Definições e Hoje; só o Admin) ----------
+     A base guarda sozinha uma cópia por semana (supabase/copias.sql), mas dentro do mesmo projeto. Esta é a outra rede: um
+     só ficheiro JSON com tudo, no computador do Admin. Como se repõe: supabase/REPOR.md. Sem copias.sql na base, nem o
+     cartão nem o aviso aparecem. copEstado: {ultima, por, semanal} (nulo: não se sabe, ou não está instalado). */
+  let copEstado = null, copLida = 0, copPasso = '';
+  const copPode = () => !!(sb && sessao && eu && eu.papel === 'chefe');
+  async function copPede(nome, args) { const {data, error} = await sb.rpc('copia_computador_' + nome, args); if (error) throw error; return data; }
+  async function carregarCopia() {
+    if (!copPode()) return;
+    if (!copEstado) copEstado = localLe('copia', null); // a última leitura: sem rede, o botão continua lá e diz que precisa dela
+    renderCopia();
+    if (semRede() || Date.now() - copLida < 3600000) return;
+    const s = sessaoN;
+    try {
+      const e = await copPede('estado');
+      if (s !== sessaoN) return;
+      copEstado = e; localGuarda('copia', e); copLida = Date.now();
+    } catch (e) {
+      if (s !== sessaoN || eRede(e)) return;
+      copEstado = null; localTira('copia'); copLida = Date.now();
+    }
+    renderCopia();
+  }
+  function renderCopia() {
+    const tem = copPode() && !!copEstado, dias = tem && copEstado.ultima ? (Date.now() - new Date(copEstado.ultima).getTime()) / 864e5 : null;
+    const velha = tem && (dias == null || dias > 7);
+    const bt = (rot, cls) => h('button',{class:cls, type:'button', disabled: !!copPasso, onclick: guardarCopia}, copPasso || rot);
+    F('copSec').hidden = !tem; F('hjCopia').hidden = !velha;
+    fill(F('copia'), !tem ? null : [
+      h('p',{class:'note', style:'margin:0'}, `Guarda num ficheiro todos os pedidos, clientes, agenda, faturação e definições. É o que salva os dados se a base de dados se perder. Dentro dela fica também uma cópia por semana, ao domingo à noite${copEstado.semanal ? ` (a última a ${ddmm(iso(new Date(copEstado.semanal)))})` : ''}.`),
+      h('p',{style:'margin:0;font-size:14px', id:'copUltima'}, copEstado.ultima ? `Última cópia num computador: ${quando(new Date(copEstado.ultima))}.` : 'Ainda não há nenhuma cópia num computador.'),
+      h('p',{class:'hint'}, 'O ficheiro tem dados de clientes: deixa-o numa pasta privada e não o envies a ninguém.'),
+      h('div',{class:'row-end'}, bt('Guardar uma cópia neste computador', 'btn'))]);
+    fill(F('hjCopia'), !velha ? null : [
+      h('span',null, `${dias == null ? 'Ainda não há nenhuma cópia dos dados num computador.' : `A última cópia dos dados num computador tem ${Math.floor(dias)} dias.`} O ficheiro tem dados de clientes: deixa-o numa pasta privada.`),
+      bt('Guardar agora', 'btn btn-ghost btn-sm')]);
+  }
+  async function guardarCopia() {
+    if (copPasso || !copPode()) return;
+    if (semRede()) { toast('Para guardar a cópia é preciso rede. Tenta outra vez quando houver.'); return; }
+    const s = sessaoN, passo = t => { copPasso = t; renderCopia(); };
+    try {
+      passo('A preparar…');
+      const c = await copPede('comecar'), partes = [];
+      for (let i = 1; i <= c.partes; i++) {
+        passo(`A descarregar ${i} de ${c.partes}…`);
+        const p = await copPede('parte', {p_copia: c.copia, p_parte: i});
+        if (s !== sessaoN) return;
+        if (p) partes.push(p);
+      }
+      // O texto vem escrito pela base, uma linha por registo: só se junta, sem o reescrever (o resumo md5 tem de bater certo).
+      if (partes.reduce((n, p) => n + p.split('\n').length, 0) !== c.linhas) throw new Error('faltam linhas');
+      const nome = `registo-mdm-copia-${today()}.json`, url = URL.createObjectURL(new Blob([c.cabecalho, '\n', partes.join(',\n'), '\n]}\n'], {type:'application/json'}));
+      const a = h('a',{href: url, download: nome}); document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      // O ficheiro já está no computador: se esta marca não chegar à base, o aviso volta na leitura seguinte.
+      copEstado = await copPede('feita', {p_copia: c.copia}).catch(() => Object.assign({}, copEstado, {ultima: new Date().toISOString()}));
+      if (s !== sessaoN) return;
+      localGuarda('copia', copEstado);
+      toast(`Cópia guardada: ${nome}. Tem dados de clientes: muda-a para uma pasta privada.`, null, 9000);
+    } catch (e) {
+      if (s === sessaoN) toast(msgErro(e, 'A rede falhou a meio e a cópia não ficou guardada. Tenta outra vez quando houver rede.', 'A cópia não ficou guardada. Tenta outra vez; se voltar a falhar, avisa quem trata do registo.'), null, 9000);
+    } finally { if (s === sessaoN) passo(''); }
+  }
+  function copEsquece() { copEstado = null; copLida = 0; copPasso = ''; renderCopia(); }
   function renderEquipa() {
     const box = F('equipa');
     if (!equipa.length) { fill(box, h('p',{class:'empty'}, 'Sem colaboradores autorizados.')); return; }
@@ -16770,7 +16844,7 @@ if (!Element.prototype.replaceChildren) {
   // false com a primeira resposta. Com a rede mal, a página trabalha com a cópia e as filas, sem esperar.
   let redeMal = false, redeOkEm = 0;
   const semRede = () => !navigator.onLine || redeMal;
-  const REDE_MS = 12000, AUTH_MS = 8000, ENTRADA_MS = 5000;
+  const REDE_MS = 12000, AUTH_MS = 8000, ENTRADA_MS = 5000, COPIA_MS = 60000; // a cópia de tudo demora mais do que uma leitura
   const ESGOTOU = {esgotou: true};
   // Espera por p no máximo ms: depois disso devolve ESGOTOU (e p acaba sozinha). Uma falha volta como {error}.
   const comPrazo = (p, ms) => new Promise(ok => { const t = setTimeout(() => ok(ESGOTOU), ms);
@@ -16794,7 +16868,7 @@ if (!Element.prototype.replaceChildren) {
   // supabase-js passa ao resultado. O prazo conta até chegar a resposta. O AbortController só existe a partir do iOS
   // 12.2: sem ele, a página deixa de esperar e o pedido acaba sozinho.
   function fetchComPrazo(url, opts) {
-    const u = String((url && url.url) || url), ms = /\/auth\/v1\//.test(u) ? AUTH_MS : REDE_MS;
+    const u = String((url && url.url) || url), ms = /\/auth\/v1\//.test(u) ? AUTH_MS : /\/rpc\/copia_computador_(comecar|parte)/.test(u) ? COPIA_MS : REDE_MS;
     let ctl = null;
     try { if (typeof AbortController === 'function' && !(opts && opts.signal)) ctl = new AbortController(); } catch (e) { ctl = null; }
     const o = ctl ? Object.assign({}, opts, {signal: ctl.signal}) : opts, desde = Date.now();
@@ -17281,6 +17355,7 @@ if (!Element.prototype.replaceChildren) {
       carregarSeg();
       carregarAgenda();
       carregarContratos();
+      carregarCopia();
     } catch (e) {
       if (status !== 'ok') { status = 'error'; renderAll(); }
       if (eRede(e)) toast(status === 'ok' ? 'Sem rede: a mostrar a última leitura.' : 'Sem rede e sem cópia neste aparelho: abre o registo uma vez com rede.');
@@ -17367,6 +17442,7 @@ if (!Element.prototype.replaceChildren) {
     fpEsquece();
     sessao = null; eu = null; rows = []; siteAvisados.clear(); faturacao = {}; cfgClientes = {}; fichas = {}; pn = null; sg = null; segTabela = null; cfgSeg = null; segMotor = null; sgCorreu = false; sgEdit = null; agTabela = null; cfgAgenda = null; agTec = []; agMarc = []; agAus = []; agAusTabela = null; agAusForm = null; agAusSel = null; agConf = {}; agPor = []; agLinks = {}; agSel = null; agAcao = null; agEsc = null; agArr = null; ctTabela = null; ctLista = []; ctVis = []; ctAberto = {}; ctEd = null; agCfgSujo = false; cfgControlo = null; cfgControloV = 0; imp.por = {}; imp.desm = new Set(); ctl.semana = null; ctl.msg = ''; cfgOrc = null; cfgOrcVersao = 0; cfgOrcNum = null; cfgOrcNumV = 0; ocEd = null; ocSujo = false; canWrite = false; status = 'loading'; ligado = false;
     semRedeDe = null; copiaParcial = null; copiaLenta = false; sessaoN++;
+    copEsquece();
     emailPronto = null; F('toast').hidden = true; // o email preparado não passa para a conta seguinte
     Object.keys(frescas).forEach(k => { frescas[k] = null; }); Object.keys(aLer).forEach(k => { aLer[k] = 0; });
     F_LOGIN(); erroLogin(''); renderOff();
@@ -17401,7 +17477,7 @@ if (!Element.prototype.replaceChildren) {
     const lista = partes.length > 1 ? partes.slice(0, -1).join(', ') + ' e ' + partes[partes.length - 1] : partes[0];
     if (!confirm(partes.length ? `Há ${lista}. Se saíres, perdem-se. Sair mesmo assim?` : 'Sair do registo neste aparelho?')) return;
     // «fila-pdfs»: a fila de PDF que já não existe (fica a limpeza dos aparelhos que a tinham).
-    ['fila', 'fila-clientes', 'fila-pdfs', 'envios', 'conflitos', 'eu', 'links', 'calc', 'cache-base', 'cache-seg', 'cache-agenda', 'cache-painel', 'cache-contratos', 'hora-base', 'hora-seg', 'hora-agenda', 'hora-painel', 'hora-contratos'].forEach(localTira);
+    ['fila', 'fila-clientes', 'fila-pdfs', 'envios', 'conflitos', 'eu', 'links', 'calc', 'cache-base', 'cache-seg', 'cache-agenda', 'cache-painel', 'cache-contratos', 'copia', 'hora-base', 'hora-seg', 'hora-agenda', 'hora-painel', 'hora-contratos'].forEach(localTira);
     try { localStorage.removeItem('registo-ultimo'); localStorage.removeItem('registo-envios'); } catch (e) {}
     sair();
     await sairLocal();
