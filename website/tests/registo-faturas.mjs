@@ -1,6 +1,8 @@
 /* As faturas de um pedido, o que falta receber, os «Números» e os ficheiros para o Excel (terceira revisão do escritório,
    28/12/2026). Só dados inventados.
    A. A fatura final desconta os adiantamentos já faturados do mesmo aceite, diz-o por palavras e deixa mudar o valor.
+   B. Um pedido tem no máximo uma fatura por pagar: outro número pergunta se é a correção dela ou outra fatura, e nunca a
+      apaga. Um pedido perdido com uma fatura por pagar diz que ela existe quando reabre, e ela continua a contar.
    Uso: node website/tests/registo-faturas.mjs (ou website/tests/registo/correr.sh). MDM_PARTES=A,B corre só essas partes. */
 import fs from 'node:fs';
 import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, ok, bd, fim, rebentou, stub } from './registo/comum.mjs';
@@ -149,6 +151,58 @@ try {
     const semOrc = await conferido('Cliente Fictício Sem Orçamento', 'riG', folha(`309/${ANO}`, 1000), { fechosAnteriores: [fecho('FT TESTE/55', 300, { aceite: undefined })] });
     await abreFatura(p, semOrc);
     ok((await form(p)).v === '700' && /^Folha 309\/2028: 1 000,00 €, menos o adiantamento de 300,00 € da FT TESTE\/55: faltam 700,00 €/.test(await texto(p, '#t-fat-adiantado')), 'A3: sem orçamento, desconta-se à folha', [await form(p), await texto(p, '#t-fat-adiantado')]);
+  });
+
+  // ---------- B. Uma fatura por pagar não desaparece ----------
+  await parte('B1', async () => {
+    await bd.sql(`delete from public.pedidos where dados->>'estado' in ('por_faturar', 'faturado')`);
+    const id = await conferido('Cliente Fictício Volta', 'riH', folha(`310/${ANO}`, 300, { estado: 'faturada', fatura: 'FT TESTE/60' }), { estado: 'faturado', ...FAT('FT TESTE/60', 300, { dataFatura: '2028-01-20' }), entrouNoEstado: '2028-01-20T12:00:00.000Z' });
+    await vai(p, id); await maisDaFicha(p, 'Perdido'); await p.waitForSelector('#t-motivo'); await espera(200); await p.selectOption('#t-motivo', { index: 1 }); await p.click('#t-ok'); await estado(id, 'perdido'); await espera(300);
+    await reabre(p, id); await foto(p, 'B1-reabrir');
+    ok(/fatura FT TESTE\/60 por receber: 369,00 € com IVA, de 20\/01/.test(await texto(p, '.tform')) && /continua a contar/.test(await texto(p, '.tform')), 'B1: ao reabrir diz logo que há uma fatura por receber', await texto(p, '.tform'));
+    await p.click('#t-ok'); await estado(id, 'visita_por_marcar'); await espera(400); await foto(p, 'B1-reaberto');
+    ok(/Fatura por receber.*FT TESTE\/60.*369,00 € com IVA/.test(await texto(p, '.md-fecho')), 'B1: a ficha reaberta mostra-a', await texto(p, '.md-fecho'));
+    await vista(p, 'hoje');
+    ok(/1 fatura por receber, 1 atrasada/.test(await texto(p, '#hsReceber')) && /Cliente Fictício Volta ?FT TESTE\/60 de 20\/01, por receber · 369,00 € com IVA/.test(await texto(p, '#hsFat')), 'B1: e continua a contar em «Hoje»', [await texto(p, '#hsReceber'), await texto(p, '#hsFat')]);
+    await p.click('#hsReceber'); await espera(400);
+    ok(await p.locator('#tabela .tb-r').count() === 1 && /Volta/.test(await texto(p, '#tabela')), 'B1: o número abre-a', await p.locator('#tabela .tb-r').count());
+    // O trabalho novo, por faturar: o formulário traz a fatura guardada, com a data dela.
+    await muda(id, { estado: 'por_faturar', ris: [relatorio('riH2', [[T, '09:00', '11:00']])], entregaTecnica: CONF('riH2') });
+    await abreFatura(p, id); await foto(p, 'B1-form');
+    const f = await form(p);
+    ok(f.n === 'FT TESTE/60' && f.v === '300' && f.d === '2028-01-20', 'B1: o número, o valor e a data são os guardados', f);
+    await p.fill('#t-fat-n', 'FT TESTE/61'); await p.fill('#t-fat-v', '75'); await p.click('#t-ok'); await espera(500); await foto(p, 'B1-pergunta');
+    let q = await texto(p, '#t-fat-qual');
+    ok((await dados(id)).estado === 'por_faturar' && /já tem a FT TESTE\/60 por receber \(369,00 € com IVA, de 20\/01\)/.test(q) && /correção/.test(q) && /outra fatura/.test(q) && !TRAV.test(q), 'B1: outro número pergunta se é a correção ou outra fatura, e não grava nada', q);
+    await p.locator('#t-fat-qual button', { hasText: 'É outra fatura' }).click(); await espera(300); await foto(p, 'B1-outra');
+    q = await texto(p, '#t-fat-qual');
+    const g = await form(p), d = await dados(id);
+    ok(/A FT TESTE\/60 continua por receber/.test(q) && /FT TESTE\/61 num pedido novo/.test(q) && d.fatura === 'FT TESTE/60' && d.valorFatura === 300 && d.estado === 'por_faturar', 'B1: outra fatura não a substitui: diz onde se regista', [q, d.fatura, d.valorFatura]);
+    ok(g.n === 'FT TESTE/60' && g.v === '300' && g.d === '2028-01-20', 'B1: e o formulário volta à fatura deste pedido', g);
+    await p.locator('#t-fat-qual button', { hasText: 'Pedido novo' }).click(); await p.waitForSelector('#d-cliente'); await espera(300);
+    ok(await p.inputValue('#d-cliente') === 'Cliente Fictício Volta', 'B1: o botão abre um pedido novo deste cliente', await p.inputValue('#d-cliente'));
+    await fecha(p); await abreFatura(p, id); await p.click('#t-ok'); await estado(id, 'faturado');
+    const h = await dados(id);
+    ok(h.fatura === 'FT TESTE/60' && h.valorFatura === 300 && h.dataFatura === '2028-01-20' && h.faturaTotal === 369, 'B1: confirmar sem mexer deixa a fatura como estava', [h.fatura, h.valorFatura, h.dataFatura]);
+  });
+  await parte('B2', async () => {
+    // A correção do número: substitui, e o histórico diz qual era.
+    const id = await conferido('Cliente Fictício Engano', 'riI', folha(`311/${ANO}`, 350), FAT('FT TESTE/62', 350, { dataFatura: '2028-03-02' }));
+    await abreFatura(p, id);
+    await p.fill('#t-fat-n', 'FT TESTE/63'); await p.fill('#t-fat-v', '355'); await p.click('#t-ok'); await espera(400);
+    ok(/FT TESTE\/62/.test(await texto(p, '#t-fat-qual')) && (await dados(id)).fatura === 'FT TESTE/62', 'B2: pergunta antes de trocar', await texto(p, '#t-fat-qual'));
+    await p.locator('#t-fat-qual button', { hasText: 'É a correção' }).click(); await estado(id, 'faturado');
+    const d = await dados(id);
+    ok(d.fatura === 'FT TESTE/63' && d.valorFatura === 355 && d.dataFatura === '2028-03-02' && !d.fechosAnteriores && d.historico.some((x) => /FT TESTE\/62.*FT TESTE\/63/.test(x.texto)), 'B2: a correção fica com o número novo e o histórico diz o antigo', [d.fatura, d.valorFatura, d.dataFatura, d.fechosAnteriores, d.historico.slice(-2)]);
+    // O mesmo número escrito de outra maneira não é outra fatura.
+    const m = await conferido('Cliente Fictício Zeros', 'riJ', folha(`312/${ANO}`, 100), FAT('FT TESTE/64', 100));
+    await abreFatura(p, m); await p.fill('#t-fat-n', 'ft teste/000064'); await p.click('#t-ok'); await estado(m, 'faturado');
+    ok((await dados(m)).estado === 'faturado', 'B2: «ft teste/000064» é a mesma fatura: não pergunta', (await dados(m)).estado);
+    // Um adiantamento por pagar no próprio pedido: a fatura final espera pelo pagamento dele.
+    const a = await conferido('Cliente Fictício Sinal Por Pagar', 'riK', folha(`313/${ANO}`, 2000), { ...ACEITE(75, 2000), ...FAT('FT TESTE/65', 800), adiantamento: true });
+    await abreFatura(p, a); await p.fill('#t-fat-n', 'FT TESTE/66'); await p.click('#t-ok'); await espera(300);
+    await p.locator('#t-fat-qual button', { hasText: 'É outra fatura' }).click(); await espera(300); await foto(p, 'B2-adiantamento');
+    ok(/Quando for paga, escreve a data do pagamento em «Dados do pedido»/.test(await texto(p, '#t-fat-qual')) && (await dados(a)).fatura === 'FT TESTE/65', 'B2: com um adiantamento por pagar, diz como se chega à fatura final', await texto(p, '#t-fat-qual'));
   });
 
   ok(p.context().erros.length === 0, 'sem erros de JavaScript', p.context().erros);

@@ -2420,7 +2420,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
   .md-follow summary{color:#075b79;cursor:pointer;font-size:14px;font-weight:600;line-height:28px}
   .md-follow[open] summary{margin-bottom:10px}
   .fat-iva{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fat-iva select{flex:1 1 130px;min-width:0}.fat-total{font-weight:700;font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
-  .fat-escolha{background:#fff8e6;border:1px solid #e3cf9b;border-radius:7px;padding:10px 12px}.fat-escolha .chips{flex-wrap:wrap;margin-top:8px}.fat-escolha .chip{min-height:40px;font-weight:600}
+  .fat-escolha{background:#fff8e6;border:1px solid #e3cf9b;border-radius:7px;padding:10px 12px}.fat-escolha .chips{flex-wrap:wrap;margin-top:8px}#t-fat-qual{margin-top:12px}#t-fat-qual p{margin:0 0 10px}.fat-escolha .chip{min-height:40px;font-weight:600}
   .fechos-t{width:100%;border-collapse:collapse;font-size:14px}.fechos-t td{padding:4px 6px 4px 0;border-top:1px solid var(--line)}.fechos-t td+td{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
   #sheetBody:has(>.tform .md-etapa)>:not(.tform,.ficha-topo){display:none}
   #sheetBody:has(>.tform .md-etapa)>.ficha-topo{padding-bottom:6px}
@@ -8148,11 +8148,12 @@ if (!Element.prototype.replaceChildren) {
   function resumoFecho(r){
     if(souTecnico()||!verValores())return null;
     const sem=r.estado==='resolvido'&&semCobranca(r),pago=r.estado==='resolvido'&&!sem&&r.dataPagamento,gar=!!sem;
-    const espera=r.estado==='faturado'&&r.fatura&&!r.dataPagamento;
+    const espera=ABERTOS.includes(r.estado)&&temFatura(r),noTrabalho=espera&&r.estado!=='faturado'&&r.esperaDe!=='faturado';
     if(!pago&&!gar&&!espera)return null;
     return h('div',{class:'md-fecho'+(espera?' pendente':''),role:'status'},
-      h('strong',null,espera?'Em aberto · A aguardar pagamento':gar?(sem==='contrato'?'Pedido fechado · Contrato, sem fatura':'Pedido fechado · Garantia sem cobrança'):'Pedido fechado · Pagamento recebido'),
-      h('span',null,[r.folha?.num?'Folha '+r.folha.num:'',!gar&&r.fatura?'Fatura '+r.fatura:'',gar?'0,00 €':faturaTxt(r),pago?'Pago em '+r.dataPagamento.split('-').reverse().join('/'):gar&&r.dataFecho?'Fechado em '+r.dataFecho.split('-').reverse().join('/'):''].filter(Boolean).join(' · ')));
+      h('strong',null,noTrabalho?'Fatura por receber':espera?'Em aberto · A aguardar pagamento':gar?(sem==='contrato'?'Pedido fechado · Contrato, sem fatura':'Pedido fechado · Garantia sem cobrança'):'Pedido fechado · Pagamento recebido'),
+      h('span',null,[r.folha?.num&&!noTrabalho?'Folha '+r.folha.num:'',!gar&&r.fatura?'Fatura '+r.fatura:'',gar?'0,00 €':faturaTxt(r),noTrabalho&&r.dataFatura?'de '+ddmmA(r.dataFatura):'',pago?'Pago em '+r.dataPagamento.split('-').reverse().join('/'):gar&&r.dataFecho?'Fechado em '+r.dataFecho.split('-').reverse().join('/'):''].filter(Boolean).join(' · ')),
+      noTrabalho?h('span',null,'Quando for paga, escreve a data do pagamento em «Dados do pedido».'):null);
   }
   // Os trabalhos já fechados deste pedido (reaberto depois): uma linha cada, com a folha e a fatura por dentro.
   function blocoFechos(r){
@@ -8986,6 +8987,30 @@ if (!Element.prototype.replaceChildren) {
       h('div',{class:'f'}, h('span',{class:'lbl'},'Adiantamento'), h('label',{class:'check'}, h('input',{type:'checkbox', id:'t-fat-a', checked: r.adiantamento && !(r.fatura && r.dataPagamento) ? true : null, onchange: ev => { adiant.hidden = !ev.target.checked || !!x.adiant.length || x.parte; }}), x.adiant.length ? 'Esta fatura também é de um adiantamento' : 'O cliente pagou um adiantamento')), adiant];
   }
 
+  // Uma fatura em poucas palavras: o total e a data.
+  const faturaResumo = r => [faturaTxt(r), r.dataFatura ? 'de ' + ddmmA(r.dataFatura) : ''].filter(Boolean).join(', ');
+  /* Um pedido tem no máximo uma fatura por pagar. Com uma por pagar e outro número escrito, pergunta-se o que é: a correção
+     dela (substitui-a) ou outra fatura. A outra não entra aqui, porque a primeira deixava de existir sem ninguém dar por isso:
+     regista-se num pedido novo do mesmo cliente. O formulário volta então à fatura deste pedido (t.fatOutra). */
+  function caixaFatura(texto, botoes) {
+    return h('div',{class:'f full fat-escolha', id:'t-fat-qual', role:'group', 'aria-labelledby':'t-fat-qual-t'}, h('p',{id:'t-fat-qual-t', role:'status'}, texto), h('div',{class:'row-end'}, botoes));
+  }
+  function perguntaFatura(r, t, n) {
+    if (F('t-fat-qual')) F('t-fat-qual').remove();
+    const cx = caixaFatura(`Este pedido já tem a ${r.fatura} por receber${faturaResumo(r) ? ` (${faturaResumo(r)})` : ''}. A ${n} é a correção dela, ou é outra fatura?`, [
+      h('button',{class:'btn', type:'button', onclick:() => { t.fatCorrige = n; confirmarTrans(); }}, 'É a correção dessa'),
+      h('button',{class:'btn', type:'button', onclick:() => { t.fatOutra = n; renderSheet(); const c = F('t-fat-qual'); if (c) { c.scrollIntoView({block:'nearest'}); foca(c.querySelector('button')); } }}, 'É outra fatura')]);
+    F('t-err').hidden = true; F('t-err').before(cx); cx.scrollIntoView({block:'nearest'});
+    F('t-fat-n').addEventListener('input', () => cx.remove(), {once: true});
+    foca(cx.querySelector('button'));
+    return false;
+  }
+  function faturaOutra(r, n) {
+    return caixaFatura([`A ${r.fatura} continua por receber e fica neste pedido. `, r.adiantamento ? 'É a fatura do adiantamento. Quando for paga, escreve a data do pagamento em «Dados do pedido» e regista aqui a fatura final: o adiantamento desconta-se sozinho.' : `Regista a ${n} num pedido novo deste cliente, para as duas ficarem na lista do que falta receber.`,
+      r.adiantamento ? ' Se é de outro trabalho, regista-a num pedido novo deste cliente.' : ' Se a primeira já foi paga, escreve antes a data do pagamento em «Dados do pedido».'],
+      h('button',{class:'btn', type:'button', onclick:() => { const nome = r.cliente; closeSheet(); abrirNovoPara(nome); }}, 'Pedido novo deste cliente'));
+  }
+
   function formTrans(r) {
     const t = trans;
     const p = r.prioridade || 'P3';
@@ -9006,9 +9031,11 @@ if (!Element.prototype.replaceChildren) {
       const texto=t.semFatura?'Custo interno '+eur2(r.folha?.totalCustos||0)+' · Sem fatura nem pagamento.':t.pago?[r.fatura,faturaTxt(r), 'O pedido será fechado.'].filter(Boolean).join(' · '):'Confere o total com IVA na fatura emitida. O pedido fica aberto até ao pagamento.';
       els.push(h('div',{class:'md-etapa'},h('strong',null,base),h('span',null,texto)));
     }
-    if (t.fatura) els.push(h('div',{class:'fields'}, campo('t-fat-n','N.º da fatura', inp('t-fat-n', temFatura(r) ? r.fatura : '', {placeholder:'FT 2600/000082'})), campo('t-fat-d','Data da fatura', inp('t-fat-d', today(), {type:'date'})),
+    if (t.fatura) els.push(h('div',{class:'fields'}, campo('t-fat-n','N.º da fatura', inp('t-fat-n', temFatura(r) ? r.fatura : '', {placeholder:'FT 2600/000082'}), temFatura(r) ? 'É a fatura que este pedido já tem, por receber.' : null), campo('t-fat-d','Data da fatura', inp('t-fat-d', !r.dataPagamento && r.dataFatura || today(), {type:'date'})),
       // Um valor de fatura já escrito pelo escritório fica; senão propõe-se (faturaProposta) e muda-se aqui.
       camposFatura(r)));
+    // Um pedido dado por perdido com a fatura por pagar: ao reabrir, ela continua no pedido (arquivaFecho não lhe toca).
+    if (t.reabrir && r.estado === 'perdido' && temFatura(r) && !semCobranca(r) && verValores()) els.push(h('p',{class:'hint alert', id:'t-reab-fat'}, `Este pedido tem a fatura ${r.fatura} por receber${faturaResumo(r) ? ': ' + faturaResumo(r) : ''}. Reabrir não a apaga: continua a contar nas faturas por receber.`));
     if (t.pago) els.push(h('div',{class:'fields'}, campo('t-pag','Data do pagamento', inp('t-pag', today(), {type:'date'}), r.fatura ? `Fatura ${r.fatura}${r.dataFatura ? ' de ' + ddmmA(r.dataFatura) : ''}${faturaTxt(r) ? ', ' + faturaTxt(r) : ''}.` : null)));
     if (t.pausa && para === 'espera_cliente') els.push(h('div',{class:'block'}, h('span',{class:'lbl'}, 'O que falta (vai na mensagem ao cliente)'),
       h('div',{class:'sg-faltas'}, FALTAS.map((f, i) => h('label',{class:'check'}, h('input',{type:'checkbox', id:'t-falta-' + i, checked: (r.falta || []).indexOf(f) >= 0 ? true : null}), f.charAt(0).toUpperCase() + f.slice(1)))),
@@ -9084,6 +9111,7 @@ if (!Element.prototype.replaceChildren) {
       const rel = relogio(r);
       if (atrasadoNaMDM(r, rel) && !r.escalado && !r.porConfirmar && p !== 'P1') els.push(h('p',{class:'hint alert'}, `Fora do prazo: ao confirmar, sobe de ${p} para ${up(p)}.`));
     }
+    if (t.fatura && t.fatOutra) els.push(faturaOutra(r, t.fatOutra));
     els.push(h('p',{class:'err', id:'t-err', hidden:true}));
     els.push(h('div',{class:'row-end'},
       h('button',{class:'btn btn-ghost', type:'button', onclick:() => { trans = null; renderSheet(); }}, 'Voltar'),
@@ -9696,6 +9724,7 @@ if (!Element.prototype.replaceChildren) {
       const n = val('t-fat-n').replace(/\s+/g,' '), d = val('t-fat-d'); if(!n){erroT('Indica o número e a data da fatura.');return erroLocal(F('t-fat-n'),'Indica o número da fatura emitida.');}
       if(!d)return erroT('Indica a data da fatura.');
       const v = parseValor(val('t-fat-v')); if (Number.isNaN(v)) return erroT('O valor não é um número.');
+      if (temFatura(r) && !mesmaFatura(r.fatura, n) && t.fatCorrige !== n) return perguntaFatura(r, t, n);
       if (r.fatura && r.dataPagamento && r.fatura !== n) arquivaFecho(novo, true);
       // O valor do orçamento fica em «valor»; o da fatura em «valorFatura».
       if (!v && !confirm('A fatura fica sem valor: não conta nos Números e a mensagem de cobrança não diz quanto falta pagar.\n\nRegistar mesmo assim?')) { foca(F('t-fat-v')); return false; }
@@ -9777,7 +9806,7 @@ if (!Element.prototype.replaceChildren) {
     }
     novo.estado = t.para; novo.entrouNoEstado = agora.toISOString();
     if (t.para === 'resolvido' || t.para === 'perdido') { novo.acumuladoH = 0; novo.esperaDe = null; novo.esperaMotivo = null; }
-    hist.push(nota(`${ESTADOS[r.estado].l} → ${ESTADOS[t.para].l}${t.fecho && novo.motivo ? ` (${novo.motivo})` : ''}${!t.fecho ? ` · ${novo.dono}: ${novo.proximaAcao}` : ''}`));
+    hist.push(nota(`${ESTADOS[r.estado].l} → ${ESTADOS[t.para].l}${t.fecho && novo.motivo ? ` (${novo.motivo})` : ''}${t.fatura && t.fatCorrige ? ` (${r.fatura} corrigida para ${novo.fatura})` : ''}${!t.fecho ? ` · ${novo.dono}: ${novo.proximaAcao}` : ''}`));
     // «Desfazer» no aviso (pedido do dono, 06/12/2026): volta ao pedido como estava, com uma linha no histórico. Não nos
     // passos que mexem no orçamento (envio, aceite), que têm versão própria.
     const comDesfazer = !t.envio && !t.ganho && !(orcEmMao(r, t) || t.maoRev != null);
@@ -17210,10 +17239,10 @@ if (!Element.prototype.replaceChildren) {
   // Orçamento por fazer, ou enviado e sem resposta com o seguimento já devido.
   const orcamentoATratar = x => x.r.estado === 'orcamento_por_fazer' || (x.r.estado === 'espera_cliente' && x.r.esperaMotivo === 'decisao'
     && ((segLigado() && sg && sg.hoje.some(y => y.pedido_id === x.r.id)) || (x.r.dataProximaAcao && x.r.dataProximaAcao <= today()) || x.sem === 'vermelho'));
-  const diaFatura = r => r.dataFatura || String(r.entrouNoEstado || '').slice(0, 10);
-  const porReceber = r => r.estado === 'faturado' && !r.dataPagamento;
+  const diaFatura = r => r.dataFatura || (r.estado === 'faturado' ? String(r.entrouNoEstado || '').slice(0, 10) : '');
+  const porReceber = r => !r.dataPagamento && (r.estado === 'faturado' || (!!r.fatura && ABERTOS.includes(r.estado)));
   const porReceber30 = r => porReceber(r) && !!diaFatura(r) && diaFatura(r) < addDays(today(), -30);
-  const porPagar60De = r => r.estado === 'faturado' && !r.dataPagamento && !!r.dataFatura && r.dataFatura < addDays(today(), -60);
+  const porPagar60De = r => porReceber(r) && !!r.dataFatura && r.dataFatura < addDays(today(), -60);
   // Os pedidos com um alerta que não vem do prazo nem da ação: uma regra do motor quebrada, ou uma marcação em conflito.
   const agConflitos = () => agLigado() ? agMarc.filter(m => agConf[m.id] && new Date(m.fim) > new Date()) : [];
   // Fora do modo simples não há a lista do que falta faturar: o relatório devolvido ao técnico diz-se nos alertas.
@@ -17243,10 +17272,10 @@ if (!Element.prototype.replaceChildren) {
     const fat = all.filter(x => devolvidoDe(x.r)).sort(ordem).map(x => hjLinha('warn', x.r.cliente || x.r.id, () => openSheet(x.r.id), `Com o técnico, a corrigir: ${devolvidoDe(x.r).motivo}`, bt('Abrir', () => openSheet(x.r.id))))
       .concat(all.filter(x => x.r.estado === 'por_faturar').sort(ordem).map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id),
         // O mesmo que «Registar fatura» propõe: o orçamento aceite ou a folha guardada, e os dois se forem diferentes.
-        [`Por faturar${porFaturarTxt(x.r)}`, riPorAssinar(x.r) ? sinal('RI por assinar') : null, !x.r.folha ? sinal('Folha por preparar') : null],
+        [`Por faturar${porFaturarTxt(x.r)}`, riPorAssinar(x.r) ? sinal('RI por assinar') : null, !x.r.folha ? sinal('Folha por preparar') : null, verValores() && porReceber(x.r) ? sinal(`${x.r.fatura} por receber`) : null],
         paraConferir(x.r) ? bt('Conferir relatório',()=>confereEntrega(x.r.id),true) : !x.r.folha && canWrite ? bt('Preparar a folha', () => abrirFolha(x.r.id, marcacaoAtivaDe(x.r)), true) : passo(x.r.id, 'fat', 'Registar fatura'))))
-      .concat(all.filter(x => porReceber30(x.r)).sort((a, b) => diaFatura(a.r).localeCompare(diaFatura(b.r)))
-        .map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.fatura || 'Fatura'} de ${ddmmA(diaFatura(x.r))}, por receber${faturaTxt(x.r) ? ' · ' + faturaTxt(x.r) : ''}`, passo(x.r.id, 'pago', 'Registar pagamento'))));
+      .concat(all.filter(x => porReceber30(x.r) && x.r.estado !== 'por_faturar' && !devolvidoDe(x.r)).sort((a, b) => diaFatura(a.r).localeCompare(diaFatura(b.r)))
+        .map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.fatura || 'Fatura'} de ${ddmmA(diaFatura(x.r))}, por receber${faturaTxt(x.r) ? ' · ' + faturaTxt(x.r) : ''}`, x.r.estado === 'faturado' ? passo(x.r.id, 'pago', 'Registar pagamento') : bt('Abrir', () => openSheet(x.r.id)))));
     let cts = [];
     if (!ctLigado()) try { cts = clientes().lista.filter(c => c.contrato && c.proxima && c.motivos.indexOf('manutencao') >= 0).sort((a, b) => String(a.proxima).localeCompare(String(b.proxima))); } catch (e) { cts = []; }
     const ct = cts.map(c => hjLinha(c.proxima < hoje ? 'warn' : 'info', c.nome, () => openFicha(c.k), `Visita prevista a ${ddmmaa(c.proxima)}${c.cadencia ? ` · de ${c.cadencia} em ${c.cadencia} ${c.cadencia === 1 ? 'mês' : 'meses'}` : ''}`,
