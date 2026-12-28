@@ -16,6 +16,7 @@
    12. O «Hoje» do técnico é só o trabalho dele, com nomes na barra e alvos de 44 px.
    R.  O mesmo relatório escrito por duas pessoas: junta-se, ou escolhe-se com os dois textos à vista. Nunca pelas horas dos
        aparelhos, e nunca em silêncio.
+   P.  A resposta de «Guardar» que se perde, e V. a leitura a seguir que não chega: não há conflito com o que o próprio gravou.
    J.  O relatório de cada dia, «Continuo amanhã», a chegada corrigida e o rascunho com a junção das mudanças de duas pessoas.
    Uso: node website/tests/registo-visita-semana.mjs [n.º do caso ...] (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
@@ -707,7 +708,7 @@ CASOS[10] = async () => {
   await doisToques('#assinaturaAplicar');
   ok(T.p.dlg.length === 0 && await T.p.isVisible('.tm-resumo img') && await T.p.isVisible('#riEntregar'), '10: dois toques em «Usar assinatura» não pedem para a retirar', [T.p.dlg, await botoes(T.p, '#tmVisita')]);
   // Passado meio segundo, o mesmo sítio volta a contar; e dois toques no mesmo botão contam os dois.
-  await espera(400); const c = await T.p.locator('#tmCorrigir').boundingBox(); await T.p.touchscreen.tap(c.x + c.width / 2, c.y + c.height / 2); await espera(400);
+  await T.p.locator('#tmCorrigir').scrollIntoViewIfNeeded(); await espera(400); const c = await T.p.locator('#tmCorrigir').boundingBox(); await T.p.touchscreen.tap(c.x + c.width / 2, c.y + c.height / 2); await espera(400);
   ok(T.p.dlg.length === 1, '10: um toque de propósito, depois disso, conta', T.p.dlg);
   await T.fecha('10');
   const Q = await cria(), N = await marca(Q, `${SEG} 10:00`, `${SEG} 11:00`), U = await entrar(`${SEG} 10:00`, { largura: 820, altura: 1180 });
@@ -920,6 +921,57 @@ CASOS.R = async () => {
     ok(await ateQue(async () => obsDe((await ler(P)).ris[0]) === 'Versão do técnico.', 6000) && (await ler(P)).ris[0].contacto === '900 000 077' && /Versão do escritório/.test(await historia(P)), 'R: o mesmo texto mudado sem rede escolhe-se: fica o do técnico, com o contacto que o escritório corrigiu, e o outro texto no histórico', [obsDe((await ler(P)).ris[0]), (await ler(P)).ris[0].contacto]);
     await T.fecha('R (sem rede)');
   }
+};
+
+// ---------- P. A resposta de «Guardar» que se perde ----------
+// A rede cai com o relatório já na base e a resposta por chegar: o que o técnico escreve a seguir não é um conflito com ele
+// próprio. Repete-se com o escritório a mudar outra parte do mesmo relatório, e com a segunda gravação com e sem rede.
+CASOS.P = async () => {
+  for (const segunda of ['sem rede', 'com rede']) {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`), onde = `P, a segunda ${segunda}`;
+    await comeca(T.p, M, P); await espera(300); await T.p.fill('#tmFeito', 'Sonda trocada.');
+    let perdidas = 0;
+    stub.perdeResposta = (r) => { if (perdidas || !/rpc\/guardar_pedido/.test(r.caminho) || r.status !== 200) return false; perdidas++; if (segunda === 'sem rede') stub.cortado = true; return true; };
+    await T.p.click('#riGuardar'); await ateQue(async () => perdidas === 1); await espera(500);
+    ok(obsDe((await ler(P)).ris[0]) === 'Sonda trocada.' && await T.p.inputValue('#tmFeito') === 'Sonda trocada.', `${onde}: a base ficou com o relatório e o telemóvel não o sabe`, await toast(T.p));
+    const g0 = (await ler(P)).ris[0];
+    await bd.sql(`update public.pedidos set dados = dados || ${txt({ atualizadoPor: CONTAS.escritorio.email, ris: [{ ...g0, morada: 'Rua Corrigida 9' }] })}, versao = versao + 1 where id = '${P}'`);
+    await T.p.fill('#tmFeito', 'Sonda trocada e testada.'); await T.p.click('#riGuardar'); await espera(500);
+    stub.perdeResposta = null; stub.cortado = false; await T.p.evaluate(() => window.dispatchEvent(new Event('online'))); await reler(T.p);
+    const g = await ateQue(async () => { const x = (await ler(P)).ris[0]; return /testada/.test(obsDe(x)) ? x : null; }, 15000) || (await ler(P)).ris[0];
+    ok(obsDe(g) === 'Sonda trocada e testada.' && g.morada === 'Rua Corrigida 9', `${onde}: fica o último texto do técnico e a morada do escritório`, [obsDe(g), g.morada, await toast(T.p)]);
+    ok(!(await T.p.isVisible('#riEscolha')) && !(await T.p.isVisible('#offVer')) && await T.p.inputValue('#tmFeito') === 'Sonda trocada e testada.', `${onde}: sem perguntar nada`, await toast(T.p));
+    ok((await ler(P)).historico.filter((h) => /Relatório de intervenção .* atualizado/.test(h.texto)).length <= 2, `${onde}: e sem linhas repetidas no histórico`, (await ler(P)).historico.map((h) => h.texto));
+    await T.fecha(onde);
+  }
+};
+
+// ---------- V. A releitura a seguir a «Guardar» que não chega ----------
+// Depois de gravar, a página lê os pedidos outra vez. Se a rede cai aí, vale a cópia do aparelho, que é de antes da gravação:
+// o pedido no ecrã não pode andar para trás, senão o que se escreve a seguir dá conflito com o que a própria pessoa gravou.
+CASOS.V = async () => {
+  await stub.ligaTempoReal(); // é ele que manda reler, como no registo verdadeiro
+  const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`);
+  await comeca(T.p, M, P); await espera(600); await T.p.fill('#tmFeito', 'Sonda trocada.');
+  let cortadas = 0; stub.perdeResposta = (r) => r.metodo === 'GET' && ++cortadas > 0;
+  await T.p.click('#riGuardar'); await ateQue(async () => obsDe((await ler(P)).ris[0]) === 'Sonda trocada.'); await espera(300);
+  await T.ctx.setOffline(true); await T.p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await espera(500);
+  await T.p.fill('#tmFeito', 'Sonda trocada e testada.'); await T.p.click('#riGuardar'); await espera(500);
+  ok(cortadas > 0, 'V: a página tentou reler e não conseguiu', cortadas);
+  const g0 = (await ler(P)).ris[0];
+  await bd.sql(`update public.pedidos set dados = dados || ${txt({ atualizadoPor: CONTAS.escritorio.email, ris: [{ ...g0, morada: 'Rua Corrigida 9' }] })}, versao = versao + 1 where id = '${P}'`);
+  stub.perdeResposta = null; await T.ctx.setOffline(false); await reler(T.p);
+  const g = await ateQue(async () => { const x = (await ler(P)).ris[0]; return /testada/.test(obsDe(x)) ? x : null; }, 12000) || (await ler(P)).ris[0];
+  ok(obsDe(g) === 'Sonda trocada e testada.' && g.morada === 'Rua Corrigida 9', 'V: fica o último texto do técnico e a morada do escritório', [obsDe(g), g.morada, await toast(T.p), cortadas]);
+  ok(!(await T.p.isVisible('#riEscolha')) && !(await T.p.isVisible('#offVer')), 'V: sem perguntar ao técnico entre dois textos dele', await toast(T.p));
+  // Guardar, perder a rede antes da leitura, fechar a aplicação e abri-la sem rede: está lá o que se guardou.
+  await espera(400); stub.perdeResposta = (r) => r.metodo === 'GET';
+  await T.p.fill('#tmFeito', 'Sonda trocada, testada e limpa.'); await T.p.click('#riGuardar'); await ateQue(async () => /limpa/.test(obsDe((await ler(P)).ris[0]))); await espera(400);
+  stub.perdeResposta = null; stub.cortado = true;
+  await T.p.reload(); await T.p.waitForSelector(card(M) + ' .td-b button:has-text("Continuar")', { timeout: 20000 }); await abreCartao(T.p, M);
+  ok(await T.p.inputValue('#tmFeito') === 'Sonda trocada, testada e limpa.', 'V: ao abrir outra vez sem rede, está o que se guardou', await T.p.inputValue('#tmFeito'));
+  stub.cortado = false;
+  await T.fecha('V'); stub.desligaTempoReal();
 };
 
 // ---------- 12. O «Hoje» do técnico ----------

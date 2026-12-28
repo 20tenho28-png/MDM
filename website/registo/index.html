@@ -10193,7 +10193,7 @@ if (!Element.prototype.replaceChildren) {
       return true;
     }
     try {
-      let {data, error} = await sb.rpc('guardar_pedido', {p_id: id, p_dados: doc, p_versao: versao, p_evento: evento}), final = doc, junto = null;
+      let {data, error} = await guardaPedido({p_id: id, p_dados: doc, p_versao: versao, p_evento: evento}), final = doc, junto = null;
       // Outra pessoa gravou este pedido entretanto: o que mudámos em sítios diferentes junta-se, sem perguntar nada.
       if (error && atual && !(opts && opts.proprio) && filaPorque(error) === 'conflito') {
         const g = await juntaGrava({id, doc, versao, partida: JT.resumo(atual, jtAcao()), eventos: evento ? [{texto: evento, em: doc.atualizado}] : []}, semMinhaPerdida);
@@ -18025,7 +18025,7 @@ if (!Element.prototype.replaceChildren) {
         if (semRede() || !sb) throw erroRede('Sem rede');
         const {error} = await sb.rpc('apagar_pedido', {p_id: r.id});
         if (error) throw error;
-        apagarFora.delete(r.id); apagarNovo.delete(r.id); pedUsado(r.id);
+        gravadoPoe(r.id, null, 0); apagarFora.delete(r.id); apagarNovo.delete(r.id); pedUsado(r.id);
       } catch (e) { falhou.push({r, e}); }
     }
     if (!falhou.length) { toast(p.lista.length === 1 ? `${nomePed(p.lista[0])} apagado.` : `${p.lista.length} pedidos apagados.`); return; }
@@ -19060,7 +19060,7 @@ if (!Element.prototype.replaceChildren) {
   function tiraCopiasDeOutros() {
     try {
       const fim = ':' + ((eu && eu.email) || ''), xs = [];
-      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^registo-(cache-[a-z]+|links):/.test(k) && k.slice(-fim.length) !== fim) xs.push(k); }
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^registo-(cache-[a-z]+|links|gravados):/.test(k) && k.slice(-fim.length) !== fim) xs.push(k); }
       xs.forEach(k => localStorage.removeItem(k));
       return xs.length > 0;
     } catch (e) { return false; }
@@ -19111,9 +19111,35 @@ if (!Element.prototype.replaceChildren) {
   // A meio de escrever (um campo com o cursor, um formulário do pedido por gravar): redesenhar apagava o que se escreve.
   const aEscrever = () => { const a = document.activeElement; return !!a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !a.readOnly; };
   const ocupado = () => !!trans || modo === 'novo' || !!sheetSujo || aEscrever();
+  /* As gravações que a base de dados já aceitou e que a cópia deste aparelho ainda não tem («gravados»): a cópia só muda com uma
+     leitura, e a rede pode cair entre uma e outra. Sem isto o pedido andava para trás no ecrã (e ao abrir outra vez sem rede), e o
+     que se escrevia a seguir dava conflito com o que a própria pessoa tinha acabado de gravar (28/12/2026). dados null: apagado.
+     Saem com a primeira leitura que já as traz. */
+  function gravadoPoe(id, dados, versao) {
+    if (!eu || !id) return;
+    let d = null; if (dados) { d = semMarcas(dados); delete d.id; }
+    localGuarda('gravados', localLe('gravados', []).filter(x => x.id !== id).concat([{id, versao, em: Date.now(), dados: d}]).slice(-40));
+  }
+  async function guardaPedido(p) {
+    const r = await sb.rpc('guardar_pedido', p);
+    if (r && !r.error) gravadoPoe(p.p_id, p.p_dados, Number(r.data) || (p.p_versao || 0) + 1);
+    return r;
+  }
+  function gravadosNaCopia(ps) {
+    const l = localLe('gravados', []); if (!l.length) return ps;
+    const m = new Map(ps.map(x => [x.id, x]));
+    l.forEach(x => { if (!x.dados) m.delete(x.id); else if (!m.has(x.id) || (m.get(x.id).versao || 0) < x.versao) m.set(x.id, {id: x.id, dados: x.dados, versao: x.versao}); });
+    return Array.from(m.values());
+  }
+  function gravadosLimpa(ps, desde) {
+    const l = localLe('gravados', []); if (!l.length) return;
+    const v = new Map(ps.map(x => [x.id, x.versao || 0])), f = l.filter(x => x.em >= desde && (x.dados ? !(v.get(x.id) >= x.versao) : v.has(x.id)));
+    if (!f.length) localTira('gravados'); else if (f.length !== l.length) localGuarda('gravados', f);
+  }
   function copiaLe(chave) {
     const c = localLe('cache-' + chave, null), hora = localLe('hora-' + chave, null);
     if (c && hora && hora > c.t) c.t = hora; // a última leitura igual à cópia (que não se reescreveu)
+    if (chave === 'base' && c && Array.isArray(c.d) && Array.isArray(c.d[0])) c.d[0] = gravadosNaCopia(c.d[0]);
     return c;
   }
   // Lê com rede e guarda a cópia; sem rede ou com ela mal, devolve a cópia já (no mesmo formato, [{data, error}]). Uma
@@ -19186,6 +19212,7 @@ if (!Element.prototype.replaceChildren) {
       const parc = chave === 'base' && c && c.parcial ? c.parcial.filter(x => res[x === 'pedidos' ? 0 : 3].error) : [];
       // Igual à cópia já guardada: só a hora muda (escrever megabytes a cada minuto pesava no iPad antigo).
       const agora = new Date().toISOString(), txt = JSON.stringify(d), k = chaveLocal('cache-' + chave);
+      if (chave === 'base' && Array.isArray(d[0])) gravadosLimpa(d[0], desde);
       if (copiaFeita[k] === txt && c) localGuarda('hora-' + chave, agora);
       else if (guardaCache(chave, parc.length ? {t: agora, d, parcial: parc} : {t: agora, d})) { copiaFeita[k] = txt; localTira('hora-' + chave); }
     }
@@ -19321,7 +19348,7 @@ if (!Element.prototype.replaceChildren) {
       if (linhasNovas.length) doc.historico = (doc.historico || []).slice(linhasNovas.length - 60).concat(linhasNovas.map(nota));
       // Só os eventos que a base de dados ainda não tem (de uma resposta que se perdeu).
       const ev = [eventoDe(Object.assign({}, x, {eventos: (x.eventos || []).filter(e => !linhas.some(h => h && h.texto === (e.texto || e)))}))].concat(notas, com).filter(Boolean).join(' · ');
-      const {data, error, status} = await sb.rpc('guardar_pedido', {p_id: x.id, p_dados: doc, p_versao: r.data.versao, p_evento: ev || null});
+      const {data, error, status} = await guardaPedido({p_id: x.id, p_dados: doc, p_versao: r.data.versao, p_evento: ev || null});
       if (!error) return {ok: true, versao: Number(data) || r.data.versao + 1, doc, lido, com, junto, quem};
       const porque = filaPorque(error, status);
       if (porque === 'apagado') return {apagado: true};
@@ -19443,7 +19470,7 @@ if (!Element.prototype.replaceChildren) {
         // Fica escrito, antes de mandar, o que se vai mandar: se a resposta não chegar (ou a página fechar a meio), da próxima
         // vez sabe-se que o que está na base de dados pode ser isto.
         if (x.partida) { const l = filaLe(), y = l.find(z => z.id === x.id); if (y) { y.enviado = x.enviado = JT.marca(y.enviado, x.partida, semMarcas(x.doc), jtAcao()); localGuarda('fila', l); } }
-        let {data, error, status} = await jaDeOutro(x) || await sb.rpc('guardar_pedido', {p_id: x.id, p_dados: semMarcas(x.doc), p_versao: x.versao, p_evento: eventoDe(x)});
+        let {data, error, status} = await jaDeOutro(x) || await guardaPedido({p_id: x.id, p_dados: semMarcas(x.doc), p_versao: x.versao, p_evento: eventoDe(x)});
         let porque = error ? filaPorque(error, status) : '', junta = null, apagado = false;
         if (porque === 'rede' || porque === 'sessao') break; // sem rede, ou a sessão acabou: fica tudo na fila
         // Um erro que pode passar: este espera pela próxima vez e os outros seguem; ao terceiro seguido, o mal é geral.
@@ -19622,7 +19649,7 @@ if (!Element.prototype.replaceChildren) {
   async function gravaNumeroNovo(doc, evento, com) {
     let id, r;
     for (let vez = 0; vez < 4; vez++) {
-      id = (!vez && com) || nextPedido(); r = await sb.rpc('guardar_pedido', {p_id: id, p_dados: doc, p_versao: 0, p_evento: evento});
+      id = (!vez && com) || nextPedido(); r = await guardaPedido({p_id: id, p_dados: doc, p_versao: 0, p_evento: evento});
       if (!r.error || !/duplicate key/.test(String(r.error.message || ''))) break;
       pedUsado(id, r.error.hint);
     }
@@ -19650,7 +19677,7 @@ if (!Element.prototype.replaceChildren) {
       toast('Gravado');
     } else if (gravarPorCima && recusada && x.partida) {
       // Recusada e com a partida: tenta-se como da primeira vez, junta à mudança que lá esteja.
-      let g = await sb.rpc('guardar_pedido', {p_id: x.id, p_dados: semMarcas(x.doc), p_versao: x.versao, p_evento: eventoDe(x)}), escolher = null;
+      let g = await guardaPedido({p_id: x.id, p_dados: semMarcas(x.doc), p_versao: x.versao, p_evento: eventoDe(x)}), escolher = null;
       if (g.error && filaPorque(g.error, g.status) === 'apagado') { conflitoApagado(x); return; }
       if (g.error && filaPorque(g.error, g.status) === 'conflito') {
         const curso = escolhaEmCurso(x.id);
@@ -19679,7 +19706,7 @@ if (!Element.prototype.replaceChildren) {
       if (apagado && !versao && souTecnico()) doc.historico = (doc.historico || []).map(l => l && l.por && l.por !== meuNome() ? Object.assign({}, l, {texto: `${l.texto} (${histPor(l)})`}) : l);
       if (!igual) doc.historico = (doc.historico || []).slice(-60).concat([nota(apagado && !versao ? porCima : porCima + ' da versão que entrou entretanto')]);
       if (apagado) pedUsado(x.id);
-      const ev = igual ? eventoDe(x) : porCima, g = versao ? await sb.rpc('guardar_pedido', {p_id: id, p_dados: doc, p_versao: versao, p_evento: ev}) : await gravaNumeroNovo(doc, ev, x.erro === 'duplicado' || apagado ? '' : x.id);
+      const ev = igual ? eventoDe(x) : porCima, g = versao ? await guardaPedido({p_id: id, p_dados: doc, p_versao: versao, p_evento: ev}) : await gravaNumeroNovo(doc, ev, x.erro === 'duplicado' || apagado ? '' : x.id);
       if (g.error) return naoFoi(g.error, 'Sem rede: tenta outra vez quando houver rede.');
       if (g.id) id = g.id;
       toast(id !== x.id ? `Gravado como ${id}` : 'Gravado');
@@ -19728,7 +19755,7 @@ if (!Element.prototype.replaceChildren) {
         meus.forEach(c => Object.keys(c.minha).forEach(p => JT.poe(doc, p, c.minha[p])));
         const texto = meus.length ? `Dois mudaram o mesmo ao mesmo tempo (${nomes}): fica o que ${meuNome()} escreveu, e não a mudança ${x.quem.de}` : `Dois mudaram o mesmo ao mesmo tempo (relatório): fica a mudança ${x.quem.de}`;
         doc.historico = (doc.historico || []).slice(-59 + notas.length).concat([nota(texto)].concat(notas.map(nota)));
-        const {error, status} = await sb.rpc('guardar_pedido', {p_id: x.id, p_dados: docArruma(doc), p_versao: r.data.versao, p_evento: texto}), porque = error ? filaPorque(error, status) : '';
+        const {error, status} = await guardaPedido({p_id: x.id, p_dados: docArruma(doc), p_versao: r.data.versao, p_evento: texto}), porque = error ? filaPorque(error, status) : '';
         if (!error) feito = true;
         else if (porque !== 'conflito') { toast(porque === 'rede' ? 'Sem rede: escolhe outra vez quando houver rede.' : `Não entrou: ${razaoRecusa(error)}`); return; }
       }
@@ -19877,7 +19904,7 @@ if (!Element.prototype.replaceChildren) {
       // Uma leitura lenta que entrou depois conta as gravações desta página desde que ela começou (não desde agora).
       const desdeE = typeof res.e0 === 'number' ? Math.min(e0, res.e0) : e0;
       const locais = new Map(rows.map(r => [r.id, r]));
-      rows = comFila(p.data.map(r => { const l = locais.get(r.id); if (l && l._escrita > desdeE && (l._versao || 0) > r.versao) return l; const x = {id: r.id, ...r.dados, _versao: r.versao}; delete x._escrita; delete x._pendente; return x; }));
+      rows = comFila(p.data.map(r => { const l = locais.get(r.id); if (l && (l._escrita > desdeE || !res.daRede) && (l._versao || 0) > r.versao) return l; const x = {id: r.id, ...r.dados, _versao: r.versao}; delete x._escrita; delete x._pendente; return x; }));
       if (apagarFora.size) {
         const lidos = new Map(rows.map(r => [r.id, r]));
         apagarFora.forEach(id => apagarNovo.set(id, lidos.get(id) || null));
@@ -20035,7 +20062,7 @@ if (!Element.prototype.replaceChildren) {
     const lista = partes.length > 1 ? partes.slice(0, -1).join(', ') + ' e ' + partes[partes.length - 1] : partes[0];
     if (!confirm(partes.length ? `Há ${lista}. Se saíres, perdem-se. Sair mesmo assim?` : 'Sair do registo neste aparelho?')) return;
     // «fila-pdfs»: a fila de PDF que já não existe (fica a limpeza dos aparelhos que a tinham).
-    ['fila', 'fila-clientes', 'fila-pdfs', 'envios', 'conflitos', 'eu', 'links', 'calc', 'cache-base', 'cache-seg', 'cache-agenda', 'cache-painel', 'cache-contratos', 'copia', 'hora-base', 'hora-seg', 'hora-agenda', 'hora-painel', 'hora-contratos'].forEach(localTira);
+    ['fila', 'fila-clientes', 'fila-pdfs', 'envios', 'conflitos', 'eu', 'links', 'calc', 'gravados', 'cache-base', 'cache-seg', 'cache-agenda', 'cache-painel', 'cache-contratos', 'copia', 'hora-base', 'hora-seg', 'hora-agenda', 'hora-painel', 'hora-contratos'].forEach(localTira);
     rascTodos().forEach(x => rascTira(x.doc.id));
     try { localStorage.removeItem('registo-ultimo'); localStorage.removeItem('registo-envios'); } catch (e) {}
     sair();
