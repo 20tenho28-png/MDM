@@ -78,7 +78,9 @@ export async function prepara(nome) {
   servidor = estatico();
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   BASE = `http://127.0.0.1:${servidor.address().port}`;
-  browser = await chromium.launch({ args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
+  // Sem proxy («--no-proxy-server» não chega: a variável de ambiente ganha-lhe): com HTTPS_PROXY no ambiente era o proxy que resolvia os nomes, e um pedido que fugisse às rotas (por exemplo um que
+  // estivesse a meio quando o contexto fecha) saía da máquina em direção à base de dados verdadeira.
+  browser = await chromium.launch({ args: ['--proxy-server=direct://', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'] });
   for (const [sinal, rc] of [['SIGINT', 130], ['SIGTERM', 143]]) process.on(sinal, async () => { await arruma(); process.exit(rc); });
 }
 
