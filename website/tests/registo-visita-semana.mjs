@@ -14,6 +14,7 @@
    10. Dois toques seguidos não carregam no botão que aparece por baixo.
    11. O motivo da devolução está no cimo do relatório.
    12. O «Hoje» do técnico é só o trabalho dele, com nomes na barra e alvos de 44 px.
+   J.  O relatório de cada dia, «Continuo amanhã», a chegada corrigida e o rascunho com a junção das mudanças de duas pessoas.
    Uso: node website/tests/registo-visita-semana.mjs [n.º do caso ...] (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -85,7 +86,7 @@ const reler = async (p) => {
 // A aplicação aberta outra vez (o telemóvel tinha-a fechado): sai do ecrã e recarrega.
 const reabre = async (p) => { await p.reload(); await p.waitForSelector('#hjFila .td-c, #hjFila .td-vazio, #sheetWrap:not([hidden])'); await p.waitForLoadState('networkidle'); await espera(400); };
 const rapido = (p) => p.isVisible('#tmVisita');
-const botoes = (p, sel) => p.$$eval(sel + ' button', (bs) => bs.filter((b) => b.getClientRects().length).map((b) => ({ t: b.textContent.trim(), cheio: !b.classList.contains('btn-ghost') })));
+const botoes = (p, sel) => p.$$eval(sel + ' button', (bs) => bs.filter((b) => b.getClientRects().length).map((b) => ({ t: b.textContent.trim(), cheio: b.classList.contains('btn') && !b.classList.contains('btn-ghost') })));
 const cheios = async (p, sel) => (await botoes(p, sel)).filter((b) => b.cheio).map((b) => b.t).join('|');
 const valorDe = (p, sel) => p.$eval(sel, (e) => e.value).catch(() => null);
 const texto = (p, sel) => p.$eval(sel, (e) => (e.hidden || !e.getClientRects().length ? '' : e.innerText.replace(/\s+/g, ' '))).catch(() => '');
@@ -276,6 +277,11 @@ CASOS[3] = async () => {
     ok(await rapido(T.p) && await valorDe(T.p, '#tmIni') === ini && /Não tocaste em «Cheguei»/.test(await texto(T.p, '.tm-semcheg')), `3: «Começar» sem «Cheguei», ${onde}, abre o registo rápido com o início ${ini || 'por preencher'}`, [await rapido(T.p), await valorDe(T.p, '#tmIni')]);
     if (!ini) await captura(T.p, '3-sem-cheguei');
     if (!ini && await rapido(T.p)) { await T.p.fill('#tmFim-texto', '1115'); await T.p.fill('#tmFeito', 'Filtro limpo.'); await T.p.click('#tmAssinar'); await espera(250); ok(/início/.test(await aviso(T.p)) && !(await T.p.isVisible('#assinaturaTela')), '3: e não assina sem ele', await aviso(T.p)); }
+    if (!ini && await rapido(T.p)) {
+      await T.p.fill('#tmFeito', ''); await T.p.fill('#tmFim-texto', ''); await T.p.click('#riFechar'); await espera(200); await T.p.click(card(M) + ' .td-b button:has-text("Continuar")'); await espera(300); await T.p.click('#riRecFora').catch(() => {}); await espera(300);
+      await T.p.click('#tmModo'); await T.p.waitForSelector('#riIni-texto'); await T.p.fill('#riIni-texto', '1005'); await T.p.fill('#riFim-texto', '1055'); await espera(100); await T.p.click('#tmModo'); await espera(300);
+      ok(await valorDe(T.p, '#tmIni') === '10:05' && await valorDe(T.p, '#tmFim') === '10:55', '3: do completo ao rápido, as horas mudadas em «Das» e «às» vão atrás', [await rapido(T.p), await valorDe(T.p, '#tmIni'), await valorDe(T.p, '#tmFim')]);
+    }
     await T.fecha(`3 (sem chegar, ${h})`);
   }
   // O telemóvel deitado também tem o registo rápido.
@@ -725,6 +731,70 @@ CASOS[11] = async () => {
     await (largura < 640 ? assina(T.p) : assina(T.p, '#riIrAssinar').catch(() => assina(T.p, '#riTelaTec'))); await T.p.click('#riEntregar');
     ok((await entregue(P)).estado === 'por_faturar', `11: e entrega-se (${largura})`);
     await T.fecha(`11 (${largura})`);
+  }
+};
+
+// ---------- J. Com a junção das mudanças de duas pessoas ----------
+CASOS.J = async () => {
+  const volta = async (T) => { await T.ctx.setOffline(false); await reler(T.p); };
+  const naFila = (p) => p.evaluate(() => Object.keys(localStorage).filter((k) => /^registo-(fila|conflitos):/.test(k)).map((k) => k.split(':')[0] + ' ' + JSON.parse(localStorage.getItem(k)).length).join());
+  const corrige = async (p, n, h) => { await p.click(card(n) + ' .td-cheg'); await p.waitForSelector('#ch-hora-texto'); await p.fill('#ch-hora-texto', h); await p.click('.pop button:has-text("Guardar")'); await espera(300); };
+  // A obra de dois dias, com o segundo dia todo sem rede e o escritório a mexer no pedido e no relatório do primeiro.
+  {
+    const P = await cria({ estado: 'em_execucao', tipo: 'instalacao', descricao: 'Instalar duas máquinas', dataAceite: '2028-03-01' }), M = await marca(P, `${QUA} 08:00`, `${QUI} 17:00`, 'instalacao');
+    let T = await entrar(`${QUA} 09:00`);
+    await comeca(T.p, M, P); await T.p.fill('#tmFeito', 'Tubagem passada.'); await T.relogio(`${QUA} 17:00`); await T.p.click('#tmAgora');
+    await T.ctx.setOffline(true); await T.p.click('#tmContinua'); await T.p.waitForSelector('#riWrap', { state: 'hidden' });
+    ok(/continua amanhã/.test(await texto(T.p, '#hjFila')) && !(await ler(P)).ris[0].continua, 'J: «Continuo amanhã» sem rede fica no aparelho', await texto(T.p, '#hjFila'));
+    await mudaPedido(P, { notas: 'Levar o escadote grande' }); await volta(T);
+    let d = await ateQue(async () => { const x = await ler(P); return x.ris[0].continua ? x : null; }, 15000) || await ler(P);
+    ok(d.estado === 'em_execucao' && d.ris.length === 1 && d.ris[0].continua && horasDe(d.ris[0]) === '09:00-12:00 13:00-17:00' && d.notas === 'Levar o escadote grande', 'J: e junta-se à nota que o escritório pôs entretanto', [d.estado, horasDe(d.ris[0]), d.notas]);
+    await T.ctx.close();
+    T = await entrar(`${QUI} 09:00`); await T.ctx.setOffline(true);
+    await T.p.click(card(M) + ' .tm-chegar'); await T.p.waitForSelector(card(M) + ' .td-cheg'); await T.p.click(card(M) + ' button:has-text("Começar")'); await T.p.waitForSelector('#tmFeito'); await espera(300);
+    await T.relogio(`${QUI} 15:30`); await T.p.click('#tmAgora'); await T.p.fill('#tmFeito', 'Máquinas ligadas.'); await assina(T.p); await T.p.click('#riEntregar'); await T.p.waitForSelector('#riWrap', { state: 'hidden' });
+    const dia1 = (await ler(P)).ris[0];
+    await mudaPedido(P, { notas: 'Cobrar a deslocação', proximaAcao: 'Ligar ao cliente', contacto: '900 000 099', ris: [{ ...dia1, obs: ['Tubagem passada e escadote devolvido.', '', '', '', '', ''], guardadoEm: `${QUI}T10:00:00.000Z` }] });
+    await volta(T);
+    d = await entregue(P, 15000);
+    ok(d.estado === 'por_faturar' && d.ris.length === 2 && d.ris[1].dataInicio === QUI && d.entregaTecnica?.ri === d.ris[1].id && horasDe(d.ris[1]) === '09:00-12:00 13:00-15:30', 'J: o segundo dia, feito sem rede, entra inteiro e entregue', [d.estado, d.ris.map((x) => [x.dataInicio, horasDe(x)]), d.entregaTecnica]);
+    ok(obsDe(d.ris[0]) === 'Tubagem passada e escadote devolvido.' && d.notas === 'Cobrar a deslocação' && d.contacto === '900 000 099' && /2 relatórios da obra/.test(d.proximaAcao), 'J: com o que o escritório mudou no relatório do primeiro dia, na nota e no telefone', [obsDe(d.ris[0]), d.notas, d.contacto, d.proximaAcao]);
+    ok(String(d.chegadas?.[M]).startsWith(`${QUI}T09:00`) && await ateQue(async () => (await estadoMarc(M)) === 'feita', 10000) && !(await rascunhos(T.p)).length && !/[1-9]/.test((await naFila(T.p)).replace(/registo-/g, '')), 'J: a chegada é a do segundo dia, e não fica nada por enviar nem em rascunho', [d.chegadas, await naFila(T.p), await rascunhos(T.p)]);
+    await T.fecha('J (obra)');
+  }
+  // A chegada corrigida e a chegada desfeita sem rede, com uma nota do escritório pelo meio.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 14:00`, `${SEG} 15:00`), Q = await cria({}, true), N = await marca(Q, `${SEG} 15:00`, `${SEG} 16:00`), T = await entrar(`${SEG} 14:20`);
+    await chega(T.p, M, P); await espera(300); await chega(T.p, N, Q); await espera(300);
+    await T.ctx.setOffline(true); await corrige(T.p, M, '1405');
+    await T.p.click(card(N) + ' .td-cheg'); await T.p.click('.pop button:has-text("Ainda não cheguei")'); await espera(300);
+    await mudaPedido(P, { notas: 'Nota do escritório' }); await mudaPedido(Q, { notas: 'Nota do escritório' }); await volta(T);
+    ok(await ateQue(async () => String((await ler(P)).chegadas?.[M]).includes('T14:05'), 15000) && (await ler(P)).notas === 'Nota do escritório', 'J: a hora de chegada corrigida sem rede junta-se à nota do escritório', [(await ler(P)).chegadas, (await ler(P)).notas]);
+    ok(await ateQue(async () => !(await ler(Q)).chegadas?.[N], 15000) && (await ler(Q)).notas === 'Nota do escritório', 'J: e a chegada retirada não volta', [(await ler(Q)).chegadas, (await ler(Q)).notas]);
+    // Com rede e o pedido mudado sem o telemóvel saber: entra à primeira.
+    await stub.desligaTempoReal(); await mudaPedido(Q, { notas: 'Outra nota' });
+    await T.p.click(card(N) + ' .tm-chegar');
+    ok(await ateQue(async () => !!(await ler(Q)).chegadas?.[N], 6000) && (await ler(Q)).notas === 'Outra nota', 'J: «Cheguei» com o pedido mudado entretanto entra à primeira', [(await ler(Q)).chegadas, (await ler(Q)).notas]);
+    await stub.ligaTempoReal();
+    await T.fecha('J (chegadas)');
+  }
+  // O mesmo relatório mudado no tablet, com uma gravação na fila e um rascunho por cima dela: nada se tapa em silêncio.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`);
+    await comeca(T.p, M, P); const doc = (await ler(P)).ris[0];
+    await T.relogio(`${SEG} 10:30`); await T.ctx.setOffline(true); await T.p.fill('#tmFeito', 'Do telemóvel, guardado.'); await T.p.click('#riGuardar'); await espera(400);
+    await T.p.fill('#tmFeito', 'Do telemóvel, guardado. E mais isto.'); await espera(500);
+    await mudaPedido(P, { ris: [{ ...doc, obs: ['Do tablet.', '', '', '', '', ''], guardadoEm: `${SEG}T10:10:00.000Z` }] });
+    await T.relogio(`${SEG} 10:40`); await T.ctx.setOffline(false); await reabre(T.p);
+    await ateQue(async () => /conflitos [1-9]/.test(await naFila(T.p)), 10000);
+    ok(obsDe((await ler(P)).ris[0]) === 'Do tablet.' && /conflitos 1/.test(await naFila(T.p)), 'J: o mesmo relatório mudado nos dois sítios fica por escolher', [obsDe((await ler(P)).ris[0]), await naFila(T.p)]);
+    await reler(T.p); await abreCartao(T.p, M);
+    const visto = await valorDe(T.p, '#tmFeito') || await valorDe(T.p, obs1);
+    ok(visto === 'Do tablet.' && /não é o que tinhas aberto/.test(await recup(T.p)), 'J: ao abrir vê-se o que está no pedido, e diz-se que há um rascunho', [visto, await recup(T.p)]);
+    await captura(T.p, 'J-rascunho');
+    await T.p.click('#riRecVer'); await espera(300);
+    ok(await valorDe(T.p, '#tmFeito') === 'Do telemóvel, guardado. E mais isto.', 'J: que se pode ver', await valorDe(T.p, '#tmFeito'));
+    await T.fecha('J (o mesmo relatório)');
   }
 };
 
