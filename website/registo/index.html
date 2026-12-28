@@ -1053,6 +1053,7 @@ body.a-arrastar *{cursor:grabbing!important}
 .hj-l::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--stripe,transparent)}
 .hj-n{font:inherit;font-weight:600;font-size:15px;background:none;border:0;padding:0;color:var(--ink);cursor:pointer;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .hj-s{grid-column:1;font-size:13px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;min-width:0}
+.hj-dois .hj-s{white-space:normal}
 .hj-s > *{margin-right:6px;vertical-align:middle}
 .hj-l > .btn,.hj-l > a.btn{grid-column:2;grid-row:1/3;text-decoration:none}
 .hj-mais{display:block;width:100%;font:inherit;font-size:13.5px;font-weight:600;color:var(--accent);background:none;border:0;border-top:1px solid var(--line);padding:10px 14px;text-align:left;cursor:pointer}
@@ -1075,6 +1076,7 @@ details.sec-d[open] > summary::after{content:"Esconder"}
 .cop-av span{flex:1 1 260px}
 .cop-perg{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex:1 1 260px;font-size:14px;color:var(--ink)}
 .cop-perg b{flex:1 1 240px}
+.cop-perg div{display:flex;gap:8px}
 .cop-perg b small{display:block;font-weight:400;font-size:13px;color:var(--ink-2);overflow-wrap:anywhere}
 .ld .ld-sinais{margin-bottom:10px}
 .ld-filtros{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-bottom:14px}
@@ -4650,12 +4652,16 @@ if (!Element.prototype.replaceChildren) {
     if (qt) e.push(['q', 'Procura: ' + (qt.length > 30 ? qt.slice(0, 30) + '…' : qt), () => { query = ''; F('q').value = ''; qSel = null; }]);
     if (fCli) e.push(['cli', 'Cliente: ' + fCli.nome, () => { fCli = null; }]);
     // A lista do tablet e do telemóvel não tem grupos: aí o agrupamento não aparece como coisa ativa.
-    const semGrupos = tab === 'gerir' && !F('tabela').parentNode.offsetParent;
+    const semGrupos = tab === 'gerir' && !tbAVista;
     if (TB_PED.grupo !== TB_PED.grupoPadrao && !semGrupos) { const a = tbAgrupadores(TB_PED).find(x => x[0] === TB_PED.grupo); e.push(['grupo', 'Agrupar: ' + (a ? a[1] : TB_PED.grupo), () => { fpGrupo(TB_PED.grupoPadrao); }]); }
     const c = fpOrdemCol();
     if (c) e.push(['ordem', 'Ordem: ' + c.nome + (tbOrdemLe(TB_PED).dir === -1 ? ', ao contrário' : ''), () => { localTira(TB_PED.ls.ordem); }]);
     return e;
   }
+  // Se a Tabela, com os grupos, é o que se vê em Pedidos (no tablet e no telemóvel é a lista). Pergunta-se ao browser só
+  // depois de desenhar: a meio, obrigava-o a fazer as contas à página duas vezes em cada letra da procura.
+  let tbAVista = true;
+  const tbVe = () => { tbAVista = !!F('tabela').parentNode.offsetParent; };
   function fpGrupo(g) { TB_PED.grupo = g; localGuarda(TB_PED.ls.grupo, g); }
   // O que está a filtrar, num texto. tbVerTudo: os filtros com que se chegou de um número (irPara); enquanto forem os
   // mesmos, os grupos da Tabela vêm abertos.
@@ -4700,7 +4706,7 @@ if (!Element.prototype.replaceChildren) {
     if (!b || !casa) return;
     if (b.parentNode !== casa) casa.appendChild(b);
     F('fQuadro').hidden = t !== 'pipeline';
-    if (status === 'ok' && eu && (t === 'pipeline' || t === 'gerir')) fpDesenha();
+    if (status === 'ok' && eu && (t === 'pipeline' || t === 'gerir')) { if (t === 'gerir') tbVe(); fpDesenha(); }
   }
   // As etiquetas do que está ativo, o «Limpar» e os favoritos. Só redesenha quando alguma coisa mudou, para o foco do
   // teclado não se perder a cada atualização.
@@ -4796,7 +4802,10 @@ if (!Element.prototype.replaceChildren) {
     x.nome = n; favEd = -1; favGrava(fv); favRedesenha('.fav-i:nth-child(' + (i + 1) + ') .fav-nome');
   }
 
-  function renderLista(all) { renderListaJa(all); tbAltura(); qRealca(); }
+  function renderLista(all) {
+    renderListaJa(all); tbAltura(); qRealca();
+    if (tab === 'gerir' && status === 'ok') { const antes = tbAVista; tbVe(); if (tbAVista !== antes) fpDesenha(); }
+  }
   // No computador a barra de cima é fixa: a caixa da tabela acaba no fundo do ecrã (a altura do CSS contava com um
   // número certo de linhas por cima dela; com o aviso dos fechados passava do ecrã, a página deslizava e os filtros
   // ficavam por baixo da barra). Desliza a tabela, não a página.
@@ -7449,7 +7458,7 @@ if (!Element.prototype.replaceChildren) {
   function copPergunta() {
     return h('div',{class:'cop-perg', role:'group', 'aria-label':'O ficheiro ficou guardado?', tabindex:'-1'},
       h('b',null, 'O ficheiro ficou guardado?', h('small',null, copPerg.nome)),
-      h('button',{class:'btn btn-sm', type:'button', onclick:() => copResponde(true)}, 'Sim'), h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => copResponde(false)}, 'Não'));
+      h('div',null, h('button',{class:'btn btn-sm', type:'button', onclick:() => copResponde(true)}, 'Sim'), h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => copResponde(false)}, 'Não')));
   }
   // de: o sítio do botão tocado (o cartão ou um dos avisos de Hoje), para a pergunta ficar com o foco aí.
   async function guardarCopia(de) {
@@ -15470,9 +15479,9 @@ if (!Element.prototype.replaceChildren) {
     const vistos = {};
     agConflitos().forEach(m => { if (vistos[m.pedido_id]) return; vistos[m.pedido_id] = 1;
       const ver = () => { setTab('agenda'); agSemana = agSeg(agDiaDe(m.inicio)); agSel = m.id; renderAgenda(); }, a = naLista[m.pedido_id];
-      if (a) { a.tom = 'bad'; a.sub.push(' · ', ico('cal'), agConf[m.id][0]); a.bts.unshift(btAl('Ver na agenda', ver)); }
+      if (a) { a.tom = 'bad'; a.dois = true; a.sub.push(' · ', ico('cal'), agConf[m.id][0]); a.bts.push(menu([['Ver na agenda', ver, 'cal']])); }
       else alertas.push({tom: 'bad', nome: m.cliente || m.pedido_id, abre: ver, sub: [ico('cal'), agConf[m.id][0]], bts: [btAl('Ver', ver)]}); });
-    const al = alertas.map(a => hjLinha(a.tom, a.nome, a.abre, a.sub, a.bts.length > 1 ? h('span',{class:'hj-acoes'}, a.bts) : a.bts[0]));
+    const al = alertas.map(a => { const l = hjLinha(a.tom, a.nome, a.abre, a.sub, a.bts.length > 1 ? h('span',{class:'hj-acoes'}, a.bts) : a.bts[0]); if (a.dois) l.classList.add('hj-dois'); return l; });
     // Os seguimentos, as visitas e as leads também se abrem sem o filtro ou a semana que lá tinham ficado.
     const verSeg = () => { sgDono = ''; setTab('seguimentos'); renderSeg(); }, verVis = () => { setTab('agenda'); if (agLigado()) agMesAbre(hoje); };
     hjLista('hjEnv', 'hjEnvCount', linhasEnv, segTabela === false ? 'O motor de seguimentos ainda não está instalado.' : 'Nada para enviar hoje.', verSeg);

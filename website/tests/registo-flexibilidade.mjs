@@ -648,7 +648,7 @@ try {
   await como(CONTAS.escritorio.email, `select public.agenda_cancelar((select max(id) from public.marcacoes where pedido_id = '${P2}'))`);
   await como(CONTAS.escritorio.email, `select public.seg_enviar((select id from public.seguimentos where pedido_id = '${P2}' and estado = 'pendente' and fechado_em is null order by id desc limit 1))`);
   await bd.sql(`select public.seg_patch('${P2}', '{}'::jsonb, 'Rascunho pronto: teste', 'motor')`);
-  const doSite = (await bd.sql(`begin; set local role anon; select public.pedido_do_site('chave-de-teste', 'Cliente Fictício do Site', '900 000 092', null, 'Lisboa', 'reparacao', 'Avaria de teste', 'REF-F9', 'contacto'); commit;`)).trim();
+  const doSite = (await bd.sql(`begin; set local role anon; select public.pedido_do_site(p_chave := 'chave-de-teste', p_referencia := 'REF-F9', p_cliente := 'Cliente Fictício do Site', p_telefone := '900 000 092', p_email := null, p_localidade := 'Lisboa', p_tipo := 'reparacao', p_descricao := 'Avaria de teste', p_formulario := 'contacto'); commit;`)).trim();
   await recarrega(FP, CONTAS.chefe); await abrePedido(FP, P2);
   hi = await historico(FP);
   const por = (re) => (hi.entradas.find((x) => re.test(x.txt)) || {}).por;
