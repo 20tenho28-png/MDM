@@ -204,6 +204,41 @@ CASOS[1] = async () => {
   }
 };
 
+// ---------- 2. As horas do mesmo técnico no mesmo dia contam uma só vez ----------
+CASOS[2] = async () => {
+  const dois = (a, b, dia) => [linha(a, b, TEC, dia), linha(a, b, AJU, dia)];
+  const pronto = (P, ris) => mudaPedido(P, { estado: 'por_faturar', ris, entregaTecnica: { ri: ris[0].id, em: `${SEG}T12:00:00.000Z` }, proximaAcao: 'Conferir o relatório e preparar a folha de obra' });
+  // Os dois técnicos da mesma visita entregaram um relatório cada um, com as horas dos dois.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 12:00`, 'reparacao', true);
+    await pronto(P, [ri('riA', M, SEG, { linhas: dois('10:00', '11:50'), obs: ['Compressor trocado.'], outrosTec: AJU, concluidaSim: true, assTec: ASS }), ri('riB', M, SEG, { linhas: dois('10:00', '11:50').reverse(), obs: ['Tubagem soldada.'], tecResp: AJU, outrosTec: TEC, concluidaSim: true, assTec: ASS })]);
+    const E = await escritorio(`${SEG} 14:00`), f = await folhaDe(E, P);
+    ok(f.h === '1,83 1,83', '2: a folha de obra traz 1,83 h de cada técnico, e não 3,67', f.mo);
+    ok((f.dias.match(/13\/03/g) || []).length === 2 && f.dias.includes('Ajudante'), '2: a lista dos relatórios vê-se, também com os dois no mesmo dia, e diz de quem é cada um', f.dias);
+    ok(/mais relatórios/.test(f.diz) && /em cima/.test(f.diz), '2: e a frase que manda olhar para ela diz a verdade', f.diz);
+    await E.fecha('2 (dois técnicos)');
+  }
+  // Só se sobrepõem em parte: conta a união. Outro dia, outro técnico e o que passa da meia-noite contam à parte.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 12:00`), N = await marca(P, `${TER} 10:00`, `${TER} 11:00`);
+    await pronto(P, [ri('riC', M, SEG, { linhas: [linha('10:00', '12:00'), linha('23:00', '01:00')], obs: ['Diagnóstico.'], concluidaSim: true, assTec: ASS }), ri('riD', M, SEG, { linhas: [linha('11:00', '13:00'), linha('14:00', '15:00', AJU)], obs: ['Reparação.'], concluidaSim: true, assTec: ASS }),
+      ri('riE', N, TER, { linhas: [linha('00:30', '02:00', TEC, '14/03/2028'), linha('10:00', '11:00', TEC, '14/03/2028')], obs: ['Afinação.'], concluidaSim: true, assTec: ASS })]);
+    const E = await escritorio(`${TER} 14:00`), f = await folhaDe(E, P);
+    // 10:00 a 13:00 (3 h), 23:00 a 02:00 (3 h) e terça das 10:00 às 11:00 (1 h): 7 h. O ajudante, 1 h.
+    ok(f.h === '7 1', '2: períodos que se sobrepõem em parte contam uma vez, e os outros dias contam todos', f.mo);
+    ok(/13\/03.*14\/03/.test(f.dias), '2: e a lista tem também o relatório da outra visita', f.dias);
+    await E.fecha('2 (em parte)');
+  }
+  // Um só relatório: não há lista nenhuma.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 12:00`);
+    await pronto(P, [ri('riF', M, SEG, { linhas: [linha('10:00', '11:30')], obs: ['Gás reposto.'], concluidaSim: true, assTec: ASS })]);
+    const E = await escritorio(`${SEG} 14:00`), f = await folhaDe(E, P);
+    ok(f.h === '1,5' && !f.dias && !f.diz, '2: com um só relatório fica tudo como estava', [f.mo, f.dias, f.diz]);
+    await E.fecha('2 (um só)');
+  }
+};
+
 try {
   await prepara('registo-tecnico-casos');
   stub.validade = 3 * 366 * 86400;

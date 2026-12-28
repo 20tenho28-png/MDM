@@ -3265,7 +3265,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
   </div>
   <div class="ri-motivo no-print" id="riMotivo" role="note" hidden></div>
   <div class="ri-recup no-print" id="riRecuperado" role="status" hidden></div>
-  <div class="ri-dias no-print" id="riDias" role="group" aria-label="Os relatórios desta obra" hidden></div>
+  <div class="ri-dias no-print" id="riDias" role="group" aria-label="Os relatórios deste pedido" hidden></div>
   <div class="folha-palco">
     <section class="no-print" id="tmVisita" aria-label="Registo da visita" hidden></section>
     <nav id="riAtalhos" class="atalhos-doc no-print" aria-label="Ir para uma parte do relatório"></nav>
@@ -8137,7 +8137,8 @@ if (!Element.prototype.replaceChildren) {
     const ico=typeof d.assTec==='string'&&/^data:image\/(?:jpeg|png|gif);base64,/.test(d.assTec)?h('img',{src:d.assTec,alt:'Assinatura do técnico'}):null;
     fill(box,h('div',null,h('strong',null,(d.cliente||r.cliente)+' · '+(d.dataInicio?d.dataInicio.split('-').reverse().join('/'):'Intervenção')),
       h('p',null,feito||tarefas||'Consulta as linhas do relatório.'),
-      riOutrosDias(r,d).length?h('p',{id:'mdObra'},'Esta obra tem mais relatórios: vê os outros dias em cima. As horas de todos vão para a folha de obra.'):null,
+      riTodos(r,d).length>1?h('p',{id:'mdObra'},(riSoDaObra(r,d)?'Esta obra tem mais relatórios: vê os outros dias em cima. As horas de todos vão para a folha de obra.'
+        :'Este pedido tem mais relatórios: vê-os em cima. As horas de todos vão para a folha de obra, e as do mesmo técnico à mesma hora contam uma só vez.')):null,
       h('span',null,[d.tecResp,horas?'Horas '+horas:'',d.concluidaSim?'Trabalho concluído':'Ver estado da obra'].filter(Boolean).join(' · ')),
       divergente?h('p',{class:'md-alerta'},'O contacto, o nome ou a morada diferem da ficha. Confere os dados antes de continuar.'):null),
       h('div',{class:'md-assinado'},ico,h('b',null,d.assTec?'Técnico assinou':'Falta a assinatura do técnico')));
@@ -10529,11 +10530,24 @@ if (!Element.prototype.replaceChildren) {
   // Devolve true se trouxe alguma coisa.
   // Os minutos de cada técnico e os materiais dos relatórios. deRI guarda o nome que o relatório deu ao material: se o
   // escritório lhe mudar a designação na folha, continua a saber-se que já lá está.
+  // As horas do mesmo técnico contam uma só vez onde se sobrepõem (28/12/2026): dois técnicos da mesma visita, sem rede, entregam um
+  // relatório cada um, e cada relatório leva as horas dos dois. Conta a união dos períodos de cada técnico, com o dia de cada linha.
   function riSoma(ris) {
-    const porTec = new Map(), mats = [];
-    ris.forEach(d => {
-      (d.linhas || []).forEach(l => { const m = riDur(l); if (!m) return; const t = String(l.tec || d.tecResp || '').trim() || 'técnico'; porTec.set(t, (porTec.get(t) || 0) + m); });
+    const porTec = new Map(), mats = [], pers = new Map();
+    ris.forEach((d, i) => {
+      (d.linhas || []).forEach((l, k) => {
+        const m = riDur(l); if (!m) return;
+        const t = String(l.tec || d.tecResp || '').trim() || 'técnico', dm = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(l.data || '').trim());
+        const dia = Date.parse(`${dm ? `${dm[3]}-${dm[2].padStart(2, '0')}-${dm[1].padStart(2, '0')}` : d.dataInicio}T00:00:00Z`), ini = (dia || 0) / 6e4 + minDe(l.ini);
+        const q = norm(t).trim() + (Number.isNaN(dia) ? `|${i}.${k}` : ''), p = pers.get(q) || {t, l: []}; // sem dia não se sabe com o que se sobrepõe
+        p.l.push([ini, ini + m]); pers.set(q, p);
+      });
       (d.materiais || []).forEach(m => { const desc = String(m.desc || '').trim(); if (desc) mats.push({g:'mat', ref:'', desc, qtd: numPT(m.qtd) == null ? (m.qtd || '') : numPT(m.qtd), custo:'', venda:null, deRI: desc}); });
+    });
+    pers.forEach(({t, l}) => {
+      let min = 0, ate = -Infinity;
+      l.sort((a, b) => a[0] - b[0]).forEach(([a, b]) => { min += Math.max(0, b - Math.max(a, ate)); ate = Math.max(ate, b); });
+      porTec.set(t, (porTec.get(t) || 0) + min);
     });
     return {porTec, mats};
   }
@@ -12511,17 +12525,27 @@ if (!Element.prototype.replaceChildren) {
     const deste = dev && (dev.ri === riD.id || (!!dev.ri && riOutrosDias(r, riD).some(x => x.id === dev.ri)));
     box.hidden = !deste; fill(box, deste ? [h('b',null, 'Devolvido para corrigir: '), dev.motivo] : null);
   }
+  // Os relatórios do trabalho a que este pertence (a primeira página de cada um), pela ordem do dia e da hora.
+  function riTodos(r, d) {
+    const agora = risDeAgora(r), meu = x => agora.some(y => y.id === x.id), novo = !riLista(r).some(x => x.id === d.id), deAgora = novo || meu(d);
+    const hora = x => ((x.linhas || []).find(l => l.ini) || {}).ini || x.inicioVisita || x.marcIni || '';
+    return [d].concat(riLista(r).filter(x => (x.grupo || x.id) !== (d.grupo || d.id) && (x.grupo || x.id) === x.id && meu(x) === deAgora))
+      .sort((a, b) => String(a.dataInicio).localeCompare(String(b.dataInicio)) || hora(a).localeCompare(hora(b)) || String(a.id).localeCompare(String(b.id)));
+  }
+  // São todos dias da mesma obra de vários dias.
+  const riSoDaObra = (r, d) => { const m = riMarcDe(d), dias = riTodos(r, d).map(x => x.dataInicio); return d.marcacao != null && (!m || agVariosDias(m)) && riTodos(r, d).every(x => Number(x.marcacao) === Number(d.marcacao)) && new Set(dias).size === dias.length; };
   function riDiasDiz() {
-    const box = F('riDias'), r = rows.find(x => x.id === riId), d = riVista ? null : riD, m = riMarcDe(d) || (d && {id: d.marcacao});
-    const dias = !d || !r || d.marcacao == null ? [] : [d].concat(riOutrosDias(r, d).filter(x => (x.grupo || x.id) === x.id)).sort((a, b) => String(a.dataInicio).localeCompare(String(b.dataInicio)));
-    box.hidden = dias.length < 2 || (m.inicio && !agVariosDias(m)); if (box.hidden) { fill(box); return; }
+    const box = F('riDias'), r = rows.find(x => x.id === riId), d = riVista ? null : riD, dias = d && r ? riTodos(r, d) : [];
+    box.hidden = dias.length < 2; if (box.hidden) { fill(box); return; }
     const horas = x => riLista(r).filter(y => y.id !== d.id && (y.grupo || y.id) === (x.grupo || x.id)).concat(x === d ? [d] : []).reduce((t, y) => t + riTotalMin(y), 0);
-    fill(box, h('b',null, 'Dias desta obra'), dias.map(x => h('button',{class:'chip', type:'button', 'aria-pressed': String(x === d), onclick:() => {
+    // Dois relatórios no mesmo dia: diz-se de quem é cada um, ou a hora da visita.
+    const qual = x => { const ig = dias.filter(y => y.dataInicio === x.dataInicio); return ig.length < 2 ? '' : new Set(ig.map(y => y.tecResp)).size === ig.length ? x.tecResp + ' · ' : ((x.linhas || []).find(l => l.ini) || {}).ini ? 'às ' + x.linhas.find(l => l.ini).ini + ' · ' : x.marcIni ? 'às ' + x.marcIni + ' · ' : ''; };
+    fill(box, h('b',null, riSoDaObra(r, d) ? 'Dias desta obra' : 'Relatórios deste pedido'), dias.map(x => h('button',{class:'chip', type:'button', 'aria-pressed': String(x === d), onclick:() => {
       if (x === d || tmOcupado || riEntregando) return;
       if (rascT) rascGuarda();
-      if (riSujo && canWrite && !confirm('O relatório tem alterações por guardar. Ver o outro dia mesmo assim?' + (rascLe(d.id) ? ' O que escreveste fica neste aparelho.' : ''))) return;
+      if (riSujo && canWrite && !confirm('O relatório tem alterações por guardar. Ver o outro mesmo assim?' + (rascLe(d.id) ? ' O que escreveste fica neste aparelho.' : ''))) return;
       abrirRI(r.id, riLista(r).findIndex(y => y.id === x.id));
-    }}, `${ddmm(x.dataInicio)} · ${hhmmDe(horas(x))}`)));
+    }}, `${ddmm(x.dataInicio)} · ${qual(x)}${hhmmDe(horas(x))}`)));
   }
   // O texto do botão (e se aparece) e o aviso da linha, a partir do que está escrito agora.
   function riEqBotao(e, btn, aviso) {
