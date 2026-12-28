@@ -293,7 +293,7 @@ try {
     }
     ok(igual(antes, await bd.json('select id, dados, versao from public.pedidos order by id')) && !(await bd.json(`select 1 from public.eventos where texto = 'x'`)).length, '3: e nada mudou nas tabelas');
     ok((await tenta('tecnico', `select public.apagar_pedido(${lit(P4)})`)).erro === '42501', '3: o técnico continua a não apagar pedidos');
-    ok(['repoe_valores', 'val_aceite', 'val_repoe'].every((f) => f) && (await tenta('tecnico', `select public.repoe_valores('{}', '{}')`)).erro === '42501', '3: as funções internas estão fechadas');
+    ok((await tenta('tecnico', `select public.repoe_valores('{}', '{}')`)).erro === '42501', '3: a função que repõe os valores está-lhe fechada');
     ok(ctx.erros.length === 0, '2: sem erros de JavaScript', ctx.erros);
     await ctx.close();
 
@@ -490,6 +490,11 @@ try {
     const T = await leTudo('tecnico');
     ok(Object.values(T).every((t) => fugas(t).length === 0) && (await tenta('tecnico', `select public.seg_enviar((select id from public.seguimentos where sequencia = 'D' limit 1))`)).erro === 'P0001', '5: valores.sql a seguir volta a fechar tudo', Object.entries(T).filter(([, t]) => fugas(t).length).map(([k, t]) => [k, fugas(t).slice(0, 3)]));
     ok(JSON.parse(T['public.v_agenda']).length === 3 && Number((await guarda('tecnico', P4, (await doTec(P4)).dados, (await doTec(P4)).versao)).v) > 0, '5: e o técnico continua a ler a agenda e a gravar');
+    // Nenhuma função nova fica aberta a quem não entrou, e as que gravam ou repõem só correm por onde devem.
+    const novas = [...new Set([...readFileSync(SQL('valores.sql'), 'utf8').matchAll(/create or replace function public\.(\w+)\(/g)].map((x) => x[1]))];
+    const abertas = await bd.json(`select p.proname as f, has_function_privilege('anon', p.oid, 'execute') as anon, has_function_privilege('authenticated', p.oid, 'execute') as aut, p.proconfig is not null as fixo from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any(array[${novas.map(lit).join(',')}])`);
+    ok(novas.length > 30 && abertas.length === novas.length && abertas.every((x) => !x.anon && x.fixo), '5: as funções novas estão fechadas a quem não entrou e têm o search_path fixo', abertas.filter((x) => x.anon || !x.fixo));
+    ok(abertas.filter((x) => /repoe|aceite|opcao_base|sinal|guarda_seg/.test(x.f)).every((x) => !x.aut), '5: e as internas, a toda a API', abertas.filter((x) => /repoe|aceite|opcao_base|sinal|guarda_seg/.test(x.f) && x.aut));
     // O bloco «VOLTAR» do fim do ficheiro.
     const m = /-- VOLTAR \(início\)\n([\s\S]*?)-- VOLTAR \(fim\)/.exec(readFileSync(SQL('valores.sql'), 'utf8'));
     ok(!!m, '5: o ficheiro traz o bloco para voltar atrás');
