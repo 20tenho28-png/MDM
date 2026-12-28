@@ -14,6 +14,9 @@
    10. Sem espaço no aparelho.             11. Com rede: gravar junta, «Desfazer» não apaga o do outro, e o conflito diz o quê.
    12. As fichas dos clientes.             13. O que a base de dados recusa vai para «não entrou», com a razão.
    14. Um formulário aberto enquanto o pedido muda não repõe o que não se mexeu nele.
+   15. Só um mudou o estado: a próxima ação é a dele, sem perguntas; a do outro vai para o histórico, com o nome e a hora, e uma
+       mensagem do WhatsApp por responder continua a ver-se.
+   16. Fechar um pedido a que o outro deu uma próxima ação: pergunta-se ao escritório (data para a frente), nunca ao técnico.
    Uso: node website/tests/registo-juntar.mjs [n.º do caso ...] (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,7 +32,7 @@ CASOS[0] = async () => {
   const bloco = /\/\/ juntar:inicio[^\n]*\n([\s\S]*?)\/\/ juntar:fim/.exec(fs.readFileSync(path.join(REGISTO, 'index.html'), 'utf8'));
   if (!ok(!!bloco, '0: a página tem o bloco da junção')) return;
   const JT = new Function(`${bloco[1]}\nreturn JT;`)();
-  const junta = (p, m, a, o) => JT.junta(JT.resumo(p), m, a, o);
+  const junta = (p, m, a, o) => JT.junta(JT.resumo(p), m, a, o || { hoje: '2028-03-06', perguntar: true });
   const H = (n) => `2028-03-06T${String(8 + Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}:00.000Z`;
   const nota = (n, texto, por = 'X') => ({ em: H(n), texto, por });
   const base = { cliente: 'Cliente Fictício', localidade: 'Rua Inventada 1', dono: 'Rita', notas: null, estado: 'em_execucao', entrouNoEstado: H(0), proximaAcao: 'Seguir', dataProximaAcao: '2028-03-06', acumuladoH: 2, seguimentos: 0,
@@ -65,14 +68,45 @@ CASOS[0] = async () => {
   ok(!r.conflitos.length && r.doc.entrouNoEstado === H(25) && r.doc.entregaTecnica.ri === 'ri1', '0: os dois passaram ao mesmo estado: não se pergunta', [r.conflitos, r.doc.entrouNoEstado]);
   r = junta(base, com(FEITO), com({ ris: [{ id: 'ri1', obs: ['dele'] }] }));
   ok(r.conflitos.length === 1 && r.conflitos[0].k === 'estado' && r.conflitos[0].partes.includes('ris.ri1') && r.doc.estado === 'em_execucao', '0: a entrega não se separa do relatório que está em conflito', r.conflitos);
-  r = junta(base, com({ estado: 'resolvido', motivo: 'Feito', dataFecho: '2028-03-06', proximaAcao: null, dataProximaAcao: null, entrouNoEstado: H(9) }), com({ proximaAcao: 'Ligar amanhã' }));
-  ok(r.conflitos.length === 1 && r.conflitos[0].k === 'estado' && r.doc.estado === 'em_execucao' && r.doc.proximaAcao === 'Ligar amanhã', '0: fechar um pedido a que o outro deu uma ação pergunta-se: nunca fica fechado com uma ação por fazer', r.conflitos);
+  // Só um mudou o estado: a próxima ação é a dele, sem perguntar, e a do outro não se perde.
+  const HOJE = '2028-03-06', escr = { hoje: HOJE, perguntar: true }, tec = { hoje: HOJE, perguntar: false }, dele = { proximaAcao: 'Ligar ao cliente', dataProximaAcao: '2028-03-08' };
+  for (const [quem, o] of [['escritório', escr], ['técnico', tec]]) {
+    r = junta(base, com(FEITO), com({ ...dele, contacto: '900 000 099' }), o);
+    ok(!r.conflitos.length && r.doc.estado === 'por_faturar' && r.doc.proximaAcao === 'Conferir' && r.doc.dataProximaAcao === '2028-03-07' && r.doc.contacto === '900 000 099' && r.deixada.lado === 'a' && r.deixada.acao.proximaAcao === 'Ligar ao cliente', `0 (${quem}): quem mudou o estado fica com a próxima ação`, [r.conflitos, r.doc.proximaAcao, r.deixada]);
+    r = junta(base, com(dele), com(FEITO), o);
+    ok(!r.conflitos.length && r.doc.proximaAcao === 'Conferir' && r.deixada.lado === 'm', `0 (${quem}): seja qual for o que chega primeiro`, [r.conflitos, r.deixada]);
+  }
+  r = junta(base, com({ ...FEITO, proximaAcao: 'Seguir', dataProximaAcao: '2028-03-06' }), com(dele), tec);
+  ok(!r.conflitos.length && r.doc.proximaAcao === 'Ligar ao cliente' && !r.deixada, '0: se quem mudou o estado não mexeu na ação, fica a do outro', r.doc.proximaAcao);
+  // Um cliente à espera de resposta continua a ver-se.
+  const WA = { proximaAcao: 'Responder no WhatsApp', dataProximaAcao: HOJE, whatsappNovo: { em: H(20), n: 1, id: 'w1' }, contactoCliente: H(20) };
+  r = junta(base, com(FEITO), com(WA), tec);
+  ok(!r.conflitos.length && r.doc.proximaAcao === 'Conferir; responder no WhatsApp' && !r.doc.whatsappNovo.visto && !r.deixada, '0: a mensagem do WhatsApp por responder vai no fim da ação', [r.doc.proximaAcao, r.deixada]);
+  const rep = junta(base, com(FEITO), r.doc, { ...tec, enviado: JT.marca(null, JT.resumo(base), com(FEITO)) });
+  ok(!rep.conflitos.length && !rep.mudou && rep.doc.proximaAcao === 'Conferir; responder no WhatsApp', '0: e repetir (a resposta perdeu-se) não a tira nem a repete', [rep.conflitos, rep.doc.proximaAcao]);
+  const outraA = junta(base, com({ ...FEITO, proximaAcao: 'Conferir com urgência' }), r.doc, { ...tec, enviado: JT.marca(null, JT.resumo(base), com(FEITO)) });
+  ok(!outraA.conflitos.length && outraA.doc.proximaAcao === 'Conferir com urgência; responder no WhatsApp', '0: nem mudando a minha a seguir', [outraA.conflitos, outraA.doc.proximaAcao]);
+  r = junta({ ...base, ...WA }, { ...com(FEITO), whatsappNovo: { ...WA.whatsappNovo, visto: H(29) } }, com({ ...WA, notas: 'n' }), tec);
+  ok(r.doc.proximaAcao === 'Conferir', '0: uma mensagem já vista não', r.doc.proximaAcao);
+  r = junta(base, com(FEITO), com({ proximaAcao: 'Ligação de marcação expirada: ligar ao cliente', dataProximaAcao: HOJE }), tec);
+  ok(r.doc.proximaAcao === 'Conferir; ligação de marcação expirada: ligar ao cliente', '0: nem se esconde o cliente que não conseguiu marcar pela ligação', r.doc.proximaAcao);
+  // Fechar um pedido a que o outro deu uma ação: só se pergunta com a data para a frente, e nunca ao técnico.
+  const FECHO = { estado: 'perdido', motivo: 'Recusou', dataFecho: HOJE, proximaAcao: null, dataProximaAcao: null, entrouNoEstado: H(9) };
+  r = junta(base, com(FECHO), com(dele), escr);
+  ok(r.conflitos.length === 1 && r.conflitos[0].k === 'estado' && r.doc.estado === 'em_execucao' && r.doc.proximaAcao === 'Ligar ao cliente', '0: o escritório a fechar um pedido com uma ação para a frente escolhe', r.conflitos);
+  for (const [nome, u, o] of [['ao técnico', dele, tec], ['ao escritório, se a ação era para hoje', { proximaAcao: 'Ligar ao cliente' }, escr]]) {
+    r = junta(base, com(FECHO), com(u), o);
+    ok(!r.conflitos.length && r.doc.estado === 'perdido' && !r.doc.proximaAcao && r.doc.motivo === 'Recusou' && r.deixada.acao.proximaAcao === 'Ligar ao cliente', `0: não se pergunta ${nome}: fecha, e a do outro vai para o histórico`, [r.conflitos, r.doc.estado, r.deixada]);
+  }
+  r = junta(base, com(FECHO), com(WA), tec);
+  ok(!r.conflitos.length && r.doc.estado === 'em_execucao' && !r.doc.motivo && r.doc.proximaAcao === 'Responder no WhatsApp' && r.aberto.estado === 'perdido', '0: um pedido com uma mensagem do cliente por responder não fecha às escondidas', [r.doc.estado, r.aberto]);
+  ok(junta(base, com(FECHO), com(WA), escr).conflitos.length === 1, '0: e ao escritório pergunta-se');
   r = junta({ ...base, prioridade: 'P3' }, com({ prioridade: 'P2', escalado: true, escaladoEm: '2028-03-06' }), com({ prioridade: 'P1' }));
   ok(!r.conflitos.length && r.doc.prioridade === 'P1' && r.doc.escalado, '0: a prioridade que subiu sozinha não ganha à que alguém escolheu', r.conflitos);
 
   // A resposta que se perdeu: o que está na base de dados é o que eu já tinha mandado.
   const env = JT.marca(null, JT.resumo(base), com({ notas: 'Primeira', dono: 'Ana' }));
-  r = junta(base, com({ notas: 'Segunda', dono: 'Rita' }), com({ notas: 'Primeira', dono: 'Ana', localidade: 'Outra' }), { enviado: env });
+  r = junta(base, com({ notas: 'Segunda', dono: 'Rita' }), com({ notas: 'Primeira', dono: 'Ana', localidade: 'Outra' }), { enviado: env, hoje: '2028-03-06', perguntar: true });
   ok(!r.conflitos.length && r.doc.notas === 'Segunda' && r.doc.dono === 'Rita' && r.doc.localidade === 'Outra' && r.outros.join() === 'localidade', '0: o que já era meu na base de dados não é um conflito, nem quando voltei atrás', [r.conflitos, r.outros]);
   // Relatórios de antes da lista (r.ri, sem id).
   const antigo = { ...copia(base), ri: { obs: ['velho'] } }; delete antigo.ris;
@@ -106,7 +140,7 @@ CASOS[0] = async () => {
   const mexe = (b, quem) => {
     const d = copia(b), t = () => H(++relogio), diz = (x) => { (d.historico = d.historico || []).push(nota(relogio, `${quem}: ${x}`, quem)); if (vez(0.3)) d.historico.push(nota(relogio, `${quem}: ${x}, outra no mesmo instante`, quem)); };
     for (let n = Math.floor(acaso() * 8); n > 0; n--) {
-      const op = um(['simples', 'simples', 'simples', 'acao', 'estado', 'obra', 'extra', 'chegada', 'riNovo', 'riMuda', 'folha', 'contacto', 'tira']);
+      const op = um(['simples', 'simples', 'simples', 'acao', 'estado', 'obra', 'extra', 'chegada', 'riNovo', 'riMuda', 'folha', 'contacto', 'tira', 'mensagem']);
       if (op === 'simples') { const k = um(SIMPLES); d[k] = um([null, 'v' + Math.floor(acaso() * 4), quem + Math.floor(acaso() * 3)]); t(); diz(k); }
       if (op === 'tira') { delete d[um(SIMPLES)]; }
       if (op === 'acao' && !/^(resolvido|perdido)$/.test(d.estado)) { d.proximaAcao = um(['pa1', 'pa2', 'pa ' + quem]); d.dataProximaAcao = um(['2028-03-07', '2028-03-08']); t(); diz('ação'); }
@@ -127,30 +161,50 @@ CASOS[0] = async () => {
       if (op === 'riNovo') { const x = { id: 'ri' + String(++nId).padStart(3, '0'), obs: [quem], assTec: '', guardadoEm: t() }; d.ris = (d.ris || []).concat([x]); diz('relatório'); }
       if (op === 'riMuda' && (d.ris || []).length) { const x = um(d.ris); x.obs = [quem + relogio]; x.guardadoEm = t(); diz('relatório mudado'); }
       if (op === 'folha') { d.folha = { ...(d.folha || { num: '1/2028' }), linhas: [{ desc: um(['a', 'b', quem]) }] }; t(); diz('folha'); }
+      if (op === 'mensagem' && !/^(resolvido|perdido)$/.test(d.estado)) { Object.assign(d, { whatsappNovo: { em: t(), n: 1, id: 'w' + relogio }, contactoCliente: H(relogio), proximaAcao: 'Responder no WhatsApp', dataProximaAcao: '2028-03-06' }); diz('mensagem'); }
       if (op === 'contacto') { d.ultimoContacto = t(); diz('contacto'); }
     }
     return d;
   };
   const conta = {}, falhou = (k, extra) => { conta[k] = (conta[k] || 0) + 1; if (conta[k] === 1) conta[k + ' (o primeiro)'] = extra; };
-  let comConf = 0, semConf = 0, comEstado = 0;
+  let comConf = 0, semConf = 0, comEstado = 0, semPergunta = 0, comMensagem = 0, ficouAberto = 0;
   const R = (k, v) => JT.resumoDe(k, v), N = 900;
   for (let i = 0; i < N; i++) {
     const b = partida(), a = mexe(b, 'A'), c = mexe(b, 'B'), antes = JSON.stringify([b, a, c]);
-    const x = junta(b, a, c), y = junta(b, c, a), pb = JT.partes(b), pa = JT.partes(a), pc = JT.partes(c), px = JT.partes(x.doc), py = JT.partes(y.doc);
+    const o = { hoje: '2028-03-07', perguntar: vez(0.5) }; // hoje: metade das ações do outro são para a frente
+    const x = junta(b, a, c, o), y = junta(b, c, a, o), pb = JT.partes(b), pa = JT.partes(a), pc = JT.partes(c), px = JT.partes(x.doc), py = JT.partes(y.doc);
     const todas = new Set([pb, pa, pc, px, py].flatMap((o) => Object.keys(o))), presas = new Set(x.conflitos.flatMap((z) => z.partes));
     if (JSON.stringify([b, a, c]) !== antes) falhou('mexeu nos documentos que recebeu', i);
     if (x.conflitos.length) comConf++; else semConf++;
     if (presas.has('estado')) comEstado++;
-    const moveu = (p) => R('estado', p.estado) !== R('estado', pb.estado);
+    const moveu = (p) => R('estado', p.estado) !== R('estado', pb.estado), mexeu = (p, k) => R(k, p[k]) !== R(k, pb[k]), acaoT = (d) => String(d.proximaAcao || '');
+    // Só um mudou o estado: a ação é a dele (com o aviso da mensagem, se a há), nunca se pergunta por ela, e a do outro fica dita.
+    const so = moveu(pa) !== moveu(pc) ? (moveu(pa) ? [a, c, pa, pc, 'a'] : [c, a, pc, pa, 'm']) : null, fechado = (d) => /^(resolvido|perdido)$/.test(d.estado);
+    if (so) {
+      const [q, u, pq, pu, ladoU] = so, porResponder = mexeu(pu, 'whatsappNovo') && x.doc.whatsappNovo && !x.doc.whatsappNovo.visto;
+      if (presas.has('proximaAcao') && !presas.has('estado')) falhou('perguntou pela ação de quem não mudou o estado', [i, x.conflitos]);
+      if (presas.has('estado') && !x.conflitos[0].partes.some((k) => /^(ris\.|folha)/.test(k)) && !(o.perguntar && fechado(q) && (porResponder || (mexeu(pu, 'proximaAcao') && u.dataProximaAcao > o.hoje)))) falhou('perguntou pelo fecho sem ser preciso', [i, o, q.estado, u.proximaAcao, u.dataProximaAcao]);
+      if (!presas.has('estado')) {
+        if (x.aberto) { ficouAberto++; if (o.perguntar || !fechado(q) || !porResponder || fechado(x.doc)) falhou('ficou aberto sem razão', i); }
+        else if (mexeu(pq, 'proximaAcao') || fechado(q)) {
+          if (acaoT(x.doc).replace(/; responder no WhatsApp$/, '') !== acaoT(q)) falhou('a ação não é a de quem mudou o estado', [i, q.proximaAcao, u.proximaAcao, x.doc.proximaAcao]);
+          const perdida = mexeu(pu, 'proximaAcao') && u.proximaAcao && R('proximaAcao', pu.proximaAcao) !== R('proximaAcao', pq.proximaAcao) && !(porResponder && acaoT(u) === 'Responder no WhatsApp' && !fechado(q));
+          if (perdida) semPergunta++;
+          if (!!x.deixada !== !!perdida || (perdida && (x.deixada.lado !== ladoU || x.deixada.acao.proximaAcao !== u.proximaAcao || y.deixada.acao.proximaAcao !== u.proximaAcao))) falhou('a ação do outro perdeu-se sem se dizer', [i, u.proximaAcao, x.deixada]);
+        }
+        if (porResponder) { comMensagem++; if (fechado(x.doc) || (acaoT(x.doc) !== acaoT(u) && !/responder no WhatsApp$/i.test(acaoT(x.doc)))) falhou('a mensagem por responder deixou de se ver', [i, x.doc.estado, x.doc.proximaAcao]); }
+      }
+    } else if (x.deixada || x.aberto) falhou('resolveu sozinho sem ser só um a mudar o estado', i);
     for (const k of todas) {
       const h = [pb, pa, pc, px, py].map((o) => R(k, o[k])), [hb, ha, hc, hx, hy] = h;
       if (presas.has(k)) { if (hx !== hc || hy !== ha) falhou('num conflito tem de ficar o que lá está', [i, k, h]); continue; }
       if (hx !== hy) falhou('a ordem das chegadas mudou o resultado', [i, k, h]);
+      if (so && (k === 'proximaAcao' || (x.aberto && /^(estado|relogio|motivo|dataFecho|escalado|escaladoEm|prioridade)$/.test(k)))) continue; // visto acima, com o estado
       if (k === 'relogio' && (moveu(pa) || moveu(pc))) { if (hx !== ha && hx !== hc) falhou('o relógio não é de nenhum dos dois', [i, h]); continue; }
       if (ha === hb && hc !== hb && hx !== hc) falhou('perdeu-se o que só o outro mudou', [i, k, h]);
       if (hc === hb && ha !== hb && hx !== ha) falhou('perdeu-se o que só eu mudei', [i, k, h]);
       if (ha === hc && hx !== ha) falhou('perdeu-se o que os dois escreveram igual', [i, k, h]);
-      if (ha !== hb && hc !== hb && ha !== hc && !/^(relogio|ultimoContacto|escaladoEm|prioridade|estado|chegadas\..*)$/.test(k)) falhou('os dois mudaram e ninguém perguntou', [i, k, h]);
+      if (ha !== hb && hc !== hb && ha !== hc && !/^(relogio|ultimoContacto|contactoCliente|whatsappNovo|escaladoEm|prioridade|estado|chegadas\..*)$/.test(k)) falhou('os dois mudaram e ninguém perguntou', [i, k, h]);
     }
     if (!igual(x.conflitos.map((z) => z.partes.slice().sort()), y.conflitos.map((z) => z.partes.slice().sort()))) falhou('os conflitos dependem da ordem', [i, x.conflitos, y.conflitos]);
     // Nada desaparece: as linhas do histórico e os relatórios dos dois.
@@ -170,12 +224,13 @@ CASOS[0] = async () => {
     const f1 = copia(x.doc); x.conflitos.forEach((z) => z.partes.forEach((k) => JT.poe(f1, k, pa[k])));
     if (Object.keys({ ...JT.resumo(f1), ...JT.resumo(y.doc) }).some((k) => R(k, JT.partes(f1)[k]) !== R(k, py[k]))) falhou('a escolha não dá o mesmo dos dois lados', i);
     // Repetir (a resposta que se perdeu) não muda nada; e não há nada para gravar quando ninguém mexeu.
-    if (!x.conflitos.length && junta(b, a, x.doc).mudou) falhou('repetir voltou a mudar', i);
+    const outraVez = junta(b, a, x.doc, { ...o, enviado: JT.marca(null, JT.resumo(b), a) });
+    if (!x.conflitos.length && (outraVez.mudou || outraVez.conflitos.length)) falhou('repetir voltou a mudar', [i, x.doc.proximaAcao, outraVez.conflitos]);
     if (junta(b, b, c).mudou || junta(b, b, c).conflitos.length) falhou('quem não mexeu não tem nada para gravar', i);
     if (!igual(JT.resumo(junta(b, a, b).doc), JT.resumo(a))) falhou('sem o outro, fica o meu', i);
   }
   ok(Object.keys(conta).length === 0, `0: ${N} casos ao acaso`, conta);
-  ok(comConf > 100 && semConf > 100 && comEstado > 40, '0: os casos ao acaso têm conflitos, e têm junções sem nenhum', [comConf, semConf, comEstado]);
+  ok(comConf > 100 && semConf > 100 && comEstado > 40 && semPergunta > 40 && comMensagem > 20 && ficouAberto > 3, '0: os casos ao acaso passam por tudo isto', [comConf, semConf, comEstado, semPergunta, comMensagem, ficouAberto]);
 };
 
 /* ---------- O browser, com duas pessoas ---------- */
@@ -656,6 +711,96 @@ CASOS[13] = async () => {
   await abreEscolha(T.p); await T.p.click('.pop.conflitos button:has-text("Tentar outra vez")');
   ok(await ateQue(async () => (await ler(P)).notas === 'Nota do técnico', 6000) && (await ler(P)).dono === 'Escritório Teste' && await semConflitos(T.p) && !T.p.dlg.length, '13: resolvida a causa, «Tentar outra vez» junta sem perguntar e sem apagar o do escritório', [T.p.dlg, (await ler(P)).dono]);
   await T.fecha('13');
+};
+
+// ---------- 15. Só um mudou o estado ----------
+// Uma mensagem do cliente, pela função que o WhatsApp chama (whatsapp.sql).
+async function mensagem(tel, as, texto = 'Afinal quero falar convosco') {
+  await bd.sql(`insert into public.segredos (nome, hash) values ('whatsapp_entrada', encode(extensions.digest('chave-de-teste', 'sha256'), 'hex')) on conflict (nome) do update set hash = excluded.hash;
+    select public.mensagem_whatsapp('chave-de-teste', 'wamid.${as}.${tel.replace(/\D/g, '')}', '${tel}', 'Cliente Fictício', '${texto}', 'texto', '${iso(as)}');`);
+}
+CASOS[15] = async () => {
+  // O caso da revisão do técnico: assinar e entregar sem rede enquanto o escritório muda só a próxima ação e o telefone.
+  {
+    const P = await cria(), M = await marca(P, '09:00', '10:00'), T = await tecnico(M);
+    await T.rede(false); await trabalha(T, M);
+    await outro(P, { proximaAcao: 'Ligar ao cliente', dataProximaAcao: '2028-03-08', contacto: '900 000 099' }, { as: '09:20', diz: 'Próxima ação: Ligar ao cliente (Chefe Teste, 08/03)' });
+    await T.as('10:00'); await T.rede(true);
+    ok(await vazia(T.p) && !(await local(T.p, 'conflitos')).length && await barra(T.p) === '' && !T.p.dlg.length, '15: entregar sem rede, com a próxima ação e o telefone mudados pelo escritório, entra sem perguntas', [await local(T.p, 'conflitos'), await barra(T.p)]);
+    const d = await ler(P);
+    ok(d.estado === 'por_faturar' && d.entregaTecnica?.ri === d.ris[0].id && d.ris[0].assTec.length > 200 && d.proximaAcao === 'Conferir o relatório e preparar a folha de obra' && d.contacto === '900 000 099', '15: fica a ação da entrega, e o telefone novo', [d.estado, d.proximaAcao, d.contacto]);
+    ok(textos(d).filter((x) => x === 'Escritório Teste tinha posto: Ligar ao cliente, 08/03 (às 09:20)').length === 1, '15: a do escritório fica no histórico, com o nome e a hora', textos(d));
+    await vai(T.p, P); ok(!(await T.p.$('#fichaNaoEntrou')), '15: e a ficha não pede nada ao técnico'); await foto(T.p, '15-entrega');
+    await T.fecha('15');
+  }
+  // Uma mensagem do cliente enquanto o técnico trabalha: continua a ver-se que falta responder.
+  {
+    const TEL = '900 000 115', P = await cria({ contacto: TEL }), M = await marca(P, '09:00', '10:00'), T = await tecnico(M);
+    await T.rede(false); await trabalha(T, M); await mensagem(TEL, '09:25');
+    ok((await ler(P)).proximaAcao === 'Responder no WhatsApp', '15: (preparação) a mensagem chegou ao pedido', (await ler(P)).proximaAcao);
+    await T.rede(true); await vazia(T.p);
+    const d = await ler(P);
+    ok(!(await local(T.p, 'conflitos')).length && d.estado === 'por_faturar' && d.proximaAcao === 'Conferir o relatório e preparar a folha de obra; responder no WhatsApp' && !d.whatsappNovo.visto, '15: a mensagem do WhatsApp vai no fim da ação da entrega', [d.estado, d.proximaAcao]);
+    ok(textos(d).some((x) => /^Junto com a mudança do WhatsApp \(/.test(x)) && textos(d).some((x) => /Afinal quero falar/.test(x)) && !textos(d).some((x) => /tinha posto/.test(x)), '15: e o histórico diz que foi o WhatsApp', textos(d));
+    await T.fecha('15 (WhatsApp)');
+    // O escritório vê-o no pedido.
+    const E = await sessao('escritorio', '10:10'); await vai(E.p, P); await foto(E.p, '15-whatsapp');
+    ok(/responder no WhatsApp/.test(await E.p.innerText('#sheetBody .ficha-topo')), '15: o escritório vê-o no cimo da ficha', await E.p.innerText('#sheetBody .ficha-topo')); await E.fecha('15 (escritório)');
+  }
+  // Ao contrário: o técnico só mudou a próxima ação e foi o escritório que mudou o estado.
+  {
+    const P = await cria({ estado: 'em_execucao' }), T = await tecnico();
+    await T.rede(false); await acao(T.p, P, 'Voltar com a escada grande');
+    await outro(P, { estado: 'espera_fornecedor', esperaDe: 'em_execucao', esperaMotivo: 'pausa', entrouNoEstado: iso('09:30'), proximaAcao: 'Perguntar pela placa', dataProximaAcao: '2028-03-09' }, { diz: 'Em execução → À espera de peça/fornecedor' });
+    await T.rede(true); await vazia(T.p);
+    const d = await ler(P);
+    ok(!(await local(T.p, 'conflitos')).length && d.estado === 'espera_fornecedor' && d.proximaAcao === 'Perguntar pela placa' && textos(d).some((x) => /^Técnico Teste tinha posto: Voltar com a escada grande, .* \(às 09:00\)$/.test(x)), '15: se foi o escritório a mudar o estado, fica a ação dele e a do técnico no histórico', [d.proximaAcao, textos(d)]);
+    await T.fecha('15 (ao contrário)');
+  }
+  // Com rede: passar o pedido, com a ação mudada por outro, entra à primeira. (Quando a ação que se perdia é a que a pessoa acabou de escrever, diz-se-lhe: registo-versao.)
+  {
+    const P = await cria({ estado: 'novo', entrouNoEstado: iso('09:00') }), E = await sessao('escritorio', '09:30'), p = E.p;
+    await vai(p, P); await outro(P, { proximaAcao: 'Pedir a planta', dataProximaAcao: '2028-03-07' }, { quem: 'chefe', as: '09:10', diz: 'Próxima ação: Pedir a planta (Chefe Teste, 07/03)' });
+    await maisDaFicha(p, 'Precisa de visita'); await formularioPronto(p, '#t-acao'); await p.click('#t-ok');
+    const d = await ateQue(async () => { const x = await ler(P); return x.estado === 'visita_por_marcar' ? x : null; }, 6000) || await ler(P);
+    ok(d.estado === 'visita_por_marcar' && d.proximaAcao === 'Combinar a data da visita' && textos(d).includes('Chefe Teste tinha posto: Pedir a planta, 07/03 (às 09:10)'), '15: com rede é igual', [d.estado, d.proximaAcao, textos(d)]);
+    await E.fecha('15 (com rede)');
+  }
+};
+
+// ---------- 16. Fechar um pedido a que o outro deu uma próxima ação ----------
+CASOS[16] = async () => {
+  const fecha = async (p, id) => { await vai(p, id); await maisDaFicha(p, 'Perdido'); await formularioPronto(p, '#t-motivo'); const m = await p.$$eval('#t-motivo option', (xs) => xs.map((x) => x.value).filter(Boolean)[0]); await p.selectOption('#t-motivo', m); await p.click('#t-ok'); await espera(350); await sai(p); return m; };
+  const FRENTE = { proximaAcao: 'Ligar ao cliente', dataProximaAcao: '2028-03-08' };
+  for (const quem of ['escritorio', 'tecnico']) {
+    const P = await cria({ estado: 'visita_por_marcar' }), S = quem === 'tecnico' ? await tecnico() : await sessao('escritorio', '09:00');
+    await S.rede(false); const motivo = await fecha(S.p, P);
+    await outro(P, FRENTE, { quem: 'chefe', as: '09:20', diz: 'Próxima ação: Ligar ao cliente (Chefe Teste, 08/03)' });
+    await S.rede(true); await vazia(S.p);
+    let d = await ler(P); const c = await local(S.p, 'conflitos');
+    if (quem === 'tecnico') {
+      ok(!c.length && d.estado === 'perdido' && !d.proximaAcao && d.motivo === motivo && textos(d).includes('Chefe Teste tinha posto: Ligar ao cliente, 08/03 (às 09:20)'), '16: ao técnico nunca se pergunta: o pedido fecha, e a ação do outro fica no histórico', [c.length, d.estado, textos(d)]);
+    } else {
+      ok(c.length === 1 && c[0].campos[0].k === 'estado' && d.estado === 'visita_por_marcar' && d.proximaAcao === 'Ligar ao cliente', '16: ao escritório pergunta-se, e até lá o pedido fica aberto', [c.length, d.estado]);
+      await abreEscolha(S.p); await foto(S.p, '16-fecho');
+      ok(/«Perdido»/.test(await lado(S.p, 'estado', 'minha')) && /Próxima ação: «Ligar ao cliente», para 08\/03/.test(await lado(S.p, 'estado', 'dele')), '16: com o fecho de um lado e a ação do outro', await S.p.innerText('.pop.conflitos'));
+      await S.p.click('.pop.conflitos button:has-text("Ficar com a minha")'); await semConflitos(S.p);
+      d = await ler(P); ok(d.estado === 'perdido' && !d.proximaAcao && d.motivo === motivo, '16: e fecha se for essa a escolha', [d.estado, d.proximaAcao]);
+      // A ação do outro era para hoje: não há nada para a frente, não se pergunta.
+      const Q = await cria({ estado: 'visita_por_marcar' }); await S.p.reload(); await S.p.waitForLoadState('networkidle'); await leu(S.p, Q);
+      await S.rede(false); await fecha(S.p, Q); await outro(Q, { proximaAcao: 'Ligar hoje', dataProximaAcao: DIA }, { quem: 'chefe', as: '09:20', diz: 'Próxima ação: Ligar hoje (Chefe Teste, 06/03)' }); await S.rede(true); await vazia(S.p);
+      d = await ler(Q); ok(!(await local(S.p, 'conflitos')).length && d.estado === 'perdido' && textos(d).includes('Chefe Teste tinha posto: Ligar hoje, 06/03 (às 09:20)'), '16: com a ação para hoje fecha sem perguntar', [d.estado, textos(d)]);
+    }
+    await S.fecha(`16 (${quem})`);
+  }
+  // O técnico fecha sem rede e o cliente escreve entretanto: o pedido fica aberto, com a mensagem à vista, e diz-se porquê.
+  const TEL = '900 000 116', P = await cria({ estado: 'visita_por_marcar', contacto: TEL }), T = await tecnico();
+  await T.rede(false); const motivo = await fecha(T.p, P); await mensagem(TEL, '09:25'); await T.rede(true); await vazia(T.p);
+  await ateQue(async () => /ficou aberto/.test(await aviso(T.p)), 3000);
+  const d = await ler(P);
+  ok(!(await local(T.p, 'conflitos')).length && d.estado === 'visita_por_marcar' && d.proximaAcao === 'Responder no WhatsApp' && !d.motivo && !d.dataFecho, '16: um fecho não esconde uma mensagem do cliente por responder', [d.estado, d.proximaAcao, d.motivo]);
+  ok(textos(d).includes(`Técnico Teste tinha passado o pedido a «Perdido» (${motivo}). Fica aberto: há uma mensagem do cliente por responder`) && /ficou aberto: há uma mensagem do cliente por responder/.test(await aviso(T.p)), '16: e diz-se, no histórico e no aviso', [textos(d), await aviso(T.p)]);
+  await T.fecha('16 (mensagem)');
 };
 
 const pedidos = process.argv.slice(2).map(Number), quais = Object.keys(CASOS).map(Number).filter((n) => !pedidos.length || pedidos.includes(n));
