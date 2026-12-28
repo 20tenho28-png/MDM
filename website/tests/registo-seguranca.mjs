@@ -2,6 +2,8 @@
    falha era da página, duas pessoas em dois aparelhos.
    1. O número de um pedido apagado: a base não deixa gravar por cima do pedido que ficou com o número, a página trata-o como
       apagado e repõe o trabalho com um número novo, e um número não volta a servir (página, site, WhatsApp e contratos).
+   2. Uma escolha por fazer não desaparece quando chega outra: do conflito antigo só sai o que o novo repete, e nenhuma lista deste
+      aparelho (conflitos, fila) se escreve por cima do que entretanto lá entrou.
    Uso: node website/tests/registo-seguranca.mjs [caso ...] (ou website/tests/registo/correr.sh). MDM_CAPTURAS=pasta guarda ecrãs. */
 import path from 'node:path';
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, maisDaFicha, formularioPronto, stub, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
@@ -64,12 +66,14 @@ async function dados(p, id, campos) {
   await p.click('#sheetWrap button:has-text("Guardar dados")'); await espera(300); await sai(p);
 }
 const vazia = (p, ms = 12000) => ateQue(async () => (await local(p, 'fila')).length === 0, ms);
+async function acao(p, id, texto) { await vai(p, id); await maisDaFicha(p, 'Mudar a próxima ação'); await formularioPronto(p, '#t-acao'); await p.fill('#t-acao', texto); await p.click('#t-ok'); await espera(350); }
+const campos = async (p) => (await local(p, 'conflitos')).filter((x) => x.erro === 'campos').map((x) => x.campos.map((c) => [c.k, Object.keys(c.minha)]));
 const abreLista = async (p) => { await sai(p); await p.click('#offVer'); await p.waitForSelector('.pop.conflitos'); await espera(150); return p.innerText('.pop.conflitos'); };
 
 const CASOS = {};
 
 /* ---------- 1. O número de um pedido apagado ---------- */
-CASOS[1] = async () => {
+CASOS['1'] = async () => {
   const velho = { cliente: 'Cliente Antigo', contacto: '900 000 071', estado: 'em_execucao', criado: iso('08:00'), proximaAcao: 'Fazer o trabalho', dataProximaAcao: DIA, prioridade: 'P3', historico: [{ em: iso('08:00'), texto: 'Pedido registado', por: 'Chefe Teste' }] };
   const novo = { ...velho, cliente: 'Cliente Novo Lda', contacto: '900 000 088', estado: 'novo', criado: iso('09:12'), descricao: 'Avaria urgente no servidor', historico: [{ em: iso('09:12'), texto: 'Pedido registado em Novo', por: 'Escritório Teste' }] };
   // 1.1 Na base: a mesma versão, outra versão, sem «criado» de um lado ou do outro.
@@ -163,6 +167,76 @@ CASOS[1] = async () => {
     const n = await ateQue(() => ler('PED0778_2028'), 8000);
     ok(n && n.cliente === 'Cliente Depois do Apagado' && !(await ler('PED0777_2028')), '1: a base recusa-o por já ter servido e o pedido fica com o seguinte', [n && n.cliente, await aviso(E.p), await E.p.$eval('#t-err', (e) => e.innerText).catch(() => '')]);
     await E.fecha('1.4');
+  }
+};
+
+/* ---------- 2. O que está por escolher não desaparece ---------- */
+CASOS['2'] = async () => {
+  // O escritório regista a fatura sem rede; o Admin põe o pedido em pausa. Antes de se escolher, os dois mudam a próxima ação.
+  {
+    const P = await cria({ estado: 'por_faturar', proximaAcao: 'Emitir a fatura' }), E = await sessao('escritorio'), p = E.p;
+    await E.rede(false); await vai(p, P);
+    await p.locator('#sheetWrap button:has-text("Fatura emitida")').first().click(); await formularioPronto(p, '#t-fat-n');
+    await p.fill('#t-fat-n', 'FT TESTE/4321'); await p.fill('#t-fat-v', '1234,56'); await p.click('#t-ok'); await espera(500); await sai(p);
+    await outro(P, { estado: 'espera_cliente', esperaDe: 'por_faturar', esperaMotivo: 'pausa', falta: ['NIF'], entrouNoEstado: iso('09:20'), proximaAcao: 'Pedir o NIF ao cliente', dataProximaAcao: '2028-03-07' }, { quem: 'chefe', as: '09:20', diz: 'Por faturar → À espera do cliente' });
+    await E.as('09:30'); await E.rede(true); await vazia(p);
+    ok((await ateQue(async () => { const c = await campos(p); return c.length && c; }))?.[0].some(([k, ps]) => k === 'estado' && ps.includes('fatura')), '2: o estado e a fatura ficam por escolher', await campos(p));
+    await E.rede(false); await E.as('10:00'); await acao(p, P, 'Ligar ao cliente por causa do NIF'); await sai(p);
+    await outro(P, { proximaAcao: 'Esperar pelo NIF até sexta', dataProximaAcao: '2028-03-10' }, { as: '10:05', diz: 'Próxima ação: Esperar pelo NIF até sexta' });
+    await E.as('10:10'); await E.rede(true); await vazia(p);
+    const c = await ateQue(async () => { const x = await campos(p); return x[0]?.length === 2 && x; }) || await campos(p);
+    ok(c.length === 1 && c[0].length === 2 && c[0].some(([k, ps]) => k === 'estado' && ps.includes('fatura') && ps.includes('valorFatura') && !ps.includes('proximaAcao')) && c[0].some(([k]) => k === 'proximaAcao'), '2: chegou outro conflito do mesmo pedido: do antigo só saiu a próxima ação, que o novo repete', c);
+    const t = await abreLista(p); await foto(p, '2-dois-conflitos');
+    ok(/FT TESTE\/4321/.test(t) && /1\s?234,56/.test(t) && /«Ligar ao cliente por causa do NIF»/.test(t) && !/undefined|null|\[object/.test(t), '2: o cartão mostra a fatura que falta escolher e a próxima ação', t);
+    ok(/A de Chefe Teste/.test(await p.innerText('.cf-campo[data-k="estado"]')), '2: cada campo diz de quem é a outra', await p.innerText('.cf-campo[data-k="estado"]'));
+    await p.click('.cf-campo[data-k="estado"] .cf-op[data-lado="minha"]'); await p.click('.cf-campo[data-k="proximaAcao"] .cf-op[data-lado="dele"]');
+    await p.click('.pop.conflitos button:has-text("Guardar as escolhas")');
+    const d = await ateQue(async () => { const x = await ler(P); return x.estado === 'faturado' && x; }, 6000) || await ler(P);
+    ok(d.estado === 'faturado' && d.fatura === 'FT TESTE/4321' && d.valorFatura === 1234.56 && d.proximaAcao === 'Esperar pelo NIF até sexta', '2: escolhida, a fatura entra no pedido', [d.estado, d.fatura, d.valorFatura, d.proximaAcao]);
+    ok(await ateQue(async () => !(await local(p, 'conflitos')).length), '2: e a lista fica vazia', await local(p, 'conflitos'));
+
+    await E.fecha('2');
+  }
+};
+CASOS['2b'] = async () => {
+  // Com o cartão aberto entra mais um campo na mesma escolha: escolher o que se vê não o leva.
+  {
+    const Q = await cria({ estado: 'em_execucao' }), E = await sessao('escritorio'), p = E.p;
+    await E.rede(false); await dados(p, Q, { 'd-notas': 'A minha nota' }); await outro(Q, { notas: 'A do outro' }, { quem: 'chefe' }); await E.rede(true); await vazia(p);
+    await ateQue(async () => (await campos(p)).length === 1); await abreLista(p);
+    await p.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.startsWith('registo-conflitos:')), l = JSON.parse(localStorage.getItem(k)); l[0].campos.push({ k: 'descricao', minha: { descricao: 'Chegou depois' }, dele: { descricao: 'x' } }); localStorage.setItem(k, JSON.stringify(l)); });
+    await p.click('.pop.conflitos button:has-text("Ficar com a minha")');
+    ok(await ateQue(async () => (await ler(Q)).notas === 'A minha nota', 6000) && igual(await ateQue(async () => { const x = await campos(p); return x[0]?.length === 1 && x; }), [[['descricao', ['descricao']]]]), '2: escolher o que se vê não leva o que entrou entretanto', await campos(p));
+    await E.fecha('2b');
+  }
+  // Um pedido e várias fichas a dar conflito ao mesmo tempo: as duas filas enviam-se juntas e nenhuma apaga a lista da outra.
+  {
+    const nomes = ['Cliente Ficha Um', 'Cliente Ficha Dois', 'Cliente Ficha Tres', 'Cliente Ficha Quatro', 'Cliente Ficha Cinco', 'Cliente Ficha Seis'], P = await cria();
+    for (const n of nomes) await bd.sql(`insert into public.clientes (id, dados) values ('${n.toLowerCase()}', '${JSON.stringify({ nome: n, notas: 'antes' })}')`);
+    const E = await sessao('escritorio'), p = E.p;
+    await E.rede(false); await dados(p, P, { 'd-notas': 'A minha nota' });
+    await p.evaluate(([email, ks]) => localStorage.setItem('registo-fila-clientes:' + email, JSON.stringify(ks.map((k, i) => ({ k, patch: { notas: 'minha ' + i }, vistos: { notas: 'antes' }, linhas: [], em: new Date(Date.now() + i).toISOString(), n: 1 })))), [CONTAS.escritorio.email, nomes.map((n) => n.toLowerCase())]);
+    await outro(P, { notas: 'A do Admin' }, { quem: 'chefe' });
+    for (const n of nomes) await bd.sql(`update public.clientes set versao = versao + 1, dados = dados || '{"notas": "do outro"}' where id = '${n.toLowerCase()}'`);
+    await E.rede(true); await vazia(p); await ateQue(async () => !(await local(p, 'fila-clientes')).length, 15000); await espera(500);
+    const ids = (await local(p, 'conflitos')).map((x) => x.id).sort();
+    ok(igual(ids, [P, ...nomes.map((n) => 'cli:' + n.toLowerCase())].sort()), '2: ficam por escolher o pedido e as seis fichas', ids);
+    await E.fecha('2b (fichas)');
+  }
+};
+CASOS['2c'] = async () => {
+  // Duas janelas da mesma conta, sem rede, mudam o mesmo pedido: a fila leva as duas mudanças.
+  {
+    const P = await cria(), T = await sessao('escritorio'), b = await T.ctx.newPage(); b.setDefaultTimeout(9000);
+    await b.goto(T.p.url().replace(/#.*/, '')); await b.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome); await b.waitForLoadState('networkidle'); await espera(300);
+    await T.rede(false);
+    await dados(T.p, P, { 'd-notas': 'Da primeira janela', 'd-contacto': '900 000 061' }); await dados(b, P, { 'd-desc': 'Da segunda janela', 'd-contacto': '900 000 062' });
+    const f = await local(b, 'fila');
+    ok(f.length === 1 && f[0].doc.notas === 'Da primeira janela' && f[0].doc.descricao === 'Da segunda janela' && f[0].doc.contacto === '900 000 062', '2: na fila ficam as mudanças das duas janelas (no mesmo campo, a última)', f.map((x) => [x.doc.notas, x.doc.descricao, x.doc.contacto]));
+    await T.rede(true); await vazia(b);
+    const d = await ler(P);
+    ok(d.notas === 'Da primeira janela' && d.descricao === 'Da segunda janela' && d.contacto === '900 000 062', '2: e entram as duas', [d.notas, d.descricao, d.contacto]);
+    await T.fecha('2c');
   }
 };
 

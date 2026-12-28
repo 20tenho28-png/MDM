@@ -18089,6 +18089,16 @@ if (!Element.prototype.replaceChildren) {
   // conflito pergunta como dantes. tentada: já se mandou, e a resposta não chegou (pode ter ficado gravada).
   function enfileira(id, doc, versao, evento, antes, tentada) {
     const l = filaLe(), agora = new Date().toISOString(), ev = evento ? {texto: evento, em: agora} : null; let j = l.findIndex(x => x.id === id);
+    // A entrada pode ter mais do que se via aqui (outro separador desta conta, ou uma junção acabada de fazer): juntam-se as duas, e no
+    // mesmo campo vale esta, que é a última.
+    if (j >= 0 && antes) {
+      const via = semMarcas(antes); delete via.id;
+      if (cliNorm(via) !== cliNorm(l[j].doc)) {
+        const k = JT.junta(JT.resumo(via, jtAcao()), doc, l[j].doc, {acao: jtAcao()}), m = JT.partes(doc);
+        k.conflitos.forEach(c => c.partes.forEach(p => JT.poe(k.doc, p, m[p])));
+        doc = k.doc;
+      }
+    }
     if (j >= 0) { l[j].doc = doc; if (ev) l[j].eventos = (l[j].eventos || []).concat([ev]).slice(-20); l[j].em = agora; l[j].n = (l[j].n || 0) + 1; }
     else j = l.push({id, doc, versao, partida: antes ? JT.resumo(antes, jtAcao()) : {}, eventos: ev ? [ev] : [], em: agora, n: 1}) - 1;
     if (tentada && l[j].partida) l[j].enviado = JT.marca(l[j].enviado, l[j].partida, doc, jtAcao());
@@ -18240,11 +18250,28 @@ if (!Element.prototype.replaceChildren) {
     return {id: x.id, erro: 'campos', em: x.em, cliente: x.doc.cliente, criado: x.doc.criado || '', quem,
       campos: j.conflitos.map(c => ({k: c.k, minha: por(c, p => m[p] === undefined ? null : m[p]), dele: por(c, p => JT.resumoDe(p, a[p], jtAcao()))}))};
   }
-  // Uma escolha por pedido: a de um campo que já estava por escolher dá lugar à mais nova.
+  // Os campos sem as partes que `sai` diz (um campo sem nenhuma desaparece): o resto fica como estava.
+  const escolhaSem = (campos, sai) => campos.map(c => {
+    const ps = Object.keys(c.minha).filter(p => !sai(p, c.minha[p])), so = o => ps.reduce((r, p) => { r[p] = (o || {})[p]; return r; }, {});
+    return Object.assign({}, c, {minha: so(c.minha), dele: so(c.dele)});
+  }).filter(c => Object.keys(c.minha).length);
+  // Uma escolha por pedido. Da que já lá estava só saem as partes que a nova repete; o resto (o n.º de uma fatura, por exemplo)
+  // continua por escolher, com o nome de quem o tinha mudado. O que anda com o estado escolhe-se com ele, também o que ficou de antes.
   function comEscolha(lista, nova) {
-    const velha = lista.find(y => y.erro === 'campos' && y.id === nova.id), novos = [].concat(...nova.campos.map(c => Object.keys(c.minha)));
-    const campos = (velha ? velha.campos.filter(c => !Object.keys(c.minha).some(p => novos.indexOf(p) >= 0)) : []).concat(nova.campos);
-    return lista.filter(y => y !== velha).concat([Object.assign({}, nova, {campos})]);
+    const velha = lista.find(y => y.erro === 'campos' && y.id === nova.id), novos = new Set([].concat(...nova.campos.map(c => Object.keys(c.minha))));
+    const resto = velha ? escolhaSem(velha.campos, p => novos.has(p)).map(c => Object.assign(c, {quem: c.quem || velha.quem})) : [], daqui = k => resto.find(c => c.k === k) || {};
+    const campos = nova.campos.map(c => Object.assign({}, c, {minha: Object.assign({}, daqui(c.k).minha, c.minha), dele: Object.assign({}, daqui(c.k).dele, c.dele)}));
+    return lista.filter(y => y !== velha).concat([Object.assign({}, nova, {campos: resto.filter(c => !campos.some(z => z.k === c.k)).concat(campos)})]);
+  }
+  // A escolha de um pedido enquanto a gravação dele corre: guarda-se antes de gravar e tira-se se afinal não entrou. A lista lê-se
+  // sempre outra vez: uma ficha ou outro pedido que entretanto não entrou também lá está e não se perde.
+  function escolhaEmCurso(id) {
+    let velha = null, posta = false;
+    const sem = () => { const l = conflitosLe(), x = l.find(y => y.erro === 'campos' && y.id === id); if (!posta) velha = x || null; return l.filter(y => y !== x).concat(velha ? [velha] : []); };
+    return {
+      poe: nova => { if (!nova && !posta) return true; const l = sem(); posta = true; return guardaFila('conflitos', nova ? comEscolha(l, nova) : l); },
+      tira: () => { if (posta) guardaFila('conflitos', sem()); }
+    };
   }
   // Um formulário desenhado a partir de «de», com o pedido entretanto mudado por outra pessoa (r): o que não se mexeu no
   // formulário fica como está agora, e não como ele o mostrava. Um campo que os dois mudaram diz-se uma vez (aviso); gravar
@@ -18284,7 +18311,7 @@ if (!Element.prototype.replaceChildren) {
         // vez sabe-se que o que está na base de dados pode ser isto.
         if (x.partida) { const l = filaLe(), y = l.find(z => z.id === x.id); if (y) { y.enviado = x.enviado = JT.marca(y.enviado, x.partida, semMarcas(x.doc), jtAcao()); localGuarda('fila', l); } }
         let {data, error, status} = await sb.rpc('guardar_pedido', {p_id: x.id, p_dados: semMarcas(x.doc), p_versao: x.versao, p_evento: eventoDe(x)});
-        let porque = error ? filaPorque(error, status) : '', junta = null, apagado = false, escolher = null;
+        let porque = error ? filaPorque(error, status) : '', junta = null, apagado = false;
         if (porque === 'rede' || porque === 'sessao') break; // sem rede, ou a sessão acabou: fica tudo na fila
         // Um erro que pode passar: este espera pela próxima vez e os outros seguem; ao terceiro seguido, o mal é geral.
         if (porque === 'outro') { vezes[x.id] = 3; if (++outros > 2) break; continue; }
@@ -18297,13 +18324,9 @@ if (!Element.prototype.replaceChildren) {
           // Outra pessoa mudou o mesmo pedido: juntam-se as duas mudanças. (Um pedido novo cujo número já existe é outro pedido,
           // a não ser que seja este mesmo, gravado com a resposta perdida.)
           else if (x.partida && (x.versao || (d && d.criado && d.criado === x.doc.criado))) {
-            const antes = conflitosLe();
-            junta = await juntaGrava(x, (j, lido, quem) => {
-              if (!j.conflitos.length && !escolher) return true;
-              escolher = j.conflitos.length ? escolhaDe(x, j, lido, quem) : null;
-              return guardaFila('conflitos', escolher ? comEscolha(antes, escolher) : antes);
-            });
-            if (!junta.ok && escolher) guardaFila('conflitos', antes); // não entrou nada: o que falta escolher vê-se da próxima vez
+            const curso = escolhaEmCurso(x.id);
+            junta = await juntaGrava(x, (j, lido, quem) => curso.poe(j.conflitos.length ? escolhaDe(x, j, lido, quem) : null));
+            if (!junta.ok) curso.tira(); // não entrou nada: o que falta escolher vê-se da próxima vez
             if (junta.ok) { error = null; porque = ''; data = junta.versao; }
             else if (junta.junto) break; // não há espaço para guardar o que falta escolher: fica tudo na fila
             else if (junta.apagado) apagado = true;
@@ -18493,12 +18516,12 @@ if (!Element.prototype.replaceChildren) {
       toast('Gravado');
     } else if (gravarPorCima && recusada && x.partida) {
       // Recusada e com a partida: tenta-se como da primeira vez, junta à mudança que lá esteja.
-      const antes = conflitosLe();
       let g = await sb.rpc('guardar_pedido', {p_id: x.id, p_dados: semMarcas(x.doc), p_versao: x.versao, p_evento: eventoDe(x)}), escolher = null;
       if (g.error && filaPorque(g.error, g.status) === 'apagado') { conflitoApagado(x); return; }
       if (g.error && filaPorque(g.error, g.status) === 'conflito') {
-        g = await juntaGrava(x, (j, lido, quem) => { escolher = j.conflitos.length ? escolhaDe(x, j, lido, quem) : null; return guardaFila('conflitos', escolher ? comEscolha(antes, escolher) : antes); });
-        if (!g.ok && escolher) guardaFila('conflitos', antes);
+        const curso = escolhaEmCurso(x.id);
+        g = await juntaGrava(x, (j, lido, quem) => curso.poe(escolher = j.conflitos.length ? escolhaDe(x, j, lido, quem) : null));
+        if (!g.ok) curso.tira();
         if (g.apagado) { conflitoApagado(x); return; }
         if (!g.ok && !g.error) { toast('Este pedido está a ser mudado agora mesmo. Tenta outra vez daqui a um minuto.'); return; }
       }
@@ -18570,7 +18593,9 @@ if (!Element.prototype.replaceChildren) {
       }
       if (!feito) { toast('Este pedido está a ser mudado agora mesmo. Tenta outra vez daqui a um minuto.'); return; }
     }
-    guardaFila('conflitos', conflitosLe().filter(y => !(y.id === x.id && y.erro === 'campos')));
+    // Só sai o que se escolheu: com o cartão aberto, outra mudança pode ter juntado mais campos a esta escolha.
+    const vistos = Object.assign({}, ...x.campos.map(c => c.minha));
+    guardaFila('conflitos', conflitosLe().map(y => y.id === x.id && y.erro === 'campos' ? Object.assign({}, y, {campos: escolhaSem(y.campos, (p, v) => p in vistos && cliNorm(v) === cliNorm(vistos[p]))}) : y).filter(y => y.erro !== 'campos' || y.campos.length));
     toast(meus.length === x.campos.length ? 'Ficou a tua' : meus.length ? 'Ficou o que escolheste' : `Ficou a ${x.quem.de}`);
     renderOff(); carregar();
   }
@@ -18592,7 +18617,7 @@ if (!Element.prototype.replaceChildren) {
       Object.keys(c.minha).forEach(p => { visto[p] = escolhaResumo(x, p, agora[p]); });
       const mesma = Object.keys(c.dele).every(p => visto[p] === c.dele[p]), nome = escolhaNome(x, c.k) + (c.k === 'estado' && Object.keys(c.minha).some(p => /^ris\./.test(p)) ? ' e relatório' : '');
       return h('div',{class:'cf-campo', role: um ? null : 'radiogroup', 'aria-label': nome, 'data-k': c.k}, h('div',{class:'cf-nome'}, nome),
-        opcao(c, 'minha', 'A tua', c.minha), opcao(c, 'dele', mesma ? `A ${x.quem.de} (é a que está agora)` : 'A que está agora', agora));
+        opcao(c, 'minha', 'A tua', c.minha), opcao(c, 'dele', mesma ? `A ${(c.quem || x.quem).de} (é a que está agora)` : 'A que está agora', agora));
     });
     const tudo = q => escolhaGrava(x, x.campos.reduce((o, c) => { o[c.k] = q; return o; }, {}), visto);
     return h('div',{class:'cf cf-escolha'}, h('b',null, naoEntrouQuem(x)),
