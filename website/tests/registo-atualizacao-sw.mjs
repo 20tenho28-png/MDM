@@ -54,7 +54,7 @@ try {
   });
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const BASE = `http://localhost:${servidor.address().port}`;
-  browser = await chromium.launch({ args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'] });
+  browser = await chromium.launch({ args: ['--proxy-server=direct://', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'] });
   const ctx = await browser.newContext({ serviceWorkers: 'allow', locale: 'pt-PT' });
   await ctx.route((u) => !u.href.startsWith(BASE), (r) => r.abort());
   const erros = [];

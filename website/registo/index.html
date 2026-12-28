@@ -4112,12 +4112,15 @@ if (!Element.prototype.replaceChildren) {
   // O motor de seguimentos escreve a cobrança no próprio pedido: a próxima ação («Enviar Pagamento 1/3 por ...», «Cobrança em
   // atraso: fatura FT 1/2026 com 70 dias»), as notas do histórico e o alerta da escalada. Ao técnico nada disto chega: a ação
   // aparece como «Com o escritório», as notas saem do histórico e da atividade, e a procura não as encontra. As notas
-  // «Próxima ação: ...» de quem muda só a data também levam a cobrança.
-  const COBRANCA_TXT = /^(?:Próxima ação: )?(?:Cobrança em atraso|Aguardar o pagamento)|\bPagamento(?: \d+\/\d+|: fatura emitida)/;
-  const acaoTxt = t => { t = t == null ? '' : String(t); return t && souTecnico() && COBRANCA_TXT.test(t) ? 'Com o escritório' : t; };
+  // «Próxima ação: ...» de quem muda só a data também levam a cobrança, e as que dizem a ação que lá estava («...; antes: Cobrança
+  // em atraso: fatura ...») também. A ação de outros com um valor perde-o, como as notas.
+  // Estas regras (semValores, histTexto, COBRANCA_TXT, acaoTxt, histVisivel) existem também na base de dados, que já dá ao técnico
+  // os textos limpos (supabase/valores.sql): quem muda um lado muda o outro (a suite registo-valores compara os dois).
+  const COBRANCA_TXT = /Cobrança em atraso|Aguardar o pagamento|\bPagamento(?: \d+\/\d+|: fatura emitida)|^Próxima ação: Com o escritório \(/;
+  const acaoTxt = t => { t = t == null ? '' : String(t); return !souTecnico() ? t : COBRANCA_TXT.test(t) ? 'Com o escritório' : semValores(t); };
   // «Mudar ação»: o campo do técnico vem com o «Com o escritório» de acaoTxt. Se ele o deixar assim (mudou só o dono ou a
   // data), grava-se a ação verdadeira, não esse texto.
-  const acaoGravar = (a, r) => a && a === acaoTxt(r.proximaAcao) && a !== String(r.proximaAcao == null ? '' : r.proximaAcao).trim() ? r.proximaAcao : a;
+  const acaoGravar = (a, r) => a && a === acaoTxt(r.proximaAcao).trim() && a !== String(r.proximaAcao == null ? '' : r.proximaAcao).trim() ? r.proximaAcao : a;
   // Um pedido resolvido fechou-se com o pagamento: ao técnico não aparecem o motivo («Pago») nem a data do fecho, e ele
   // não o reabre (reabrir apaga o registo do pagamento).
   const fechoPago = r => souTecnico() && r.estado === 'resolvido';
@@ -4803,7 +4806,7 @@ if (!Element.prototype.replaceChildren) {
   const TB_BASE = [
     {id:'cliente', nome:'Cliente', fixa:true}, {id:'estado', nome:'Passo', fixa:true}, {id:'prioridade', nome:'P'}, {id:'dono', nome:'Dono'},
     {id:'proximaAcao', nome:'Próxima ação'}, {id:'dataProximaAcao', nome:'Data'}, {id:'prazo', nome:'Prazo'}, {id:'valor', nome:'Valor', fat:true},
-    {id:'prob', nome:'Prob.'}, {id:'previsao', nome:'Previsão', fat:true}, {id:'dataFechoPrevista', nome:'Fecho previsto'}, {id:'tipo', nome:'Tipo'},
+    {id:'prob', nome:'Prob.', fat:true}, {id:'previsao', nome:'Previsão', fat:true}, {id:'dataFechoPrevista', nome:'Fecho previsto'}, {id:'tipo', nome:'Tipo'},
     {id:'origem', nome:'Origem'}, {id:'localidade', nome:'Localidade'}, {id:'contacto', nome:'Contacto'}, {id:'notas', nome:'Notas'}];
   const TB_OCULTAS_PADRAO = ['origem','localidade','contacto','notas'];
   let cfgProb = null;
@@ -6411,7 +6414,7 @@ if (!Element.prototype.replaceChildren) {
     };
     for (let tent = 0; tent < 3; tent++) {
       if (fichaTabela) {
-        const r1 = await sb.from('clientes').select('dados,versao').eq('id', k).maybeSingle();
+        const r1 = await leSemValores('clientes', q => q.select('dados,versao').eq('id', k).maybeSingle());
         if (r1.error && /relation|does not exist|schema cache/i.test(r1.error.message || '')) fichaTabela = false;
         else {
           if (r1.error) throw r1.error;
@@ -6419,7 +6422,10 @@ if (!Element.prototype.replaceChildren) {
           if (mudou(base)) return 'conflito';
           const doc = monta(base); if (!doc) return true;
           const meta = {dados: doc, atualizado: doc.atualizado, atualizado_por: eu.email};
-          const r2 = atual
+          // O técnico não escreve na tabela: guardar_cliente repõe o que ele não vê (o valor do contrato). Nulo: a ficha mudou.
+          const r2 = souTecnico() && vistasTec
+            ? await sb.rpc('guardar_cliente', {p_id: k, p_dados: doc, p_versao: atual ? atual.versao : 0}).then(r => r.error ? r : {data: r.data ? [{versao: r.data}] : [], error: null})
+            : atual
             ? await sb.from('clientes').update(Object.assign({versao: atual.versao + 1}, meta)).eq('id', k).eq('versao', atual.versao).select('versao')
             : await sb.from('clientes').insert(Object.assign({id: k, versao: 1}, meta)).select('versao');
           if (r2.error) { if (!atual && /duplicate|unique|23505/i.test(r2.error.message || '')) continue; throw r2.error; }
@@ -17365,7 +17371,7 @@ if (!Element.prototype.replaceChildren) {
         const t = String((error && error.message) || '');
         // Uma resposta que se perdeu pelo caminho: se a base de dados já tem esta versão do pedido, ficou gravada.
         if (error && /conflito|duplicate key/.test(t)) {
-          const r = await sb.from('pedidos').select('dados,versao').eq('id', x.id).maybeSingle();
+          const r = await leSemValores('pedidos', q => q.select('dados,versao').eq('id', x.id).maybeSingle());
           if (r && !r.error && r.data && cliNorm(semMarcas(r.data.dados)) === cliNorm(semMarcas(x.doc))) { error = null; data = r.data.versao; }
         }
         // O que está agora na fila: se o pedido mudou enquanto ia (contador ou hora diferentes), a versão nova fica.
@@ -17496,7 +17502,7 @@ if (!Element.prototype.replaceChildren) {
       let id = x.id, versao = 0;
       if (x.erro === 'duplicado') id = nextPedido();
       else {
-        const {data, error} = await sb.from('pedidos').select('versao').eq('id', x.id).maybeSingle();
+        const {data, error} = await leSemValores('pedidos', q => q.select('versao').eq('id', x.id).maybeSingle());
         if (error) { toast(eRede(error) ? 'Sem rede: tenta outra vez quando houver rede.' : 'Não foi possível ler o pedido.'); return; }
         versao = data ? data.versao : 0;
       }
@@ -17545,16 +17551,38 @@ if (!Element.prototype.replaceChildren) {
     if (!q || q.error || !Array.isArray(q.data)) return null;
     return q.data.some(x => String(x.email || '').toLowerCase() === em);
   }
+  // O técnico lê os pedidos e as fichas pelas vistas v_pedidos e v_clientes (supabase/valores.sql), que vêm sem valores: a base
+  // de dados não lhe dá as tabelas. Enquanto esse ficheiro não correr, as vistas não existem e lê as tabelas, como antes. Uma tabela
+  // vazia quer dizer que ele correu entretanto: procura outra vez a vista. faz: o que se pede (colunas, filtros). Só pede quando
+  // alguém espera pela resposta, como a biblioteca.
+  let vistasTec = null; // true: há vistas; false: não há; null: ainda não se sabe
+  const leSemValores = (tabela, faz) => souTecnico() ? {then: (ok, mal) => leVistaTec(tabela, faz).then(ok, mal)} : faz(sb.from(tabela));
+  async function leVistaTec(tabela, faz) {
+    for (let vez = 0; ; vez++) {
+      if (vistasTec !== false) {
+        const r = await faz(sb.from('v_' + tabela));
+        if (!r.error) vistasTec = true;
+        if (!r.error || !/relation|does not exist|schema cache|Could not find/i.test(r.error.message || '')) return r;
+        vistasTec = false;
+      }
+      const r = await faz(sb.from(tabela));
+      if (r.error || (Array.isArray(r.data) ? r.data.length : r.data)) return r;
+      // Nem uma coisa nem outra (o ficheiro está a correr neste momento): conta como leitura falhada, para uma lista vazia não ir
+      // por cima do que está no ecrã e da cópia do aparelho.
+      if (vez) return Array.isArray(r.data) ? {data: null, error: {message: 'A lista veio vazia da base de dados'}} : r;
+      vistasTec = null;
+    }
+  }
   async function carregarAgora(seq) {
     if (!sb || !sessao) return;
     const e0 = escritas;
     try {
       const res = await lerComCache('base', () => [
-        sb.from('pedidos').select('id,dados,versao').order('id'),
+        leSemValores('pedidos', q => q.select('id,dados,versao').order('id')),
         sb.from('config').select('chave,valor,versao'),
         sb.from('colaboradores').select('email,nome,papel').order('nome'),
         sb.from('faturacao').select('mes,dados'),
-        sb.from('clientes').select('id,dados,versao'),
+        leSemValores('clientes', q => q.select('id,dados,versao')),
       ], leituraMinha);
       if (!res || !sessao) return;
       const [p, c, q, ft, fc] = res;
@@ -17589,6 +17617,7 @@ if (!Element.prototype.replaceChildren) {
       if (!focoInicialFeito) { focoInicialFeito = true; if (tab === 'gerir' && document.documentElement.getAttribute('data-disp') === 'escritorio' && F('sheetWrap').hidden && (!document.activeElement || document.activeElement === document.body)) F('q').focus(); }
       avisaSite();
       if (!semRedeDe) { enviaFilas(); folhasFinaliza(); }
+      if (canal) ligarTempoReal(); // a leitura disse por onde o técnico lê: ouve o sinal certo
       carregarPainel();
       carregarSeg();
       carregarAgenda();
@@ -17600,21 +17629,26 @@ if (!Element.prototype.replaceChildren) {
     }
   }
 
-  let canal = null, recarga = null;
+  let canal = null, canalSinal = '', recarga = null;
+  // O técnico não lê as tabelas pedidos e clientes, por isso não recebe as mudanças delas: ouve pedidos_sinal e clientes_sinal, que
+  // só dizem que linha mudou (supabase/valores.sql). Sem essas tabelas, ouve as de sempre.
   function ligarTempoReal() {
-    if (!sb || canal) return;
-    canal = sb.channel('registo-mdm')
-      .on('postgres_changes', {event:'*', schema:'public', table:'pedidos'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
+    const sinal = souTecnico() && vistasTec ? '_sinal' : '';
+    if (!sb || (canal && canalSinal === sinal)) return;
+    if (canal) sb.removeChannel(canal);
+    canalSinal = sinal;
+    const este = canal = sb.channel('registo-mdm' + sinal)
+      .on('postgres_changes', {event:'*', schema:'public', table:'pedidos' + sinal}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .on('postgres_changes', {event:'*', schema:'public', table:'config'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .on('postgres_changes', {event:'*', schema:'public', table:'faturacao'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
-      .on('postgres_changes', {event:'*', schema:'public', table:'clientes'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
+      .on('postgres_changes', {event:'*', schema:'public', table:'clientes' + sinal}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .on('postgres_changes', {event:'*', schema:'public', table:'seguimentos'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .on('postgres_changes', {event:'*', schema:'public', table:'marcacoes'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .on('postgres_changes', {event:'*', schema:'public', table:'tecnicos'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .on('postgres_changes', {event:'*', schema:'public', table:'ausencias'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .on('postgres_changes', {event:'*', schema:'public', table:'contratos'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
       .on('postgres_changes', {event:'*', schema:'public', table:'contrato_visitas'}, () => { clearTimeout(recarga); recarga = setTimeout(carregar, 250); })
-      .subscribe(st => { ligado = st === 'SUBSCRIBED'; const d = F('liveDot'); d.className = 'live ' + (ligado ? 'ok' : st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' ? 'err' : ''); d.title = ligado ? 'Atualizações em tempo real ligadas' : 'Sem tempo real; a página recarrega de minuto a minuto'; });
+      .subscribe(st => { if (canal && canal !== este) return; ligado = st === 'SUBSCRIBED'; const d = F('liveDot'); d.className = 'live ' + (ligado ? 'ok' : st === 'CHANNEL_ERROR' || st === 'TIMED_OUT' ? 'err' : ''); d.title = ligado ? 'Atualizações em tempo real ligadas' : 'Sem tempo real; a página recarrega de minuto a minuto'; });
   }
   async function entrar(session) {
     sessao = session; eu = {email: session.user.email, nome: null};

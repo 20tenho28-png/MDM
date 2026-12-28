@@ -13,7 +13,12 @@
      request.jwt.claims, como o PostgREST: as regras RLS e os papéis de papeis.sql aplicam-se a sério.
    - Erros no formato do PostgREST ({code, message, details, hint}) e com o status HTTP que ele daria ao SQLSTATE.
    - Tempo real: aceita o websocket do canal, responde ao phx_join com as mesmas ligações postgres_changes (a página fica
-     «SUBSCRIBED») e aos heartbeats. Não envia mudanças (a página recarrega sozinha depois de gravar).
+     «SUBSCRIBED») e aos heartbeats. Por omissão não envia mudanças (a página recarrega sozinha depois de gravar). Uma suite
+     que as queira chama stub.ligaTempoReal() depois de prepara(): cada tabela da publicação supabase_realtime ganha, só na
+     cópia de teste, um gatilho que anota a mudança, e o stub envia-a como o Realtime do Supabase: a cada ligação, só se a
+     sessão dela ler essa linha (RLS com o papel e as claims do access_token que o canal mandou), com as colunas que esse
+     papel pode ler; um DELETE vai a todos, só com a chave. Uma tabela que não existe ou não está na publicação não liga (o
+     canal recebe o aviso de erro e nenhuma mudança). stub.enviados guarda o que saiu ({email, tabela, tipo, texto}).
 
    - Storage (/storage/v1/object): enviar um ficheiro (POST, com x-upsert), criar um link assinado (POST object/sign/<bucket>/<ficheiro>,
      com expiresIn) e abri-lo (GET object/sign/...?token=, sem sessão, como o link que o cliente recebe). O acesso passa
@@ -141,7 +146,10 @@ export function criaStub({ sql = sqlBd } = {}) {
   const chaves = new Map(); // tabela → colunas da chave primária
   // validade: segundos de vida da sessão (1 h, como o Supabase); uma suite com o relógio do browser parado noutro dia
   // (registo-poucos-toques) alarga-a, para a página não dar a sessão por expirada.
-  const stub = { registo: [], cortado: false, atraso: 0, sockets: new Set(), pasta: null, assinados: [], validade: 3600 };
+  // perdeResposta: (pedido) => boolean; a base de dados faz o que se pediu mas a resposta não chega à página (rede que cai a meio).
+  const stub = { registo: [], cortado: false, atraso: 0, sockets: new Set(), pasta: null, assinados: [], validade: 3600, enviados: [], perdeResposta: null };
+  const canais = new Map(); // ws → Map(tópico → {claims, papel, ligacoes: [{id, event, table}]})
+  let ouvinte = null, ultimaMudanca = 0;
   const links = new Map(); // token → {bucket, nome, ate}
 
   const utilizador = (u) => ({ id: u.id, aud: 'authenticated', role: 'authenticated', email: u.email, email_confirmed_at: '2026-01-01T00:00:00Z',
@@ -356,6 +364,7 @@ export function criaStub({ sql = sqlBd } = {}) {
       erro: r.status >= 400 && r.corpo ? r.corpo.message : undefined, linhas: Array.isArray(r.corpo) ? r.corpo.length : undefined,
       // Os argumentos de uma chamada rpc, para os testes verem o que a página enviou (por exemplo p_confirmar).
       args: url.pathname.startsWith('/rest/v1/rpc/') && req.postData() ? JSON.parse(req.postData()) : undefined });
+    if (stub.perdeResposta && stub.perdeResposta({ metodo, caminho: url.pathname, status: r.status })) return route.abort('connectionreset');
     if (r.bruto) return route.fulfill({ status: r.status, headers: { ...cors, 'content-type': r.tipo }, body: r.bruto });
     const h = { ...cors, 'content-type': 'application/json; charset=utf-8' };
     if (Array.isArray(r.corpo)) h['content-range'] = r.corpo.length ? `0-${r.corpo.length - 1}/*` : '*/*';
@@ -377,10 +386,72 @@ export function criaStub({ sql = sqlBd } = {}) {
       if (msg.event === 'phx_join') {
         const pc = ((msg.payload && msg.payload.config && msg.payload.config.postgres_changes) || []).map((f, i) => ({ ...f, id: 1000 + i }));
         resp({ status: 'ok', response: { postgres_changes: pc } });
+        if (ouvinte) ligaCanal(ws, msg, pc).catch(() => {});
+      } else if (msg.event === 'access_token' && ouvinte) {
+        const c = canais.get(ws) && canais.get(ws).get(msg.topic);
+        if (c && msg.payload && msg.payload.access_token) Object.assign(c, claimsDe({ authorization: 'Bearer ' + msg.payload.access_token }));
+      } else if (msg.event === 'phx_leave') {
+        if (canais.get(ws)) canais.get(ws).delete(msg.topic);
+        resp({ status: 'ok', response: {} });
       } else if (msg.event === 'heartbeat' || msg.event === 'access_token' || msg.event === 'phx_leave') resp({ status: 'ok', response: {} });
     });
-    ws.onClose(() => stub.sockets.delete(ws));
+    ws.onClose(() => { stub.sockets.delete(ws); canais.delete(ws); });
   }
+
+  async function ligaCanal(ws, msg, pc) {
+    const pub = new Set(JSON.parse((await sql("select coalesce(json_agg(tablename), '[]'::json) from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public';")).trim()));
+    const fora = pc.filter((f) => f.table && !pub.has(f.table));
+    const sistema = (status, message) => ws.send(JSON.stringify({ topic: msg.topic, event: 'system', payload: { extension: 'postgres_changes', status, message, channel: String(msg.topic).replace(/^realtime:/, '') }, ref: null }));
+    if (fora.length) return sistema('error', `Unable to subscribe to changes with given parameters. Please check Realtime is enabled for the given connect parameters: [schema: public, table: ${fora[0].table}]`);
+    if (!canais.has(ws)) canais.set(ws, new Map());
+    canais.get(ws).set(msg.topic, { ...claimsDe({ authorization: 'Bearer ' + ((msg.payload && msg.payload.access_token) || '') }), ligacoes: pc });
+    sistema('ok', 'Subscribed to PostgreSQL');
+  }
+  async function enviaMudancas() {
+    const novas = JSON.parse((await sql(`select coalesce(json_agg(t order by id), '[]'::json) from (select id, tabela, tipo, chave from tempo_real_teste.mudancas where id > ${ultimaMudanca} order by id limit 200) t;`)).trim());
+    for (const m of novas) {
+      ultimaMudanca = m.id;
+      if (stub.cortado) continue;
+      for (const [ws, topicos] of canais) for (const [topic, c] of topicos) {
+        const ids = c.ligacoes.filter((f) => f.table === m.tabela && (f.event === '*' || f.event === m.tipo)).map((f) => f.id);
+        if (!ids.length) continue;
+        let record = {};
+        if (m.tipo !== 'DELETE') {
+          const onde = Object.entries(m.chave).map(([k, v]) => `${qi(k)}::text = ${lit(v)}`).join(' and ');
+          const r = await comoPapel(c.papel, c.claims, agrega(`select * from public.${qi(m.tabela)} where ${onde}`)).catch(() => []);
+          if (!r || !r.length) continue; // esta sessão não lê a linha
+          record = r[0];
+        }
+        const texto = JSON.stringify({ topic, event: 'postgres_changes', payload: { ids, data: { schema: 'public', table: m.tabela, commit_timestamp: new Date().toISOString(), type: m.tipo, columns: [], record, old_record: m.tipo === 'INSERT' ? undefined : m.chave, errors: null } }, ref: null });
+        stub.enviados.push({ email: c.claims.email || null, tabela: m.tabela, tipo: m.tipo, texto });
+        try { ws.send(texto); } catch (e) { /* o browser já fechou */ }
+      }
+    }
+  }
+  stub.ligaTempoReal = async () => {
+    await sql(`create schema if not exists tempo_real_teste;
+      create table if not exists tempo_real_teste.mudancas (id bigserial primary key, tabela text, tipo text, chave jsonb);
+      create or replace function tempo_real_teste.anota() returns trigger language plpgsql security definer as $f$
+      declare l jsonb := to_jsonb(case when tg_op = 'DELETE' then old else new end);
+      begin
+        insert into tempo_real_teste.mudancas (tabela, tipo, chave) select tg_table_name, tg_op, jsonb_object_agg(a.attname, l -> a.attname)
+          from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any(i.indkey) where i.indrelid = tg_relid and i.indisprimary;
+        return null;
+      end $f$;
+      do $d$ declare t text; begin
+        for t in select tablename from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' loop
+          execute format('drop trigger if exists zz_tempo_real_teste on public.%I', t);
+          execute format('create trigger zz_tempo_real_teste after insert or update or delete on public.%I for each row execute function tempo_real_teste.anota()', t);
+        end loop; end $d$;`);
+    ultimaMudanca = Number((await sql('select coalesce(max(id), 0) from tempo_real_teste.mudancas;')).trim());
+    let aCorrer = false;
+    if (ouvinte) clearInterval(ouvinte);
+    ouvinte = setInterval(async () => { if (aCorrer) return; aCorrer = true; try { await enviaMudancas(); } catch (e) { /* a base de dados está a ser reposta */ } finally { aCorrer = false; } }, 150);
+    ouvinte.unref();
+  };
+  stub.desligaTempoReal = () => { if (ouvinte) clearInterval(ouvinte); ouvinte = null; canais.clear(); };
+  // A estrutura da base de dados mudou a meio da suite (outra versão dos SQL): esquece o que se sabia das funções e das chaves.
+  stub.esquece = () => { funcoes.clear(); chaves.clear(); };
 
   stub.liga = async (context) => {
     // Um pedido que o browser já largou enquanto o stub lia a base de dados (o aparelho ficou sem rede, a página fechou)
