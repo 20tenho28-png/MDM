@@ -16,6 +16,7 @@
    8. A data da próxima ação de cobrança não chega ao técnico (dava a data da fatura), nem o motivo e a data do fecho de um pedido pago
       que foi reaberto. O que ele grava não lhes mexe, e a página não diz que falta uma data.
    9. «Sem contrato», escolhido pelo técnico na ficha do cliente, fica gravado, com e sem rede.
+   10. A página nova com a base de antes de valores.sql: o telemóvel do técnico confere sozinho se o pedido ainda é o mesmo.
    Uso: node website/tests/registo-seguranca.mjs [caso ...] (ou website/tests/registo/correr.sh). MDM_CAPTURAS=pasta guarda ecrãs. */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -618,6 +619,26 @@ CASOS['9'] = async () => {
     await sai(p); await abreFicha(); ok((await p.inputValue('#ct-tipo')) === 'nenhum', `${nome}: e lê-se assim ao abrir outra vez`);
     await T.fecha(nome);
   }
+};
+
+/* ---------- 10. A página publicada antes de o SQL correr ---------- */
+CASOS['10'] = async () => {
+  const VALORES = bd.SQL_PRODUCAO.find((f) => /valores\.sql$/.test(f));
+  await bd.sql(/-- VOLTAR \(início\)\n([\s\S]*?)-- VOLTAR \(fim\)/.exec(readFileSync(VALORES, 'utf8'))[1]);
+  // A função de gravar de antes: só compara a versão.
+  await bd.sql(`create or replace function public.guardar_pedido(p_id text, p_dados jsonb, p_versao integer, p_evento text default null) returns integer language plpgsql security invoker set search_path = public as $f$
+    declare v integer; begin
+      if p_versao = 0 then insert into public.pedidos (id, dados, versao, atualizado_por) values (p_id, p_dados, 1, auth.jwt() ->> 'email'); return 1; end if;
+      update public.pedidos set dados = p_dados, versao = versao + 1, atualizado_por = auth.jwt() ->> 'email' where id = p_id and versao = p_versao returning versao into v;
+      if v is null then raise exception 'conflito: o pedido % foi alterado entretanto', p_id using errcode = 'P0001'; end if; return v; end $f$;`);
+  const P = await cria({ cliente: 'Cliente Antigo' }, 'PED0850_2028'), Q = await cria({ cliente: 'Cliente Que Fica' }, 'PED0849_2028'), T = await tecnico();
+  await T.rede(false); await dados(T.p, P, { 'd-notas': 'Nota para o antigo' }); await dados(T.p, Q, { 'd-notas': 'Nota para o que fica' });
+  await bd.sql(`delete from public.pedidos where id = '${P}'`); await cria({ cliente: 'Cliente Novo Lda', criado: iso('09:12') }, P); const antes = await linhaBd(P);
+  await T.as('10:00'); await T.rede(true); await vazia(T.p); await espera(500);
+  ok(igual(await linhaBd(P), antes) && igual((await local(T.p, 'conflitos')).map((x) => [x.id, x.erro]), [[P, 'apagado']]), '10: com a base de antes, o trabalho do técnico também não vai para o pedido de outro cliente', [(await ler(P)).cliente, await local(T.p, 'conflitos')]);
+  ok((await ler(Q)).notas === 'Nota para o que fica', '10: e o resto da fila entra', (await ler(Q)).notas);
+  await T.fecha('10');
+  bd.sqlFicheiro(VALORES, 'registo');
 };
 
 try {

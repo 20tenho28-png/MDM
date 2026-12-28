@@ -18151,6 +18151,13 @@ if (!Element.prototype.replaceChildren) {
   // entrada da fila ou de «não entrou»; r: o pedido que lá está.
   const outroPedido = (r, d) => String((r && r.criado) || '') !== String((d && d.criado) || '');
   const deOutro = (x, r) => x.doc ? outroPedido(r, x.doc) : 'criado' in x && outroPedido(r, x);
+  // Enquanto valores.sql não correr, a base de dados não confere o «criado»: no telemóvel do técnico, que é quem trabalha sem rede,
+  // confere-se antes de mandar. Devolve o erro que a base de dados daria, ou nulo.
+  async function jaDeOutro(x) {
+    if (!x.versao || vistasTec !== false) return null;
+    const r = await sb.from('pedidos').select('criado:dados->>criado').eq('id', x.id).maybeSingle();
+    return r && !r.error && r.data && outroPedido(r.data, x.doc) ? {data: null, error: {code: 'P0001', message: 'Este pedido foi apagado entretanto.'}, status: 400} : null;
+  }
   // O pedido que está na base de dados é o que esta fila mandou? Sem contar o que a própria base escreve (o primeiro
   // contacto, e a entrega de um fecho feito numa página antiga).
   function filaIgual(naBase, meu) {
@@ -18330,7 +18337,7 @@ if (!Element.prototype.replaceChildren) {
         // Fica escrito, antes de mandar, o que se vai mandar: se a resposta não chegar (ou a página fechar a meio), da próxima
         // vez sabe-se que o que está na base de dados pode ser isto.
         if (x.partida) { const l = filaLe(), y = l.find(z => z.id === x.id); if (y) { y.enviado = x.enviado = JT.marca(y.enviado, x.partida, semMarcas(x.doc), jtAcao()); localGuarda('fila', l); } }
-        let {data, error, status} = await sb.rpc('guardar_pedido', {p_id: x.id, p_dados: semMarcas(x.doc), p_versao: x.versao, p_evento: eventoDe(x)});
+        let {data, error, status} = await jaDeOutro(x) || await sb.rpc('guardar_pedido', {p_id: x.id, p_dados: semMarcas(x.doc), p_versao: x.versao, p_evento: eventoDe(x)});
         let porque = error ? filaPorque(error, status) : '', junta = null, apagado = false;
         if (porque === 'rede' || porque === 'sessao') break; // sem rede, ou a sessão acabou: fica tudo na fila
         // Um erro que pode passar: este espera pela próxima vez e os outros seguem; ao terceiro seguido, o mal é geral.
