@@ -702,7 +702,7 @@ try {
     return { kpis: vis(k), ordem: [...document.getElementById('v-hoje').children].map((e) => e.id || e.className.split(' ')[0]),
       agora: !!document.querySelector('.td-agora'), rotulos: [...document.querySelectorAll('#hjKpis .k-l')].map((x) => x.textContent.trim()) };
   });
-  ok(hc.kpis && hc.ordem.join(' ') === 'hjOla hjLeads hjSimples hjKpis hjDono hj-fila hj-grid', 'chefe: em «Hoje», as secções continuam pela ordem de sempre (os números antes da fila e das listas)', hc.ordem);
+  ok(hc.kpis && hc.ordem.join(' ') === 'hjOla hjLeads hjCopia hjSimples hjKpis hjDono hj-fila hj-grid', 'chefe: em «Hoje», as secções continuam pela ordem de sempre (os números antes da fila e das listas)', hc.ordem);
   ok(!hc.agora && hc.rotulos.join('|') === 'Para enviar|Visitas hoje|Atrasados|Por marcar', 'chefe: os mesmos quatro números, sem cartão de técnico', hc);
   // A folha de obra do escritório: as cinco colunas e os totais, como sempre (também sem linhas com preço).
   await cp.goto(cp.url().replace(/#.*$/, '') + '#p/' + PC);
