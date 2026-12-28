@@ -299,24 +299,24 @@ CASOS[3] = async () => {
   {
     const P = await cria(), M = await marca(P, `${SEG} 14:00`, `${SEG} 15:40`, 'reparacao', true), T = await entrar(`${SEG} 15:40`, { largura: 820, altura: 1180 });
     await comecaCompleto(T.p, M, P);
-    ok(/falta escrever o que fizeste e assinar/.test(await faixa(T.p)) && /14:00 a 15:40/.test(await faixa(T.p)) && await cheios(T.p, '#riEntrega') === 'Escrever', '3: ao abrir, a faixa diz o que falta para entregar e as horas que contam', await faixa(T.p));
+    ok(/falta escrever o que fizeste, pôr as horas e assinar/.test(await faixa(T.p)) && await valorDe(T.p, '#riIni') === '14:00' && await valorDe(T.p, '#riFim') === '' && await cheios(T.p, '#riEntrega') === 'Escrever', '3: ao abrir, a faixa diz o que falta para entregar, e o fim ainda não está posto', await faixa(T.p));
     await captura(T.p, '3-completo-1');
     await T.p.click('#riIrEscrever').catch(() => {}); ok(await T.p.evaluate((s) => document.activeElement === document.querySelector(s), obs1), '3: «Escrever» leva ao sítio certo');
     await T.p.fill(obs1, 'Compressor trocado.');
-    ok(/Falta só assinar/.test(await faixa(T.p)) && await cheios(T.p, '#riEntrega') === 'Concluir e assinar', '3: escrito o texto, falta só assinar', await faixa(T.p));
-    await assina(T.p, '#riIrAssinar').catch(() => {});
+    ok(/Início às 14:00 \(hora da marcação, confirma\)\. Falta a hora a que acabaste e assinar/.test(await faixa(T.p)) && await cheios(T.p, '#riEntrega') === 'Acabei agora: assinar', '3: escrito o texto, falta a hora a que acabou e assinar, num só botão', await faixa(T.p));
+    await assina(T.p, '#riAgoraAssina').catch(() => {});
     ok(/Falta só entregar/.test(await faixa(T.p)) && /1:40, 2 técnicos/.test(await faixa(T.p)), '3: assinado, falta só entregar, com as horas à vista', await faixa(T.p));
     await captura(T.p, '3-completo-2');
     await T.p.click('#riEntregar').catch(() => {});
     const d = await entregue(P), r = d.ris[0];
-    ok(d.estado === 'por_faturar' && r.totalMin === 200 && horasDe(r) === '14:00-15:40 14:00-15:40' && r.concluidaSim, '3: e as horas de «Das» e «às» foram com o relatório, sem mais um toque', [d.estado, r.totalMin, horasDe(r)]);
+    ok(d.estado === 'por_faturar' && r.totalMin === 200 && horasDe(r) === '14:00-15:40 14:00-15:40' && r.concluidaSim, '3: e as horas de «Das» e a de agora foram com o relatório, sem mais um toque', [d.estado, r.totalMin, horasDe(r)]);
     ok(T.p.dlg.length === 0, '3: sem perguntas', T.p.dlg);
     await T.fecha('3 (completo)');
   }
   // Assinado pelo botão de cima, sem dizer se ficou concluída: diz-se e resolve-se num toque.
   {
     const P = await cria(), M = await marca(P, `${SEG} 14:00`, `${SEG} 15:00`), T = await entrar(`${SEG} 15:00`, { largura: 820, altura: 1180 });
-    await comecaCompleto(T.p, M, P); await T.p.fill(obs1, 'Gás reposto.'); await assina(T.p, '#riTelaTec');
+    await comecaCompleto(T.p, M, P); await T.p.fill(obs1, 'Gás reposto.'); await T.p.click('#riAgora').catch(() => {}); await assina(T.p, '#riTelaTec');
     ok(/ficou concluída\?/.test(await faixa(T.p)) && !(await T.p.isVisible('#riEntregar')), '3: assinado sem «Obra concluída», a faixa pergunta', await faixa(T.p));
     await captura(T.p, '3-concluida');
     await T.p.click('#riFicou').catch(() => {}); await espera(200);
@@ -375,7 +375,8 @@ CASOS[9] = async () => {
   {
     const P = await cria(), M = await marca(P, `${SEG} 08:00`, `${SEG} 09:00`), T = await entrar(`${SEG} 09:00`, { largura: 820, altura: 1180 });
     await comecaCompleto(T.p, M, P);
-    ok(await valorDe(T.p, '#riIni') === '08:00' && await valorDe(T.p, '#riFim') === '09:00' && /antes das 09:00.*continua/.test(await texto(T.p, '#riDasInfo')), '9: no relatório completo, a visita das 08:00 propõe 08:00 a 09:00 e avisa sem travar', [await valorDe(T.p, '#riIni'), await valorDe(T.p, '#riFim'), await texto(T.p, '#riDasInfo')]);
+    ok(await valorDe(T.p, '#riFim') === '', '9: no próprio dia o fim fica por preencher', await valorDe(T.p, '#riFim')); await T.p.click('#riAgora').catch(() => {});
+    ok(await valorDe(T.p, '#riIni') === '08:00' && await valorDe(T.p, '#riFim') === '09:00' && /antes das 09:00.*continua/.test(await texto(T.p, '#riDasInfo')), '9: no relatório completo, a visita das 08:00 fica das 08:00 às 09:00 («Agora») e avisa sem travar', [await valorDe(T.p, '#riIni'), await valorDe(T.p, '#riFim'), await texto(T.p, '#riDasInfo')]);
     await captura(T.p, '9-completo');
     await T.p.click('#riAjuda button:has-text("Preencher horas")'); await espera(200);
     ok(await valorDe(T.p, '#riDurTotal') === '1:00', '9: e «Preencher horas» aceita', await valorDe(T.p, '#riDurTotal'));
@@ -451,10 +452,10 @@ CASOS[2] = async () => {
     await reabre(T.p); await abreCartao(T.p, M);
     const v = [await valorDe(T.p, obs1), await valorDe(T.p, '#riFim'), await valorDe(T.p, '#riPg input[aria-label="Km"]')];
     ok(JSON.stringify(v) === JSON.stringify(['Gás reposto.', '15:35', '12']) && /Recuperado/.test(await recup(T.p)), '2: no relatório completo também volta tudo', v);
-    ok(/14:00 a 15:35/.test(await faixa(T.p)), '2: e as horas mudadas contam', await faixa(T.p));
+    ok(/14:10 a 15:35/.test(await faixa(T.p)), '2: e as horas mudadas contam, da hora a que começou', await faixa(T.p));
     await captura(T.p, '2-recuperado-completo');
     await T.p.click('#riRecFora'); await espera(300);
-    ok(await T.p.isVisible('#riWrap') && await valorDe(T.p, obs1) === '' && await valorDe(T.p, '#riFim') === '15:00' && !(await rascunhos(T.p)).length && !(await recup(T.p)), '2: «Deitar fora» volta ao relatório guardado', [await valorDe(T.p, obs1), await valorDe(T.p, '#riFim'), await rascunhos(T.p)]);
+    ok(await T.p.isVisible('#riWrap') && await valorDe(T.p, obs1) === '' && await valorDe(T.p, '#riFim') === '' && !(await rascunhos(T.p)).length && !(await recup(T.p)), '2: «Deitar fora» volta ao relatório guardado', [await valorDe(T.p, obs1), await valorDe(T.p, '#riFim'), await rascunhos(T.p)]);
     await T.fecha('2 (completo)');
   }
   // O relatório do pedido é mais novo do que o rascunho: não se tapa, diz-se.
@@ -581,11 +582,11 @@ CASOS[5] = async () => {
     const P = await cria({ estado: 'em_execucao', tipo: 'instalacao', descricao: 'Instalar duas máquinas' }), M = await marca(P, `${SEX} 08:00`, '2028-03-20 17:00', 'instalacao');
     let T = await entrar(`${SEX} 16:45`, { largura: 820, altura: 1180 });
     await comecaCompleto(T.p, M, P); await T.p.fill(obs1, 'Suportes montados.');
-    ok(await cheios(T.p, '#riEntrega') === 'Continuo a 20/03', '5: no tablet, à sexta-feira, a faixa oferece «Continuo a 20/03» (segunda)', [await faixa(T.p), await botoes(T.p, '#riEntrega')]);
+    ok(await cheios(T.p, '#riEntrega') === 'Acabei agora: continuo a 20/03', '5: no tablet, à sexta-feira, a faixa oferece «Continuo a 20/03» (segunda)', [await faixa(T.p), await botoes(T.p, '#riEntrega')]);
     await captura(T.p, '5-tablet');
-    await T.p.click('#riContinua').catch(() => {}); await T.p.waitForSelector('#riWrap', { state: 'hidden', timeout: 4000 }).catch(() => {});
+    await T.p.click('#riAgoraGuarda').catch(() => {}); await T.p.waitForSelector('#riWrap', { state: 'hidden', timeout: 4000 }).catch(() => {});
     let d = await ler(P);
-    ok(d.estado === 'em_execucao' && d.ris[0]?.continua && horasDe(d.ris[0]) === '09:00-12:00 13:00-17:00', '5: e guarda o dia, com as horas de «Das» e «às»', [d.estado, horasDe(d.ris[0])]);
+    ok(d.estado === 'em_execucao' && d.ris[0]?.continua && horasDe(d.ris[0]) === '09:00-12:00 13:00-16:45', '5: e guarda o dia, até à hora de agora', [d.estado, horasDe(d.ris[0])]);
     // Como se na sexta só se tivesse guardado, sem horas.
     const r0 = d.ris[0]; await mudaPedido(P, { ris: [{ ...r0, continua: undefined, totalMin: 0, linhas: r0.linhas.map((l) => ({ ...l, ini: '', fim: '', desc: '', tec: '', data: '' })), guardadoEm: `${SEX}T17:10:00.000Z` }] });
     await T.ctx.close(); T = await entrar('2028-03-20 09:00', { largura: 820, altura: 1180 });
@@ -597,7 +598,7 @@ CASOS[5] = async () => {
     ok(!(await T.p.$(porEntregar(P))) && horasDe((await ler(P)).ris[0]) === '09:00-12:00 13:00-16:45', '5: e o dia fica completo', horasDe((await ler(P)).ris[0]));
     // Na segunda, «Começar» abre um relatório novo; «Preencher horas» já não choca com as de sexta, e a entrega entra.
     await T.p.click(card(M) + ' .td-b button:has-text("Começar")'); await T.p.waitForSelector('#riIni-texto'); await ateQue(async () => (await ler(P)).ris.length === 2); await espera(400);
-    await T.p.click('#riAjuda button:has-text("Preencher horas")'); await espera(200);
+    await T.p.fill('#riFim-texto', '1700'); await T.p.click('#riAjuda button:has-text("Preencher horas")'); await espera(200);
     ok(await valorDe(T.p, '#riDurTotal') === '7:00', '5: no segundo dia «Preencher horas» aceita o mesmo horário', [await valorDe(T.p, '#riDurTotal'), await toast(T.p)]);
     await T.p.fill(obs1, 'Máquinas ligadas.'); await assina(T.p, '#riIrAssinar'); await T.p.click('#riEntregar').catch(() => {});
     d = await entregue(P);

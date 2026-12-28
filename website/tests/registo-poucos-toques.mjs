@@ -443,6 +443,7 @@ try {
   const ldAntes = await E.page.evaluate(() => { const b = document.getElementById('hjLeads'); return b.hidden ? '' : b.innerText; });
   await E.page.click('#railNovo');
   await E.page.waitForSelector('#sheetWrap:not([hidden]) #t-ok', { timeout: 6000 });
+  await espera(150); // o formulário põe o foco no primeiro campo 40 ms depois
   const n4 = await E.page.evaluate(() => {
     const b = document.getElementById('t-ok').getBoundingClientRect(), s = document.getElementById('sheet').getBoundingClientRect();
     return { origem: document.getElementById('d-origem') && document.getElementById('d-origem').value, acao: document.getElementById('n-acao').value,
@@ -536,18 +537,21 @@ try {
   await c2().locator('.td-b button:has-text("Começar")').click(); T2.page.__toques++;
   await T2.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
   await espera(300);
-  await toca(T2.page, '#riAjuda button:has-text("Preencher horas")');
+  const as0 = await T2.page.inputValue('#riFim');
+  await toca(T2.page, '#riAgora');
   await espera(300);
   const h2 = await T2.page.evaluate(() => ({ das: document.getElementById('riIni').value, as: document.getElementById('riFim').value,
-    linha: [...document.querySelectorAll('#riPg .ri-tp')].slice(0, 2).map((x) => x.textContent), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }));
-  ok(h2.das === '19:45' && h2.as > '19:45', 'T2: «Das» é a chegada (19:45) e «às» fica depois', h2);
-  ok(h2.linha[0] === '19:45' && h2.linha[1] > '19:45' && !/antes do início|Escolhe/.test(h2.toast), 'T2: «Preencher horas» preenche sem erro', h2);
-  ok(T2.page.__toques === 3, 'T2: Cheguei, Começar, Preencher horas: 3 toques', T2.page.__toques);
+    info: document.getElementById('riDasInfo').textContent, toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }));
+  ok(h2.das === '19:45' && as0 === '' && h2.as === '19:49', 'T2: «Das» é a chegada (19:45), «às» está por preencher e «Agora» põe a hora', [as0, h2]);
+  ok(/Duração 0:04/.test(h2.info) && !/antes do início|Escolhe/.test(h2.toast), 'T2: sem erro', h2);
+  ok(T2.page.__toques === 3, 'T2: Cheguei, Começar, Agora: 3 toques', T2.page.__toques);
   // TEC-04 Sem rede, a barra do RI diz que está só no aparelho; com rede, «Guardado a …».
   await T2.ctx.setOffline(true);
   await T2.page.click('#riGuardar');
   await espera(500);
   const bo = await T2.page.$eval('#riBarEstado', (x) => x.textContent);
+  const l2 = await T2.page.$$eval('#riPg .ri-tp', (xs) => xs.slice(0, 2).map((x) => x.textContent));
+  ok(l2.join('-') === '19:45-19:49', 'T2: e ao guardar a hora fica na linha', l2);
   ok(/neste aparelho/.test(bo) && !/^Guardado a/.test(bo), 'TEC-04: sem rede, o RI diz «Guardado neste aparelho»', bo);
   await T2.ctx.setOffline(false);
   await T2.page.evaluate(() => window.dispatchEvent(new Event('online')));

@@ -218,8 +218,10 @@ try {
     await escreve(pg, '#riPg input[aria-label="Quantidade"]', '1');
     await escreve(pg, '#riPg input[aria-label="Observações 1"]', 'Substituído o condensador da unidade exterior e testado.');
     const f0 = await faixa(pg);
-    ok(f0.visivel && f0.dentro && /falta só assinar/i.test(f0.txt) && !f0.botao, `${N} 1: antes de assinar, a faixa diz o que falta (28/12/2026: diz sempre) e não oferece a entrega`, f0);
+    // No próprio dia o fim fica por preencher (28/12/2026, terceira revisão): a faixa pede-o com a assinatura.
+    ok(f0.visivel && f0.dentro && /falta a hora a que acabaste e assinar/i.test(f0.txt) && !f0.botao, `${N} 1: antes de assinar, a faixa diz o que falta (28/12/2026: diz sempre) e não oferece a entrega`, f0);
 
+    await T.ctx.clock.setFixedTime(new Date(`${HOJE}T11:00:00Z`)); // o trabalho demorou uma hora
     if (N === 'alto') {
       // Falta «Obra concluída: Sim»: a faixa diz o que falta, ali mesmo, e não entrega. Este desvio não entra na medida
       // do percurso (só a assinatura do técnico, que se faria na mesma).
@@ -236,13 +238,15 @@ try {
       await pg.click('#riPg .ri-limpar[data-campo="assCli"]');
       await espera(200);
       const fl = await faixa(pg);
-      ok(!fl.botao && /ficou concluída\?/.test(fl.txt), 'alto 1: limpar a assinatura do cliente continua sem oferecer a entrega, e a faixa pergunta se a obra ficou concluída', fl);
+      ok(!fl.botao && /ficou concluída/.test(fl.txt) && /hora a que acabaste/.test(fl.txt), 'alto 1: limpar a assinatura do cliente continua sem oferecer a entrega, e a faixa pede a hora e se a obra ficou concluída', fl);
       pg.__m = { ...m0, gestos: mTec.gestos, deslizes: mTec.deslizes };
-      await toca(pg, '#riPg input[aria-label="Obra concluída: sim"]');
+      await toca(pg, '#riAgoraFicou'); await espera(200);
       await assina(pg, 'canvas[aria-label="Assinatura do cliente"]');
     } else {
-      await toca(pg, '#riPg input[aria-label="Obra concluída: sim"]');
+      // A hora a que acabou põe-se na faixa: com «Sim» já marcado na folha, ou num só toque com ele.
+      if (N === 'deitado') await toca(pg, '#riPg input[aria-label="Obra concluída: sim"]');
       await assina(pg, 'canvas[aria-label="Assinatura do técnico"]');
+      await toca(pg, N === 'deitado' ? '#riAgoraFim' : '#riAgoraFicou'); await espera(200);
       if (N === 'deitado') {
         // O técnico corrige o nome de quem assina (assina outra pessoa): fica o que ele escreveu.
         await pg.fill('#riPg input[aria-label="Nome do cliente"]', 'Sr. Outro Fictício');
@@ -301,9 +305,9 @@ try {
       ok(dep && dep.dados.ris.length === 1 && !!ri.assCli && ri.concluidaSim === true && ri.obs[0] === 'Substituído o condensador da unidade exterior e testado.' && ri.materiais[0].desc === 'Condensador 35 uF',
         `${N} 1: o mesmo toque guardou o relatório assinado, com o que o técnico escreveu`, ri && [ri.obs[0], ri.materiais[0]]);
       ok(dep && dep.dados.historico.filter((h) => /^Trabalho fechado por /.test(h.texto)).length === 1, `${N} 1: uma só entrega no histórico`, dep && dep.dados.historico.slice(-3).map((h) => h.texto));
-      // No telemóvel começou-se às 10:00 sem «Cheguei»: é a hora de início (28/12/2026).
-      const hs = N === 'telemovel' ? ['10:00-11:00', 60] : ['09:30-11:00', 90];
-      ok(ri && ri.linhas.filter((l) => l.ini).map((l) => `${l.ini}-${l.fim}`).join() === hs[0] && ri.totalMin === hs[1], `${N} 1: com as horas que estavam em «Das» e «às», sem «Preencher horas»`, ri && [ri.totalMin, ri.linhas[0]]);
+      // Começou-se às 10:00 sem «Cheguei»: é a hora de início (28/12/2026), também no tablet; e acabou-se às 11:00.
+      const hs = ['10:00-11:00', 60];
+      ok(ri && ri.linhas.filter((l) => l.ini).map((l) => `${l.ini}-${l.fim}`).join() === hs[0] && ri.totalMin === hs[1], `${N} 1: com a hora a que começou e a hora a que acabou, sem «Preencher horas»`, ri && [ri.totalMin, ri.linhas[0]]);
       ok(ri && ri.cliNome === (N === 'deitado' ? 'Sr. Outro Fictício' : X.contacto), `${N} 2: o nome de quem assinou é o que estava no campo${N === 'deitado' ? ' (o que o técnico escreveu, não o do pedido)' : ''}`, ri && ri.cliNome);
       ok(await ateQue(async () => (await marcEstado(mAgora)) === 'feita', 8000), `${N} 1: a marcação fica feita`, await marcEstado(mAgora));
       await espera(400);

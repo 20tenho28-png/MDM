@@ -190,7 +190,7 @@ try {
   const hora = async (h) => (await bd.sql(`select to_char(((public.seg_hoje()::timestamp + interval '${h} hours') at time zone 'Europe/Lisbon') at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`)).trim();
   const AS_SEIS = await hora(6), AS_DEZ = await hora(10);
   // Antes das 07:00 a página não corre a tarefa: o aviso diz que nunca correu.
-  const Cedo = await entrar(CONTAS.escritorio, null, AS_SEIS);
+  const Cedo = await entrar(CONTAS.chefe, null, AS_SEIS);
   await vista(Cedo.page, 'seguimentos');
   const avCedo = await ateQue(async () => { const t = await texto(Cedo.page, '#sgAviso'); return t && /nunca correu/.test(t) ? t : null; });
   ok(!!avCedo, '5: sem nenhuma corrida registada, Seguimentos avisa que a tarefa diária nunca correu', await texto(Cedo.page, '#sgAviso'));
@@ -200,8 +200,13 @@ try {
     '5: antes das 07:00 a página não corre a tarefa (o aviso é o que resta)', null);
   const TecCedo = await entrar(CONTAS.tecnico, null, AS_SEIS);
   await vista(TecCedo.page, 'seguimentos');
-  const avTec = await ateQue(async () => { const t = await texto(TecCedo.page, '#sgAviso'); return t && /nunca correu/.test(t) ? t : null; });
-  ok(!!avTec && !/chefe|Admin/i.test(avTec), '5: o técnico vê o aviso da tarefa, mas não o do Admin (não mexe nas definições)', avTec);
+  await TecCedo.page.waitForLoadState('networkidle'); await espera(400);
+  const avTec = await texto(TecCedo.page, '#sgAviso');
+  ok(avTec === '', '5: o técnico não vê nem o aviso da tarefa (é o Admin que abre o Supabase) nem o do Admin (não mexe nas definições)', avTec);
+  const EscCedo = await entrar(CONTAS.escritorio, null, AS_SEIS);
+  await vista(EscCedo.page, 'seguimentos');
+  const avEsc = await ateQue(async () => { const t = await texto(EscCedo.page, '#sgAviso'); return t && /Falta indicar o Admin/.test(t) ? t : null; });
+  ok(!!avEsc && !/pg_cron|Supabase/.test(avEsc), '5: o escritório vê que falta indicar o Admin, sem o aviso da tarefa', avEsc);
   // Depois das 07:00 a primeira página aberta corre a tarefa e o aviso sai; o do chefe fica.
   const Tarde = await entrar(CONTAS.escritorio, null, AS_DEZ);
   await vista(Tarde.page, 'seguimentos');
@@ -533,7 +538,7 @@ try {
   ok((await dadosDe(T(19))).estado === 'visita_por_marcar' && (await dadosDe(T(15))).estado === 'visita_por_marcar' && (await dadosDe(T(11))).estado === 'visita_por_marcar',
     '8.2: um mês depois, os pedidos aceites em «Visita por marcar» continuam abertos', [(await dadosDe(T(19))).estado, (await dadosDe(T(15))).estado, (await dadosDe(T(11))).estado]);
 
-  const todos = [E, Tec, Cedo, TecCedo, Tarde, Seg, Tab];
+  const todos = [E, Tec, Cedo, TecCedo, EscCedo, Tarde, Seg, Tab];
   ok(todos.flatMap((x) => x.ctx.erros).length === 0, 'sem erros de JavaScript', todos.flatMap((x) => x.ctx.erros));
   ok(todos.flatMap((x) => x.ctx.consola).length === 0, 'sem erros na consola', todos.flatMap((x) => x.ctx.consola));
   await fim();
