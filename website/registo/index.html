@@ -7893,12 +7893,14 @@ if (!Element.prototype.replaceChildren) {
     texto.addEventListener('keydown',ev=>{
       if(ev.isComposing)return;
       if(ev.key==='Enter'&&!ev.ctrlKey&&!ev.metaKey){
+        const proximo=F(({'ag-f-dia':'ag-f-hora-texto','ag-f-hora':'ag-f-dur',riIni:'riFim-texto','fc-ini':'fc-fim-texto'})[id]);
+        const certa=valida();
+        // Sem campo seguinte, o Enter segue para o formulário e confirma-o, como nos outros campos de uma linha.
+        if(certa&&!proximo&&enterConfirma(texto))return;
         ev.preventDefault();ev.stopPropagation();
-        if(valida()){
-          const proximo=({'ag-f-dia':'ag-f-hora-texto','ag-f-hora':'ag-f-dur',riIni:'riFim-texto','fc-ini':'fc-fim-texto'})[id];
-          if(proximo&&F(proximo)){F(proximo).focus();F(proximo).select();}
-          else texto.blur();
-        }
+        if(!certa)return;
+        if(proximo){proximo.focus();proximo.select();}
+        else texto.blur();
       }else if(ev.key==='Escape'&&(editado||!erro.hidden)){
         ev.preventDefault();ev.stopPropagation();base.value=anterior;sync();emitir('input');texto.select();
       }else if(ev.key==='ArrowDown'&&ev.altKey){ev.preventDefault();escolher.click();}
@@ -16380,9 +16382,10 @@ if (!Element.prototype.replaceChildren) {
   // fica de fora do Enter simples: nele o Enter escolhe um nome da lista do navegador.
   // O mesmo vale nos formulários de mudança de estado e de fecho da ficha (Bloco 3). A tecla segurada (repetição) nunca
   // conta, nem num botão: abrir a ficha com Enter e deixar o dedo na tecla não chega ao passo nem ao «Confirmar».
+  const enterConfirma = el => !!(el.closest && el.closest('#sheetBody')) && (modo === 'novo' || !!(!modo && trans && el.closest('.tform')));
   F('sheetBody').addEventListener('keydown', e => {
     if (e.key !== 'Enter') return;
-    const el = e.target, noForm = modo === 'novo' || (!modo && trans && el.closest && el.closest('.tform'));
+    const el = e.target, noForm = enterConfirma(el);
     if (e.repeat && !modo && el.tagName === 'BUTTON') { e.preventDefault(); return; }
     if (!noForm || e.isComposing || e.defaultPrevented || e.repeat || e.altKey || e.shiftKey || !F('t-ok')) return;
     const linha = el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|file)$/.test(el.type) && !el.getAttribute('list');
