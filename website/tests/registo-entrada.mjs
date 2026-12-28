@@ -37,7 +37,7 @@ try {
   ok(await page.isHidden('#app'), '3: a conta sem acesso não entra');
   ok(stub.registo.some((r) => r.caminho.startsWith('/rest/v1/colaboradores') && r.email === CONTAS.intruso.email && r.status === 200),
     '3: a verificação da conta foi à base de dados com a sessão dessa conta', stub.registo);
-  ok(!stub.registo.some((r) => r.caminho.startsWith('/rest/v1/pedidos')), '3: sem acesso, a página nem pede os pedidos');
+  ok(!stub.registo.some((r) => /^\/rest\/v1\/(v_)?pedidos/.test(r.caminho)), '3: sem acesso, a página nem pede os pedidos');
   const sessaoIntruso = await page.evaluate(() => Object.keys(localStorage).filter((k) => /auth-token/.test(k)).length);
   ok(sessaoIntruso === 0, '3: a sessão da conta sem acesso sai do aparelho', sessaoIntruso);
 

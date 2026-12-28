@@ -89,7 +89,7 @@ const card = (n) => `#hjFila .td-c[data-marc="${n}"]`;
 // Ler outra vez (como ao voltar à aplicação): espera pelos pedidos e pela agenda desta leitura, e não de uma anterior.
 const reler = async (p) => {
   await p.waitForLoadState('networkidle');
-  const pedidos = p.waitForResponse(/rest\/v1\/pedidos\?/);
+  const pedidos = p.waitForResponse(/rest\/v1\/(v_)?pedidos\?/);
   await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await pedidos; await p.waitForResponse(/v_agenda\?/); await p.waitForLoadState('networkidle'); await espera(200);
 };
