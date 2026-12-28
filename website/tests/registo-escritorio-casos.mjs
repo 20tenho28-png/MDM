@@ -11,9 +11,19 @@
    F. A folha que já existia antes da visita diz o que o relatório tem a mais e traz isso só quando se pede.
    G. A hora que se está a escrever no relatório ou na folha não se apaga quando o documento se redesenha (o relatório novo
       acaba de se gravar enquanto o técnico já escreve).
+   H. Um relatório devolvido não é uma obra por marcar: em «Hoje» lê-se «Com o técnico, a corrigir», com o motivo.
+   I. Marcar num dia que já passou pergunta; o ano aparece quando não é o atual; «Remarcar a visita» muda a agenda, também
+      quando a marcação é antiga ou está muito longe.
+   J. Um cliente com dois telefones reconhece-se por qualquer um deles, na página e na base de dados, com a mesma conta.
+   K. «Passar já» não aparece antes da hora da visita nem nos passos de dinheiro, e numa avaria o botão grande não é o orçamento.
+   L. Enter grava e a ficha não fica «por guardar». Se um colega grava ao mesmo tempo, diz-se em que botão tocar outra vez.
+   M. As datas e as horas escrevem-se como se dizem («9», «14h», «30/12», «amanhã»), e a página diz por extenso o que percebeu.
+   N. «Hoje» diz quantas faturas estão por receber e quantas atrasadas, e «Ver todos» abre as que contou.
    O relógio da página está fixo numa quarta-feira às 11:00.
    Uso: node website/tests/registo-escritorio-casos.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, CONTAS, PED, ok, bd, fim, rebentou, stub } from './registo/comum.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, REGISTO, ok, bd, fim, rebentou, stub } from './registo/comum.mjs';
 
 const DIA = '2028-03-08', ANO = 2028, DM = '08/03';
 const TRAV = /[\u2013\u2014]/;
@@ -30,7 +40,7 @@ async function sessao(conta = CONTAS.escritorio, ecra = { largura: 1366, altura:
   const p = await abre(ctx);
   p.setDefaultTimeout(8000);
   p.dialogos = [];
-  p.on('dialog', (d) => { p.dialogos.push(d.message()); d.accept().catch(() => {}); });
+  p.on('dialog', (d) => { p.dialogos.push(d.message()); (p.recusa ? d.dismiss() : d.accept()).catch(() => {}); });
   await p.addInitScript(() => { window.__abriu = []; window.open = (u) => { window.__abriu.push(u); return { opener: null }; }; });
   await entra(p, conta); await esperaPronto(p);
   await p.evaluate(() => { window.__abriu = []; window.open = (u) => { window.__abriu.push(u); return { opener: null }; }; });
@@ -86,8 +96,9 @@ try {
   const q = '#folha tr[data-g="mo"] input[aria-label="Quantidade"]', pv = '#folha tr[data-g="mo"] input[aria-label="Preço unitário"]';
   // Cada parte vale por si: uma que rebente conta como falha e as outras correm na mesma, com a página limpa.
   const parte = async (nome, fn) => {
+    if (process.env.MDM_PARTES && !process.env.MDM_PARTES.split(',').some((x) => nome.startsWith(x))) return;
     try { await fn(); } catch (e) {
-      ok(false, `${nome}: parou a meio`, String(e.message).split('\n')[0]);
+      ok(false, `${nome}: parou a meio`, String(e.message).split('\n')[0] + ' ' + (/casos\.mjs:(\d+)/.exec(String(e.stack).split('\n').slice(1).filter((x) => /casos\.mjs/.test(x)).pop() || '') || [])[0]);
       await p.evaluate(() => { location.hash = '#agenda'; }).catch(() => {}); await p.reload(); await esperaPronto(p); await espera(300);
     }
   };
@@ -452,13 +463,234 @@ try {
       await t.fill('#riIni-texto', '1110'); await t.press('#riIni-texto', 'Enter'); await t.fill('#riFim-texto', '11');
       await t.fill('#riPg input[aria-label="Observações 1"]', 'Nota de teste'); await t.click('#riGuardar');
       await ateQue(async () => (await dados(idG)).ris[0].obs[0] === 'Nota de teste', 5000); await espera(200);
-      ok(await t.inputValue('#riIni-texto') === '11:10' && await t.inputValue('#riFim-texto') === '11', 'G: guardar não repõe «Das» e «às»', [await t.inputValue('#riIni-texto'), await t.inputValue('#riFim-texto')]);
+      // «11» passou a ser uma hora certa (28/12/2026): fica 11:00, e não a hora proposta.
+      ok(await t.inputValue('#riIni-texto') === '11:10' && await t.inputValue('#riFim-texto') === '11:00', 'G: guardar não repõe «Das» e «às»', [await t.inputValue('#riIni-texto'), await t.inputValue('#riFim-texto')]);
     } else ok(false, 'G: «Das» e «às» estão à vista');
     // Fechar e abrir outra vez não traz restos do que ficou por escrever.
     await t.fill('#ri-hora-2-texto', '7'); await t.evaluate(() => document.getElementById('riFechar').click()); await espera(300);
     await t.locator(`#hjFila .td-c[data-marc="${mG}"] button`).filter({ hasText: 'Continuar' }).first().tap(); await t.waitForSelector('#ri-hora-2-texto'); await espera(200);
     ok(await t.inputValue('#ri-hora-2-texto') === '', 'G: ao abrir outra vez não vem o que se deitou fora', await t.inputValue('#ri-hora-2-texto'));
     ok(t.context().erros.length === 0, 'G: sem erros de JavaScript no telemóvel', t.context().erros);
+  });
+
+  // ---------- H. O relatório devolvido ----------
+  const marca = async (id, ini, f, tipo = 'reparacao', estado = 'confirmada') => Number((await bd.sql(`insert into public.marcacoes (pedido_id, tipo, tecnicos, inicio, fim, estado, origem) select '${id}', '${tipo}', array[t.id], '${ini}+00', '${f}+00', '${estado}', 'escritorio' from public.tecnicos t where nome = 'Técnico Teste' returning id`)).trim().split('\n')[0]);
+  const marcs = (id) => bd.json(`select id, estado, tipo, to_char(inicio at time zone 'Europe/Lisbon', 'YYYY-MM-DD HH24:MI') as ini from public.marcacoes where pedido_id = '${id}' order by id`);
+  const pedido = async (nome, extra) => {
+    const id = `PED0${n--}_${ANO}`;
+    await bd.sql(`insert into public.pedidos (id, dados, versao, atualizado, atualizado_por) select '${id}', dados || ${js({ cliente: nome, contacto: '900 000 009', esperaDe: null, esperaMotivo: null, ...extra })}, 1, now(), atualizado_por from public.pedidos where id = '${PED(2)}'`);
+    return id;
+  };
+  const vista = async (q, h) => { await fecha(q); await relê(q); await q.evaluate((x) => { location.hash = '#agenda'; location.hash = x; }, h); await espera(500); };
+  await parte('H', async () => {
+    const id = await pedido('Cliente Fictício Devolvido', { tipo: 'reparacao', estado: 'em_execucao', ris: [{ ...relatorio('riH', [['Técnico Teste', '08:30', '09:30']]), assTec: '' }], proximaAcao: 'Corrigir o relatório: a hora de fim está errada', dataProximaAcao: DIA,
+      relatorioDevolvido: { ri: 'riH', motivo: 'a hora de fim está errada', em: DIA + 'T10:50:00.000Z', por: 'Escritório Teste' } });
+    await marca(id, `${DIA} 08:30`, `${DIA} 09:30`, 'reparacao', 'feita');
+    const obra = await pedido('Cliente Fictício Obra Por Marcar', { tipo: 'instalacao', estado: 'em_execucao', obra: null });
+    const naBase = async () => (await bd.json(`select pedido_id from public.v_por_marcar where pedido_id in ('${id}', '${obra}')`)).map((x) => x.pedido_id).join();
+    ok(await naBase() === obra, 'H: a base não dá o relatório devolvido como obra por marcar, e continua a dar a que o é', await naBase());
+    await vista(p, '#agenda'); await p.waitForSelector('#agPor');
+    let t = await texto(p, '#agPor');
+    ok(!/Fictício Devolvido/.test(t) && /Fictício Obra Por Marcar/.test(t), 'H: nem a Agenda', (t.match(/Cliente Fictício[^\n]*/g) || []).join());
+    await vista(p, '#hoje');
+    t = await texto(p, '#hsFat');
+    ok(/Cliente Fictício Devolvido\s+Com o técnico, a corrigir: a hora de fim está errada/.test(t), 'H: «Hoje» diz que está com o técnico, e porquê', t.slice(0, 500));
+    await vaiPedido(p, id);
+    ok(!await p.isVisible('#btnPrincipal') && !/Marcar a instalação|Por marcar/.test(await texto(p, '#sheetBody')), 'H: a ficha não propõe marcar uma instalação', (await texto(p, '#sheetBody')).slice(0, 400));
+    // A página nova com a base de antes: a vista ainda traz o pedido, e a página tira-o.
+    const def = (await bd.sql(`select pg_get_viewdef('public.v_por_marcar'::regclass)`)).trim().replace(/;$/, ''), antiga = def.replace(/\s+AND\s+\(jsonb_typeof\(\((?:p\.)?dados -> 'relatorioDevolvido'::text\)\) IS DISTINCT FROM 'object'::text\)/i, '');
+    ok(antiga !== def, 'H: a vista de antes refaz-se para o teste', def.slice(-500));
+    await bd.sql(`create or replace view public.v_por_marcar with (security_invoker = true) as ${antiga}`);
+    ok((await naBase()).includes(id), 'H: a base de antes ainda o traz', await naBase());
+    await vista(p, '#agenda');
+    ok(!/Fictício Devolvido/.test(await texto(p, '#agPor')), 'H: e a página não o mostra por marcar', (await texto(p, '#agPor')).slice(0, 300));
+    await bd.sql(`create or replace view public.v_por_marcar with (security_invoker = true) as ${def}`);
+  });
+
+  // ---------- I. As datas da agenda ----------
+  const marcaMao = async (q, dia, hora) => { await q.fill('#ag-f-dia-texto', dia); await q.press('#ag-f-dia-texto', 'Tab'); await q.fill('#ag-f-hora-texto', hora); await q.press('#ag-f-hora-texto', 'Tab'); };
+  const botaoAg = (q, t) => q.locator('.ag-acao').filter({ has: q.locator('#ag-f-dia') }).getByRole('button', { name: t, exact: true });
+  await parte('I', async () => {
+    const id = await pedido('Cliente Fictício Ano', { tipo: 'reparacao', estado: 'visita_por_marcar' });
+    await fecha(p); await relê(p); await vaiPedido(p, id);
+    await maisDaFicha(p, 'Escolher dia e técnico'); await p.waitForSelector('#ag-f-tec'); await p.selectOption('#ag-f-tec', { index: 1 });
+    await marcaMao(p, '10032027', '1000');
+    ok(/quarta-feira, 10 de março de 2027/.test(await texto(p, '.md-resumo')), 'I: o resumo mostra o ano quando não é o atual', await texto(p, '.md-resumo'));
+    p.dialogos.length = 0; p.recusa = true;
+    await botaoAg(p, 'Marcar').click(); await espera(400);
+    ok(p.dialogos.length === 1 && /Este dia já passou: quarta-feira, 10 de março de 2027/.test(p.dialogos[0]) && !TRAV.test(p.dialogos[0]) && (await marcs(id)).length === 0, 'I: um dia que já passou pergunta, e cancelar não marca', [p.dialogos, await marcs(id)]);
+    p.recusa = false; await botaoAg(p, 'Marcar').click();
+    await ateQue(async () => (await marcs(id)).length === 1, 4000); await espera(500);
+    ok(/qua 10\/03\/2027/.test(await p.innerText('#toast')), 'I: marcado mesmo assim, o aviso diz o ano', await p.innerText('#toast'));
+    // Uma data deste ano não pergunta nem mostra o ano.
+    await fecha(p); await relê(p); await vaiPedido(p, id);
+    let t = await texto(p, '.bloco-agenda');
+    ok(/qua 10\/03\/2027/.test(t) && await p.locator('.bloco-agenda button', { hasText: 'Mudar' }).count() === 1, 'I: depois de reabrir a ficha, a visita antiga continua lá, com «Mudar»', t);
+    await p.locator('.bloco-agenda button', { hasText: 'Mudar' }).click(); await p.locator('.bloco-agenda button', { hasText: 'Escolher à mão' }).click(); await p.waitForSelector('#ag-f-dia-texto');
+    ok(await p.inputValue('#ag-f-dia-texto') === '10/03/2027' && await p.inputValue('#ag-f-hora-texto') === '10:00', 'I: e abre com a data que tinha', await p.inputValue('#ag-f-dia-texto'));
+    p.dialogos.length = 0; await marcaMao(p, '10032028', '1000'); await botaoAg(p, 'Mudar').click();
+    await ateQue(async () => (await marcs(id))[0].ini === '2028-03-10 10:00', 4000); await espera(500);
+    ok((await marcs(id)).length === 1 && (await marcs(id))[0].ini === '2028-03-10 10:00' && (await dados(id)).dataVisita === '2028-03-10' && p.dialogos.length === 0 && /sex 10\/03, 10:00/.test(await p.innerText('#toast')), 'I: mudar para um dia certo não pergunta, não duplica e não mostra o ano', [await marcs(id), p.dialogos, await p.innerText('#toast')]);
+    // Muito à frente: a agenda não a tem à mão. «Remarcar a visita» muda a marcação, e não só o pedido.
+    const longe = await pedido('Cliente Fictício Longe', { tipo: 'manutencao', estado: 'visita_marcada', dataVisita: '2029-01-04', horaVisita: '09:00' }), m = await marca(longe, '2029-01-04 09:00', '2029-01-04 10:00', 'manutencao');
+    await fecha(p); await relê(p); await vaiPedido(p, longe); await espera(300);
+    t = await texto(p, '#sheetBody');
+    ok(/Visita a 04\/01\/2029/.test(t) && /Manutenção: qui 04\/01\/2029/.test(t), 'I: uma visita muito à frente aparece na ficha, com o ano', t.slice(0, 700));
+    await maisDaFicha(p, 'Remarcar a visita'); await p.waitForSelector('#ag-f-dia-texto');
+    ok(await p.inputValue('#ag-f-dia-texto') === '04/01/2029' && !await p.isVisible('#t-vis'), 'I: «Remarcar a visita» abre a marcação da agenda', await p.inputValue('#ag-f-dia-texto'));
+    await marcaMao(p, '09032028', '14h'); await botaoAg(p, 'Mudar').click();
+    await ateQue(async () => (await marcs(longe))[0].ini === '2028-03-09 14:00', 4000); await espera(400);
+    ok((await marcs(longe)).length === 1 && (await marcs(longe))[0].id === m && (await marcs(longe))[0].ini === '2028-03-09 14:00' && (await dados(longe)).dataVisita === '2028-03-09', 'I: e muda-a, com o pedido a acompanhar', [await marcs(longe), (await dados(longe)).dataVisita]);
+    // Sem marcação nenhuma (a data só estava escrita no pedido): passa a haver uma, que é a que o técnico recebe.
+    const so = await pedido('Cliente Fictício Só Data', { tipo: 'reparacao', estado: 'visita_marcada', dataVisita: '2028-03-01', horaVisita: '09:00' });
+    await fecha(p); await relê(p); await vaiPedido(p, so);
+    await maisDaFicha(p, 'Remarcar a visita'); await p.waitForSelector('#ag-f-tec'); await p.selectOption('#ag-f-tec', { index: 1 }); await marcaMao(p, '13032028', '9'); await botaoAg(p, 'Marcar').click();
+    await ateQue(async () => (await marcs(so)).length === 1, 4000);
+    ok((await marcs(so))[0]?.ini === '2028-03-13 09:00' && (await dados(so)).dataVisita === '2028-03-13' && (await dados(so)).estado === 'visita_marcada', 'I: sem marcação na agenda, «Remarcar a visita» marca-a', [await marcs(so), (await dados(so)).dataVisita]);
+    // A nota no histórico, escrita pela base de dados, também leva o ano.
+    ok((await dados(id)).historico.some((x) => /10\/03\/2027/.test(x.texto)), 'I: e no histórico', (await dados(id)).historico.slice(-3));
+  });
+
+  // ---------- J. Os telefones, um a um ----------
+  await parte('J', async () => {
+    const html = fs.readFileSync(path.join(REGISTO, 'index.html'), 'utf8'), bloco = (ini) => { const i = html.indexOf(ini); if (i < 0) throw new Error('não encontro ' + ini); return html.slice(i, html.indexOf('\n  }\n', i) + 5); };
+    const { telsDe } = new Function(`${bloco('  function telNorm(t)')}\n${bloco('  function telefonesDe(t)')}\n${bloco('  function telsDe(t)')}\nreturn { telsDe };`)();
+    const nb = '\u00a0', casos = ['', 'sem número', '912 000 141 / 213 000 242', '912000141 213000242', '912 000 141 213 000 242', '(+351) 912.000.141', '00351 912 000 141', '351912000141', '34600000000', '+34 600 000 000', '0034600000000', '912 000 14', '9120001412',
+      '912 000 141 (filha Ana), 213-000-242', 'tau@exemplo.invalid, 912 000 141', 'a912000141@exemplo.invalid', '1990-001 Lisboa 912 000 141', '912 000 141 351 213 000 242', '+351912000141+351213000242', `912${nb}000${nb}141`, '912 000 141 / 912 000 141', '+44 7700 900 123 / 912 000 141', '447700900123', '218 935 050 ext. 12', '12345678', '351 900 000 111', '(21) 300 02 42', '00 351 912 000 141', '+ 912 000 141', '912\t000\n141'];
+    // Mais umas centenas de textos feitos ao acaso, sempre os mesmos: bocados de telefones, sinais e palavras.
+    let sem = 7; const acaso = (k) => { sem = (sem * 1103515245 + 12345) % 2147483648; return sem % k; };
+    const peças = ['912', '000', '141', '213', '242', '351', '+351', '00351', '+34', '600', '00', '001', '9', '21', ' ', ' ', '  ', '/', '-', '.', '(', ')', ',', ';', 'Ana', 'a@b.invalid', nb];
+    for (let i = 0; i < 700; i++) casos.push(Array.from({ length: 2 + acaso(12) }, () => peças[acaso(peças.length)]).join(''));
+    const naBase = JSON.parse((await bd.sql(`select json_agg(public.tels_norm(x.t) order by x.n) from jsonb_array_elements_text(${js(casos)}) with ordinality x(t, n)`)).trim());
+    const dif = casos.map((c, i) => [c, telsDe(c), naBase[i]]).filter(([, a, b]) => JSON.stringify(a) !== JSON.stringify(b));
+    ok(dif.length === 0, `J: a página e a base leem os mesmos telefones em ${casos.length} textos`, dif.slice(0, 6));
+    ok(telsDe(casos[2]).join() === '912000141,213000242' && telsDe(casos[8]).join() === telsDe(casos[9]).join(), 'J: dois telefones são dois, e um número de fora é o mesmo com e sem o «+»', [telsDe(casos[2]), telsDe(casos[8]), telsDe(casos[9])]);
+    const dois = await pedido('Cliente Fictício Dois Fones', { estado: 'visita_por_marcar', contacto: '912 000 141 / 213 000 242' });
+    for (const num of ['912 000 141', '213000242', '+351 213 000 242']) {
+      await novo(p); await relê(p); await p.fill('#d-cliente', 'Filha Fictícia'); await p.fill('#d-contacto', num); await p.press('#d-contacto', 'Tab'); await espera(300);
+      const a = await p.evaluate(() => [...document.querySelectorAll('#sheetBody .hint.alert')].filter((x) => x.checkVisibility()).map((x) => x.textContent).join(' '));
+      ok(a.includes(`Já tem ${dois} aberto`) && /mesmo telefone/.test(a), `J: ao registar «${num}», avisa que já há um pedido desse cliente`, a);
+    }
+    await novo(p); await p.fill('#d-contacto', '213 000 2'); await espera(400);
+    ok(/Cliente Fictício Dois Fones/.test(await p.innerText('#d-contacto-sug').catch(() => '')), 'J: e o segundo número também o sugere', await p.innerText('#d-contacto-sug').catch((e) => e.message));
+    await fecha(p);
+    await bd.sql(`insert into public.segredos (nome, hash) values ('whatsapp_entrada', encode(sha256('chave-teste'::bytea), 'hex')), ('site_entrada', encode(sha256('chave-teste'::bytea), 'hex')) on conflict (nome) do update set hash = excluded.hash`);
+    const wa = JSON.parse((await bd.sql(`select public.mensagem_whatsapp('chave-teste', 'wamid.j1', '351213000242', 'Dois Fones', 'Quando vêm cá?', 'texto', now(), null)`)).trim());
+    ok(wa.pedido === dois && wa.acao === 'juntou', 'J: uma mensagem do WhatsApp de qualquer um dos números junta-se ao pedido', wa);
+    const site = (await bd.sql(`select public.pedido_do_site('chave-teste', 'ref-j', 'pedido', 'Cliente Do Site', '912000141', null, 'reparacao', 'Lisboa', 'Teste')`)).trim();
+    ok((await dados(site)).possivelDuplicado?.de === dois, 'J: e um pedido do site com um dos números diz que pode ser repetido', (await dados(site)).possivelDuplicado);
+  });
+
+  // ---------- K. «Passar já» e o botão grande ----------
+  const topo = (q) => q.evaluate(() => [...document.querySelectorAll('.ficha-topo .passo-bar button')].filter((b) => b.checkVisibility()).map((b) => b.textContent.trim() + (b.id === 'btnPrincipal' ? ' *' : '')));
+  await parte('K', async () => {
+    const q = await sessao(); // o relógio desta sessão anda para a frente
+    const av = await pedido('Cliente Fictício Avaria', { tipo: 'reparacao', estado: 'visita_marcada', dataVisita: DIA, horaVisita: '11:30' }); await marca(av, `${DIA} 11:30`, `${DIA} 12:30`);
+    const orc = await pedido('Cliente Fictício Visita', { tipo: 'instalacao', estado: 'visita_marcada', dataVisita: DIA, horaVisita: '11:30' }); await marca(orc, `${DIA} 11:30`, `${DIA} 12:30`, 'visita');
+    const fatu = await pedido('Cliente Fictício Faturado', { estado: 'faturado', fatura: 'TESTE 01/9', dataFatura: DIA, valorFatura: 10 });
+    await fecha(q); await relê(q); await vaiPedido(q, av);
+    ok((await topo(q)).join() === 'Após a visita · Faturar' && /Visita hoje às 11:30, ainda por fazer/.test(await texto(q, '#fichaFalta')), 'K: antes da hora da visita não há «Passar já» nem botão grande', [await topo(q), await texto(q, '#fichaFalta')]);
+    await vaiPedido(q, orc);
+    ok((await topo(q)).join() === 'Após a visita · Preparar orçamento', 'K: numa visita para orçamento, o mesmo', await topo(q));
+    await q.click('#btnPassoSec'); await q.waitForSelector('#t-ok');
+    ok(/A visita é hoje às 11:30 e ainda não aconteceu/.test(await texto(q, '.tform')), 'K: quem a dá por feita antes da hora é avisado', await texto(q, '.tform'));
+    await q.click('.tform .row-end .btn-ghost');
+    await vaiPedido(q, fatu);
+    ok((await topo(q)).join() === 'Pagamento recebido', 'K: num pedido faturado não há «Passar já»: um toque não o dá por pago', await topo(q));
+    await fecha(q); await q.evaluate(() => { location.hash = '#gerir'; }); await q.waitForSelector('#tabela .tb-r'); await espera(300);
+    ok(await q.evaluate((ids) => ids.every((i) => !document.querySelector(`#tabela .tb-r[data-id="${i}"] [data-ja]`)), [av, orc, fatu]), 'K: nem na Tabela');
+    // Depois da visita.
+    await q.context().clock.setFixedTime(new Date(DIA + 'T12:45:00Z')); await relê(q); await vaiPedido(q, av); await espera(300);
+    ok((await topo(q)).join() === 'Resolvido na visita: faturar *', 'K: numa avaria, o botão grande não é o orçamento', await topo(q));
+    ok((await q.evaluate(() => { document.querySelector('#sheetAcoes .mais-b').click(); const t = [...document.querySelectorAll('.pop [role=menuitem]')].map((x) => x.textContent.trim()); return t; })).includes('Visita feita: fazer orçamento'), 'K: o orçamento continua no menu «Mais»');
+    await q.keyboard.press('Escape'); await vaiPedido(q, orc); await espera(300);
+    ok((await topo(q)).join() === 'Visita feita: fazer orçamento *,Passar já', 'K: na visita para orçamento, o botão grande e o «Passar já» voltam', await topo(q));
+    ok(q.context().erros.length === 0, 'K: sem erros de JavaScript', q.context().erros);
+    await q.context().close();
+  });
+
+  // ---------- L. Gravar com Enter, e com um colega ao mesmo tempo ----------
+  await parte('L', async () => {
+    const id = await entregue('Cliente Fictício Fecho', [relatorio('riL', [['Técnico Teste', '09:00', '11:00']])], { ...folhaFeita(`70/${ANO}`, [L('mo', 'Mão de obra: técnico', 2, 25)]), totalDebito: 50, totalCustos: 50 }, { entregaTecnica: { ri: 'riL', em: DIA + 'T10:30:00.000Z', conferidaEm: DIA + 'T10:40:00.000Z', por: 'Escritório Teste' } });
+    const botao = (t) => p.locator('#sheetBody .passo-bar button').filter({ hasText: t }).first().click();
+    await fecha(p); await relê(p); await vaiPedido(p, id);
+    await botao('Fatura emitida'); await p.waitForSelector('#t-fat-n'); await espera(200); p.dialogos.length = 0;
+    // Um colega grava no mesmo instante: a mensagem diz o botão, e basta tocar outra vez.
+    let bate = 0;
+    await p.route('**/rest/v1/rpc/guardar_pedido', async (r) => { if (!bate++) await colega(id, `dados || '{"notas":"Nota do colega"}'`); await r.fallback(); });
+    await p.locator('#t-fat-n').click(); await p.keyboard.type('TESTE 01/77'); await p.keyboard.press('Enter');
+    const m = await ateQue(async () => await p.isVisible('#t-err') && texto(p, '#t-err'), 5000);
+    ok(/toca outra vez em «Registar fatura»/.test(m || '') && !TRAV.test(m) && await p.inputValue('#t-fat-n') === 'TESTE 01/77', 'L: com um colega a gravar ao mesmo tempo, diz em que botão tocar', m);
+    await espera(500); await p.click('#t-ok');
+    const d = await ateQue(async () => { const x = await dados(id); return x.estado === 'faturado' ? x : null; }, 5000);
+    ok(d && d.fatura === 'TESTE 01/77' && d.notas === 'Nota do colega', 'L: e ao segundo toque grava, com a nota do colega', d && [d.fatura, d.notas]);
+    await p.unroute('**/rest/v1/rpc/guardar_pedido'); await espera(300);
+    await vaiPedido(p, id); await botao('Pagamento recebido'); await p.waitForSelector('#t-pag-texto'); await espera(200);
+    await p.locator('#t-pag-texto').click(); await p.keyboard.press('Control+a'); await p.keyboard.type('07032028'); await p.keyboard.press('Enter');
+    await ateQue(async () => (await dados(id)).estado === 'resolvido', 5000); await espera(400);
+    p.dialogos.length = 0; await p.click('#btnClose'); await espera(300);
+    ok(!p.dialogos.length && !await p.isVisible('#sheetWrap') && (await dados(id)).dataPagamento === '2028-03-07', 'L: gravado com Enter, a ficha fecha sem dizer que há alterações por guardar', p.dialogos);
+    // Com alguma coisa mesmo por guardar, continua a perguntar.
+    await relê(p); await vaiPedido(p, id); await p.keyboard.press('e'); await p.waitForSelector('#d-notas'); await p.fill('#d-notas', 'por guardar'); p.dialogos.length = 0; await p.click('#btnClose'); await espera(200);
+    ok(p.dialogos.length === 1, 'L: com um campo mudado e por guardar, pergunta', p.dialogos);
+  });
+
+  // ---------- M. As datas e as horas como se dizem ----------
+  await parte('M', async () => {
+    const html = fs.readFileSync(path.join(REGISTO, 'index.html'), 'utf8'), i = html.indexOf('  const DIA_SEM='), f = html.indexOf('  function entradaRapida(', i);
+    if (i < 0) throw new Error('a página não percebe datas como se dizem');
+    // Com o dia de hoje que se quiser: as contas da página, sem a página.
+    const le = (hoje) => new Function(`const pad = (n) => String(n).padStart(2, '0'), iso = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()), today = () => '${hoje}', addDays = (s, k) => { const [y, m, d] = s.split('-').map(Number); return iso(new Date(y, m - 1, d + k)); },
+      norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); ${html.slice(i, f)}; return interpretaEntrada;`)();
+    const hojeT = le(DIA), dez = le('2026-12-28'), jan = le('2027-01-02');
+    const horas = { 9: '09:00', 14: '14:00', '14h': '14:00', '9H': '09:00', '14h30': '14:30', '14 h 30': '14:30', '9.30': '09:30', '9 30': '09:30', '9:30': '09:30', 930: '09:30', 1430: '14:30', '00': '00:00', 24: null, 92: null, 2360: null, '14h3': null, '9 horas': null, '-3': null, '': '' };
+    for (const [e, v] of Object.entries(horas)) ok(hojeT(e, false) === v, `M: a hora «${e}» é ${v}`, hojeT(e, false));
+    for (const [f2, e, v, passado] of [[hojeT, 'hoje', '2028-03-08'], [hojeT, 'Amanhã', '2028-03-09'], [hojeT, 'amanha', '2028-03-09'], [hojeT, 'sexta', '2028-03-10'], [hojeT, 'Sexta-feira', '2028-03-10'], [hojeT, 'seg', '2028-03-13'], [hojeT, 'terça', '2028-03-14'], [hojeT, 'quarta', '2028-03-15'], [hojeT, 'sábado', '2028-03-11'], [hojeT, 'domingo', '2028-03-12'],
+      [dez, '30/12', '2026-12-30'], [dez, '30-12', '2026-12-30'], [dez, '28/12', '2026-12-28'], [dez, '4/1', '2027-01-04'], [dez, '27.12', '2027-12-27'], [dez, '29/02', '2028-02-29'], [dez, '31/02', null], [dez, '32/12', null], [dez, '14022027', '2027-02-14'], [dez, '14/02/2027', '2027-02-14'], [dez, '30/12/20', null], [dez, 'ontem à tarde', null], [dez, '', ''],
+      // O que já aconteceu (uma fatura, um pagamento) é a última data, e não a próxima.
+      [jan, '30/12', '2026-12-30', true], [jan, '30/12', '2027-12-30', false], [jan, '02/01', '2027-01-02', true], [dez, '03/12', '2026-12-03', true], [hojeT, 'sexta', '2028-03-03', true], [hojeT, 'quarta', '2028-03-01', true]])
+      ok(f2(e, true, passado) === v, `M: a data «${e}»${passado ? ' num campo do que já aconteceu' : ''} é ${v}`, f2(e, true, passado));
+    // Na página: aceita, passa a texto certo e diz por extenso o que percebeu.
+    const id = await pedido('Cliente Fictício Datas', { tipo: 'reparacao', estado: 'visita_por_marcar' });
+    await fecha(p); await relê(p); await vaiPedido(p, id); await maisDaFicha(p, 'Escolher dia e técnico'); await p.waitForSelector('#ag-f-tec'); await p.selectOption('#ag-f-tec', { index: 1 });
+    await marcaMao(p, 'amanhã', '14h');
+    ok(await p.inputValue('#ag-f-dia-texto') === '09/03/2028' && await p.inputValue('#ag-f-hora-texto') === '14:00' && /quinta-feira, 9 de março · 14:00/.test(await texto(p, '.md-resumo')), 'M: na agenda, «amanhã» às «14h» lê-se por extenso', [await p.inputValue('#ag-f-dia-texto'), await p.inputValue('#ag-f-hora-texto'), await texto(p, '.md-resumo')]);
+    await marcaMao(p, '4/1', '9');
+    ok(/quinta-feira, 4 de janeiro de 2029 · 09:00/.test(await texto(p, '.md-resumo')), 'M: sem ano é a próxima data, e o ano vê-se', await texto(p, '.md-resumo'));
+    await marcaMao(p, 'sexta', '14h30'); p.dialogos.length = 0; await botaoAg(p, 'Marcar').click();
+    await ateQue(async () => (await marcs(id)).length === 1, 4000);
+    ok((await marcs(id))[0]?.ini === '2028-03-10 14:30' && !p.dialogos.length, 'M: e marca-se assim, sem perguntas', [await marcs(id), p.dialogos]);
+    const fatu = await pedido('Cliente Fictício Datas Fatura', { estado: 'faturado', fatura: 'TESTE 01/8', dataFatura: '2028-02-01', valorFatura: 10 });
+    await fecha(p); await relê(p); await vaiPedido(p, fatu); await p.locator('#sheetBody .passo-bar button').filter({ hasText: 'Pagamento recebido' }).first().click(); await p.waitForSelector('#t-pag-texto'); await espera(200);
+    await p.fill('#t-pag-texto', '30/12'); ok(await texto(p, '#t-pag-lido') === 'quinta-feira, 30 de dezembro de 2027', 'M: num pagamento, «30/12» é o último 30 de dezembro, e di-lo enquanto se escreve', await texto(p, '#t-pag-lido'));
+    await p.fill('#t-pag-texto', 'ontem à noite'); await p.press('#t-pag-texto', 'Tab');
+    ok(/Escreve por exemplo 14\/02/.test(await texto(p, '#t-pag-aviso')) && !await p.isVisible('#t-pag-lido'), 'M: o que não se percebe diz como se escreve', await texto(p, '#t-pag-aviso'));
+    await p.fill('#t-pag-texto', '7/3'); await p.press('#t-pag-texto', 'Enter');
+    await ateQue(async () => (await dados(fatu)).estado === 'resolvido', 4000);
+    ok((await dados(fatu)).dataPagamento === '2028-03-07', 'M: e grava-se a data certa', (await dados(fatu)).dataPagamento);
+    await fecha(p);
+  });
+
+  // ---------- N. «Hoje» e o que falta receber ----------
+  await parte('N', async () => {
+    await bd.sql(`delete from public.pedidos where dados->>'estado' in ('por_faturar', 'faturado') or dados ? 'relatorioDevolvido'`);
+    const hoje = async () => { await vista(p, '#hoje'); return texto(p, '#hsFat'); };
+    ok(/^Nada por faturar nem por receber\.$/.test(await hoje()), 'N: sem faturas, não há nada por receber', await hoje());
+    const fat = (nome, dia) => pedido(nome, { estado: 'faturado', fatura: 'TESTE ' + dia, dataFatura: dia, valorFatura: 200, entrouNoEstado: dia + 'T10:00:00.000Z' });
+    await fat('Cliente Fictício Recente', '2028-02-19');
+    let t = await hoje();
+    ok(/Nada por faturar\./.test(t) && /1 fatura por receber, nenhuma atrasada/.test(t), 'N: com uma fatura de há 18 dias, diz que falta recebê-la', t);
+    for (let i = 0; i < 4; i++) await fat(`Cliente Fictício Atrasado ${i}`, `2028-01-0${i + 1}`);
+    for (let i = 0; i < 4; i++) await pedido(`Cliente Fictício Por Faturar ${i}`, { estado: 'por_faturar' });
+    await pedido('Cliente Fictício A Corrigir', { estado: 'em_execucao', relatorioDevolvido: { ri: 'x', motivo: 'faltam as horas', em: DIA + 'T10:00:00.000Z', por: 'Escritório Teste' } });
+    t = await hoje();
+    ok(/5 faturas por receber, 4 atrasadas/.test(t) && /Ver todos \(9\)/.test(t) && await texto(p, '#hsFatCount') === '9', 'N: diz quantas estão por receber e quantas atrasadas', t);
+    const naTabela = () => p.evaluate(() => [...document.querySelectorAll('#tabela .tb-r')].map((r) => r.textContent).join('|'));
+    await p.locator('#hsFat button', { hasText: 'Ver todos' }).click(); await p.waitForSelector('#tabela .tb-r'); await espera(300);
+    let l = await naTabela();
+    ok(await p.locator('#tabela .tb-r').count() === 9 && !/Recente/.test(l) && /A Corrigir/.test(l) && /Atrasado 3/.test(l), 'N: «Ver todos» abre as 9 que contou', [await p.locator('#tabela .tb-r').count(), l.slice(0, 400)]);
+    await vista(p, '#hoje'); await p.click('#hsReceber'); await p.waitForSelector('#tabela .tb-r'); await espera(300); l = await naTabela();
+    ok(await p.locator('#tabela .tb-r').count() === 5 && /Recente/.test(l), 'N: e o que falta receber abre as 5 faturas', [await p.locator('#tabela .tb-r').count(), l.slice(0, 300)]);
   });
 
   ok(p.context().erros.length === 0, 'sem erros de JavaScript', p.context().erros);

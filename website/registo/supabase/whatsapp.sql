@@ -1,6 +1,6 @@
 -- Entrada das mensagens do WhatsApp no registo (tarefa 4.4). Só RECEBE: o registo nunca envia mensagens a clientes.
 -- Corre-se no SQL Editor do projeto Supabase da MDM, depois de migracao.sql, painel.sql, seguimentos.sql e site.sql (usa a
--- tabela pedidos, a tabela segredos, tel_norm(), instante_de() e seg_dono_site()). Pode correr outra vez sem estragar nada:
+-- tabela pedidos, a tabela segredos, tels_norm(), instante_de() e seg_dono_site()). Pode correr outra vez sem estragar nada:
 -- só cria o que falta e troca as funções; não muda nenhuma linha.
 --
 -- * Quem a chama é a função do Netlify netlify/functions/whatsapp-entrada.mjs, o endereço («webhook») que a WhatsApp
@@ -14,7 +14,7 @@
 --   com o pedido onde ficou. Texto, ou só o tipo e a legenda (imagem, vídeo, documento); nenhum ficheiro é descarregado.
 --   RLS ligada; a equipa autorizada (colaboradores) só lê; anon não tem nada; ninguém da API escreve.
 -- * mensagem_whatsapp(): sem a chave certa recusa com «sem permissão». A mesma mensagem outra vez devolve o pedido onde
---   ficou, sem mexer em nada («repetida»). Se houver um pedido aberto com o mesmo telefone (tel_norm, como os duplicados
+--   ficou, sem mexer em nada («repetida»). Se houver um pedido aberto com o mesmo telefone (tels_norm, um a um, como os duplicados
 --   do site; o mais recente), a mensagem junta-se ao histórico dele (marcada com canal «whatsapp»), o contacto do
 --   cliente fica registado (dados.contactoCliente: o gatilho seg_gatilho fecha os seguimentos ativos, por isso o pedido
 --   já não fica perdido por silêncio, como na entrega 5), a próxima ação interna passa a «Responder no WhatsApp» para hoje
@@ -71,7 +71,7 @@ declare
   v_hash text;
   v_msg text := left(nullif(btrim(coalesce(p_id_mensagem, '')), ''), 200);
   v_dig text := left(regexp_replace(coalesce(p_telefone, ''), '[^0-9]', '', 'g'), 20);
-  v_tel text := public.tel_norm(p_telefone);
+  v_tel text[] := nullif(public.tels_norm(p_telefone), '{}');
   v_nome text := left(nullif(btrim(coalesce(p_nome, '')), ''), 120);
   v_tipo text := case when p_tipo in ('texto','imagem','video','audio','documento','autocolante','localizacao','contactos','botao','reacao') then p_tipo else 'outro' end;
   v_texto text := left(nullif(btrim(coalesce(p_texto, '')), ''), 4096);
@@ -121,7 +121,7 @@ begin
     select o.id, o.dados into v_id, v_d
       from public.pedidos o
      where coalesce(o.dados ->> 'estado', '') not in ('resolvido', 'perdido')
-       and public.tel_norm(o.dados ->> 'contacto') = v_tel
+       and public.tels_norm(o.dados ->> 'contacto') && v_tel
      order by public.instante_de(o.dados ->> 'criado') desc nulls last, o.id desc
      limit 1
      for update;

@@ -2260,7 +2260,9 @@ body:has(.janela-mdm[open]){overflow:hidden}
   .md-aviso{font-size:13px;font-weight:500;line-height:1.32;color:#9b251e;white-space:normal;overflow-wrap:anywhere;text-transform:none;letter-spacing:normal}
   .md-resumo{font-size:14px;font-weight:600;line-height:1.4;padding:9px 12px;color:#134f5e;background:#e4f3f2;border-left:3px solid #08786d;border-radius:4px;margin:9px 0 12px}
   .md-resumo:first-letter{text-transform:uppercase}
-  .md-resumo[hidden],.md-aviso[hidden]{display:none}
+  .md-resumo[hidden],.md-aviso[hidden],.md-lido[hidden]{display:none}
+  .md-lido{font-size:13px;line-height:1.3;color:#345568;white-space:normal}
+  .md-documento .md-lido,.ag-data .md-lido{position:absolute;top:calc(100% + 2px);left:0;z-index:3;background:#fff;border:1px solid #b9cbd6;border-radius:5px;padding:3px 7px;white-space:nowrap}
   .ag-acao .fields{align-items:start;gap:12px}
   .ag-acao:has(#ag-f-dia){container-type:inline-size;scroll-margin-top:135px}
   @container (min-width:520px){
@@ -2294,7 +2296,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
  .ag-acao .fields:has(#ag-f-dia) .f:has(#ag-f-dur) label{white-space:nowrap}
  #agDia .ag-data .md-dia .md-escrita{padding-left:5px}
 }
-@media print{.md-entrada .md-botao,.md-nativo,.md-aviso,.md-oculto,.md-resumo{display:none!important}}
+@media print{.md-entrada .md-botao,.md-nativo,.md-lido,.md-aviso,.md-oculto,.md-resumo{display:none!important}}
 
 /* Controlos do registo. O papel e os documentos exportados mantêm a sua grelha. */
 @media screen{
@@ -3431,6 +3433,8 @@ if (!Element.prototype.replaceChildren) {
   const today = () => iso(new Date());
   const addDays = (s,n) => { const [y,m,d] = s.split('-').map(Number); return iso(new Date(y,m-1,d+n)); };
   const ddmm = s => { if (!s) return ''; const [, m, d] = s.slice(0,10).split('-'); return `${d}/${m}`; };
+  // O dia de uma visita, de uma marcação ou de uma fatura: com o ano quando não é o de agora (um ano trocado vê-se logo).
+  const ddmmA = s => !s ? '' : ddmm(s) + (String(s).slice(0, 4) === today().slice(0, 4) ? '' : '/' + String(s).slice(0, 4));
   const hhmm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   const quando = d => `${ddmm(iso(d))} ${hhmm(d)}`;
   const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
@@ -3711,7 +3715,7 @@ if (!Element.prototype.replaceChildren) {
       if (rel.atrasoH > 0) return `Folha da visita atrasada ${duracaoTxt(rel.atrasoH, un)}`;
       if (r.dataVisita === today()) return `Visita hoje${r.horaVisita ? ' às ' + r.horaVisita : ''}`;
       if (r.dataVisita < today()) return 'Folha da visita até hoje';
-      return `Visita a ${ddmm(r.dataVisita)}${r.horaVisita ? ' às ' + r.horaVisita : ''}`;
+      return `Visita a ${ddmmA(r.dataVisita)}${r.horaVisita ? ' às ' + r.horaVisita : ''}`;
     }
     if (rel.atrasoH > 0) return r.estado === 'faturado' && !souTecnico() ? `Pagamento em atraso ${duracaoTxt(rel.atrasoH, un)}: cobrar` : `Atrasado ${duracaoTxt(rel.atrasoH, un)}`;
     if (iso(rel.vence) === today()) return `Vence hoje às ${hhmm(rel.vence)}`;
@@ -3723,7 +3727,7 @@ if (!Element.prototype.replaceChildren) {
   function motivoVermelho(r, rel) {
     if (rel && rel.vence && rel.atrasoH > 0) return tempoTxt(r, rel);
     if (!r.proximaAcao) return 'Sem próxima ação';
-    if (r.dataProximaAcao && r.dataProximaAcao < today()) return `Ação com a data passada (${ddmm(r.dataProximaAcao)})`;
+    if (r.dataProximaAcao && r.dataProximaAcao < today()) return `Ação com a data passada (${ddmmA(r.dataProximaAcao)})`;
     return tempoTxt(r, rel);
   }
   const semTone = s => s === 'vermelho' ? 'bad' : s === 'amarelo' ? 'warn' : 'good';
@@ -4435,6 +4439,10 @@ if (!Element.prototype.replaceChildren) {
 
   /* ---------- Gerir pedidos: filtros numa linha e tabela com ações rápidas ---------- */
   let fEstado = 'abertos', fOrdem = 'prio', fPrio = '';
+  // As faturas por receber e as atrasadas (mais de 30 dias): a mesma conta em «Hoje» e nos filtros que ele abre.
+  const dataFat = r => r.dataFatura || String(r.entrouNoEstado || '').slice(0, 10);
+  const porReceber = r => r.estado === 'faturado' && !r.dataPagamento;
+  const faturaAtrasada = r => porReceber(r) && !!dataFat(r) && dataFat(r) < addDays(today(), -30);
   const ESTADO_FILTROS = () => [
     ['abertos', 'Todos os abertos', x => ABERTOS.includes(x.r.estado)],
     ['vermelhos', 'Atrasados', atrasado],
@@ -4448,6 +4456,8 @@ if (!Element.prototype.replaceChildren) {
     ['seg3', 'Três seguimentos sem resposta', x => x.r.estado === 'espera_cliente' && x.r.esperaMotivo === 'decisao' && (x.r.seguimentos || 0) >= 3],
     ['sem30', 'Sem contacto há 30 dias', x => semContacto30(x.r)],
     ...ABERTOS.map(k => [k, ESTADOS[k].l, x => x.r.estado === k]),
+    ...(verValores() ? [['por_receber', 'Faturas por receber', x => porReceber(x.r)],
+      ['faturar_ja', 'Por faturar e faturas atrasadas', x => x.r.estado === 'por_faturar' || !!devolvidoDe(x.r) || faturaAtrasada(x.r)]] : []),
     ['resolvido', 'Resolvidos', x => x.r.estado === 'resolvido'],
     ['perdido', 'Perdidos', x => x.r.estado === 'perdido'],
     ['todos', 'Todos os pedidos', () => true],
@@ -7584,7 +7594,7 @@ if (!Element.prototype.replaceChildren) {
     if (!F('sheetWrap').hidden && id !== currentId && sheetSujo && canWrite && !confirm('Há alterações por guardar. Abrir outro pedido mesmo assim?')) return false;
     if (fechoFeito && fechoFeito.id !== id) fechoFeito = null;
     if (id !== currentId || F('sheetWrap').hidden) fichaDesenhada = null;
-    enderecoPara('#p/' + id, true); currentId = id; modo = null; trans = null; dadosAberto = false; sheetSujo = false; mostraSheet(true); renderSheet(); lembraRecente(id);
+    enderecoPara('#p/' + id, true); currentId = id; modo = null; trans = null; dadosAberto = false; sheetSujo = false; mostraSheet(true); renderSheet(); lembraRecente(id); agLePedido(id);
     F('sheet').scrollTop = 0; setTimeout(() => { if (currentId === id && !modo) focaPrincipal(); }, 30); return true;
   }
   // O foco da ficha: o botão do passo seguinte; sem ele, o botão discreto do passo, o menu «Mais» e por fim o «Fechar».
@@ -7755,9 +7765,11 @@ if (!Element.prototype.replaceChildren) {
         add('marcar','Visita marcada','visita_marcada',{pedeVisita:true});
         break;
       case 'visita_marcada':
+        // O primeiro é o botão grande da ficha. Numa avaria ou numa manutenção a visita acaba em trabalho feito, não em orçamento.
+        if (!souTecnico() && (r.tipo === 'reparacao' || r.tipo === 'manutencao')) add('f_res','Resolvido na visita: faturar','por_faturar');
         add('f_orc','Visita feita: fazer orçamento','orcamento_por_fazer');
         add('f_exec','Visita feita: o trabalho continua','em_execucao');
-        add('f_res','Resolvido na visita: faturar','por_faturar');
+        if (!T.some(t => t.id === 'f_res')) add('f_res','Resolvido na visita: faturar','por_faturar');
         add('outra','Precisa de outra visita','visita_por_marcar');
         add('remarcar','Remarcar a visita','visita_marcada',{pedeVisita:true, remarcar:true});
         break;
@@ -7971,33 +7983,55 @@ if (!Element.prototype.replaceChildren) {
   F('mdGarantia').onclick=()=>conferirPara('garantia');
   F('mdFatura').onclick=()=>conferirPara('fat');
 
-  function interpretaEntrada(valor,data){
+  // O que se escreve numa data ou numa hora, como se diz: «9», «14h», «14h30», «930»; «30/12», «14022027», «hoje», «amanhã»,
+  // «sexta». Sem ano, é a próxima data; nos campos do que já aconteceu (a fatura, o pagamento), a última (passado). Um dia da
+  // semana nunca é hoje: para hoje diz-se «hoje». Devolve '' se vazio e null se não se percebe.
+  const DIA_SEM=/^(dom|seg|ter|qua|qui|sex|sab)(?:ingo|unda|ca|rta|nta|ta|ado)?(?:[ -]?feira)?$/;
+  const DIAS_SEM=['dom','seg','ter','qua','qui','sex','sab'];
+  const DATA_PASSADA=/^(?:[td]-fat-d|t-pag|d-pag|t-ri|[td]-denv|d-dped|f-emissao|f-dataExecucao|o-(?:adjudicadoEm|encomendadoEm|materialEm))$/;
+  function interpretaEntrada(valor,data,passado){
     const s=valor.trim();
     if(!s)return '';
     if(!data){
-      const p=/^(\d{1,2})(?::|[hH.]|\s)?(\d{2})$/.exec(s);
-      return p && +p[1]<=23 && +p[2]<=59 ? p[1].padStart(2,'0')+':'+p[2] : null;
+      const p=/^(\d{1,2})(?:\s*[:hH.]\s*(\d{2})|\s?(\d{2}))?\s*[hH]?$/.exec(s),min=p&&(p[2]||p[3])||'00';
+      return p && +p[1]<=23 && +min<=59 ? p[1].padStart(2,'0')+':'+min : null;
+    }
+    const dita=norm(s).replace(/\s+/g,' '),hoje=today();
+    if(dita==='hoje')return hoje;
+    if(dita==='amanha')return addDays(hoje,1);
+    const sem=DIA_SEM.exec(dita);
+    if(sem){
+      const falta=(DIAS_SEM.indexOf(sem[1])-new Date(hoje+'T12:00:00').getDay()+7)%7;
+      return addDays(hoje,passado?falta-7:falta||7);
+    }
+    const certa=(a,m,d)=>{const dia=new Date(Date.UTC(a,m-1,d));return dia.getUTCDate()===d&&dia.getUTCMonth()===m-1&&dia.getUTCFullYear()===a?a+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0'):null;};
+    const curta=/^(\d{1,2})[/.-](\d{1,2})$/.exec(s);
+    if(curta){
+      // O ano que falta: o de agora ou o mais perto onde esse dia existe (29 de fevereiro).
+      const ano=+hoje.slice(0,4);
+      for(let i=0;i<=8;i++){const x=certa(ano+(passado?-i:i),+curta[2],+curta[1]);if(x&&(passado?x<=hoje:x>=hoje))return x;}
+      return null;
     }
     const iso=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s);
     const v=iso?[s,iso[3],iso[2],iso[1]]:/^(\d{2})(\d{2})(\d{4})$/.exec(s)||/^(\d{1,2})(?=[/.-])(?:[/.-])(\d{1,2})[/.-](\d{4})$/.exec(s);
-    if(!v || +v[3]<1000)return null;
-    const d=+v[1],m=+v[2],a=+v[3],dia=new Date(Date.UTC(a,m-1,d));
-    if(dia.getUTCDate()!==d||dia.getUTCMonth()!==m-1||dia.getUTCFullYear()!==a)return null;
-    return v[3]+'-'+v[2].padStart(2,'0')+'-'+v[1].padStart(2,'0');
+    return v && +v[3]>=1000 ? certa(+v[3],+v[2],+v[1]) : null;
   }
   function entradaRapida(base,nome,obrigatorio=false){
     const data=base.type==='date',id=base.id;
     const exemplo=data?'DD/MM/AAAA':'HH:MM',rotulo=nome||base.getAttribute('aria-label');
     const paraTexto=v=>data&&v?v.split('-').reverse().join('/'):v;
-    const ajuda=data?'Escreve o dia, mês e ano, por exemplo 14022027.':'Escreve horas e minutos, por exemplo 930.';
+    const ajuda=data?'Escreve por exemplo 14/02, 14022027, amanhã ou sexta.':'Escreve por exemplo 9, 14h30 ou 930.',passado=DATA_PASSADA.test(id);
     const texto=h('input',{type:'text',id:id+'-texto',class:'md-escrita',inputmode:'numeric',autocomplete:'off',spellcheck:'false',
       placeholder:exemplo,'aria-label':rotulo,'aria-describedby':id+'-ajuda','aria-required':String(obrigatorio),title:ajuda,value:paraTexto(base.value)});
     const erro=h('span',{id:id+'-aviso',class:'md-aviso',role:'alert',hidden:true});
+    // O que se percebeu do que se escreveu, por extenso e com o ano. O formulário da agenda já o diz por baixo.
+    const lido=h('span',{id:id+'-lido',class:'md-lido',role:'status',hidden:true});
+    const mostraLido=v=>{const t=!v||id.startsWith('ag-f-')?'':data?agDiaLongo(v):v!==texto.value&&!souTecnico()?v:'';lido.textContent=t;lido.hidden=!t;};
     const seletor=data?'Abrir calendário':'Escolher hora';
     const ico=h('span',{class:'md-ico','aria-hidden':'true'});
     const escolher=h('button',{type:'button',title:seletor,'aria-label':seletor+' · '+rotulo,class:'md-botao'},ico);
     const contentor=h('span',{class:'md-entrada '+(data?'md-dia':'md-hora')},
-      h('span',{class:'md-contorno'},texto,escolher,base),h('span',{id:id+'-ajuda',class:'md-oculto'},ajuda),erro);
+      h('span',{class:'md-contorno'},texto,escolher,base),h('span',{id:id+'-ajuda',class:'md-oculto'},ajuda),lido,erro);
     base.tabIndex=-1;base.classList.add('md-nativo');base.setAttribute('aria-label',seletor+' nativo · '+rotulo);
     let anterior=base.value,suprimir=false,editado=false;
     const sinal=msg=>{
@@ -8008,7 +8042,7 @@ if (!Element.prototype.replaceChildren) {
     };
     const sync=()=>{
       if(suprimir)return;
-      anterior=base.value;editado=false;texto.value=paraTexto(base.value);sinal('');
+      anterior=base.value;editado=false;texto.value=paraTexto(base.value);sinal('');mostraLido('');
     };
     base._atualiza=sync;
     const bloqueio=()=>{
@@ -8026,7 +8060,8 @@ if (!Element.prototype.replaceChildren) {
     const emitir=tipo=>{suprimir=true;try{base.dispatchEvent(new Event(tipo,{bubbles:true}));}finally{suprimir=false;}};
     const valida=(confirmar=true)=>{
       if(!editado && texto.value===paraTexto(base.value)&&(!obrigatorio||base.value)){sinal('');return true;}
-      const v=interpretaEntrada(texto.value,data);
+      const v=interpretaEntrada(texto.value,data,passado);
+      mostraLido(v&&!(base.min&&v<base.min)&&!(base.max&&v>base.max)?v:'');
       if(v&&((base.min&&v<base.min)||(base.max&&v>base.max))){
         base.value='';
         if(confirmar)sinal(base.min&&v<base.min?'Escolhe um valor a partir de '+paraTexto(base.min)+'.':'Escolhe um valor até '+paraTexto(base.max)+'.');
@@ -8034,12 +8069,12 @@ if (!Element.prototype.replaceChildren) {
       }
       base.value=v||'';
       if(v===null||(!v&&obrigatorio)){
-        if(confirmar)sinal(!texto.value.trim()?(data?'Indica a data.':'Indica a hora.'):data?'Data inválida. Usa dia, mês e ano, como 14/02/2027.':'Hora inválida. Usa 00:00 a 23:59.');
+        if(confirmar)sinal(!texto.value.trim()?(data?'Indica a data.':'Indica a hora.'):data?'Data inválida. Escreve por exemplo 14/02, 14/02/2027, amanhã ou sexta.':'Hora inválida. Escreve por exemplo 9, 14h30 ou 09:30.');
         return false;
       }
       sinal('');
       if(confirmar){
-        texto.value=paraTexto(v);editado=false;
+        texto.value=paraTexto(v);editado=false;if(!data)mostraLido('');
         if(v!==anterior){anterior=v;emitir('change');}
       }
       return true;
@@ -8114,7 +8149,7 @@ if (!Element.prototype.replaceChildren) {
       const ler=k=>el.querySelector('#ag-f-'+k)?.value||'';
       const d=ler('dia'),hora=ler('hora'),min=Number(ler('dur')),tec=el.querySelector('#ag-f-tec')?.selectedOptions[0];
       const dt=d?new Date(d+'T12:00:00'):null;
-      let linha=dt?dt.toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'}):'';
+      let linha=dt?dt.toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long',...(d.slice(0,4)===today().slice(0,4)?{}:{year:'numeric'})}):'';
       if(linha&&inst)linha+=' · '+el.querySelector('#ag-f-dias').selectedOptions[0].textContent;
       else if(linha&&hora&&Number.isInteger(min)&&min>=15&&min<=600){
         const [h,m]=hora.split(':').map(Number),total=h*60+m+min;
@@ -8182,7 +8217,7 @@ if (!Element.prototype.replaceChildren) {
       r.porConfirmar ? h('span',{class:'conf'}, 'Dados por confirmar') : null, r.escalado ? h('span',{class:'esc'}, `Escalado a ${ddmm(r.escaladoEm)}`) : null));
     if (ABERTOS.includes(r.estado)) {
       const prazoTxt = rel && rel.parado ? 'Dados importados, por confirmar: o relógio começa a contar na próxima mudança de estado'
-        : r.estado === 'visita_marcada' ? (r.dataVisita ? `Visita a ${ddmm(r.dataVisita)}; folha da visita até ao dia útil seguinte` : 'Falta a data da visita')
+        : r.estado === 'visita_marcada' ? (r.dataVisita ? `Visita a ${ddmmA(r.dataVisita)}; folha da visita até ao dia útil seguinte` : 'Falta a data da visita')
         : rel && rel.segData ? `Próximo seguimento marcado para ${ddmm(rel.segData)}`
         : rel && rel.prazo ? `Prazo ${String(rel.prazo).replace('.',',')} ${UNIDADE[rel.un]}${ESPERAS.includes(r.estado) ? ' até ao seguimento' : ''}` : 'Sem prazo na tabela';
       const desde = rel && rel.parado || !r.entrouNoEstado ? '' : ` No estado desde ${quando(new Date(r.entrouNoEstado))}.`;
@@ -8234,6 +8269,7 @@ if (!Element.prototype.replaceChildren) {
     fichaHistEl = hist.length ? h('ul',{class:'hist hist-ped'}, hist.map(x => h('li',x.canal === 'whatsapp' ? {class:'hist-wa'} : null, h('span',{class:'when'}, x.em ? quando(new Date(x.em)) : ''),
       h('span',null, x.canal === 'whatsapp' ? waIco() : null, histTexto(x.texto), h('span',{class:'hist-por'}, x.por ? 'por ' + x.por : x.canal === 'whatsapp' ? 'recebida pelo WhatsApp' : 'autor não registado'))))) : null;
     body.replaceChildren(...blocos.filter(Boolean));
+    sheetSujo = false; // o campo que tinha o cursor e acabou de sair do ecrã (gravou-se com Enter) ainda diz «mudei»
     fichaHistPoe();
     fichaCab();
     fichaFocoRepoe(focoAnt, r.id, r.estado);
@@ -8322,7 +8358,7 @@ if (!Element.prototype.replaceChildren) {
   }
 
   function agFalta(r) {
-    if (!canWrite || !agLigado() || !agPronto() || r.porConfirmar) return null;
+    if (!canWrite || !agLigado() || !agPronto() || r.porConfirmar || devolvidoDe(r)) return null;
     if (!(r.estado === 'novo' || r.estado === 'visita_por_marcar' || (r.estado === 'em_execucao' && !(r.obra && r.obra.dataInstalacao)))) return null;
     const agora = new Date();
     if (agMarc.some(m => m.pedido_id === r.id && m.estado !== 'feita' && new Date(m.fim) > agora)) return null;
@@ -8354,7 +8390,7 @@ if (!Element.prototype.replaceChildren) {
     if (doEsc) return {espera: 'Com o escritório'};
     if (bola && bola !== 'MDM') return {espera: bola === 'cliente' ? 'À espera do cliente' : 'À espera do fornecedor', sec: normais[0] || null};
     // A visita ainda não aconteceu: o passo provável é esperar por ela. «Visita feita» fica discreto (e o formulário avisa).
-    if (r.estado === 'visita_marcada' && visitaFutura(r)) { const m = marcacaoAtivaDe(r), dv = m ? agDiaDe(m.inicio) : r.dataVisita; return {espera: `Visita a ${ddmm(dv)}, ainda por fazer`, sec: normais[0] || null}; }
+    if (r.estado === 'visita_marcada' && visitaFutura(r)) { const m = marcacaoAtivaDe(r), dv = m ? agDiaDe(m.inicio) : r.dataVisita; return {espera: `${dv === today() ? 'Visita hoje' + (m ? ' às ' + agHora(m.inicio) : r.horaVisita ? ' às ' + r.horaVisita : '') : 'Visita a ' + ddmmA(dv)}, ainda por fazer`, sec: normais[0] || null}; }
     // Em execução sem obra marcada nem relatório: o que falta é marcar a instalação (o que a linha do que falta diz), não
     // dá-la por feita. «Instalação feita: RI assinado» fica no menu «Mais» e volta ao botão quando houver obra ou RI.
     const ag = (r.estado === 'novo' || r.estado === 'visita_por_marcar' || (r.estado === 'em_execucao' && !risDeAgora(r).length)) ? agFalta(r) : null;
@@ -8412,13 +8448,13 @@ if (!Element.prototype.replaceChildren) {
     const acao=seguimento?'Aguardar o pagamento · Próximo contacto de cobrança a '+ddmm(quando):acaoTxt(r.proximaAcao);
     return h('div',{class:`acao falta s-${sem}`, id:'fichaFalta'},
       h('div',{class:'what'}, (acao||'Sem próxima ação').replace(/Pagamento (\d+)[/](\d+)/g,'contacto de cobrança $1 de $2')),
-      h('div',{class:'who'}, h('b',{class:'bola-de'}, bola), ` · Acompanhamento por ${r.dono || 'definir'} · ${quando ? (quando<today() ? 'devia ser a ' : 'até ') + ddmm(quando) : 'sem data'}`));
+      h('div',{class:'who'}, h('b',{class:'bola-de'}, bola), ` · Acompanhamento por ${r.dono || 'definir'} · ${quando ? (quando<today() ? 'devia ser a ' : 'até ') + ddmmA(quando) : 'sem data'}`));
   }
   function fichaTopo(r, fp) {
     const bts = [];
     if (canWrite && !trans) {
       const marcada=r.estado==='visita_marcada' && marcacaoAtivaDe(r);
-      const textoPasso=t=>t.id==='f_orc'&&marcada&&new Date(marcada.inicio)>new Date()?'Após a visita · Preparar orçamento':t.label;
+      const textoPasso=t=>t.id==='f_orc'&&marcada&&new Date(marcada.inicio)>new Date()?'Após a visita · Preparar orçamento':t.id==='f_res'&&visitaFutura(r)?'Após a visita · Faturar':t.label;
       if (fp.conferir) bts.push(h('button',{class:'btn btn-pri', type:'button', id:'btnPrincipal', onclick:()=>confereEntrega(r.id)},'Conferir relatório'));
       else if (fp.corrigir) bts.push(h('button',{class:'btn btn-pri', type:'button', id:'btnPrincipal', onclick:()=>corrigeRelatorio(r.id)},'Corrigir o relatório'));
       else if (fp.agenda) bts.push(h('button',{class:'btn btn-pri', type:'button', id:'btnPrincipal', onclick:() => marcarPelaAgenda(r, fp.agenda)}, fp.agenda === 'instalacao' ? 'Marcar a instalação' : 'Marcar a visita'));
@@ -8479,7 +8515,7 @@ if (!Element.prototype.replaceChildren) {
   const riPorAssinar = r => risDeAgora(r).filter(x => !x.assCli).slice(-1)[0] || null;
   function blocoFolha(r) {
     const m = marcacaoAtivaDe(r), hoje = today(), ri = risDeAgora(r).slice(-1)[0];
-    const quando = m ? `${m.tipo === 'instalacao' ? 'Obra' : 'Visita'} ${agDiaDe(m.inicio) === hoje ? 'hoje' : 'a ' + ddmm(agDiaDe(m.inicio))} às ${agHora(m.inicio)} · ` : '';
+    const quando = m ? `${m.tipo === 'instalacao' ? 'Obra' : 'Visita'} ${agDiaDe(m.inicio) === hoje ? 'hoje' : 'a ' + ddmmA(agDiaDe(m.inicio))} às ${agHora(m.inicio)} · ` : '';
     const nome = r.folha ? `Folha de obra ${r.folha.num}${r.folha.numProv ? ' (provisória)' : ''}` : 'Folha de obra';
     return h('div',{class:'acao folha-bloco', style:'--stripe:var(--accent)'},
       h('div',{style:'min-width:0'}, h('div',{class:'what'}, quando + nome),
@@ -8521,6 +8557,7 @@ if (!Element.prototype.replaceChildren) {
       const d = r.estado === 'em_execucao' ? riAssinadoAgora(r) : null;
       if (d) return encaminhaGarantia(r,d);
     }
+    if (r && t?.remarcar && agPronto()) return remarcarPelaAgenda(r);
     if (r && souTecnico() && devolvidoDe(r) && t?.para==='por_faturar') return corrigeRelatorio(r.id);
     if (r && souTecnico() && fecharPode(r) && t?.para==='por_faturar') return abrirFechar(r.id);
     if (r && t) t.deEstado = r.estado;
@@ -8595,14 +8632,20 @@ if (!Element.prototype.replaceChildren) {
         : segLigado() && para === 'faturado' ? (x => ({acao: `Aguardar o pagamento; a seguir ${x.rotulo} a ${ddmm(x.data)}`, data: x.data}))(segPrimeiro('D', p, today()))
         : {acao: sugestaoAcao(para, extra), data: dataProposta(para, p, {...extra, dataVisita: null})};
   }
-  const visitaFutura = r => { const m = marcacaoAtivaDe(r), dv = m ? agDiaDe(m.inicio) : r.dataVisita; return !!dv && dv > today(); };
+  // A visita que ainda não aconteceu. O escritório conta também a hora: às 9:00, a visita das 10:30 de hoje ainda está por fazer.
+  const visitaFutura = r => {
+    const m = marcacaoAtivaDe(r), dv = m ? agDiaDe(m.inicio) : r.dataVisita; if (!dv || dv < today()) return false;
+    return dv > today() || (!souTecnico() && (m ? new Date(m.inicio) > new Date() : /^\d\d:\d\d/.test(r.horaVisita || '') && r.horaVisita.slice(0, 5) > hhmm(new Date())));
+  };
   // O passo seguinte mais provável (o primeiro dos «normais» de «Próximo passo») que não pede nada que a página não saiba:
   // sem data da visita, número ou valor a escrever, sem opção do orçamento, sem motivo da perda. Esse passo faz-se num só
-  // toque («Passar já»), com «Desfazer»; os outros continuam a abrir o formulário já preenchido.
+  // toque («Passar já»), com «Desfazer»; os outros continuam a abrir o formulário já preenchido. Os passos de dinheiro (dar por
+  // resolvido e a faturar, a fatura, o pagamento e o fecho) nunca se fazem assim: o botão não diz o que faz.
   function passoUm(r) {
     if (!canWrite || !r || !ABERTOS.includes(r.estado)) return null;
     if (devolvidoDe(r)) return null;
-    const t = transicoes(r).filter(x => (!x.fecho && !x.pausa && !x.seguimento && !x.devolver) || (x.pago && !souTecnico()))[0];
+    const t = transicoes(r).filter(x => (!x.fecho && !x.pausa && !x.seguimento && !x.devolver) || x.pago)[0];
+    if (t && (t.pago || t.fecho || (t.id === 'f_res' && !souTecnico()))) return null;
     if (souTecnico() && t?.para==='por_faturar' && fecharPode(r)) return null;
     if (!t || !t.para || t.soAcao || t.pedeVisita || t.envio || t.fatura || t.ganho || t.reabrir || t.revisao || (t.fecho && !t.motivo) || (t.ri && !risDeAgora(r).length) || orcEmMao(r, t)) return null;
     if (r.estado === 'visita_marcada' && ['f_orc', 'f_exec', 'f_res'].indexOf(t.id) >= 0 && visitaFutura(r)) return null; // a visita ainda não aconteceu: pergunta no formulário
@@ -8696,7 +8739,7 @@ if (!Element.prototype.replaceChildren) {
     // Dar a visita por feita antes do dia dela: diz-se aqui, no próprio formulário (pedido do dono, 06/12/2026).
     if (r.estado === 'visita_marcada' && ['f_orc', 'f_exec', 'f_res'].includes(t.id)) {
       const m = marcacaoAtivaDe(r), dv = m ? agDiaDe(m.inicio) : r.dataVisita;
-      if (dv && dv > today()) els.push(h('p',{class:'hint alert', id:'t-vis-futura'}, `A visita é só a ${AG_DIA[new Date(dv + "T12:00:00").getDay()]} ${ddmm(dv)}${m ? ' às ' + agHora(m.inicio) : r.horaVisita ? ' às ' + r.horaVisita : ''} e ainda não aconteceu. Confirma só se já foi feita.`));
+      if (visitaFutura(r)) els.push(h('p',{class:'hint alert', id:'t-vis-futura'}, `A visita é ${dv === today() ? 'hoje' : `só a ${AG_DIA[new Date(dv + "T12:00:00").getDay()]} ${ddmmA(dv)}`}${m ? ' às ' + agHora(m.inicio) : r.horaVisita ? ' às ' + r.horaVisita : ''} e ainda não aconteceu. Confirma só se já foi feita.`));
     }
     if (t.ri) els.push(h('div',{class:'fields'}, campo('t-ri','Data do RI', inp('t-ri', (risDeAgora(r).slice(-1)[0] || {}).dataInicio || today(), {type:'date'})), campo('t-ri-n','N.º do RI (opcional)', inp('t-ri-n', (r.obra && r.obra.riNum) || (risDeAgora(r).slice(-1)[0] || {}).num || ''))));
     if((t.fatura||t.pago||t.semFatura)&&!souTecnico()&&verValores()){
@@ -8707,7 +8750,7 @@ if (!Element.prototype.replaceChildren) {
     if (t.fatura) els.push(h('div',{class:'fields'}, campo('t-fat-n','N.º da fatura', inp('t-fat-n', temFatura(r) ? r.fatura : '', {placeholder:'FT 2600/000082'})), campo('t-fat-d','Data da fatura', inp('t-fat-d', today(), {type:'date'})),
       // Um valor de fatura já escrito pelo escritório fica; senão propõe-se (faturaProposta) e muda-se aqui.
       camposFatura(r)));
-    if (t.pago) els.push(h('div',{class:'fields'}, campo('t-pag','Data do pagamento', inp('t-pag', today(), {type:'date'}), r.fatura ? `Fatura ${r.fatura}${r.dataFatura ? ' de ' + ddmm(r.dataFatura) : ''}${faturaTxt(r) ? ', ' + faturaTxt(r) : ''}.` : null)));
+    if (t.pago) els.push(h('div',{class:'fields'}, campo('t-pag','Data do pagamento', inp('t-pag', today(), {type:'date'}), r.fatura ? `Fatura ${r.fatura}${r.dataFatura ? ' de ' + ddmmA(r.dataFatura) : ''}${faturaTxt(r) ? ', ' + faturaTxt(r) : ''}.` : null)));
     if (t.pausa && para === 'espera_cliente') els.push(h('div',{class:'block'}, h('span',{class:'lbl'}, 'O que falta (vai na mensagem ao cliente)'),
       h('div',{class:'sg-faltas'}, FALTAS.map((f, i) => h('label',{class:'check'}, h('input',{type:'checkbox', id:'t-falta-' + i, checked: (r.falta || []).indexOf(f) >= 0 ? true : null}), f.charAt(0).toUpperCase() + f.slice(1)))),
       campo('t-falta-o','Outro (opcional)', inp('t-falta-o', (r.falta || []).filter(f => FALTAS.indexOf(f) < 0).join(', '), {placeholder:'por exemplo planta da casa'}), null, true)));
@@ -9270,7 +9313,7 @@ if (!Element.prototype.replaceChildren) {
       novo.dataVisita = dv; novo.horaVisita = val('t-vis-h') || null;
       novo.ultimoContacto = agora.toISOString();
       // Remarcar não muda de estado: nem escala nem mexe no relógio.
-      if (t.remarcar) { novo.remarcacoes = (r.remarcacoes || 0) + 1; hist.push(nota(`Visita remarcada para ${ddmm(dv)}`)); return gravar(r.id, novo, 'Visita remarcada'); }
+      if (t.remarcar) { novo.remarcacoes = (r.remarcacoes || 0) + 1; hist.push(nota(`Visita remarcada para ${ddmmA(dv)}`)); return gravar(r.id, novo, 'Visita remarcada'); }
     }
     if (t.ri) {
       const d = val('t-ri'); if (!d) return erroT('Indica a data do RI.');
@@ -9429,6 +9472,9 @@ if (!Element.prototype.replaceChildren) {
   // opts.erro: onde mostrar o erro (senão vai para o formulário aberto ou para baixo);
   // opts.calado: não mostra a mensagem nem redesenha o ecrã (quem grava muitos de seguida fá-lo uma vez no fim);
   // opts.duplicado: preenchido por gravar quando o número já existe (quem cria um pedido volta a tentar com o seguinte);
+  // Um colega gravou no mesmo instante: o que se escreveu continua no ecrã e a leitura nova já vem a caminho, por isso basta
+  // carregar outra vez no mesmo botão (o do formulário aberto, com o nome que tem).
+  const msgColegaGravou = () => { const b = !F('sheetWrap').hidden && F('t-ok'); return `Um colega gravou este pedido ao mesmo tempo. O que escreveste continua aqui: toca outra vez em «${b && b.textContent.trim() || 'Guardar'}».`; };
   // opts.conflito: preenchido por gravar quando um colega gravou o pedido entretanto (a leitura nova já vai a caminho:
   // carregarUltima). A folha de obra e o relatório voltam a tentar por cima dela.
   async function gravar(id, doc, msg, opts) {
@@ -9486,7 +9532,7 @@ if (!Element.prototype.replaceChildren) {
         return true;
       }
       let m = 'Não foi possível guardar. Tenta outra vez.';
-      if (txt.includes('conflito')) { m = 'Alguém alterou este pedido entretanto. Recarrega e repete.'; if (opts) opts.conflito = true; carregar(); }
+      if (txt.includes('conflito')) { m = msgColegaGravou(); if (opts) opts.conflito = true; carregar(); }
       else if (e && e.code === 'P0001' && txt) m = txt; // uma regra do registo: a mensagem já diz o que fazer
       else if (txt.includes('duplicate key')) { m = 'Já existe um pedido com este número.'; if (opts) opts.duplicado = true; }
       else if (txt.includes('row-level security') || txt.includes('permission')) m = 'A tua conta não tem autorização para gravar.';
@@ -14065,13 +14111,16 @@ if (!Element.prototype.replaceChildren) {
   const AG_DIAS_SEM = [[1,'seg'], [2,'ter'], [3,'qua'], [4,'qui'], [5,'sex'], [6,'sáb']];
   const AG_DIA = ['dom','seg','ter','qua','qui','sex','sáb'];
   const AG_PADRAO = {duracoes:{visita:60, reparacao:90, manutencaoUnidade:45, manutencaoMin:60, instalacaoDiasPorUnidade:1, instalacaoMaxDias:2}, sabado:false, feriados:{santoAntonio:true, carnaval:false}};
-  let agTabela = null, cfgAgenda = null, agTec = [], agMarc = [], agConf = {}, agPor = [], agLinks = {}, agSemana = null, agSel = null, agAcao = null, agBusy = false;
+  let agTabela = null, cfgAgenda = null, agTec = [], agMarc = [], agConf = {}, agPorLidos = [], agLinks = {}, agSemana = null, agSel = null, agAcao = null, agBusy = false;
   let agDiaVer = null, agTecVer = '';
   // Vista de mês: a vista escolhida ('semana' ou 'mes', guardada neste aparelho por conta), o mês à vista ('AAAA-MM'), o dia
   // escolhido em «Ir para» e os intervalos de marcações já lidos (a leitura normal cobre as semanas à volta de hoje).
   let agVista = null, agVistaDe = null, agMes = null, agMesSel = null, agJanelas = [];
   let agEsc = null, agArr = null; // calendário interativo: o pedido ou a marcação escolhidos para pôr numa vaga, e o arrastar em curso
   let agAus = [], agAusTabela = null, agAusForm = null, agAusSel = null;
+  // Por marcar. Um pedido com o relatório devolvido não é uma obra por marcar: está com o técnico, a corrigir (a vista já não o
+  // traz; uma base de dados de antes disso ainda traz).
+  const agPorMarcarHa = () => agPorLidos.filter(p => !devolvidoDe(rows.find(r => r.id === p.pedido_id)));
   const agLigado = () => agTabela === true;
   const agPronto = () => agLigado() && agTec.some(t => t.ativo);
   const agCfg = () => Object.assign({}, AG_PADRAO, cfgAgenda || {}, {duracoes: Object.assign({}, AG_PADRAO.duracoes, (cfgAgenda && cfgAgenda.duracoes) || {}),
@@ -14118,7 +14167,7 @@ if (!Element.prototype.replaceChildren) {
   const agDiaDe = t => iso(new Date(t));
   const agHora = t => hhmm(new Date(t));
   const agDiaSem = s => { const [y,m,d] = s.split('-').map(Number); return AG_DIA[new Date(y, m - 1, d).getDay()]; };
-  const agDiaTxt = s => `${agDiaSem(s)} ${ddmm(s)}`;
+  const agDiaTxt = s => `${agDiaSem(s)} ${ddmmA(s)}`;
   // «Semana de 7 a 11 de dezembro de 2026», «Semana de 28 de dezembro de 2026 a 1 de janeiro de 2027»; e o dia por extenso.
   const AG_MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   const AG_DIA_LONGO = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
@@ -14158,7 +14207,7 @@ if (!Element.prototype.replaceChildren) {
       agLocalAplica();
       agConf = {}; (res[2].data || []).forEach(c => { const l = (agConf[c.marcacao_id] = agConf[c.marcacao_id] || []); if (l.indexOf(c.texto) < 0) l.push(c.texto); });
       const P = {P1:0, P2:1, P3:2};
-      agPor = (res[3].data || []).slice().sort((a, b) => (P[a.prioridade] - P[b.prioridade]) || (b.dias_espera - a.dias_espera));
+      agPorLidos = (res[3].data || []).slice().sort((a, b) => (P[a.prioridade] - P[b.prioridade]) || (b.dias_espera - a.dias_espera));
       // As ausências são a quinta leitura: sem agenda.sql novo (tabela em falta) ou numa cópia de antes dela (só quatro
       // leituras) a agenda abre na mesma, sem a secção das ausências.
       const rA = res[4];
@@ -14178,6 +14227,8 @@ if (!Element.prototype.replaceChildren) {
           if (c && c.l && Date.now() - new Date(c.t).getTime() < dias * 864e5) agLinks = Object.assign({}, c.l);
         }
       }
+      // As do pedido aberto que a agenda não tem à mão leem-se outra vez: podem ter mudado ou saído.
+      if (agDoPed.id) { const id = agDoPed.id; agDoPed = {id: null, lista: []}; if (id === currentId) await agLePedido(id); }
       renderAgenda(); renderAgCfg(); renderSeg(); renderInicio(enriquecidos());
       if (agEmMes()) agMesCarrega();
       if (currentId && !F('sheetWrap').hidden && !modo && !trans && !sheetSujo) renderSheet();
@@ -14220,10 +14271,38 @@ if (!Element.prototype.replaceChildren) {
     agRedesenha();
   }
 
+  /* As marcações do pedido aberto na ficha, de qualquer data. A agenda só tem à mão umas semanas para trás e uns meses para a
+     frente: uma visita marcada com o ano trocado, ou muito longe, não estava lá, e a ficha perdia o «Mudar». */
+  let agDoPed = {id: null, lista: []};
+  const agDoPedido = r => { const cá = agMarc.filter(m => m.pedido_id === r.id), ids = new Set(cá.map(m => m.id)); return cá.concat(agDoPed.id === r.id ? agDoPed.lista.filter(m => !ids.has(m.id)) : []); };
+  const agAcha = id => agMarc.find(m => m.id === id) || agDoPed.lista.find(m => m.id === id) || null;
+  // Só se vai buscar quando faz falta: o pedido espera por uma visita ou uma obra que a agenda à mão não tem.
+  async function agLePedido(id) {
+    const r = rows.find(x => x.id === id);
+    if (!r || !agLigado() || semRede() || souTecnico() || agDoPed.id === id || !(r.estado === 'visita_marcada' || (r.obra && r.obra.dataInstalacao && ['em_execucao', 'espera_fornecedor'].includes(r.estado))) || marcacaoAtivaDe(r)) return;
+    const {data, error} = await sb.from('v_agenda').select('*').eq('pedido_id', id).order('inicio');
+    if (error || !sessao || currentId !== id) return;
+    agDoPed = {id, lista: data || []};
+    if (agDoPed.lista.length && !F('sheetWrap').hidden && !modo && !trans && !sheetSujo && !(agAcao && agAcao.onde === 'sheet')) renderSheet();
+  }
+  // «Remarcar a visita» muda a marcação da agenda (é ela que o técnico recebe), e não só a data escrita no pedido. Sem marcação
+  // nenhuma, marca-se uma.
+  async function remarcarPelaAgenda(r) {
+    if (!semRede() && agDoPed.id !== r.id) { agDoPed = {id: null, lista: []}; await agLePedido(r.id); }
+    if (currentId !== r.id) return;
+    const ms = agDoPedido(r).filter(m => m.tipo !== 'instalacao' && m.estado !== 'feita' && m.estado !== 'cancelada').sort((a, b) => String(b.inicio).localeCompare(String(a.inicio)));
+    const m = ms.find(x => agDiaDe(x.inicio) === r.dataVisita) || ms[0] || null;
+    await agAbrir('sheet', r.id, m ? m.tipo : r.tipo === 'manutencao' || r.tipo === 'reparacao' ? r.tipo : 'visita', m ? m.id : null, 'form');
+    agendaAVista();
+  }
+
   let agMarcadoId = null; // o id da última marcação criada por agMarcar (o «Desfazer» de desmarcar repõe o estado dela)
-  async function agMarcar(pedido, tipo, tecs, inicio, fim, notas, id, confirmar, prov) {
+  async function agMarcar(pedido, tipo, tecs, inicio, fim, notas, id, confirmar, prov, repor) {
     if (!sb || agBusy) return false;
     if (!navigator.onLine) { toast(AG_SEM_REDE); return false; }
+    // Um dia que já passou pergunta (é quase sempre o ano trocado), a não ser que a marcação já fosse desse dia.
+    const dIni = agDiaDe(inicio), mAntes = id ? agAcha(id) : null;
+    if (!confirmar && !repor && dIni < today() && !(mAntes && agDiaDe(mAntes.inicio) === dIni) && !window.confirm(`Este dia já passou: ${agDiaLongo(dIni)}.\n\nMarcar mesmo assim?`)) return false;
     agBusy = true;
     try {
       // A primeira chamada nunca leva p_confirmar (assim a página também serve a função antiga durante a mudança de versão).
@@ -14285,7 +14364,7 @@ if (!Element.prototype.replaceChildren) {
   }
   async function agRepor(c) {
     agMarcadoId = null;
-    if (!await agMarcar(c.pedido, c.tipo, c.tecs, c.inicio, c.fim, c.notas, null, false, c.estado === 'proposta')) return;
+    if (!await agMarcar(c.pedido, c.tipo, c.tecs, c.inicio, c.fim, c.notas, null, false, c.estado === 'proposta', true)) return;
     if (agMarcadoId && c.estado === 'confirmada') await agEstado(agMarcadoId, 'confirmada', 'Marcação reposta');
   }
   // «Confirmar data»: a provisória passa a firme (confirmada com o cliente); «Desfazer» volta a por confirmar.
@@ -14430,7 +14509,7 @@ if (!Element.prototype.replaceChildren) {
       return h('div',{class:'ag-acao'}, corpo, h('div',{class:'sg-b'},
         h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => { agAcao.modo = 'form'; agRedesenha(); }}, 'Escolher à mão'), fechar));
     }
-    const m = a.id ? agMarc.find(x => x.id === a.id) : null;
+    const m = a.id ? agAcha(a.id) : null;
     const v = a.vals || {};
     const d = agCfg().duracoes;
     const durPadrao = a.tipo === 'reparacao' ? d.reparacao : a.tipo === 'manutencao' ? d.manutencaoMin : d.visita;
@@ -14848,7 +14927,7 @@ if (!Element.prototype.replaceChildren) {
   function agEscDe(chave) {
     const k = chave.slice(0, 1), v = chave.slice(2);
     if (k === 'p') {
-      const p = agPor.find(x => x.pedido_id === v); if (!p) return null;
+      const p = agPorMarcarHa().find(x => x.pedido_id === v); if (!p) return null;
       const r = rows.find(x => x.id === v) || {}, inst = p.tipo === 'instalacao';
       return {chave, modo:'p', pedido: v, tipo: p.tipo, cliente: p.cliente || v, id: null, tecs: null, dur: inst ? null : agDurMin(p.tipo, r), dias: inst ? agDurDias(r) : null};
     }
@@ -15120,16 +15199,16 @@ if (!Element.prototype.replaceChildren) {
     renderAgAus();
     const ctPor = ctPorMarcarSemana(dias[0], addDays(dias[0], 6)), segHoje = agSeg(today());
     // O número no separador conta a semana corrente (também com outra semana à vista), com as visitas dos contratos.
-    const nBadge = agPor.length + (dias[0] === segHoje ? ctPor : ctPorMarcarSemana(segHoje, addDays(segHoje, 6))).length;
+    const nBadge = agPorMarcarHa().length + (dias[0] === segHoje ? ctPor : ctPorMarcarSemana(segHoje, addDays(segHoje, 6))).length;
     F('agBadge').textContent = nBadge ? String(nBadge) : '';
-    F('agPorCount').textContent = agPor.length + ctPor.length ? String(agPor.length + ctPor.length) : '';
+    F('agPorCount').textContent = agPorMarcarHa().length + ctPor.length ? String(agPorMarcarHa().length + ctPor.length) : '';
     // O técnico não vê as bolhas nem as provisórias (decisão do pedido de 07/12/2026): só a grelha e as marcações dele.
     const tec = souTecnico(), prov = agMarc.filter(x => x.estado === 'proposta').sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)));
     F('agPorSec').hidden = tec;
     F('agProvSec').hidden = tec || !prov.length;
     F('agProvCount').textContent = prov.length ? String(prov.length) : '';
     fill(F('agProv'), prov.map(agProvLinha));
-    fill(F('agPor'), agPor.length + ctPor.length ? agPor.map(agPorMarcar).concat(ctPor.map(ctPorMarcarLinha)) : h('p',{class:'empty'}, 'Nada por marcar.'));
+    fill(F('agPor'), agPorMarcarHa().length + ctPor.length ? agPorMarcarHa().map(agPorMarcar).concat(ctPor.map(ctPorMarcarLinha)) : h('p',{class:'empty'}, 'Nada por marcar.'));
     renderAgDia();
     renderAgMes();
     if (vm && det && agSel) { const c = F('agDetMes'); if (c && c.scrollIntoView) c.scrollIntoView({block:'nearest'}); }
@@ -15391,7 +15470,7 @@ if (!Element.prototype.replaceChildren) {
   function ctPorMarcarSemana(de, ate) {
     if (!ctLigado()) return [];
     return ctVis.filter(v => v.estado === 'prevista' && v.estado_visita === 'por_marcar' && v.data_alvo <= ate && v.janela_fim >= de
-      && !(v.pedido_id && agPor.some(p => p.pedido_id === v.pedido_id))).sort((a, b) => a.data_alvo.localeCompare(b.data_alvo));
+      && !(v.pedido_id && agPorMarcarHa().some(p => p.pedido_id === v.pedido_id))).sort((a, b) => a.data_alvo.localeCompare(b.data_alvo));
   }
   function ctPorMarcarLinha(v) {
     return h('div',{class:'sg u-P3', style:'--stripe:var(--u)', 'data-visita': v.id},
@@ -15611,11 +15690,14 @@ if (!Element.prototype.replaceChildren) {
     if (!agLigado()) return null;
     agGuardaForm();
     const agora = new Date();
-    const marcs = agMarc.filter(m => m.pedido_id === r.id && new Date(m.fim) > new Date(agora.getTime() - 86400000));
+    // As de ontem para a frente e, enquanto o pedido espera por essa visita, também uma de antes que não ficou feita.
+    const espera = m => m.estado !== 'feita' && m.estado !== 'cancelada' && (m.tipo === 'instalacao' ? r.estado === 'em_execucao' : r.estado === 'visita_marcada');
+    const marcs = agDoPedido(r).filter(m => new Date(m.fim) > new Date(agora.getTime() - 86400000) || espera(m));
     const tipo = r.estado === 'em_execucao' ? 'instalacao' : r.tipo === 'manutencao' || r.tipo === 'reparacao' ? r.tipo : 'visita';
-    const falta = !r.porConfirmar && (r.estado === 'novo' || r.estado === 'visita_por_marcar' || (r.estado === 'em_execucao' && !(r.obra && r.obra.dataInstalacao)))
+    const falta = !r.porConfirmar && !devolvidoDe(r) && (r.estado === 'novo' || r.estado === 'visita_por_marcar' || (r.estado === 'em_execucao' && !(r.obra && r.obra.dataInstalacao)))
       && !marcs.some(m => m.estado !== 'feita' && new Date(m.fim) > agora);
-    if (!marcs.length && !falta) return null;
+    const aMarcar = agAcao && agAcao.onde === 'sheet' && agAcao.chave === 'p' + r.id;
+    if (!marcs.length && !falta && !aMarcar) return null;
     const els = [h('h3',null,'Agenda')];
     marcs.forEach(m => {
       els.push(h('div',{class:'acao', style:`--stripe:var(--${AG_TOM[m.tipo] || 'muted'})`},
@@ -15627,7 +15709,7 @@ if (!Element.prototype.replaceChildren) {
       (agConf[m.id] || []).forEach(t => els.push(h('p',{class:'hint alert'}, t)));
       const pa = agPainel('sheet', 'm' + m.id); if (pa) els.push(pa);
     });
-    if (falta && canWrite) {
+    if ((falta || aMarcar) && canWrite) {
       if (!agPronto()) els.push(h('p',{class:'hint'}, 'Para marcar pela agenda, junta os técnicos em «Prazos e exportar».'));
       else {
         // «Marcar a visita» é o botão principal da ficha (lá em cima): aqui não se repete. A obra por marcar continua com
@@ -15915,25 +15997,29 @@ if (!Element.prototype.replaceChildren) {
       .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id), `Por fazer${x.r.revisaoPendente ? ' (revisão pedida)' : ''} · ${x.r.dono || 'sem dono'}`, passo(x.r.id, 'enviado', 'Registar envio')))
       .concat(all.filter(x => x.r.estado === 'espera_cliente' && x.r.esperaMotivo === 'decisao' && devido(x)).sort(ordem)
         .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.num || 'Orçamento'} enviado${x.r.dataEnvio ? ' a ' + ddmm(x.r.dataEnvio) : ''}, sem resposta${x.r.valor && verValores() ? ' · ' + eur(x.r.valor) : ''}`, passo(x.r.id, 'seg', 'Seguimento'))));
-    const dFat = r => r.dataFatura || String(r.entrouNoEstado || '').slice(0, 10);
     // Por faturar: o que falta à vista (o RI sem a assinatura do cliente, a folha por preparar) e o passo certo no botão:
     // primeiro «Preparar a folha» (vem do RI), depois «Registar fatura» (pedido do dono, 06/12/2026).
     const sinal = t => h('span',{class:'chip chip-sinal'}, t);
     const porFaturarTxt = r => { if (!verValores()) return ''; const q = faturaProposta(r), fo = q.folha != null ? `Folha ${r.folha.num || ''}: ${eur2(q.folha)}`.replace(' :', ':') : '';
       return [q.orc != null ? `${q.parte ? 'Resto do orçamento aceite' : 'Orçamento aceite'}: ${eur2(q.orc)}` : fo || (q.v ? eur(q.v) : ''), q.dif ? fo : ''].filter(Boolean).map(y => ' · ' + y).join(''); };
-    const fat = all.filter(x => x.r.estado === 'por_faturar').sort(ordem)
-      .map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id),
+    // Primeiro os relatórios devolvidos ao técnico: são poucos, prendem a fatura e não há mais nenhum sítio que os lembre.
+    const fat = all.filter(x => devolvidoDe(x.r)).sort(ordem).map(x => hjLinha('warn', x.r.cliente || x.r.id, () => openSheet(x.r.id), `Com o técnico, a corrigir: ${devolvidoDe(x.r).motivo}`, bt('Abrir', () => openSheet(x.r.id))))
+      .concat(all.filter(x => x.r.estado === 'por_faturar').sort(ordem).map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id),
         // O mesmo que «Registar fatura» propõe: o orçamento aceite ou a folha guardada, e os dois se forem diferentes.
         [`Por faturar${porFaturarTxt(x.r)}`, riPorAssinar(x.r) ? sinal('RI por assinar') : null, !x.r.folha ? sinal('Folha por preparar') : null],
-        paraConferir(x.r) ? bt('Conferir relatório',()=>confereEntrega(x.r.id),true) : !x.r.folha && canWrite ? bt('Preparar a folha', () => abrirFolha(x.r.id, marcacaoAtivaDe(x.r)), true) : passo(x.r.id, 'fat', 'Registar fatura')))
-      .concat(all.filter(x => x.r.estado === 'faturado' && !x.r.dataPagamento && dFat(x.r) && dFat(x.r) < addDays(hoje, -30)).sort((a, b) => dFat(a.r).localeCompare(dFat(b.r)))
-        .map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.fatura || 'Fatura'} de ${ddmm(dFat(x.r))}, por receber${faturaTxt(x.r) ? ' · ' + faturaTxt(x.r) : ''}`, passo(x.r.id, 'pago', 'Registar pagamento'))));
+        paraConferir(x.r) ? bt('Conferir relatório',()=>confereEntrega(x.r.id),true) : !x.r.folha && canWrite ? bt('Preparar a folha', () => abrirFolha(x.r.id, marcacaoAtivaDe(x.r)), true) : passo(x.r.id, 'fat', 'Registar fatura'))))
+      .concat(all.filter(x => faturaAtrasada(x.r)).sort((a, b) => dataFat(a.r).localeCompare(dataFat(b.r)))
+        .map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), `${x.r.fatura || 'Fatura'} de ${ddmmA(dataFat(x.r))}, por receber${faturaTxt(x.r) ? ' · ' + faturaTxt(x.r) : ''}`, passo(x.r.id, 'pago', 'Registar pagamento'))));
     let cts = [];
     if (!ctLigado()) try { cts = clientes().lista.filter(c => c.contrato && c.proxima && c.motivos.indexOf('manutencao') >= 0).sort((a, b) => String(a.proxima).localeCompare(String(b.proxima))); } catch (e) { cts = []; }
     const ct = cts.map(c => hjLinha(c.proxima < hoje ? 'warn' : 'info', c.nome, () => openFicha(c.k), `Visita prevista a ${ddmmaa(c.proxima)}${c.cadencia ? ` · de ${c.cadencia} em ${c.cadencia} ${c.cadencia === 1 ? 'mês' : 'meses'}` : ''}`,
       canWrite ? bt('Novo pedido', () => abrirNovoPara(c.nome), true) : bt('Ver ficha', () => openFicha(c.k))));
     hjLista('hsOrc', 'hsOrcCount', orc, 'Nenhum orçamento à tua espera.', () => irPara('orcamento_por_fazer'), 6);
-    hjLista('hsFat', 'hsFatCount', fat, 'Nada por faturar nem por receber.', () => irPara('por_faturar'), 6);
+    // Quantas faturas falta receber, sempre à vista: antes, só se falava das que têm mais de 30 dias.
+    const receber = all.filter(x => porReceber(x.r)).length, atras = all.filter(x => faturaAtrasada(x.r)).length;
+    hjLista('hsFat', 'hsFatCount', fat, receber ? 'Nada por faturar.' : 'Nada por faturar nem por receber.', () => irPara('faturar_ja'), 6);
+    if (receber) F('hsFat').appendChild(h('button',{class:'hj-mais', type:'button', id:'hsReceber', title:'Ver as faturas por receber', onclick:() => irPara('por_receber')},
+      `${receber} ${receber === 1 ? 'fatura' : 'faturas'} por receber, ${!atras ? 'nenhuma atrasada' : atras === 1 ? '1 atrasada' : atras + ' atrasadas'}`));
     // Com a tabela dos contratos: as visitas deste mês e as atrasadas; sem ela, a regra antiga de «A contactar».
     if (ctLigado()) renderHojeContratos(bt);
     else hjLista('hsCt', 'hsCtCount', ct, 'Nenhum contrato com visita a vencer.', () => setTab('clientes'), 6);
@@ -15982,6 +16068,8 @@ if (!Element.prototype.replaceChildren) {
     const al = verm.map(x => hjLinha('bad', x.r.cliente || x.r.id, () => openSheet(x.r.id), [h('span',{class:'prio p-' + x.pe.p}, x.pe.p), motivoVermelho(x.r, x.rel)],
       h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => openSheet(x.r.id)}, 'Abrir')));
     const jaAl = {}; verm.forEach(x => { jaAl[x.r.id] = 1; });
+    if (!modoSimples() && !souTecnico()) all.filter(x => devolvidoDe(x.r) && !jaAl[x.r.id]).forEach(x => { jaAl[x.r.id] = 1; al.push(hjLinha('warn', x.r.cliente || x.r.id, () => openSheet(x.r.id), `Com o técnico, a corrigir: ${devolvidoDe(x.r).motivo}`,
+      h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => openSheet(x.r.id)}, 'Abrir'))); });
     if (segLigado() && sg) sg.viol.forEach(v => { if (jaAl[v.pedido_id]) return; jaAl[v.pedido_id] = 1; al.push(hjLinha('warn', v.cliente || v.pedido_id, () => openSheet(v.pedido_id), v.texto || 'Sem próxima ação',
       h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick:() => openSheet(v.pedido_id)}, 'Abrir'))); });
     if (agLigado()) {
@@ -15998,7 +16086,7 @@ if (!Element.prototype.replaceChildren) {
       tile('Para enviar', env.length, 'warn', () => setTab('seguimentos')),
       tile('Visitas hoje', vis.length, '', () => setTab('agenda')),
       tile('Atrasados', all.filter(atrasado).length, 'bad', () => irPara('vermelhos')),
-      tile('Por marcar', agLigado() ? agPor.length : rows.filter(r => r.estado === 'visita_por_marcar').length, 'warn', () => agLigado() ? setTab('agenda') : irPara('visita_por_marcar')));
+      tile('Por marcar', agLigado() ? agPorMarcarHa().length : rows.filter(r => r.estado === 'visita_por_marcar').length, 'warn', () => agLigado() ? setTab('agenda') : irPara('visita_por_marcar')));
     F('hjBadge').textContent = env.length + verm.length ? String(env.length + verm.length) : '';
     // O técnico (papel, ou com o email na tabela de técnicos) tem «O meu dia» também no telefone e no computador.
     const tecDia = souTecnico() || !!meuTecnico();
@@ -16159,14 +16247,14 @@ if (!Element.prototype.replaceChildren) {
   // Marcar a visita leva às bolhas da agenda, com o pedido escolhido e as vagas acesas: largar a bolha (ou tocar numa vaga)
   // marca e muda o estado sozinho. Devolve false se a agenda não tem este pedido por marcar (abre-se a ficha, como antes).
   function irParaBolha(id) {
-    if (!agPodeArrastar() || !agPor.some(x => x.pedido_id === id)) return false;
+    if (!agPodeArrastar() || !agPorMarcarHa().some(x => x.pedido_id === id)) return false;
     setTab('agenda');
     return agEscolher('p:' + id, false);
   }
   // «Marcar visita»: a agenda da 4.1 com o pedido já escolhido (arrastar ou tocar numa vaga, com as sugestões); sem
   // técnicos na agenda, o passo «Visita marcada» do pedido, como antes.
   function ldMarcar(r) {
-    if (agPronto() && agPor.some(x => x.pedido_id === r.id)) { setTab('agenda'); if (agEscolher('p:' + r.id)) return; }
+    if (agPronto() && agPorMarcarHa().some(x => x.pedido_id === r.id)) { setTab('agenda'); if (agEscolher('p:' + r.id)) return; }
     if (agPronto()) { openSheet(r.id); agAbrir('sheet', r.id, r.tipo === 'manutencao' || r.tipo === 'reparacao' ? r.tipo : 'visita', null, 'sug'); return; }
     passoRapido(r.id, 'marcar');
   }
@@ -16821,28 +16909,39 @@ if (!Element.prototype.replaceChildren) {
     }
     return xs;
   }
+  // Os números de um contacto para comparar, um a um («912 000 111 / 213 000 222» são dois): só os algarismos, sem o indicativo de
+  // Portugal. Num texto sem nenhum telefone certo valem os algarismos todos (telNorm). Como tels_norm (site.sql).
+  function telsDe(t) {
+    const xs = telefonesDe(t).map(x => x.num.length === 12 && x.num.startsWith('351') ? x.num.slice(3) : x.num), todo = telNorm(t);
+    return xs.length ? [...new Set(xs)] : todo ? [todo] : [];
+  }
+  const mesmoTel = (a, b) => { const xs = telsDe(a); return xs.length > 0 && telsDe(b).some(x => xs.includes(x)); };
   // O último pedido de um cliente (pela chave das fichas) e o que o registo já sabe dele para um pedido novo.
   const ultimoPedidoDe = k => rows.filter(r => chaveCli(r.cliente || '') === k).sort((a, b) => String(b.id).localeCompare(String(a.id)))[0] || null;
   // Com um pedido escolhido (r0: o do telefone que coincidiu, ou a pessoa escolhida na lista), os dados são os desse
   // pedido, e a ficha só entra se for da mesma pessoa (o mesmo telefone, ou sem telefone). soFicha: só o que a ficha diz.
   function dadosDoCliente(k, r0, soFicha) {
     const f0 = fichas[k] || {}, r = soFicha ? null : r0 || ultimoPedidoDe(k);
-    const f = r0 && telNorm(f0.telefone) && telNorm(f0.telefone) !== telNorm(r0.contacto) ? {} : f0;
+    const f = r0 && telsDe(f0.telefone).length && !mesmoTel(f0.telefone, r0.contacto) ? {} : f0;
     return {contacto: f.telefone || f.email || (r && r.contacto) || '', localidade: f.morada || (r && r.localidade) || '', canal: (r && r.canal) || '', contactoNome: (r && r.contactoNome) || ''};
   }
   // As pessoas por trás de um nome de cliente: o pedido mais recente de cada telefone diferente. Mais de uma quer dizer
   // que o nome sozinho não chega para saber de quem se fala (dois clientes com o mesmo nome, ou dois contactos).
   function pessoasDe(k) {
-    const m = {};
-    rows.forEach(r => { if (chaveCli(r.cliente || '') !== k) return; const t = telNorm(r.contacto); if (t && (!m[t] || String(r.id) > String(m[t].id))) m[t] = r; });
-    return Object.keys(m).map(t => m[t]).sort((a, b) => String(b.id).localeCompare(String(a.id)));
+    const ps = [];
+    rows.filter(r => chaveCli(r.cliente || '') === k).sort((a, b) => String(b.id).localeCompare(String(a.id))).forEach(r => {
+      const ts = telsDe(r.contacto); if (!ts.length) return;
+      const p = ps.find(x => ts.some(t => x.tels.has(t)));
+      if (p) ts.forEach(t => p.tels.add(t)); else ps.push({r, tels: new Set(ts)});
+    });
+    return ps.map(p => p.r);
   }
   // Os pedidos abertos do mesmo cliente: o mesmo nome, o mesmo telefone ou o mesmo email. Só avisa; nada se junta.
   function jaAbertos(nome, contacto) {
-    const k = chaveCli(nome || ''), tel = telNorm(contacto), mail = emailNorm(contacto);
+    const k = chaveCli(nome || ''), tel = telsDe(contacto).length > 0, mail = emailNorm(contacto);
     if (!k && !tel && !mail) return [];
     return rows.filter(r => ABERTOS.includes(r.estado)).map(r => {
-      const por = tel && telNorm(r.contacto) === tel ? 'telefone' : mail && (emailNorm(r.contacto) === mail || emailNorm(r.email) === mail) ? 'email' : k && chaveCli(r.cliente || '') === k ? 'nome' : null;
+      const por = tel && mesmoTel(contacto, r.contacto) ? 'telefone' : mail && (emailNorm(r.contacto) === mail || emailNorm(r.email) === mail) ? 'email' : k && chaveCli(r.cliente || '') === k ? 'nome' : null;
       return por ? {r, por} : null;
     }).filter(Boolean);
   }
@@ -16876,7 +16975,7 @@ if (!Element.prototype.replaceChildren) {
   function novoEscrito(st, r) {
     const mesmo = {
       'd-cliente': v => chaveCli(v) === chaveCli(r.cliente || ''),
-      'd-contacto': v => !!(telNorm(v) && telNorm(v) === telNorm(r.contacto)) || !!(emailNorm(v) && [emailNorm(r.contacto), emailNorm(r.email)].includes(emailNorm(v))),
+      'd-contacto': v => mesmoTel(v, r.contacto) || !!(emailNorm(v) && [emailNorm(r.contacto), emailNorm(r.email)].includes(emailNorm(v))),
       'd-localidade': v => norm(v).trim() === norm(r.localidade).trim()};
     return Array.from(st.mexidos || []).some(id => {
       const e = F(id); if (!e) return false;
@@ -17006,8 +17105,8 @@ if (!Element.prototype.replaceChildren) {
           const detalhe=[d.contacto||'Sem contacto',d.localidade||'Sem morada',r?.id||(!soFicha&&ultimoPedidoDe(k)?.id)||'Ficha de cliente'].join(' · ');
           itens.push({k,nome:conhecidos[k],r,soFicha,sub:detalhe});
         };
-        const ficha=fichas[k],tel=telNorm(ficha?.telefone);
-        const outra=tel && ps.length && !ps.some(r=>telNorm(r.contacto)===tel);
+        const ficha=fichas[k],tel=telsDe(ficha?.telefone).length;
+        const outra=tel && ps.length && !ps.some(r=>mesmoTel(r.contacto,ficha.telefone));
         if(outra)sugestao(null,true);
         if(ps.length>1||outra)ps.forEach(r=>sugestao(r));else sugestao(null);
       }
@@ -17027,8 +17126,8 @@ if (!Element.prototype.replaceChildren) {
       // Uma sugestão por cliente e por telefone, com o pedido mais recente desse telefone (é dele que vêm a morada e o
       // nome nas mensagens: dois clientes com o mesmo nome não se misturam).
       const junta = (k, nome, contacto, r) => {
-        const tn = telNorm(contacto);
-        if (!k || !nome || !tn || (tn.indexOf(d) < 0 && !(alt && tn.indexOf(alt) >= 0))) return;
+        const tn = telsDe(contacto).find(x => x.indexOf(d) >= 0 || (alt && x.indexOf(alt) >= 0));
+        if (!k || !nome || !tn) return;
         const o = m[k + '|' + tn];
         if (!o) m[k + '|' + tn] = {k, nome, tel: contacto, exato: tn === d || tn === alt, r, soFicha: !r && pessoasDe(k).length > 1};
         else if (r && (!o.r || String(r.id) > String(o.r.id))) { o.r = r; o.tel = contacto; o.soFicha = false; }
@@ -18240,7 +18339,7 @@ if (!Element.prototype.replaceChildren) {
     apagarCancela(); apagarFora.clear(); apagarNovo.clear();
     entradaDireta = true; regrasEditadas=false; aplicaRegras({},0); mostraRegras(true);
     fpEsquece();
-    sessao = null; eu = null; rows = []; siteAvisados.clear(); faturacao = {}; cfgClientes = {}; fichas = {}; pn = null; sg = null; segTabela = null; cfgSeg = null; segMotor = null; sgCorreu = false; sgEdit = null; agTabela = null; cfgAgenda = null; agTec = []; agMarc = []; agAus = []; agAusTabela = null; agAusForm = null; agAusSel = null; agConf = {}; agPor = []; agLinks = {}; agSel = null; agAcao = null; agEsc = null; agArr = null; ctTabela = null; ctLista = []; ctVis = []; ctAberto = {}; ctEd = null; agCfgSujo = false; cfgControlo = null; cfgControloV = 0; imp.por = {}; imp.desm = new Set(); ctl.semana = null; ctl.msg = ''; cfgOrc = null; cfgOrcVersao = 0; cfgOrcNum = null; cfgOrcNumV = 0; ocEd = null; ocSujo = false; canWrite = false; status = 'loading'; ligado = false;
+    sessao = null; eu = null; rows = []; siteAvisados.clear(); faturacao = {}; cfgClientes = {}; fichas = {}; pn = null; sg = null; segTabela = null; cfgSeg = null; segMotor = null; sgCorreu = false; sgEdit = null; agTabela = null; cfgAgenda = null; agTec = []; agMarc = []; agAus = []; agAusTabela = null; agAusForm = null; agAusSel = null; agConf = {}; agPorLidos = []; agDoPed = {id: null, lista: []}; agLinks = {}; agSel = null; agAcao = null; agEsc = null; agArr = null; ctTabela = null; ctLista = []; ctVis = []; ctAberto = {}; ctEd = null; agCfgSujo = false; cfgControlo = null; cfgControloV = 0; imp.por = {}; imp.desm = new Set(); ctl.semana = null; ctl.msg = ''; cfgOrc = null; cfgOrcVersao = 0; cfgOrcNum = null; cfgOrcNumV = 0; ocEd = null; ocSujo = false; canWrite = false; status = 'loading'; ligado = false;
     semRedeDe = null; copiaParcial = null; copiaLenta = false; sessaoN++;
     copEsquece();
     emailPronto = null; F('toast').hidden = true; // o email preparado não passa para a conta seguinte

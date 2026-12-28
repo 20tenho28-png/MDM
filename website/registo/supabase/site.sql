@@ -23,7 +23,8 @@
 --   É a única função que anon corre para além das ligações de marcação (agenda.sql); os privilégios de anon nas
 --   tabelas foram retirados (migracao.sql).
 -- * tel_norm() e email_norm(): o telefone só com os dígitos, sem 00351 nem 351 à frente (nulo com menos de 9 dígitos),
---   e o primeiro email do texto em minúsculas. A página compara da mesma maneira no aviso «Já tem PEDxxxx aberto».
+--   e o primeiro email do texto em minúsculas. tels_norm(): os telefones de um contacto, um a um («912 000 111 / 213 000 222» são
+--   dois). A página compara da mesma maneira no aviso «Já tem PEDxxxx aberto».
 -- * origem_canal() e v_funil_canal: de que canal veio cada pedido (site, WhatsApp, telefone, presencial, ou «contrato»,
 --   as visitas dos contratos de manutenção, contratos.sql) e o funil de cada
 --   um por mês. Só a equipa autorizada lê a vista (as regras das tabelas aplicam-se por baixo, via security_invoker).
@@ -79,6 +80,53 @@ $$;
 revoke all on function public.tel_norm(text) from public, anon;
 grant execute on function public.tel_norm(text) to authenticated;
 
+-- Um número escrito só com algarismos (e o «+» à frente, se o tiver): com o indicativo do país, ou '' se não estiver certo. Válido:
+-- 9 algarismos, com ou sem o 351, ou 8 a 15 com o indicativo de outro país.
+create or replace function public.tel_num(d text)
+returns text language sql immutable set search_path = public as $$
+  select case when n like '351%' and (fora or length(n) > 9) then case when length(n) = 12 then n else '' end
+              when fora then case when length(n) between 8 and 15 then n else '' end
+              when length(n) = 9 then '351' || n else '' end
+  from (select d ~ '^(\+|00)[1-9]' as fora, regexp_replace(d, '^(\+|00)', '') as n) x;
+$$;
+-- Os telefones de um contacto, para comparar um a um: só os dígitos, sem o indicativo de Portugal. A mesma conta de telefonesDe e
+-- telsDe, na página: quem muda um lado muda o outro (a suite registo-escritorio-casos compara os dois). Os espaços vão escritos um
+-- a um porque o «\s» do JavaScript apanha o espaço que não parte e o do Postgres não.
+create or replace function public.tels_norm(t text)
+returns text[] language plpgsql immutable set search_path = public as $$
+declare
+  e constant text := '\t\n\u000b\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+  r text[] := '{}'; v_troco text; gs text[]; k int; a int; b int; n text; achou int;
+begin
+  for v_troco in select m[1] from regexp_matches(regexp_replace(coalesce(t, ''), '[^' || e || ',;<>()]+@[^' || e || ',;<>()]*', ' | ', 'g'),
+      '\(?(?:\+|00)?\(?[0-9][0-9' || e || '.()-]*', 'g') m loop
+    -- Dois números só com um espaço entre eles separam-se pelos grupos de algarismos («912 000 111 213 000 222»).
+    gs := array(select m[1] from regexp_matches(v_troco, '\+?[0-9]+', 'g') m);
+    k := cardinality(gs); a := 1;
+    while a <= k loop
+      achou := null;
+      if a = 1 or gs[a] !~ '^00(?!351)' then -- a meio, «001» é o fim de um código postal, não um indicativo
+        for b in a .. k loop
+          n := public.tel_num(array_to_string(gs[a:b], ''));
+          -- Um número português a meio do troço começa por 2, 3 ou 6 a 9; um de fora só acaba onde começa outro.
+          if n <> '' and (case when n like '351%' then (b = k and a = 1) or n ~ '^351(?!351)[236-9]' else b = k or public.tel_num(array_to_string(gs[b + 1:k], '')) <> '' end) then
+            achou := b; exit;
+          end if;
+        end loop;
+      end if;
+      if achou is null then a := a + 1; continue; end if;
+      if length(n) = 12 and n like '351%' then n := substr(n, 4); end if;
+      if not n = any(r) then r := r || n; end if;
+      a := achou + 1;
+    end loop;
+  end loop;
+  -- Num texto sem nenhum telefone certo valem os dígitos todos, como sempre.
+  if cardinality(r) = 0 and public.tel_norm(t) is not null then r := array[public.tel_norm(t)]; end if;
+  return r;
+end $$;
+revoke all on function public.tel_num(text), public.tels_norm(text) from public, anon;
+grant execute on function public.tel_num(text), public.tels_norm(text) to authenticated;
+
 create or replace function public.email_norm(t text)
 returns text
 language sql
@@ -111,7 +159,7 @@ declare
   v_ref text := left(nullif(btrim(coalesce(p_referencia, '')), ''), 60);
   v_texto text;
   v_dono text := public.seg_dono_site(coalesce((select c.valor from public.config c where c.chave = 'seguimentos'), '{}'::jsonb));
-  v_tel text := public.tel_norm(p_telefone);
+  v_tel text[] := nullif(public.tels_norm(p_telefone), '{}');
   v_mail text := public.email_norm(p_email);
   v_dup text;
   v_dup_por text;
@@ -134,11 +182,11 @@ begin
     || case when v_contacto is null then ', sem telefone nem email' else '' end;
   -- Possível duplicado: outro pedido aberto com o mesmo telefone ou email (o mais antigo). Entra na mesma.
   if v_tel is not null or v_mail is not null then
-    select o.id, case when v_tel is not null and public.tel_norm(o.dados ->> 'contacto') = v_tel then 'telefone' else 'email' end
+    select o.id, case when v_tel is not null and public.tels_norm(o.dados ->> 'contacto') && v_tel then 'telefone' else 'email' end
       into v_dup, v_dup_por
       from public.pedidos o
      where coalesce(o.dados ->> 'estado', '') not in ('resolvido', 'perdido')
-       and ((v_tel is not null and public.tel_norm(o.dados ->> 'contacto') = v_tel)
+       and ((v_tel is not null and public.tels_norm(o.dados ->> 'contacto') && v_tel)
          or (v_mail is not null and (public.email_norm(o.dados ->> 'contacto') = v_mail or public.email_norm(o.dados ->> 'email') = v_mail)))
      order by public.instante_de(o.dados ->> 'criado') nulls last, o.id
      limit 1;

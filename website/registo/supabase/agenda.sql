@@ -423,6 +423,12 @@ end $$;
 -- ---------- Marcar (o escritório, ou o cliente pela ligação) ----------
 -- Grava a marcação e põe o pedido em dia: visita marcada com data e hora (o ciclo de seguimentos do primeiro contacto
 -- fecha sozinho, pelo gatilho do motor), ou a instalação na obra. Com p_id, muda uma marcação existente.
+-- O dia numa nota ou num aviso: com o ano quando não é o de agora.
+create or replace function public.ag_dia_txt(d date)
+returns text language sql stable set search_path = public as $$
+  select to_char(d, case when extract(year from d) = extract(year from public.seg_hoje()) then 'DD/MM' else 'DD/MM/YYYY' end);
+$$;
+
 create or replace function public.ag_marcar(p_pedido text, p_tipo text, p_tecnicos uuid[], p_inicio timestamptz, p_fim timestamptz,
                                             p_origem text, p_notas text, p_id bigint, p_quem text)
 returns bigint language plpgsql security definer set search_path = public as $$
@@ -447,7 +453,7 @@ begin
   if p_tipo = 'instalacao' then
     patch := jsonb_build_object('obra', coalesce(d -> 'obra', '{}'::jsonb) || jsonb_build_object('dataInstalacao', v_dia::text, 'equipa', v_nomes),
                                 'proximaAcao', 'Instalar e trazer o RI assinado', 'dataProximaAcao', v_dia::text);
-    v_nota := 'Instalação ' || case when v_mudou then 'mudada para ' else 'marcada para ' end || to_char(v_dia, 'DD/MM') || coalesce(' com ' || v_nomes, '');
+    v_nota := 'Instalação ' || case when v_mudou then 'mudada para ' else 'marcada para ' end || public.ag_dia_txt(v_dia) || coalesce(' com ' || v_nomes, '');
   else
     patch := jsonb_build_object('dataVisita', v_dia::text, 'horaVisita', v_hora, 'ultimoContacto', public.seg_iso(public.seg_agora()),
                                 'proximaAcao', 'Fazer a visita' || coalesce(' (' || v_nomes || ')', ''), 'dataProximaAcao', v_dia::text);
@@ -456,7 +462,7 @@ begin
     end if;
     if v_mudou then patch := patch || jsonb_build_object('remarcacoes', coalesce(public.seg_numero(d ->> 'remarcacoes'), 0) + 1); end if;
     v_nota := case p_tipo when 'manutencao' then 'Manutenção' when 'reparacao' then 'Reparação' else 'Visita' end
-              || case when v_mudou then ' mudada para ' else ' marcada para ' end || to_char(v_dia, 'DD/MM') || ' às ' || v_hora
+              || case when v_mudou then ' mudada para ' else ' marcada para ' end || public.ag_dia_txt(v_dia) || ' às ' || v_hora
               || coalesce(' com ' || v_nomes, '') || case when p_origem = 'cliente' then ' (o cliente escolheu pela ligação)' else '' end;
   end if;
   perform public.seg_patch(p_pedido, patch, v_nota, coalesce(p_quem, 'cliente'));
@@ -494,7 +500,7 @@ begin
   if not coalesce(p_confirmar, false) then
     cfg := public.ag_cfg();
     for r in select t.nome, public.ag_ausencia_marc(t.id, p_tipo, p_inicio, p_fim) as txt,
-                    (select to_char(x.inicio at time zone 'Europe/Lisbon', 'DD/MM, HH24:MI') || ' a ' || to_char(x.fim at time zone 'Europe/Lisbon', 'HH24:MI')
+                    (select public.ag_dia_txt((x.inicio at time zone 'Europe/Lisbon')::date) || to_char(x.inicio at time zone 'Europe/Lisbon', ', HH24:MI') || ' a ' || to_char(x.fim at time zone 'Europe/Lisbon', 'HH24:MI')
                        from public.marcacoes x
                       where t.id = any(x.tecnicos) and x.estado not in ('cancelada', 'proposta') and x.id is distinct from p_id
                         and x.inicio < p_fim and x.fim > p_inicio
@@ -509,7 +515,7 @@ begin
     for v_dia in select g::date from generate_series(v_d0::timestamp, v_d1::timestamp, interval '1 day') g
                  where p_tipo <> 'instalacao' or g::date in (v_d0, v_d1) loop
       v_fer := public.ag_feriado(v_dia, cfg);
-      if v_fer is not null then avisos := avisos || (to_char(v_dia, 'DD/MM') || ' é feriado (' || v_fer || ')'); end if;
+      if v_fer is not null then avisos := avisos || (public.ag_dia_txt(v_dia) || ' é feriado (' || v_fer || ')'); end if;
     end loop;
     if cardinality(avisos) > 0 then
       raise exception 'confirmar: %', array_to_string(avisos, '. ') using errcode = 'P0001';
@@ -534,14 +540,14 @@ begin
   if m.tipo <> 'instalacao' and d ->> 'estado' = 'visita_marcada' and d ->> 'dataVisita' = v_dia then
     perform public.seg_patch(m.pedido_id, jsonb_build_object('estado', 'visita_por_marcar', 'entrouNoEstado', public.seg_iso(public.seg_agora()),
         'dataVisita', null, 'horaVisita', null, 'proximaAcao', 'Marcar outra vez a visita', 'dataProximaAcao', public.seg_hoje()::text),
-      'Visita de ' || to_char(m.inicio at time zone 'Europe/Lisbon', 'DD/MM HH24:MI') || ' cancelada', public.seg_quem());
+      'Visita de ' || public.ag_dia_txt((m.inicio at time zone 'Europe/Lisbon')::date) || to_char(m.inicio at time zone 'Europe/Lisbon', ' HH24:MI') || ' cancelada', public.seg_quem());
   elsif m.tipo = 'instalacao' and d ->> 'estado' in ('em_execucao', 'espera_fornecedor') and d #>> '{obra,dataInstalacao}' = v_dia then
     perform public.seg_patch(m.pedido_id, jsonb_build_object(
         'obra', (case when jsonb_typeof(d -> 'obra') = 'object' then d -> 'obra' else '{}'::jsonb end) - 'dataInstalacao' - 'equipa',
         'proximaAcao', 'Remarcar a obra', 'dataProximaAcao', public.seg_hoje()::text),
-      'Instalação de ' || to_char(m.inicio at time zone 'Europe/Lisbon', 'DD/MM') || ' cancelada: a obra fica por marcar', public.seg_quem());
+      'Instalação de ' || public.ag_dia_txt((m.inicio at time zone 'Europe/Lisbon')::date) || ' cancelada: a obra fica por marcar', public.seg_quem());
   else
-    perform public.seg_patch(m.pedido_id, '{}'::jsonb, 'Marcação de ' || to_char(m.inicio at time zone 'Europe/Lisbon', 'DD/MM HH24:MI') || ' cancelada', public.seg_quem());
+    perform public.seg_patch(m.pedido_id, '{}'::jsonb, 'Marcação de ' || public.ag_dia_txt((m.inicio at time zone 'Europe/Lisbon')::date) || to_char(m.inicio at time zone 'Europe/Lisbon', ' HH24:MI') || ' cancelada', public.seg_quem());
   end if;
 end $$;
 
@@ -837,7 +843,8 @@ where m.estado in ('marcada', 'confirmada') and m.inicio > now()
   and case when m.tipo = 'instalacao' then coalesce(p.dados ->> 'estado', '') not in ('em_execucao', 'espera_fornecedor')
            else coalesce(p.dados ->> 'estado', '') <> 'visita_marcada' end;
 
--- Por marcar: visitas que ainda não têm dia, e obras em execução sem data de instalação.
+-- Por marcar: visitas que ainda não têm dia, e obras em execução sem data de instalação. Um relatório devolvido ao técnico
+-- também deixa o pedido em execução, mas não há nada para marcar: ele corrige-o e entrega-o outra vez.
 create view public.v_por_marcar with (security_invoker = true) as
 select p.id as pedido_id, p.dados ->> 'cliente' as cliente, p.dados ->> 'localidade' as localidade, public.ag_zona(p.dados ->> 'localidade') as zona,
        coalesce(p.dados ->> 'prioridade', 'P3') as prioridade, p.dados ->> 'tipo' as tipo_pedido, p.dados ->> 'estado' as estado,
@@ -846,7 +853,8 @@ select p.id as pedido_id, p.dados ->> 'cliente' as cliente, p.dados ->> 'localid
 from public.pedidos p
 where coalesce(p.dados ->> 'porConfirmar', 'false') <> 'true'
   and (p.dados ->> 'estado' in ('novo', 'visita_por_marcar')
-       or (p.dados ->> 'estado' = 'em_execucao' and coalesce(p.dados -> 'obra' ->> 'dataInstalacao', '') = ''))
+       or (p.dados ->> 'estado' = 'em_execucao' and coalesce(p.dados -> 'obra' ->> 'dataInstalacao', '') = ''
+           and jsonb_typeof(p.dados -> 'relatorioDevolvido') is distinct from 'object'))
   and not exists (select 1 from public.marcacoes m where m.pedido_id = p.id and m.estado not in ('cancelada', 'feita') and m.fim > now());
 
 -- ---------- Arranque: as visitas que já têm data entram na agenda (sem técnico, para o escritório atribuir) ----------
@@ -883,7 +891,7 @@ begin
   -- Internas (gatilho e funções chamadas por outras).
   foreach f in array array['ag_marcar(text, text, uuid[], timestamptz, timestamptz, text, text, bigint, text)', 'ag_gatilho()',
                            'ag_link(text)', 'ag_opcoes(text)', 'ag_livre(uuid, timestamptz, timestamptz, bigint)', 'ag_cfg()', 'ag_reserva(uuid[])',
-                           'ag_link_falhou(text, text)'] loop
+                           'ag_link_falhou(text, text)', 'ag_dia_txt(date)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   -- A página do registo (cada uma confirma que a conta está em colaboradores, ou lê com RLS; as três últimas são ajudas que a

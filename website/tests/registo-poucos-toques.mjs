@@ -584,7 +584,8 @@ try {
   //   Novo -> Visita por marcar            3                  4                   1 / 1 / 2
   //   Visita marcada -> Orçamento por fazer 3                  4                   1 / 1 / 2
   //   Em execução -> Por faturar           3                  4                   1 / 1 / 2   (com o RI do técnico já assinado)
-  //   Faturado -> Resolvido                3                  4                   1 / 1 / 2
+  //   Faturado -> Resolvido                3                  4                   pelo formulário (3): decisão de 28/12/2026,
+  //                                        um toque sem dizer o quê não dá uma fatura por paga nem fecha o pedido
   const LIMITE_DEPOIS = { tabela: 1, quadro: 1, ficha: 2 }, MEDIDO_ANTES = { ficha: 3, tabela: 4 };
   const novoS9 = async (n, extra) => {
     const id = `PED${String(90 + n).padStart(4, '0')}_${ANO}`;
@@ -597,10 +598,12 @@ try {
   const ONTEM = soma(DIA, -3);
   const casos9 = [
     ['novo', 'visita_por_marcar', { estado: 'novo' }],
-    ['visita_marcada', 'orcamento_por_fazer', { estado: 'visita_marcada', dataVisita: ONTEM, horaVisita: '10:00' }],
+    ['visita_marcada', 'orcamento_por_fazer', { estado: 'visita_marcada', tipo: 'instalacao', dataVisita: ONTEM, horaVisita: '10:00' }], // numa avaria o passo é outro (registo-escritorio-casos, K)
     ['em_execucao', 'por_faturar', { estado: 'em_execucao', ris: [{ ...riP1, id: 'riS9', grupo: 'riS9' }] }],
     ['faturado', 'resolvido', { estado: 'faturado', fatura: 'FT 1/TESTE', dataFatura: ONTEM, valorFatura: 90, valor: 90 }],
   ];
+  // Com «Passar já»: todos menos o pagamento, que é dinheiro.
+  const comJa9 = casos9.map((x, i) => i).filter((i) => casos9[i][0] !== 'faturado');
   const ids9 = [];
   for (let i = 0; i < casos9.length; i++) ids9.push(await novoS9(i + 1, casos9[i][2]));
   // Três pedidos de cada, um por via (ficha, Tabela, Quadro), para medir cada uma sem mexer nas outras.
@@ -631,7 +634,7 @@ try {
     await fechaFicha(S9.page);
   }
   // Ficha, depois: abrir (1) e «Passar já» (2), com «Desfazer».
-  for (let i = 0; i < casos9.length; i++) {
+  for (const i of comJa9) {
     const id = ids9[i], [de, para] = casos9[i];
     await S9.page.evaluate(() => { document.getElementById('toast').hidden = true; });
     await S9.page.evaluate((x) => { location.hash = '#p/' + x; }, id);
@@ -657,6 +660,7 @@ try {
     }
     await fechaFicha(S9.page);
   }
+  semJa.push(ids9[3]); // o pagamento
   // O passo que precisa de dados continua a pedi-los: sem «Passar já» onde falta a data da visita, o número ou o valor.
   await S9.page.evaluate(() => { location.hash = '#hoje'; });
   for (const id of semJa) {
@@ -670,7 +674,8 @@ try {
   await S9.page.evaluate(() => { location.hash = '#gerir'; });
   await S9.page.waitForSelector('#tabela .tb-r', { state: 'visible', timeout: 8000 });
   await espera(400);
-  for (let i = 0; i < casos9.length; i++) {
+  ok(await S9.page.locator(`[data-ja="${via9.tabela[3]}"]`).count() === 0, 'S9 Tabela: sem «Passar já» no pagamento');
+  for (const i of comJa9) {
     const id = via9.tabela[i], [de, para] = casos9[i];
     await S9.page.evaluate(() => { document.getElementById('toast').hidden = true; });
     zeraPassos(S9.page);
@@ -684,7 +689,8 @@ try {
   await S9.page.evaluate(() => { location.hash = '#pipeline'; });
   await S9.page.waitForSelector('#board .kcard', { state: 'visible', timeout: 8000 });
   await espera(400);
-  for (let i = 0; i < casos9.length; i++) {
+  ok(await S9.page.locator(`[data-ja="${via9.quadro[3]}"]`).count() === 0, 'S9 Quadro: sem «Passar já» no pagamento');
+  for (const i of comJa9) {
     const id = via9.quadro[i], [de, para] = casos9[i];
     await S9.page.evaluate(() => { document.getElementById('toast').hidden = true; });
     zeraPassos(S9.page);
