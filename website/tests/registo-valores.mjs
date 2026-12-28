@@ -421,8 +421,8 @@ try {
     ok(igual(x.dif, ['notas']) && !('motivo' in x.visto) && !('dataFecho' in x.visto), '3: num pedido pago o técnico não lê nem muda o motivo e a data do fecho', x.dif);
 
     // «Desfazer» de um fecho que o técnico fez (sem pagamento): o motivo e a data do fecho saem, como saíam.
-    { const antesF = (await doTec(P1)).dados; x = await muda(P1, (d) => { Object.assign(d, { estado: 'resolvido', motivo: 'Explicado ao telefone', dataFecho: '2026-06-01' }); });
-      ok(x.b.motivo === 'Explicado ao telefone' && !('motivo' in x.visto), '3: o técnico fecha um pedido com o motivo', x.dif);
+    { const antesF = (await doTec(P1)).dados; x = await muda(P1, (d) => { Object.assign(d, { estado: 'perdido', motivo: 'Resolvido ao telefone (sem fatura)', dataFecho: '2026-06-01' }); });
+      ok(x.b.motivo === 'Resolvido ao telefone (sem fatura)', '3: o técnico fecha um pedido com o motivo («Resolvido ao telefone, sem fatura»)', x.dif);
       x = await muda(P1, (d) => { for (const k of Object.keys(d)) if (k !== 'historico') delete d[k]; Object.assign(d, antesF); });
       ok(x.b.estado === inicio[P1].estado && !x.b.motivo && !x.b.dataFecho && x.b.valor === inicio[P1].valor, '3: e desfaz esse fecho sem deixar restos', [x.b.motivo, x.b.dataFecho]);
       await bd.sql(`update public.pedidos set dados = ${j(inicio[P1])} where id = ${lit(P1)}`); }

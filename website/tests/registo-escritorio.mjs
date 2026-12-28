@@ -39,8 +39,11 @@ try {
   const ped = async () => (await bd.json("select id,dados from pedidos where dados->>'cliente'='Cliente Simulado Oficina'"));
   const [rec] = await ped();
   const como = (papel,sql) => bd.sql(`begin; set local role authenticated; set local request.jwt.claims to '${JSON.stringify({role:'authenticated',email:CONTAS[papel].email})}'; ${sql}; rollback;`);
+  // O técnico não chega à tabela (valores.sql): lê a vista sem valores e grava por guardar_pedido, como a página.
+  const grava = (papel,expr) => papel==='tecnico' ? `select public.guardar_pedido(id, ${expr}, versao) from public.v_pedidos where id='${rec.id}'`
+    : `update public.pedidos set dados=${expr} where id='${rec.id}'`;
   const rejeita = async (papel,expr,razao) => {
-    try { await como(papel,`update public.pedidos set dados=${expr} where id='${rec.id}'`); return false; }
+    try { await como(papel,grava(papel,expr)); return false; }
     catch(e){return razao.test(e.message);}
   };
   ok((await ped()).length===1 && rec.dados.estado==='novo','Guardou uma única vez antes de marcar');
@@ -60,7 +63,7 @@ try {
   ok((await agenda()).length===1 && m.tipo==='reparacao' && m.tecnicos.length===1,'Uma intervenção atribuída ao técnico');
   ok(await rejeita('tecnico',`dados || '{"estado":"por_faturar","entregaTecnica":{"ri":"ri1","em":"2027-01-04T10:00:00.000Z"}}'`,/assinatura/),'A base recusa a entrega sem assinatura');
   // Um fecho de uma página antiga (sem dizer que relatório entrega) entra, mas por conferir e a dizer que falta a assinatura.
-  const antigo=JSON.parse((await como('tecnico',`update public.pedidos set dados=dados || '{"estado":"por_faturar"}' where id='${rec.id}' returning dados->'entregaTecnica'`)).trim());
+  const antigo=JSON.parse((await como('tecnico',grava('tecnico',`dados || '{"estado":"por_faturar"}'`)+`; select dados->'entregaTecnica' from public.v_pedidos where id='${rec.id}'`)).trim().split('\n').pop());
   ok(antigo.semAssinatura===true && !antigo.conferidaEm,'Sem assinatura, o fecho fica por conferir e assinalado',antigo);
   const t = await sessao('tecnico','',true);
   const c=t.context();
