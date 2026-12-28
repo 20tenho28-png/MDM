@@ -308,7 +308,9 @@ CASOS[4] = async () => {
     const P = await cria(), M = await marca(P, `${SEG} 14:00`, `${SEG} 15:00`), T = await entrar(`${SEG} 14:05`, { largura: 820, altura: 1180 }), p = T.p;
     await comeca(p, M, P); await poe(p, '#riPg input[aria-label="Observações 1"]', 'Gás reposto.'); await T.relogio(`${SEG} 14:35`);
     ok(/hora a que acabaste/.test(await texto(p, '#riEntrega')), '4: a faixa diz que falta a hora a que acabou', await texto(p, '#riEntrega'));
-    await assina(p, '#riTelaTec'); if (await p.isVisible('#riFicou')) await toca(p, '#riFicou');
+    await assina(p, '#riTelaTec');
+    ok(/Assinado\. Início às 14:05\. Falta a hora a que acabaste/.test(await texto(p, '#riEntrega')) && await cheios(p, '#riEntrega') === 'Acabei agora: ficou concluída', '4: assinado na folha antes da hora, a faixa pede-a logo', await texto(p, '#riEntrega'));
+    await p.check('#riPg input[aria-label="Obra concluída: sim"]'); await espera(200);
     p.aceita = false; await toca(p, '#riEntregar'); await espera(400);
     ok(p.dlg.some((x) => /não tem horas/.test(x)) && (await ler(P)).estado === 'visita_marcada', '4: entregar sem fim pergunta', [p.dlg, (await ler(P)).estado]);
     p.aceita = true; p.dlg.length = 0;
@@ -345,6 +347,15 @@ CASOS[4] = async () => {
     ok(await valorDe(p, '#fc-ini') === '10:10' && await valorDe(p, '#fc-fim') === '10:32' && !/marcação/.test(await texto(p, '#fc-info')), '4: «Fechar o trabalho» propõe da chegada até à hora atual', [await valorDe(p, '#fc-ini'), await valorDe(p, '#fc-fim'), await texto(p, '#fc-info')]);
     await captura(p, '4-fechar');
     await T.fecha('4 (fechar)');
+  }
+  // Chegou e fecha no mesmo minuto (o cliente não estava): não há horas para propor, e guarda-se na mesma.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`), p = T.p;
+    await toca(p, card(M) + ' .tm-chegar'); await fechar(p, M);
+    ok(await valorDe(p, '#fc-ini') === '' && await valorDe(p, '#fc-fim') === '', '4: a fechar no minuto em que se chegou, as horas ficam em branco', [await valorDe(p, '#fc-ini'), await valorDe(p, '#fc-fim')]);
+    await poe(p, '#fc-feito', 'O cliente não estava.'); await estado(p, 'voltar'); await poe(p, '#fc-porque', 'Ninguém em casa'); await toca(p, '#t-ok');
+    ok(await ateQue(async () => (await ler(P)).estado === 'visita_por_marcar', 5000), '4: e a visita fecha-se', [(await ler(P)).estado, await texto(p, '#t-err')]);
+    await T.fecha('4 (mesmo minuto)');
   }
   // Sem «Cheguei», o início é o da marcação e diz-se; num dia anterior, as duas horas são as dela.
   {

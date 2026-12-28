@@ -9199,7 +9199,7 @@ if (!Element.prototype.replaceChildren) {
     if (souTecnico() && d && (m || d.chegou) && tmDecorre({dataInicio: dia})) {
       const a = minDe(d.ini);
       if (dia === hoje && a > agora) return {ini: '', fim: ''}; // antes da hora de começar: em branco
-      return {ini: d.ini, fim: a === agora ? '' : hhmm2(agora), deMarc: d.chegou ? '' : 'ini'};
+      return a === agora ? {ini: '', fim: ''} : {ini: d.ini, fim: hhmm2(agora), deMarc: d.chegou ? '' : 'ini'};
     }
     if (m) return d;
     const ini = r.dataVisita === hoje && minDe(r.horaVisita) != null && minDe(r.horaVisita) >= cli ? hhmm2(minDe(r.horaVisita)) : hhmm2(cli);
@@ -9587,6 +9587,10 @@ if (!Element.prototype.replaceChildren) {
       return [diz(`Início às ${F('riIni').value}${riDasMarc() ? ' (hora da marcação, confirma)' : ''}. Falta a hora a que acabaste e ${meio ? 'guardar o dia' : 'assinar'}.`), meio ? bt('riAgoraGuarda', 'Acabei agora: ' + riSegueRot(d).replace(/^./, c => c.toLowerCase()), () => { riAgora(); riContinuaObra(); }) : bt('riAgoraAssina', 'Acabei agora: assinar', () => { riAgora(); ampliarAssinatura('assTec', true); }),
         bt('riIrHoras', 'Pôr as horas', riIrHoras, false)];
     }
+    // Assinado na folha antes de pôr a hora: diz-se logo, enquanto o cliente ainda não assinou (depois já não se muda).
+    if (feito && !horas && d.assTec && riSoFim(d)) return [diz(`Assinado. Início às ${F('riIni').value}${riDasMarc() ? ' (hora da marcação, confirma)' : ''}. Falta a hora a que acabaste.`)].concat(d.concluidaSim
+      ? [bt('riAgoraFim', 'Acabei agora', riAgora), bt('riEntregar', 'Entregar ao escritório', riEntregarJa, false)]
+      : [bt('riAgoraFicou', 'Acabei agora: ficou concluída', () => { riAgora(); marca(true); }), naoFicou(false)]);
     if (falta.length && !['assinar', 'guardar o dia'].includes(falta[0]) && !(d.assTec && riTemFeito(d))) return [diz(`${falta.includes('guardar o dia') ? 'Falta' : 'Para entregar falta'} ${listaE(falta)}.` + hs),
       !feito ? bt('riIrEscrever', 'Escrever', riIrEscrever) : bt('riIrHoras', 'Pôr as horas', riIrHoras)];
     if (!d.assTec && riDiaDoMeio(r, d)) {
@@ -12413,11 +12417,12 @@ if (!Element.prototype.replaceChildren) {
         const c = h('input',{type:'time', id, 'data-base': hp[k], 'data-marc': hp[k] && (hp.deMarc === k || hp.deMarc === 'tudo' || (hp.deMarc === 'dur' && k === 'fim')) ? hp.deMarc : null, 'data-nao': fica ? x.dataset.nao || null : null, value: fica ? x.value : hp[k], oninput: () => { riPorGravar(); riDasDiz(); }});
         c._doc = d; return entradaRapida(c, rot, true);
       };
+      const comAgora = souTecnico() && tmDecorre(d); // com «Agora», a descrição encolhe para «Das», «às» e ele ficarem na mesma linha
       if (riPode()) bar.push(
-        h('label',null, 'Descrição', h('input',{value: d.descricao || '', style:'width:min(340px,40vw)', 'aria-label':'Descrição para as linhas', oninput: ev => { d.descricao = ev.target.value; riMuda(); }})),
+        h('label',null, 'Descrição', h('input',{value: d.descricao || '', style:`width:min(${comAgora ? 220 : 340}px,40vw)`, 'aria-label':'Descrição para as linhas', oninput: ev => { d.descricao = ev.target.value; riMuda(); }})),
         h('span',{class:'md-par'},h('label',{for:'riIni-texto'},'Das'),hora('ini','riIni','Início')),
         h('span',{class:'md-par'},h('label',{for:'riFim-texto'},'às'),hora('fim','riFim','Fim'),
-          souTecnico() && tmDecorre(d) ? h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'riAgora', title:'O fim é a hora de agora', onclick: riAgora}, 'Agora') : null),
+          comAgora ? h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'riAgora', title:'O fim é a hora de agora', onclick: riAgora}, 'Agora') : null),
         h('button',{class:'btn btn-sm' + (souTecnico() ? ' btn-ghost' : ''), type:'button', onclick: riPreencher}, 'Preencher horas'),
         h('span',{class:'ri-das-info', id:'riDasInfo', role:'status'}),
         h('label',null, 'Manutenção AC:', h('input',{type:'number', id:'riMaq', min:'1', inputmode:'numeric', 'aria-label':'Máquinas'}), 'máquinas'),
