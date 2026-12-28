@@ -5462,7 +5462,7 @@ if (!Element.prototype.replaceChildren) {
   // Mudar um objetivo no próprio widget (fica em config, chave «objetivos»)
   function dashObjetivo(botao, chave, nome) {
     const atual = objetivosAtuais()[chave];
-    const input = h('input',{type:'text', inputmode:'decimal', value: atual ? String(atual).replace('.', ',') : '', placeholder:'por exemplo 150 000'});
+    const input = h('input',{type:'text', inputmode:'decimal', value: montanteTxt(atual || null), placeholder:'por exemplo 150 000'});
     tbEditor(botao, nome + ' (sem IVA)', input, () => {
       const v = input.value.trim() ? parseValor(input.value) : null;
       if (v != null && (Number.isNaN(v) || v < 0)) return 'Escreve um valor em euros.';
@@ -5574,10 +5574,10 @@ if (!Element.prototype.replaceChildren) {
     const box = F('objCfg'); if (!box) return;
     if (objSujo) return;
     const o = objRascunho ? {anual: objNum(objRascunho.anual), mensal: objNum(objRascunho.mensal)} : objetivosAtuais();
-    objBase = [o.anual, o.mensal].map(v => v ? String(v).replace('.', ',') : '').join('|');
+    objBase = [o.anual, o.mensal].map(v => montanteTxt(v || null)).join('|');
     fill(box, h('div',{class:'fields'},
-      campo('obj-anual', 'Objetivo anual (sem IVA)', inp('obj-anual', o.anual ? String(o.anual).replace('.', ',') : '', {inputmode:'decimal', placeholder:'por exemplo 150 000'})),
-      campo('obj-mensal', 'Objetivo mensal (sem IVA)', inp('obj-mensal', o.mensal ? String(o.mensal).replace('.', ',') : '', {inputmode:'decimal', placeholder:'vazio: anual a dividir por 12'}))),
+      campo('obj-anual', 'Objetivo anual (sem IVA)', inp('obj-anual', montanteTxt(o.anual || null), {inputmode:'decimal', placeholder:'por exemplo 150 000'})),
+      campo('obj-mensal', 'Objetivo mensal (sem IVA)', inp('obj-mensal', montanteTxt(o.mensal || null), {inputmode:'decimal', placeholder:'vazio: anual a dividir por 12'}))),
       canWrite ? h('div',{class:'row-end', style:'margin-top:10px'}, h('button',{class:'btn', type:'button', onclick:() => {
         if(!validarMontantes('obj-anual','obj-mensal'))return;
         const a = val('obj-anual') ? parseValor(val('obj-anual')) : null, m = val('obj-mensal') ? parseValor(val('obj-mensal')) : null;
@@ -6786,7 +6786,7 @@ if (!Element.prototype.replaceChildren) {
       campo('ct-ini','Início', inp('ct-ini', ct.inicio, {type:'date'})),
       campo('ct-fim','Fim ou renovação', inp('ct-fim', ct.fim, {type:'date'})),
       // O valor do contrato não é para o técnico (decisão do dono, 06/12/2026): sem o campo, o valor gravado fica.
-      souTecnico() ? null : campo('ct-valor','Valor anual s/IVA (€)', inp('ct-valor', ct.valor != null ? String(ct.valor).replace('.', ',') : '', {inputmode:'decimal'})));
+      souTecnico() ? null : campo('ct-valor','Valor anual s/IVA (€)', inp('ct-valor', montanteTxt(ct.valor), {inputmode:'decimal'})));
     // Equipamentos
     // A última intervenção: a mais recente das que o relatório de intervenção junta (equipamentos criados a partir do RI).
     const ultimaInterv = e => (e.intervencoes || []).slice().sort((a, b) => String(b.data).localeCompare(String(a.data)))[0] || null;
@@ -7710,6 +7710,14 @@ if (!Element.prototype.replaceChildren) {
     return true;
   }
   function validarMontantes(...ids){return ids.every(id=>formatoMontante(F(id),true));}
+  // Um valor calculado ou guardado, escrito como o campo o aceita: «62,80», ou «80» se for certo. Nunca mais de dois decimais.
+  const emCent=v=>Math.round((Number(v)||0)*100);
+  const montanteTxt=v=>{
+    if(v==null||v==='')return '';
+    if(!Number.isFinite(Number(v)))return String(v);
+    const n=emCent(v)/100;
+    return Number.isInteger(n)?String(n):n.toFixed(2).replace('.',',');
+  };
   function entradasDocumento(raiz){
     const naFolha=raiz.id==='folha';
     const seletor=naFolha?'input[type=date]':'td.time input.rf[type=time]';
@@ -8410,7 +8418,7 @@ if (!Element.prototype.replaceChildren) {
     if (t.fatura) els.push(h('div',{class:'fields'}, campo('t-fat-n','N.º da fatura', inp('t-fat-n', r.fatura || '', {placeholder:'FT 2600/000082'})), campo('t-fat-d','Data da fatura', inp('t-fat-d', today(), {type:'date'})),
       // O valor vem da folha de obra (o débito ao cliente), senão da fatura já escrita ou do orçamento; muda-se aqui.
       // Um valor de fatura já escrito pelo escritório fica; a folha só sugere quando ainda não há valor.
-      campo('t-fat-v','Valor da fatura (€)', inp('t-fat-v', r.valorFatura != null ? String(r.valorFatura).replace('.',',') : r.folha && r.folha.totalDebito ? String(r.folha.totalDebito).replace('.',',') : r.valor != null ? String(r.valor).replace('.',',') : '', {inputmode:'decimal'}),
+      campo('t-fat-v','Valor da fatura (€)', inp('t-fat-v', montanteTxt(r.valorFatura != null ? r.valorFatura : r.folha && r.folha.totalDebito || r.valor), {inputmode:'decimal'}),
         r.valorFatura == null && r.folha && r.folha.totalDebito ? `Da folha ${r.folha.num || 'de obra'} (podes mudar).` : null),
       riPorAssinar(r) ? h('p',{class:'hint alert', id:'t-fat-nota'}, `O cliente ainda não assinou o RI de ${ddmm(riPorAssinar(r).dataInicio || today())}. Podes registar a fatura na mesma.`) : null,
       h('div',{class:'f'}, h('span',{class:'lbl'},'Adiantamento'), h('label',{class:'check'}, h('input',{type:'checkbox', id:'t-fat-a', checked: r.adiantamento ? true : null}), 'O cliente pagou um adiantamento'))));
@@ -8427,7 +8435,7 @@ if (!Element.prototype.replaceChildren) {
       if (t.revVista == null) t.revVista = pdf ? o.rev : 0;
       els.push(h('div',{class:'fields'},
         campo('t-num','Nº do orçamento', inp('t-num', pdf ? o.num : r.num || nextNumber(), {spellcheck:'false', readonly: pdf ? true : null})),
-        campo('t-valor','Valor s/IVA (€)', inp('t-valor', pdf ? orcTxtN(orcTotOp(c, orcRec(c)).base / 100) : r.valor != null ? String(r.valor).replace('.',',') : '', {inputmode:'decimal', placeholder:'0,00', readonly: pdf ? true : null}), pdf ? `Do PDF da revisão ${o.rev}${c.opcoes.length > 1 ? ' (opção recomendada; o cliente escolhe no aceite)' : ''}.` : null),
+        campo('t-valor','Valor s/IVA (€)', inp('t-valor', montanteTxt(pdf ? orcTotOp(c, orcRec(c)).base / 100 : r.valor), {inputmode:'decimal', placeholder:'0,00', readonly: pdf ? true : null}), pdf ? `Do PDF da revisão ${o.rev}${c.opcoes.length > 1 ? ' (opção recomendada; o cliente escolhe no aceite)' : ''}.` : null),
         campo('t-denv','Data de envio', inp('t-denv', today(), {type:'date'})),
         campo('t-ponde','Por onde', sel('t-ponde', Object.entries(POR_ONDE), t.porOnde || r.enviadoPorOnde || 'email')),
         campo('t-epor','Quem enviou', inp('t-epor', meuNome()), 'É a prova do envio: quem, quando e por onde.', true)));
@@ -9403,11 +9411,16 @@ if (!Element.prototype.replaceChildren) {
     return true;
   }
   const precoLinha = (l, modo) => modo === 'debito' && l.venda != null && l.venda !== '' ? numDe(l.venda) : numDe(l.custo);
+  // Cada linha arredonda-se aos cêntimos e soma-se em cêntimos: o que se lê nas linhas, no total do ecrã e do papel, na
+  // folha gravada e na fatura é sempre a mesma conta (1,08 h a 35 € são 37,80 €, não 37,800000000000004).
+  const totalLinha = (l, modo) => { const c = emCent(numDe(l.qtd)) * emCent(precoLinha(l, modo)) / 100; return Math.sign(c) * Math.round(Math.abs(c)) / 100; };
   function totaisFolha(f, modo) {
     const t = {mo:0, desl:0, mat:0, div:0};
-    for (const l of f.linhas) t[l.g] += numDe(l.qtd) * precoLinha(l, modo);
+    for (const l of f.linhas) t[l.g] += emCent(totalLinha(l, modo));
     if (modo === 'debito' && f.taxaDeslocacao === false) t.desl = 0;
-    t.total = t.mo + t.desl + t.mat + t.div;
+    const total = t.mo + t.desl + t.mat + t.div;
+    for (const g of Object.keys(t)) t[g] /= 100;
+    t.total = total / 100;
     return t;
   }
 
@@ -9523,7 +9536,7 @@ if (!Element.prototype.replaceChildren) {
     // Sem taxa de deslocação, o débito ao cliente não cobra a deslocação: a linha mostra 0, como o total.
     const semTaxa = () => l.g === 'desl' && modo === 'debito' && fol.taxaDeslocacao === false;
     const atualizarTotal = () => {
-      const v = semTaxa() ? 0 : numDe(l.qtd) * precoLinha(l, modo); total.textContent = v ? eur2(v) : (semTaxa() && numDe(l.qtd) ? eur2(0) : ''); };
+      const v = semTaxa() ? 0 : totalLinha(l, modo); total.textContent = v ? eur2(v) : (semTaxa() && numDe(l.qtd) ? eur2(0) : ''); };
     atualizarTotal();
     const muda = (k, v) => { l[k] = v; folSujo = true; atualizarTotal(); recalcFolha(); marcaEstado(); };
     let refCel;
@@ -15786,13 +15799,13 @@ if (!Element.prototype.replaceChildren) {
       novo ? null : campo('d-num','Nº do orçamento', inp('d-num', r.num, {spellcheck:'false', placeholder: orcTemPdf(r) ? r.orcamento.num : 'ORC0073_2026', readonly: orcTemPdf(r) || souTecnico() ? true : null}),
         souTecnico() ? null : orcManda(r) ? `Vêm do orçamento ${r.orcamento.num} (o número entra no envio): mudam-se lá.` : orcTemPdf(r) ? (r.num && r.dataEnvio ? `O número vem do orçamento ${r.orcamento.num}. O valor escreve-se aqui: o envio foi registado antes do PDF do registo.`
           : `O PDF do registo (${r.orcamento.num}) não foi enviado nem aceite pelo registo: o valor escreve-se aqui.`) : null),
-      novo || souTecnico() ? null : campo('d-valor','Valor s/IVA (€)', inp('d-valor', r.valor != null ? String(r.valor).replace('.',',') : '', {inputmode:'decimal', readonly: orcManda(r) ? true : null})),
+      novo || souTecnico() ? null : campo('d-valor','Valor s/IVA (€)', inp('d-valor', montanteTxt(r.valor), {inputmode:'decimal', readonly: orcManda(r) ? true : null})),
       campo('d-dped','Data do pedido', inp('d-dped', r.dataPedido || today(), {type:'date'})),
       novo ? null : campo('d-denv','Data de envio do orçamento', inp('d-denv', r.dataEnvio, {type:'date', readonly: souTecnico() ? true : null})),
       !novo && !souTecnico() && (r.fatura || ['por_faturar','faturado','resolvido'].includes(r.estado)) ? [
         campo('d-fat-n','N.º da fatura', inp('d-fat-n', r.fatura)),
         campo('d-fat-d','Data da fatura', inp('d-fat-d', r.dataFatura, {type:'date'})),
-        campo('d-fat-v','Valor da fatura (€)', inp('d-fat-v', r.valorFatura != null ? String(r.valorFatura).replace('.',',') : '', {inputmode:'decimal'})),
+        campo('d-fat-v','Valor da fatura (€)', inp('d-fat-v', montanteTxt(r.valorFatura), {inputmode:'decimal'})),
         campo('d-pag','Data do pagamento', inp('d-pag', r.dataPagamento, {type:'date'})),
         h('div',{class:'f full'}, h('label',{class:'check'}, h('input',{type:'checkbox', id:'d-fat-a', checked: r.adiantamento ? true : null}), 'O cliente pagou um adiantamento'))] : null,
       campo('d-pasta','Pasta ou ficheiro', inp('d-pasta', r.pasta, {placeholder:'Ligação da Drive ou caminho'}), pastaAux, true),
