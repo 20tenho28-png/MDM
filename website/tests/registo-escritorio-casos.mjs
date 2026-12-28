@@ -452,7 +452,7 @@ try {
     // Uma hora certa escrita à volta de um redesenho fica no relatório gravado.
     await ini.fill('930'); await ini.press('Enter'); await fim1.click(); await t.keyboard.press('Control+a'); await t.keyboard.type('10');
     await t.evaluate(() => { window.__antes = document.getElementById('ri-hora-0'); });
-    await t.evaluate(() => { document.getElementById('riMaq').value = '1'; [...document.querySelectorAll('#riAjuda button')].find((b) => /manutenção AC/.test(b.textContent)).click(); });
+    await t.evaluate(() => { document.getElementById('riMaq').value = '1'; document.getElementById('riMatAC').click(); });
     ok(await t.evaluate(() => document.getElementById('ri-hora-0') !== window.__antes) && await fim1.inputValue() === '10', 'G: juntar materiais redesenha a folha e não apaga a hora a meio', await fim1.inputValue());
     await t.keyboard.type('45'); await t.keyboard.press('Enter');
     await t.click('#riGuardar');

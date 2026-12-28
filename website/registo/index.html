@@ -12227,7 +12227,7 @@ if (!Element.prototype.replaceChildren) {
         h('button',{class:'btn btn-sm' + (souTecnico() ? ' btn-ghost' : ''), type:'button', onclick: riPreencher}, 'Preencher horas'),
         h('span',{class:'ri-das-info', id:'riDasInfo', role:'status'}),
         h('label',null, 'Manutenção AC:', h('input',{type:'number', id:'riMaq', min:'1', inputmode:'numeric', 'aria-label':'Máquinas'}), 'máquinas'),
-        h('button',{class:'btn btn-ghost btn-sm', type:'button', onclick: riManutencao}, 'Materiais de manutenção AC'),
+        h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'riMatAC', title:'Junta os materiais de uma manutenção de ar condicionado, pelo número de máquinas', onclick: riManutencao}, 'Pôr os materiais'),
         // As colunas de valores sem nenhum valor não aparecem: quem vê valores chega a elas aqui (Bloco 4).
         verValores() && !(riValVe(d, 'vun') && riValVe(d, 'vtot')) ? h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'riValBt', title:'Mostra as colunas «Val. Unit.» e «Valor Total» dos materiais',
           onclick:() => { riValMostra = true; riColunas(); renderRiAjuda(); const el = F('riPg').querySelector('input[aria-label="Valor unitário"]'); if (el && !tatil()) foca(el); }}, 'Mostrar valores') : null);
