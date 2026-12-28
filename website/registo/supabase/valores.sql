@@ -114,10 +114,11 @@ begin
   return coalesce(t ~ 'Cobrança em atraso|Aguardar o pagamento|(^|[^A-Za-z0-9_])Pagamento( [0-9]+/[0-9]+|: fatura emitida)|^Próxima ação: Com o escritório \(', false);
 end $$;
 
+-- A próxima ação: a cobrança e «Emitir a fatura e registar o número» são só do escritório, e ao técnico dizem «Com o escritório».
 create or replace function public.val_acao(t text)
 returns text language plpgsql immutable set search_path = public as $$
 begin
-  return case when public.val_cobranca(t) then 'Com o escritório' else public.val_texto(t) end;
+  return case when public.val_cobranca(t) or t ~ '^Emitir a fatura' then 'Com o escritório' else public.val_texto(t) end;
 end $$;
 
 -- O texto de uma linha do histórico, sem «(Pago)» nem valores.

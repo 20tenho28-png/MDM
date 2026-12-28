@@ -728,7 +728,46 @@ CASOS[11] = async () => {
   }
 };
 
-// CASOS-SEGUINTES
+// ---------- 12. O «Hoje» do técnico ----------
+CASOS[12] = async () => {
+  // O que se toca, à vista, com menos de 44 px (as ligações dentro de um texto não contam).
+  const pequenos = (p, sel) => p.$$eval(sel, (es) => es.filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').map((e) => { const r = e.getBoundingClientRect(); return [(e.innerText || e.getAttribute('aria-label') || e.id).trim().slice(0, 30).replace(/\s+/g, ' '), Math.round(r.width), Math.round(r.height)]; }).filter((x) => x[1] < 44 || x[2] < 44));
+  const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`);
+  const F1 = await cria({ estado: 'por_faturar', dono: TEC, proximaAcao: 'Emitir a fatura e registar o número', dataProximaAcao: SEG, descricao: 'Troca de sonda' }, true);
+  for (const [largura, altura] of [[360, 740], [390, 844], [740, 360]]) {
+    const T = await entrar(`${SEG} 09:00`, { largura, altura }), onde = `12: ${largura}x${altura}`;
+    const hoje = await texto(T.p, '#v-hoje');
+    ok(/O meu dia/.test(hoje) && hoje.includes('Cliente Fictício ' + P.slice(3, 7)), `${onde}: vê o trabalho dele`, hoje.slice(0, 300));
+    ok(!/Para enviar|Enviar hoje|Visitas hoje|Visitas de hoje|Por marcar|Alertas|Atrasado \d|Primeiro contacto/i.test(hoje) && !(await botoes(T.p, '#v-hoje')).some((b) => b.t === 'Enviar') && !(await T.p.isVisible('#hjKpis')), `${onde}: sem envios, alertas, números nem atrasos do escritório`, hoje.slice(0, 700));
+    const barra = await T.p.$$eval('.rail > button', (bs) => bs.filter((b) => b.getClientRects().length).map((b) => { const l = b.querySelector('.r-lab'), r = b.getBoundingClientRect(); return [l && l.getClientRects().length ? l.innerText.trim() : '', Math.round(r.width), Math.round(r.height), r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1, !l || l.scrollWidth <= l.clientWidth + 1]; }));
+    ok(barra.map((x) => x[0]).join('|') === 'Novo|Hoje|Pedidos|Agenda|Clientes|Sair' && barra.every((x) => x[1] >= 44 && x[2] >= 44 && x[3] && x[4]), `${onde}: a barra diz o nome de cada sítio, inteira e com 44 px`, barra);
+    const p1 = await pequenos(T.p, '#v-hoje button, #v-hoje a, #subnav button, .topbar button, .page > .cab button');
+    ok(p1.length === 0, `${onde}: no «Hoje», tudo o que se toca tem 44 px`, p1);
+    await captura(T.p, `12-hoje-${largura}`);
+    await T.p.click(card(M) + ' .td-cli'); await T.p.waitForSelector('#sheetWrap:not([hidden]) .ficha-topo'); await espera(250);
+    const p2 = await pequenos(T.p, '#sheet button, #sheet a.btn');
+    ok(p2.length === 0, `${onde}: e na ficha também`, p2);
+    await captura(T.p, `12-ficha-${largura}`);
+    await T.p.click('#btnClose'); await espera(200);
+    ok(await T.p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${onde}: sem transbordar para o lado`);
+    if (largura === 390) {
+      // A ação que é só do escritório não lhe diz nada: «Com o escritório».
+      ok(/Com o escritório/.test(await texto(T.p, '#v-hoje .td-mais')) && !/Emitir a fatura/.test(await texto(T.p, '#v-hoje')), `${onde}: «Emitir a fatura» lê-se «Com o escritório» no dia`, await texto(T.p, '#v-hoje .td-mais'));
+      await T.p.evaluate((h) => { location.hash = h; }, '#p/' + F1); await T.p.waitForSelector('#fichaFalta'); await espera(200);
+      ok(/Com o escritório/.test(await texto(T.p, '#fichaFalta .what')) && !/Emitir a fatura/.test(await texto(T.p, '#fichaFalta')), `${onde}: e na ficha`, await texto(T.p, '#fichaFalta'));
+      const guardada = await T.p.evaluate(() => Object.keys(localStorage).flatMap((k) => (localStorage.getItem(k).match(/.{60}"?proximaAcao"?:\s*"Emitir a fatura.{20}/g) || [])));
+      ok(guardada.length === 0, `${onde}: nem chega ao aparelho`, guardada);
+    }
+    await T.fecha(onde);
+  }
+  // O escritório continua a ver tudo, e a ação verdadeira.
+  const E = await entrar(`${SEG} 09:00`, { largura: 1366, altura: 800, tatil: false, conta: CONTAS.chefe });
+  await E.p.evaluate(() => { location.hash = '#hoje'; }); await E.p.waitForSelector('#hjKpis .kpi'); await espera(300);
+  ok(await E.p.isVisible('#hjEnv') && await E.p.isVisible('#hjVis') && await E.p.isVisible('#hjAl') && await E.p.isVisible('#hjKpis') && !(await E.p.$eval('.rail .r-novo .r-lab', (e) => !!e.getClientRects().length)), '12: o Admin continua com os envios, as visitas, os alertas e os números');
+  ok((await ler(F1)).proximaAcao === 'Emitir a fatura e registar o número', '12: e na base está a ação verdadeira');
+  await E.fecha('12 (Admin)');
+};
+
 
 try {
   await prepara('registo-visita-semana');

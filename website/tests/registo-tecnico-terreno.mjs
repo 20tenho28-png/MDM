@@ -184,7 +184,7 @@ try {
     ok(d.agora && d.agora.cheios.length === 1 && d.agora.cheios[0] === 'Cheguei', `${N} 4: um só botão cheio no cartão, o passo seguinte (antes de chegar é «Cheguei», 28/12/2026)`, d.agora && d.agora.cheios);
     ok(d.cheiosFila.length === 1, `${N} 4: e nenhum outro botão cheio nos cartões do dia`, d.cheiosFila);
     ok(d.agora && d.agora.botaoLivre, `${N} 4: o botão do passo seguinte vê-se ao entrar, sem deslizar e sem nada por cima`, d.agora && [d.agora.botaoFundo, d.alt]);
-    ok(d.agora && d.kpis != null && d.agora.topo < d.kpis && d.filaFundo <= d.kpis, `${N} 4: os números ficam por baixo do dia`, [d.agora && d.agora.topo, d.filaFundo, d.kpis]);
+    ok(d.agora && d.kpis === null && !/Para enviar|Atrasados|Alertas/i.test(d.texto.replace('Atrasados ou para hoje', '')), `${N} 4: os números do escritório não aparecem ao técnico (28/12/2026; antes ficavam por baixo do dia)`, [d.agora && d.agora.topo, d.filaFundo, d.kpis]);
     ok(d.alvos.length >= 4 && d.alvos.every((a) => a.h >= 44 && a.w >= 44), `${N} 5: no cartão de agora, todos os alvos têm 44 px ou mais`, d.alvos.filter((a) => a.h < 44 || a.w < 44));
     ok(d.largura <= d.janela, `${N} 5: «O meu dia» não transborda para o lado`, [d.largura, d.janela]);
     ok(!d.texto.includes('€') && semTravessao(d.texto), `${N} 4: sem euros nem travessões no ecrã do técnico`);
@@ -398,7 +398,7 @@ try {
     ok(/Hoje não tens trabalhos marcados/.test(d.vazio), `${N} 4: sem trabalhos hoje, a página diz isso`, d.vazio);
     ok(d.proximo && /Próximo dia com trabalho/.test(d.proximo.txt) && /qui/i.test(d.proximo.txt) && /09\/03/.test(d.proximo.txt), `${N} 4: e mostra o próximo dia com trabalho (quinta, 09/03), que não é amanhã`, d.proximo && d.proximo.txt.slice(0, 80));
     ok(d.proximo && d.proximo.n === 1 && /Condomínio Fictício Delta/.test(d.proximo.txt) && /09:00/.test(d.proximo.txt) && /google\.com\/maps/.test(d.proximo.mapa), `${N} 4: com o cliente, a hora e a morada com mapa desse trabalho, à vista (sem abrir nada)`, d.proximo);
-    ok(d.proximo && d.kpis != null && d.proximo.topo < d.kpis, `${N} 4: por cima dos números`, [d.proximo && d.proximo.topo, d.kpis]);
+    ok(d.proximo && d.kpis === null, `${N} 4: sem os números do escritório`, [d.proximo && d.proximo.topo, d.kpis]);
     ok(!d.agora && d.cheiosFila.length === 0, `${N} 4: sem trabalho de hoje não há botão cheio de começar`, d.cheiosFila);
     ok(d.largura <= d.janela && semTravessao(d.texto) && !d.texto.includes('€'), `${N} 5: sem transbordar, sem travessões, sem euros`);
     ok(T.ctx.erros.length === 0, `${N} 4: nenhum erro de JavaScript`, T.ctx.erros);
@@ -617,7 +617,8 @@ try {
     await espera(400);
     ok((await pg.$eval('#riPg input[aria-label="Nome do cliente"]', (e) => e.value)) === 'Sr. Zeferino Fictício', 'fecho sem assinatura: ao pedir a assinatura, o nome de quem assina aparece preenchido (o contacto do pedido)', await pg.$eval('#riPg input[aria-label="Nome do cliente"]', (e) => e.value));
     await pg.evaluate(() => document.getElementById('riFechar').click());
-    ok(pg.__dialogos.length === 0, 'faixa e fechos: sem diálogos do browser', pg.__dialogos);
+    // «Cheguei» às 10:00 na visita das 16:00 pergunta se é mesmo esse cliente (28/12/2026); mais nenhuma pergunta.
+    ok(pg.__dialogos.length === 1 && /16:00.*10:00.*este cliente/.test(pg.__dialogos[0]), 'faixa e fechos: sem diálogos do browser, além da pergunta de chegar seis horas antes', pg.__dialogos);
     ok(T.ctx.erros.length === 0, 'faixa e fechos: nenhum erro de JavaScript', T.ctx.erros);
     await T.ctx.close();
 

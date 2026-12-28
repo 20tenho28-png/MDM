@@ -1331,6 +1331,23 @@ html[data-disp=largo] .hj-n,html[data-disp=estreito] .hj-n,html[data-disp=largo]
 html[data-disp=largo] #railNovo,html[data-disp=estreito] #railNovo,html[data-disp=largo] #rail-prazos,html[data-disp=estreito] #rail-prazos,
 html[data-disp=largo] #btnSair,html[data-disp=estreito] #btnSair{display:none}
 html[data-disp=largo] .rail .r-lab,html[data-disp=estreito] .rail .r-lab{display:block;font-size:12.5px;font-weight:500;margin-top:3px;line-height:1.1}
+/* No telemóvel (28/12/2026) a barra diz o nome de cada sítio, e o que se toca tem 44 px. */
+html[data-disp=telefone] .rail .r-lab{display:block;font-size:11px;font-weight:500;line-height:1.1;white-space:nowrap}
+html[data-disp=telefone] body .shell .rail{gap:0;padding:4px max(6px,env(safe-area-inset-right,0px)) calc(4px + env(safe-area-inset-bottom,0px)) max(6px,env(safe-area-inset-left,0px));overflow:visible}
+html[data-disp=telefone] body .shell .rail button{flex:1 1 0;width:auto;min-width:44px;height:52px;align-content:center;gap:3px}
+html[data-disp=telefone] body .shell .rail .r-novo{flex:0 0 52px;border-radius:12px}
+html[data-disp=telefone] .rail .r-badge{right:auto;left:calc(50% + 5px);top:1px}
+@media (min-width:641px){
+  html[data-disp=telefone] body .shell .rail{padding:4px;height:100vh;height:100dvh}
+  html[data-disp=telefone] body .shell .rail button{width:64px;height:auto;min-height:44px;max-height:58px}
+  html[data-disp=telefone] body .shell .rail .r-fim{margin-top:0}
+}
+html[data-disp=escritorio] .rail .r-novo .r-lab,html[data-disp=escritorio] .rail .r-fim .r-lab{display:none}
+html[data-disp=telefone] .chip,html[data-disp=telefone] #sheet .btn,html[data-disp=telefone] #v-hoje .btn{min-height:44px}
+html[data-disp=telefone] #sheet .mais-b,html[data-disp=telefone] #v-hoje .mais-b{min-width:44px;height:44px}
+html[data-disp=telefone] #sheet a.btn{display:inline-flex;align-items:center}
+html[data-disp=telefone] #sheet #btnClose{min-width:44px;min-height:44px}
+html[data-disp=telefone] .hj-n{padding-top:11px;padding-bottom:11px;margin-top:-11px;margin-bottom:-11px}
 html[data-disp=largo] .shell{grid-template-columns:84px minmax(0,1fr)}
 html[data-disp=largo] .rail{padding-top:10px}
 html[data-disp=largo] .rail button{width:72px;height:62px;display:flex;flex-direction:column;align-items:center;justify-content:center;margin-bottom:6px}
@@ -2561,7 +2578,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
 <div id="app" hidden>
 <div class="shell">
 <nav class="rail" aria-label="Menu">
-  <button class="r-novo" type="button" id="railNovo" title="Novo pedido" aria-label="Novo pedido"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="r-novo" type="button" id="railNovo" title="Novo pedido" aria-label="Novo pedido"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span class="r-lab">Novo</span></button>
   <button type="button" id="rail-hoje" title="Hoje" aria-label="Hoje"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/></svg><span class="r-lab">Hoje</span><span class="r-badge" id="hjBadge"></span></button>
   <button type="button" id="rail-gerir" title="Pedidos" aria-label="Pedidos"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="9.5" y="4" width="5" height="11" rx="1.5"/><rect x="16" y="4" width="5" height="7" rx="1.5"/></svg><span class="r-lab">Pedidos</span></button>
   <button type="button" id="rail-agenda" title="Agenda" aria-label="Agenda"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M8 14h3M8 17h6"/></svg><span class="r-lab">Agenda</span></button>
@@ -2569,7 +2586,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
   <button type="button" id="rail-contactar" title="A contactar" aria-label="A contactar"><svg viewBox="0 0 24 24"><path d="M6 3h3l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z"/></svg><span class="r-lab">A contactar</span></button>
   <button type="button" id="rail-prazos" title="Definições" aria-label="Definições"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span class="r-lab">Definições</span></button>
   <button type="button" id="rail-mais" class="so-tatil" title="Mais" aria-label="Mais" aria-haspopup="menu"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span class="r-lab">Mais</span></button>
-  <button type="button" class="r-fim" id="btnSair" title="Sair" aria-label="Sair"><svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10"/></svg></button>
+  <button type="button" class="r-fim" id="btnSair" title="Sair" aria-label="Sair"><svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 8l-4 4 4 4M6 12h10"/></svg><span class="r-lab">Sair</span></button>
   <span hidden><span id="painelBadge"></span><span id="sgBadge"></span><span id="agBadge"></span><span id="redBadge"></span><span id="fugaBadge"></span><span id="cliBadge"></span></span>
 </nav>
 <div class="principal" style="min-width:0">
@@ -4151,7 +4168,8 @@ if (!Element.prototype.replaceChildren) {
   // Estas regras (semValores, histTexto, COBRANCA_TXT, acaoTxt, histVisivel) existem também na base de dados, que já dá ao técnico
   // os textos limpos (supabase/valores.sql): quem muda um lado muda o outro (a suite registo-valores compara os dois).
   const COBRANCA_TXT = /Cobrança em atraso|Aguardar o pagamento|\bPagamento(?: \d+\/\d+|: fatura emitida)|^Próxima ação: Com o escritório \(/;
-  const acaoTxt = t => { t = t == null ? '' : String(t); return !souTecnico() ? t : COBRANCA_TXT.test(t) ? 'Com o escritório' : semValores(t); };
+  // «Emitir a fatura e registar o número» também é só do escritório: ao técnico diz-se o mesmo (28/12/2026).
+  const acaoTxt = t => { t = t == null ? '' : String(t); return !souTecnico() ? t : COBRANCA_TXT.test(t) || /^Emitir a fatura/.test(t) ? 'Com o escritório' : semValores(t); };
   // «Mudar ação»: o campo do técnico vem com o «Com o escritório» de acaoTxt. Se ele o deixar assim (mudou só o dono ou a
   // data), grava-se a ação verdadeira, não esse texto.
   const acaoGravar = (a, r) => a && a === acaoTxt(r.proximaAcao).trim() && a !== String(r.proximaAcao == null ? '' : r.proximaAcao).trim() ? r.proximaAcao : a;
@@ -16359,11 +16377,12 @@ if (!Element.prototype.replaceChildren) {
     const d = new Date(), hora = d.getHours();
     F('hjOla').textContent = `${hora < 13 ? 'Bom dia' : hora < 20 ? 'Boa tarde' : 'Boa noite'}${eu && eu.nome ? ', ' + eu.nome : ''}. ${DIA_LONGO[d.getDay()].charAt(0).toUpperCase() + DIA_LONGO[d.getDay()].slice(1)}, ${dataCurta(today())}.`;
     renderHjLeads(all);
-    if (status !== 'ok') { ['hjEnv','hjVis','hjAl'].forEach(k => fill(F(k), stateMsg())); fill(F('hjKpis')); return; }
+    if (status !== 'ok') { ['hjEnv','hjVis','hjAl'].forEach(k => fill(F(k), stateMsg())); fill(F('hjKpis')); if (souTecnico()) { ['hjVis','hjAl'].forEach(k => { F(k).closest('section').hidden = true; }); F('hjKpis').hidden = true; } return; }
     const eu1 = meuNome();
     // Enviar: os rascunhos de hoje (motor de seguimentos), os meus primeiro
     const naFila = {}; envFila().forEach(x => { naFila[x.id] = 1; });
-    const env = segLigado() && sg ? sg.hoje.filter(x => !naFila[x.id]).sort((a, b) => ((b.dono === eu1) - (a.dono === eu1)) || (b.dias_atraso - a.dias_atraso)) : [];
+    const so = souTecnico(); // o técnico só vê o que é dele: os clientes, os atrasos e os números do escritório ficam no escritório
+    const env = segLigado() && sg ? sg.hoje.filter(x => !naFila[x.id] && (!so || x.dono === eu1)).sort((a, b) => ((b.dono === eu1) - (a.dono === eu1)) || (b.dias_atraso - a.dias_atraso)) : [];
     const linhasEnv = env.map(x => {
       const r = rows.find(y => y.id === x.pedido_id) || {};
       const url = linkEnvio(x, r), tel = x.canal === 'telefone';
@@ -16414,12 +16433,16 @@ if (!Element.prototype.replaceChildren) {
       tile('Visitas hoje', vis.length, '', () => setTab('agenda')),
       tile('Atrasados', all.filter(atrasado).length, 'bad', () => irPara('vermelhos')),
       tile('Por marcar', agLigado() ? agPor.length : rows.filter(r => r.estado === 'visita_por_marcar').length, 'warn', () => agLigado() ? setTab('agenda') : irPara('visita_por_marcar')));
-    F('hjBadge').textContent = env.length + verm.length ? String(env.length + verm.length) : '';
+    const porFazer = so ? tdDevolvidos().length + tdPorEntregar().length : env.length + verm.length;
+    F('hjBadge').textContent = porFazer ? String(porFazer) : '';
+    F('hjKpis').hidden = so;
+    const grelha = F('hjEnv').closest('.hj-grid'); grelha.hidden = so && !env.length;
+    ['hjVis', 'hjAl'].forEach(k => { F(k).closest('section').hidden = so; });
     // O técnico (papel, ou com o email na tabela de técnicos) tem «O meu dia» também no telefone e no computador.
     const tecDia = souTecnico() || !!meuTecnico();
     const secFila = document.querySelector('#v-hoje .hj-fila');
     secFila.classList.toggle('hj-fila-tec', tecDia);
-    // O papel técnico vê primeiro o seu dia; os números e os resumos ficam por baixo (Bloco 4). Os outros, como sempre.
+    // O papel técnico vê primeiro o seu dia, e mais nada que não seja dele (28/12/2026). Os outros, como sempre.
     const antesDe = souTecnico() ? F('hjKpis') : F('hjDono').nextElementSibling === secFila ? null : F('hjDono').nextElementSibling;
     if (antesDe && secFila.nextElementSibling !== antesDe) antesDe.parentNode.insertBefore(secFila, antesDe);
     if (tatil() || tecDia) renderFila(all);
