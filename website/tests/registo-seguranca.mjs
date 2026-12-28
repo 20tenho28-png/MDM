@@ -4,7 +4,15 @@
       apagado e repõe o trabalho com um número novo, e um número não volta a servir (página, site, WhatsApp e contratos).
    2. Uma escolha por fazer não desaparece quando chega outra: do conflito antigo só sai o que o novo repete, e nenhuma lista deste
       aparelho (conflitos, fila) se escreve por cima do que entretanto lá entrou.
+   3. O técnico não tira um pedido de faturado nem de resolvido: a base recusa-o, a página junta o trabalho dele sem lhe oferecer essa
+      escolha, e nada do que ele fez fica preso.
+   4. O que o técnico entregou já não muda por gravação dele (só entra a assinatura que falta); um pedido novo dele nasce sem fatura
+      e por conferir; o autor das linhas do histórico é o da sessão; a equipa da agenda só a mudam o Admin e o escritório, e o
+      técnico não lê o código do calendário dos outros.
+   5. O fluxo.sql corre outra vez sem mudar nada, o bloco «VOLTAR» dele tira as regras sem tocar nos pedidos, e uma página de antes dele,
+      aberta no escritório, responde «Recarrega e repete».
    Uso: node website/tests/registo-seguranca.mjs [caso ...] (ou website/tests/registo/correr.sh). MDM_CAPTURAS=pasta guarda ecrãs. */
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, maisDaFicha, formularioPronto, stub, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
 
@@ -68,6 +76,36 @@ async function dados(p, id, campos) {
 const vazia = (p, ms = 12000) => ateQue(async () => (await local(p, 'fila')).length === 0, ms);
 async function acao(p, id, texto) { await vai(p, id); await maisDaFicha(p, 'Mudar a próxima ação'); await formularioPronto(p, '#t-acao'); await p.fill('#t-acao', texto); await p.click('#t-ok'); await espera(350); }
 const campos = async (p) => (await local(p, 'conflitos')).filter((x) => x.erro === 'campos').map((x) => x.campos.map((c) => [c.k, Object.keys(c.minha)]));
+const marca = async (id, a, b) => { await bd.sql('delete from public.marcacoes'); return Number((await bd.sql(`insert into public.marcacoes (pedido_id, tipo, tecnicos, inicio, fim, estado, origem) select '${id}', 'reparacao', array[t.id], '${DIA} ${a}+00', '${DIA} ${b}+00', 'confirmada', 'escritorio' from public.tecnicos t where nome = 'Técnico Teste' returning id`)).trim().split('\n')[0]); };
+async function risca(p, sel) {
+  const b = await p.locator(sel).boundingBox();
+  await p.mouse.move(b.x + b.width * 0.15, b.y + b.height * 0.4); await p.mouse.down();
+  await p.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.75, { steps: 4 }); await p.mouse.move(b.x + b.width * 0.8, b.y + b.height * 0.3, { steps: 4 }); await p.mouse.up();
+  await espera(150);
+}
+// Chegada, relatório, assinatura e entrega, pelo registo rápido do telemóvel.
+async function trabalha(T, M, feito = 'Placa trocada e testada.') {
+  const { p } = T, card = `#hjFila .td-c[data-marc="${M}"]`;
+  await p.waitForSelector(card, { timeout: 20000 });
+  await p.click(card + ' .tm-chegar'); await p.waitForSelector(card + ' .td-cheg');
+  await p.click(card + ' button:has-text("Começar relatório")'); await p.waitForSelector('#tmFeito'); await espera(350);
+  await T.as('09:40');
+  await p.fill('#tmFim-texto', '0940'); await p.fill('#tmFeito', feito);
+  await p.click('#tmAssinar'); await risca(p, '#assinaturaTela'); await p.click('#assinaturaAplicar'); await p.waitForSelector('#riEntregar');
+  await T.as('09:45');
+  await p.click('#riEntregar'); await espera(500);
+}
+const ri = (id, extra = {}) => ({ id, grupo: id, num: '', pag: '1', de: '1', dataInicio: DIA, tecResp: 'Técnico Teste', outrosTec: '', outrosTec2: '', cliente: 'Cliente Fictício', morada: 'Rua Inventada 60', contacto: '900 000 060', tipo: {}, tipoOutro: '',
+  linhas: Array.from({ length: 10 }, (_, i) => (i ? { desc: '', tec: '', data: '', ini: '', fim: '' } : { desc: 'Montagem', tec: 'Técnico Teste', data: '06/03', ini: '09:00', fim: '11:00' })), horasNormais: '2:00', horasExtras: '0:00', horasMao: false,
+  materiais: Array.from({ length: 12 }, () => ({ desc: '', adq: false, stk: false, cli: false, qtd: '', vun: '', vtot: '' })), obs: ['Aparelho montado', '', '', '', '', ''], concluidaSim: true, concluidaNao: false, assTec: ASS, cliNome: '', assCli: '', cliObs: ['', '', ''],
+  descricao: 'Montagem', equip: [], guardadoEm: iso('08:30'), totalMin: 120, ...extra });
+const folha = () => ({ num: '160/2028', estado: 'aberta', cliente: 'Cliente Fictício', linhas: [], totalCustos: 0, totalDebito: 0, guardadaEm: iso('09:10') });
+const FAT = { estado: 'faturado', entrouNoEstado: iso('09:51'), fatura: 'FT TESTE/9001', dataFatura: DIA, valorFatura: 7002.02, proximaAcao: 'Aguardar o pagamento', dataProximaAcao: '2028-04-05' };
+const PAGO = { ...FAT, estado: 'resolvido', entrouNoEstado: iso('09:52'), dataPagamento: DIA, motivo: 'Pago', dataFecho: DIA, proximaAcao: null, dataProximaAcao: null };
+const entregue = (extra = {}) => ({ estado: 'por_faturar', entrouNoEstado: iso('08:40'), ris: [ri('riA')], entregaTecnica: { ri: 'riA', em: iso('08:40') }, proximaAcao: 'Conferir o relatório e preparar a folha de obra', ...extra });
+const conferido = (extra = {}) => entregue({ folha: folha(), entregaTecnica: { ri: 'riA', em: iso('08:40'), conferidaEm: iso('09:10'), por: 'Escritório Teste' }, ...extra });
+// O técnico grava o que leu com uma mudança. faz: muda o documento que ele leu.
+async function mudaTec(id, faz) { const x = await doTec(id), d = copia(x.dados); faz(d); return guarda('tecnico', id, d, x.versao); }
 const abreLista = async (p) => { await sai(p); await p.click('#offVer'); await p.waitForSelector('.pop.conflitos'); await espera(150); return p.innerText('.pop.conflitos'); };
 
 const CASOS = {};
@@ -238,6 +276,205 @@ CASOS['2c'] = async () => {
     ok(d.notas === 'Da primeira janela' && d.descricao === 'Da segunda janela' && d.contacto === '900 000 062', '2: e entram as duas', [d.notas, d.descricao, d.contacto]);
     await T.fecha('2c');
   }
+};
+
+/* ---------- 3. O técnico e um pedido já faturado ou fechado ---------- */
+CASOS['3'] = async () => {
+  const recusa = /já faturou ou fechou este pedido/;
+  for (const [nome, base] of [['faturado', FAT], ['pago e resolvido', PAGO]]) for (const para of ['em_execucao', 'por_faturar', 'visita_por_marcar', 'perdido', 'espera_cliente']) {
+    const P = await cria(conferido({ ...base })), antes = await ler(P);
+    const r = await mudaTec(P, (d) => { Object.assign(d, { estado: para, entrouNoEstado: iso('10:00') }, para === 'espera_cliente' ? { esperaDe: d.estado, esperaMotivo: 'pausa' } : {}); });
+    ok(r.erro === 'P0001' && recusa.test(r.msg) && igual(await ler(P), antes), `3: o técnico não passa um pedido ${nome} a «${para}»`, r);
+  }
+  // O resto da gravação normal dele continua a entrar, e a pausa que o escritório fez retoma-se para «Faturado».
+  let P = await cria(conferido(FAT)), r = await mudaTec(P, (d) => { d.notas = 'Chave na portaria'; d.chegadas = { 9: iso('09:55') }; });
+  ok(r.v === '2' && (await ler(P)).notas === 'Chave na portaria' && (await ler(P)).estado === 'faturado', '3: num pedido faturado, o resto que o técnico grava entra', r);
+  P = await cria(conferido({ ...FAT, estado: 'espera_cliente', esperaDe: 'faturado', esperaMotivo: 'pausa' }));
+  ok(recusa.test((await mudaTec(P, (d) => { d.estado = 'em_execucao'; d.esperaDe = null; })).msg), '3: nem de uma pausa que vinha de faturado');
+  ok((await mudaTec(P, (d) => { d.estado = 'faturado'; d.esperaDe = null; })).v === '2', '3: mas a pausa retoma-se');
+  // O escritório continua a poder reabrir, e desfazer o que fez.
+  P = await cria(conferido(PAGO));
+  ok(!(await outro(P, { estado: 'visita_por_marcar', motivo: null, dataFecho: null, entregaTecnica: undefined, reaberturas: 1 })).erro && (await ler(P)).estado === 'visita_por_marcar', '3: o escritório reabre um pedido pago');
+  // «Desfazer» do próprio técnico (um pedido dado por perdido ao telefone) continua a funcionar.
+  P = await cria({ estado: 'novo' });
+  await mudaTec(P, (d) => { Object.assign(d, { estado: 'perdido', motivo: 'Resolvido ao telefone (sem fatura)', dataFecho: DIA }); });
+  ok((await mudaTec(P, (d) => { Object.assign(d, { estado: 'novo', motivo: null, dataFecho: null }); })).v === '3', '3: o técnico desfaz o fecho que ele próprio fez');
+};
+CASOS['3b'] = async () => {
+  // O técnico entrega sem rede; entretanto o escritório levou o pedido à mão, faturou e recebeu.
+  for (const ate of ['resolvido', 'faturado']) {
+    const P = await cria({ estado: 'visita_marcada', dataVisita: DIA, proximaAcao: 'Fazer a visita' }), M = await marca(P, '09:00', '10:00'), T = await tecnico();
+    await T.p.waitForSelector(`#hjFila .td-c[data-marc="${M}"]`, { timeout: 20000 });
+    await T.rede(false); await trabalha(T, M);
+    await outro(P, { estado: 'por_faturar', entrouNoEstado: iso('09:50'), proximaAcao: 'Emitir a fatura', dataProximaAcao: DIA }, { as: '09:50', diz: 'Visita marcada → Por faturar' });
+    await outro(P, FAT, { as: '09:51', diz: 'Por faturar → Faturado, à espera do pagamento' });
+    if (ate === 'resolvido') await outro(P, PAGO, { as: '09:52', diz: 'Faturado, à espera do pagamento → Resolvido (Pago)' });
+    await T.as('10:30'); await T.rede(true);
+    ok(await vazia(T.p), `3 (${ate}): a fila do telemóvel fica vazia`); await espera(500);
+    const d = await ler(P);
+    ok(!(await local(T.p, 'conflitos')).length && await barra(T.p) === '', `3 (${ate}): sem perguntas e sem nada preso`, [await local(T.p, 'conflitos'), await barra(T.p)]);
+    ok(d.estado === ate && d.fatura === FAT.fatura && (ate !== 'resolvido' || (d.dataPagamento === DIA && d.motivo === 'Pago' && d.dataFecho === DIA)) && !d.entregaTecnica, `3 (${ate}): o pedido fica como o escritório o deixou`, [d.estado, d.fatura, d.motivo]);
+    ok(d.ris?.length === 1 && d.ris[0].assTec.length > 200 && /Placa trocada/.test(d.ris[0].obs.join(' ')) && !!d.chegadas?.[M], `3 (${ate}): e o relatório assinado do técnico está guardado`, d.ris?.length);
+    ok(textos(d).some((x) => /tinha passado o pedido a «Por faturar»\. Fica «/.test(x)), `3 (${ate}): o histórico diz o que se passou`, textos(d));
+    ok(/o teu trabalho ficou guardado/.test(await aviso(T.p)), `3 (${ate}): e a página também`, await aviso(T.p)); await foto(T.p, '3-' + ate);
+    // Uma escolha do estado que ficou de antes (feita antes de o escritório faturar): já não se oferece a do técnico.
+    if (ate === 'faturado') {
+      await T.p.evaluate(([k, x]) => localStorage.setItem(k, JSON.stringify([x])), ['registo-conflitos:' + CONTAS.tecnico.email, { id: P, erro: 'campos', em: iso('09:45'), cliente: d.cliente, criado: d.criado, quem: { nome: 'Escritório Teste', de: 'de Escritório Teste' },
+        campos: [{ k: 'estado', minha: { estado: { estado: 'por_faturar', entrouNoEstado: iso('09:45') }, proximaAcao: { proximaAcao: 'Conferir o relatório' }, ['ris.' + d.ris[0].id]: { ...d.ris[0], obs: ['Outro texto', '', '', '', '', ''] } }, dele: { estado: 'x', proximaAcao: 'x', ['ris.' + d.ris[0].id]: 'x' } }, { k: 'notas', minha: { notas: 'A minha nota' }, dele: { notas: 'x' } }] }]);
+      await T.p.reload(); await T.p.waitForLoadState('networkidle'); await espera(500);
+      const t = await abreLista(T.p); await foto(T.p, '3-cartao');
+      ok(!(await T.p.$('.cf-campo[data-k="estado"] input')) && /só ele lhe muda o estado/.test(t) && (await T.p.$$('.cf-campo[data-k="notas"] input')).length === 2 && (await T.p.$$(`.cf-campo[data-k="ris.${d.ris[0].id}"] input`)).length === 2, '3: num pedido faturado, o cartão não oferece ao técnico o estado dele, só o resto', t);
+      await T.p.click('.pop.conflitos button:has-text("Ficar com as minhas")');
+      const e = await ateQue(async () => { const x = await ler(P); return x.notas === 'A minha nota' && x; }, 6000) || await ler(P);
+      ok(e.estado === 'faturado' && e.notas === 'A minha nota' && e.ris[0].obs[0] === 'Outro texto' && e.proximaAcao === FAT.proximaAcao && await ateQue(async () => !(await local(T.p, 'conflitos')).length), '3: e «Ficar com as minhas» grava o resto', [e.estado, e.notas, e.ris[0].obs[0], await aviso(T.p)]);
+    }
+    await T.fecha(`3 (${ate})`);
+  }
+  // Uma alteração de uma página de antes, sem a partida: «Gravar a minha por cima» também não mexe no estado.
+  {
+    const P = await cria(conferido(FAT)), T = await tecnico(), x = await doTec(P);
+    await T.p.evaluate(([k, y]) => localStorage.setItem(k, JSON.stringify([y])), ['registo-conflitos:' + CONTAS.tecnico.email, { id: P, versao: 0, erro: 'conflito', em: iso('08:50'), n: 1, eventos: [], doc: { ...x.dados, estado: 'em_execucao', notas: 'Da página antiga', entregaTecnica: undefined } }]);
+    await T.p.reload(); await T.p.waitForLoadState('networkidle'); await espera(500);
+    await abreLista(T.p); await T.p.click('.pop.conflitos button:has-text("Gravar a minha por cima")');
+    const d = await ateQue(async () => { const y = await ler(P); return y.notas === 'Da página antiga' && y; }, 6000) || await ler(P);
+    ok(d.estado === 'faturado' && d.notas === 'Da página antiga' && d.fatura === FAT.fatura, '3: «Gravar a minha por cima» grava o resto e deixa o pedido faturado', [d.estado, d.notas, await aviso(T.p)]);
+    await T.fecha('3 (por cima)');
+  }
+};
+
+/* ---------- 4. O que o técnico entregou, e em nome de quem escreve ---------- */
+CASOS['4'] = async () => {
+  const fixo = /já foi entregue ao escritório e já não muda/;
+  const MUDANCAS = [['as horas', (x) => { x.linhas[0].fim = '19:00'; }], ['o texto', (x) => { x.obs[0] = 'Reescrito'; }], ['um material', (x) => { x.materiais[0] = { ...x.materiais[0], desc: 'Placa', qtd: '12' }; }], ['a conclusão', (x) => { x.concluidaSim = false; x.concluidaNao = true; }],
+    ['a data', (x) => { x.dataInicio = '2028-03-05'; }], ['a morada', (x) => { x.morada = 'Outra'; }]];
+  for (const [nome, base] of [['entregue', entregue()], ['conferido', conferido()], ['faturado', conferido(FAT)]]) {
+    for (const [o, faz] of MUDANCAS) {
+      const P = await cria(copia(base)), antes = await ler(P), r = await mudaTec(P, (d) => faz(d.ris[0]));
+      ok(r.erro === 'P0001' && fixo.test(r.msg) && igual(await ler(P), antes), `4: num relatório ${nome}, o técnico já não muda ${o}`, r);
+    }
+    let P = await cria(copia(base)), r = await mudaTec(P, (d) => { d.ris = []; });
+    ok(r.erro === 'P0001', `4: nem apaga um relatório ${nome}`, r);
+    // A assinatura do cliente, que falta, entra; e o que a página escreve sozinha não prende nada.
+    r = await mudaTec(P, (d) => { Object.assign(d.ris[0], { assCli: ASS, cliNome: 'Dona Teste', assinadoEm: iso('10:00'), cliObs: ['Tudo bem', '', ''], guardadoEm: iso('10:00'), totalMin: 121, pdf: { caminho: 'x.pdf', em: iso('10:00'), por: 'Técnico Teste', de: iso('10:00') } }); d.notas = 'Ok'; });
+    ok(r.v === '2' && (await ler(P)).ris[0].assCli === ASS && (await ler(P)).ris[0].cliNome === 'Dona Teste' && (await ler(P)).notas === 'Ok', `4: num relatório ${nome}, a assinatura do cliente ainda se junta`, r);
+    r = await mudaTec(P, (d) => { d.ris[0].cliNome = 'Outra pessoa'; });
+    ok(fixo.test(r.msg || '') && fixo.test((await mudaTec(P, (d) => { d.ris[0].assCli = 'data:image/png;base64,OUTRA'; })).msg || '') && fixo.test((await mudaTec(P, (d) => { d.ris[0].assCli = ''; })).msg || ''), `4: mas depois de assinado (${nome}) já não se troca nem se tira`, r);
+    r = await mudaTec(P, (d) => { d.ris.push(ri('riB', { assTec: '' })); d.notas = 'Outra visita'; });
+    ok(r.v === '3' && (await ler(P)).ris.length === 2, `4: e um relatório de outra visita entra (${nome})`, r);
+  }
+  // Devolvido, o relatório volta a poder mudar; e quem desfez a entrega antes de ser conferida entrega-a corrigida.
+  {
+    const P = await cria(conferido()); await outro(P, { estado: 'em_execucao', entregaTecnica: undefined, relatorioDevolvido: { ri: 'riA', motivo: 'Faltam horas', em: iso('09:30'), por: 'Escritório Teste' } });
+    ok(!(await mudaTec(P, (d) => { d.ris[0].linhas[0].fim = '12:00'; })).erro && (await ler(P)).ris[0].linhas[0].fim === '12:00', '4: devolvido ao técnico, o relatório volta a poder mudar');
+    const Q = await cria(entregue()), nova = (d) => { d.ris[0].obs[0] = 'Corrigido'; d.entregaTecnica = { ri: 'riA', em: iso('10:00') }; d.entrouNoEstado = iso('10:00'); };
+    ok(!(await mudaTec(Q, nova)).erro && !(await ler(Q)).entregaTecnica.conferidaEm, '4: desfeita e entregue outra vez sem rede, a entrega nova entra corrigida e por conferir');
+    const R = await cria(conferido()); ok(fixo.test((await mudaTec(R, nova)).msg || ''), '4: mas não por cima de um relatório já conferido');
+  }
+  // Conferir em nome de outro, e fechar sem fatura.
+  {
+    const P = await cria(conferido()); await mudaTec(P, (d) => { d.entregaTecnica.por = 'Inventado'; d.semFatura = 'contrato'; d.notas = 'x'; });
+    const d = await ler(P);
+    ok(d.entregaTecnica.por === 'Escritório Teste' && !('semFatura' in d) && d.notas === 'x', '4: a marca «sem fatura» e quem conferiu não são do técnico: o resto entra', [d.entregaTecnica, d.semFatura]);
+    const Q = await cria({ semFatura: 'contrato', estado: 'por_faturar' }); await mudaTec(Q, (e) => { delete e.semFatura; });
+    ok((await ler(Q)).semFatura === 'contrato', '4: nem a tira de um pedido por faturar');
+  }
+  // Um pedido novo do técnico.
+  {
+    const P = PED(nPed++), h0 = [{ em: iso('08:00'), texto: 'Pedido registado', por: 'Escritório Teste' }];
+    let r = await guarda('tecnico', P, { ...conferido({ semFatura: 'contrato', fatura: 'FT INVENTADA/1', dataPagamento: DIA, garantiaSemCobranca: true }), cliente: 'Cliente Novo', criado: iso('08:00'), historico: h0 }, 0, 'Pedido registado');
+    const d = await ler(P);
+    ok(r.v === '1' && d.estado === 'por_faturar' && d.entregaTecnica.ri === 'riA' && !d.entregaTecnica.conferidaEm && !d.entregaTecnica.por && !d.semFatura && !d.fatura && !d.dataPagamento && !d.garantiaSemCobranca && !d.folha, '4: um pedido criado pelo técnico já entregue nasce por conferir, sem fatura e sem «sem fatura»', [r, d && d.entregaTecnica]);
+    ok(/Confere o relatório/.test((await outro(P, { ...FAT, folha: folha() }).catch((e) => ({ msg: e.message }))).msg || ''), '4: e o escritório não o fatura sem o conferir');
+    r = await guarda('tecnico', PED(nPed++), { cliente: 'x', estado: 'resolvido', criado: iso('08:00') }, 0);
+    ok(r.erro === 'P0001' && /Só o escritório/.test(r.msg), '4: nem nasce fechado', r);
+    // Sem valores.sql (a base entre os dois ficheiros), a mesma regra vale na tabela.
+    await bd.sql(`insert into public.pedidos (id, dados) values ('${PED(nPed)}', ${j(conferido(PAGO))})`); nPed++;
+    ok((await ler(PED(nPed - 1))).entregaTecnica.conferidaEm, '4: o que o escritório, o motor ou uma cópia reposta criam entra como vem');
+  }
+  // O autor das linhas do histórico.
+  {
+    const P = await cria({ historico: [{ em: iso('08:00'), texto: 'Pedido registado', por: 'Chefe Teste' }, { em: iso('08:10'), texto: 'Sem autor' }, { em: iso('08:20'), texto: 'Lembrete', por: 'motor' }] }), antes = (await ler(P)).historico;
+    await mudaTec(P, (d) => { d.historico[0].texto = 'Pedido registado, com desconto prometido'; d.historico.push({ em: iso('10:00'), texto: 'Relatório conferido e folha de obra preparada', por: 'Escritório Teste' }, { em: iso('10:01'), texto: 'Cheguei', por: 'Técnico Teste' }, { em: iso('10:02'), texto: 'Sem dizer quem' }); });
+    const h = (await ler(P)).historico;
+    ok(igual(h.slice(0, 3), antes), '4: as linhas antigas do histórico não mudam', h);
+    ok(h.length > 5 && h.slice(3).every((x) => x.por === 'Técnico Teste'), '4: as que o técnico junta ficam em nome dele, diga ele o que disser', h.slice(3));
+    await tenta('tecnico', `select public.guardar_cliente('cliente ficticio alfa', (select dados from public.v_clientes where id = 'cliente ficticio alfa') || '{"notas": "n", "historico": [{"em": "a", "texto": "Ficha", "por": "chefe@registo-teste.invalid"}]}', (select versao from public.v_clientes where id = 'cliente ficticio alfa'))`);
+    const f = (await bd.json(`select dados from public.clientes where id = 'cliente ficticio alfa'`))[0].dados;
+    ok(f.notas === 'n' && f.historico.at(-1).por === CONTAS.tecnico.email, '4: e na ficha do cliente também', f.historico);
+  }
+  // O motor, a correr com a sessão do técnico, continua a assinar como motor.
+  {
+    const P = await cria({ estado: 'faturado', fatura: 'FT TESTE/9009', dataFatura: '2020-01-01', valorFatura: 10, entrouNoEstado: '2020-01-01T09:00:00.000Z' });
+    await bd.sql(`update public.seguimentos set estado = 'enviado', numero = 3, enviado_em = '2020-03-01' where pedido_id = '${P}' and sequencia = 'D'`);
+    await como('tecnico', 'select public.seg_correr()'); const d = await ler(P);
+    ok(d.estado === 'faturado' && !d.historico.some((x) => x.por === 'Técnico Teste'), '4: a tarefa do dia corrida pela página do técnico não assina com o nome dele', d.historico);
+  }
+  // A equipa da agenda.
+  {
+    await bd.sql(`insert into public.tecnicos (nome, email) values ('Outro Técnico', 'outro@registo-teste.invalid')`);
+    const ver = () => bd.json('select nome, email, ical_token from public.tecnicos order by nome'), antes = await ver(), tok = antes.find((x) => x.nome === 'Outro Técnico').ical_token;
+    for (const q of [`update public.tecnicos set email = 'x@x.invalid', ical_token = 'escolhido' where true`, `delete from public.tecnicos where true`, `insert into public.tecnicos (nome) values ('Inventado')`, `select public.agenda_novo_token((select id from public.v_tecnicos where nome = 'Outro Técnico'))`]) await tenta('tecnico', q);
+    ok(igual(await ver(), antes), '4: o técnico não muda a equipa da agenda nem os códigos dos calendários', await ver());
+    const lido = await como('tecnico', `select coalesce(json_agg(t), '[]'::json) from (select * from public.tecnicos) t`), vista = JSON.parse((await como('tecnico', `select coalesce(json_agg(t), '[]'::json) from (select * from public.v_tecnicos) t`)).trim());
+    ok(!lido.includes(tok) && !JSON.stringify(vista).includes(tok), '4: nem lê o código do calendário de outro técnico');
+    ok(vista.length === 2 && vista.every((x) => x.nome && x.cor && x.horario) && !!vista.find((x) => x.nome === 'Técnico Teste').ical_token, '4: mas lê a equipa, e o código dele', vista.map((x) => [x.nome, !!x.ical_token]));
+    const esc = await como('escritorio', `select coalesce(json_agg(t), '[]'::json) from (select * from public.tecnicos) t`);
+    ok(esc.includes(tok) && !(await tenta('escritorio', `update public.tecnicos set cor = '#112233' where nome = 'Outro Técnico'`)).erro && !(await tenta('chefe', `select public.agenda_novo_token((select id from public.tecnicos where nome = 'Outro Técnico'))`)).erro && (await ver())[0].ical_token !== tok, '4: o escritório e o Admin continuam a ler e a mudar');
+    // A agenda do técnico continua a dizer quem vai, também quando é outro.
+    const P = await cria(); await marca(P, '09:00', '10:00'); await bd.sql(`update public.marcacoes set tecnicos = array(select id from public.tecnicos order by nome)`);
+    ok((await como('tecnico', `select nomes::text from public.v_agenda where pedido_id = '${P}'`)).includes('Outro Técnico'), '4: a agenda do técnico continua a mostrar os colegas');
+    ok(igual(await como('tecnico', 'select json_agg(c order by marcacao_id, tipo, nome) from public.v_agenda_conflitos c'), await como('escritorio', 'select json_agg(c order by marcacao_id, tipo, nome) from public.v_agenda_conflitos c')), '4: com os mesmos avisos que o escritório vê');
+    await bd.sql(`delete from public.marcacoes; delete from public.tecnicos where nome = 'Outro Técnico'`);
+  }
+};
+CASOS['4b'] = async () => {
+  // Na página: o técnico entrega, e a assinatura do cliente a seguir entra na mesma. A equipa vê-se na agenda dele.
+  await bd.sql(`insert into public.tecnicos (nome, email) values ('Outro Técnico', 'outro@registo-teste.invalid')`);
+  const P = await cria({ estado: 'visita_marcada', dataVisita: DIA }), M = await marca(P, '09:00', '10:00'), T = await tecnico(), p = T.p;
+  await trabalha(T, M);
+  ok(await ateQue(async () => (await ler(P)).estado === 'por_faturar', 8000), '4: o técnico entrega pela página', await aviso(p));
+  await vai(p, P); await p.locator('#sheetWrap .acao', { hasText: 'Relatório de intervenção' }).locator('button').first().click(); await espera(500);
+  if (!(await p.isVisible('#riWrap'))) { await p.locator('#sheetWrap .ri-lst button').first().click(); await espera(400); }
+  await p.waitForSelector('#riPg canvas[aria-label="Assinatura do cliente"]'); await p.click('#riTelaCli'); await risca(p, '#assinaturaTela'); await p.click('#assinaturaAplicar'); await espera(300);
+  await p.click('#riGuardar');
+  const d = await ateQue(async () => { const x = await ler(P); return x.ris[0].assCli && x; }, 8000) || await ler(P);
+  ok(d.ris[0].assCli?.length > 200 && d.entregaTecnica?.ri === d.ris[0].id && /Placa trocada/.test(d.ris[0].obs.join(' ')), '4: o cliente assina depois da entrega e fica guardado', [!!d.ris[0].assCli, await aviso(p)]);
+  ok(d.historico.slice(1).every((x) => x.por === 'Técnico Teste'), '4: as linhas do histórico ficam em nome dele', d.historico);
+  const cache = await p.evaluate(() => Object.keys(localStorage).filter((k) => /^registo-cache-agenda/.test(k)).map((k) => localStorage.getItem(k)).join()), tok = (await bd.json(`select ical_token as t from public.tecnicos where nome = 'Outro Técnico'`))[0].t;
+  ok(cache.includes('Outro Técnico') && !cache.includes(tok), '4: no aparelho fica a equipa, sem o código do calendário do colega');
+  await T.fecha('4 (página)');
+};
+
+/* ---------- 5. O fluxo.sql: correr outra vez, voltar atrás e a página de antes ---------- */
+CASOS['5'] = async () => {
+  const FLUXO = bd.SQL_PRODUCAO.find((f) => /fluxo\.sql$/.test(f)), texto = readFileSync(FLUXO, 'utf8');
+  // Tudo o que o ficheiro põe na base: funções (e quem as corre), gatilhos e regras.
+  const foto0 = async () => JSON.stringify([await bd.json(`select oid::regprocedure::text as f, md5(pg_get_functiondef(oid)) as h, proacl::text as a from pg_proc where pronamespace = 'public'::regnamespace and prokind = 'f' order by 1`),
+    await bd.json(`select tgrelid::regclass::text as tabela, tgname, pg_get_triggerdef(oid) as d from pg_trigger where not tgisinternal order by 1, 2`), await bd.json(`select tablename, policyname, permissive, cmd, qual, with_check from pg_policies where schemaname = 'public' order by 1, 2`)]);
+  const deles = (t) => ['registo_valida_entrega', 'registo_ri_fixo', 'registo_confere_entrega', 'fluxo inserir', 'fluxo atualizar', 'fluxo apagar'].filter((x) => t.includes(x));
+  const P = await cria(entregue()), Q = await cria(conferido(FAT)), linhas = () => bd.json('select id, dados, versao from public.pedidos order by id'), antes = await foto0(), pedidos = await linhas();
+  ok(deles(antes).length === 6, '5: o fluxo.sql está na base', deles(antes));
+  bd.sqlFicheiro(FLUXO, 'registo'); bd.sqlFicheiro(FLUXO, 'registo');
+  ok(await foto0() === antes, '5: correr duas vezes por cima fica igual');
+
+  // A página de antes deste ficheiro, aberta no escritório: não conhece a entrega e regista a fatura.
+  const x = await linhaBd(P), r = await guarda('escritorio', P, { ...x.dados, ...FAT }, x.versao);
+  ok(r.erro === 'P0001' && /^Confere o relatório e guarda a folha de obra primeiro\./.test(r.msg) && /recarrega-a/.test(r.msg), '5: a recusa diz o que fazer, também a quem tem a página antiga', r);
+  // O que essa página faz com a mensagem (gravar, de antes desta regra): a palavra «conflito» é que a leva a dizer «Recarrega e repete».
+  ok(r.msg.includes('conflito') && !/^conflito/.test(r.msg), '5: e leva-a a dizer «Recarrega e repete», sem a página de agora a tomar por um conflito', r.msg);
+  ok(/TODOS os aparelhos, os do escritório/.test(texto.slice(0, 1200)), '5: o ficheiro avisa, em cima, que a página nova tem de estar aberta em todos os aparelhos');
+
+  // Voltar atrás.
+  const m = /-- VOLTAR \(início\)\n([\s\S]*?)-- VOLTAR \(fim\)/.exec(texto);
+  ok(!!m, '5: o ficheiro tem o bloco «VOLTAR»');
+  await bd.sql(m[1]); await bd.sql(m[1]);
+  const depois = await foto0();
+  ok(deles(depois).length === 0, '5: o bloco tira tudo o que o ficheiro pôs (e corre duas vezes)', deles(depois));
+  const semDeles = (t) => { const [f, g, p] = JSON.parse(t); return [f.filter((y) => !/registo_valida_entrega|registo_ri_fixo/.test(y.f)), g.filter((y) => y.tgname !== 'registo_confere_entrega'), p.filter((y) => !/^fluxo /.test(y.policyname))]; };
+  ok(igual(semDeles(antes), semDeles(depois)) && igual(await linhas(), pedidos), '5: e mais nada: as outras regras e os pedidos ficam como estavam');
+  ok(!(await guarda('escritorio', P, { ...(await ler(P)), ...FAT }, (await linhaBd(P)).versao)).erro && (await ler(Q)).entregaTecnica.conferidaEm, '5: sem as regras, o escritório fatura como antes delas');
+  bd.sqlFicheiro(FLUXO, 'registo');
+  ok(await foto0() === antes, '5: e correr outra vez o ficheiro volta a pô-las');
 };
 
 try {
