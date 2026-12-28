@@ -99,10 +99,11 @@ const rapido = (p) => p.isVisible('#tmVisita');
 const botoes = (p, sel) => p.$$eval(sel + ' button', (bs) => bs.filter((b) => b.getClientRects().length).map((b) => ({ t: b.textContent.trim(), cheio: !b.classList.contains('btn-ghost') })));
 // Cheguei e Começar relatório: abre o registo rápido.
 async function comeca(p, n, id) {
-  await p.click(card(n) + ' .tm-chegar');
+  // A resposta de cada gravação também: sem ela, o passo seguinte ainda apanhava a página a gravar.
+  await Promise.all([p.waitForResponse(/rpc\/guardar_pedido/), p.click(card(n) + ' .tm-chegar')]);
   await ateQue(async () => !!(await ler(id)).chegadas?.[n]);
   await p.waitForSelector(card(n) + ' .td-cheg');
-  await p.click(card(n) + ' button:has-text("Começar relatório")');
+  await Promise.all([p.waitForResponse(/rpc\/guardar_pedido/), p.click(card(n) + ' button:has-text("Começar relatório")')]);
   await p.waitForSelector('#tmFeito');
   await ateQue(async () => (await ler(id)).ris?.some((x) => Number(x.marcacao) === n));
   await espera(350);
@@ -232,7 +233,7 @@ CASOS[2] = async () => {
       await p.click('#assinaturaCancelar'); await espera(200);
       await p.fill('#tmFeito', 'Compressor verificado, falta a placa. Cliente avisado.');
     } else if (sabe) {
-      await p.click('#tmAssinar'); await espera(900);
+      await p.click('#tmAssinar'); await ateQue(() => aviso(p), 5000);
       ok(!(await p.isVisible('#assinaturaGrande')), `${onde}: não se assina`);
       const t = await aviso(p);
       ok(diz.test(t) && /guardado/.test(t), `${onde}: ao assinar diz o que mudou e que o texto está guardado`, t);
@@ -262,7 +263,7 @@ CASOS[2] = async () => {
     await p.fill('#tmFim-texto', '1440'); await p.fill('#tmFeito', 'Falta trocar a placa.');
     await p.click('#tmPendente'); await p.fill('#tmFalta', 'Placa eletrónica');
     await muda.cancelada[1](P, M); await reler(p);
-    await p.click('#tmConfirmar'); await espera(900);
+    await p.click('#tmConfirmar'); await ateQue(() => aviso(p), 5000);
     const d = await ler(P), t = await aviso(p);
     ok(d.estado === 'visita_por_marcar' && !d.ris[0].concluidaNao && d.ris[0].pecaRascunho === 'Placa eletrónica' && obsDe(d.ris[0]) === 'Falta trocar a placa.', '2: pedir peça numa visita cancelada não muda o pedido e guarda o texto e a peça', [d.estado, d.ris[0].pecaRascunho, obsDe(d.ris[0])]);
     ok(/cancelada/i.test(t) && /guardado/.test(t), '2: e diz o que mudou', t);
@@ -278,7 +279,7 @@ CASOS[2] = async () => {
     await p.click('#tmConfirmar');
     const d = await ateQue(async () => { const x = await ler(P); return x.estado === 'espera_fornecedor' ? x : null; }, 6000);
     ok(!!d && d.notas === 'O cliente tem cão' && d.ris[0].pecaPendente === 'Placa eletrónica', '2: com o pedido mudado pelo meio, «Guardar e pedir peça» entra à primeira e fica a nota do escritório', d && [d.estado, d.notas]);
-    ok(!(await p.isVisible('#riWrap')), '2: e volta a «O meu dia»');
+    ok(await ateQue(async () => !(await p.isVisible('#riWrap')), 3000), '2: e volta a «O meu dia»');
     await fecha('2 (peça, nota)');
   }
   // Entregar: assinado, e a visita cai antes de entregar. Dada por feita na agenda, sem entrega, entrega-se.
@@ -290,13 +291,14 @@ CASOS[2] = async () => {
     await p.waitForSelector('#riEntregar');
     await (k === 'cancelada' ? bd.sql(`update public.marcacoes set estado = 'cancelada' where id = ${M}`) : muda[k][1](P, M));
     if (k !== 'estado') await reler(p);
-    await p.click('#riEntregar'); await espera(1200);
+    const diz2 = async () => `${await aviso(p)} ${await p.$eval('#toast', (e) => (e.hidden ? '' : e.textContent))}`;
+    await p.click('#riEntregar'); await ateQue(async () => (k === 'feita' ? (await ler(P)).estado === 'por_faturar' : /guardado neste/.test(await diz2())), 6000);
     if (k === 'feita') {
       const x = await ler(P);
       ok(x.estado === 'por_faturar' && x.entregaTecnica?.ri === x.ris[0].id && x.notas === 'Nota do escritório', '2: entregar com a visita dada por feita na agenda entrega, e fica a nota do escritório', [x.estado, x.notas]);
       await fecha('2 (entregar, feita)'); continue;
     }
-    const d = await ler(P), t = `${await aviso(p)} ${await p.$eval('#toast', (e) => (e.hidden ? '' : e.textContent))}`;
+    const d = await ler(P), t = await diz2();
     ok(!d.entregaTecnica && !!d.ris[0].assTec && obsDe(d.ris[0]) === 'Placa trocada.', `2: entregar com a visita mudada (${k}) não entrega e guarda o relatório assinado`, [!!d.entregaTecnica, !!d.ris[0].assTec]);
     ok((k === 'cancelada' ? /cancelada/i : /À espera de peça/).test(t) && /guardado/.test(t), `2: e diz o que mudou e que está guardado (${k})`, t);
     await fecha(`2 (entregar, ${k})`);
@@ -313,6 +315,22 @@ CASOS[2] = async () => {
     const d = await ateQue(async () => { const x = await ler(P); return x.estado === 'por_faturar' ? x : null; }, 6000);
     ok(!!d && d.notas === 'O cliente paga por transferência' && d.entregaTecnica?.ri === d.ris[0].id, '2: com o pedido mudado pelo meio, a entrega entra à primeira', d && [d.estado, d.notas]);
     await fecha('2 (entregar, nota)');
+  }
+  // Rede lenta: «Guardar» outra vez, com mais texto, antes de a primeira gravação acabar. Antes o segundo toque só avisava («ainda a
+  // guardar»), e o «Relatório guardado» da primeira tapava o aviso: o texto novo ficava por enviar sem ninguém dar por isso.
+  {
+    const P = await cria(), M = await marca(P, '14:00', '15:00'), { p, fecha } = await entrar('14:00');
+    await comeca(p, M, P);
+    const versao = async () => (await bd.json(`select versao from public.pedidos where id = '${P}'`))[0].versao, antes = await versao();
+    stub.atraso = 700;
+    try {
+      await p.fill('#tmFim-texto', '1440'); await p.fill('#tmFeito', 'Primeira parte.'); await p.click('#riGuardar'); await espera(120);
+      await p.fill('#tmFeito', 'Primeira parte. E a segunda.'); await p.click('#riGuardar'); await espera(60); await p.click('#riGuardar');
+      ok(await ateQue(async () => obsDe((await ler(P)).ris[0]) === 'Primeira parte. E a segunda.', 7000), '2: com a rede lenta, «Guardar» durante outra gravação espera por ela e guarda o que se escreveu depois', obsDe((await ler(P)).ris[0]));
+      await espera(1200);
+      ok(await p.$eval('#toast', (e) => e.textContent) === 'Relatório guardado' && await versao() === antes + 2, '2: e o toque a mais não grava outra vez', [await p.$eval('#toast', (e) => e.textContent), antes, await versao()]);
+    } finally { stub.atraso = 0; }
+    await fecha('2 (rede lenta)');
   }
   // Sem rede: o rascunho fica no aparelho, o escritório cancela, e a rede volta com o relatório ainda aberto. O texto junta-se
   // sozinho ao que o escritório deixou (28/12/2026; antes ficava de fora até se tocar outra vez em «Guardar»), e «Guardar»
@@ -343,7 +361,7 @@ CASOS[2] = async () => {
     await p.fill('#tmFeito', 'Escrito no telemóvel.');
     const doc = (await ler(P)).ris[0];
     await poeRis(P, [{ ...doc, obs: ['Escrito no tablet.', '', '', '', '', ''], guardadoEm: `${DIA}T14:20:00.000Z` }]);
-    await p.click('#riGuardar'); await espera(1500);
+    await p.click('#riGuardar'); await ateQue(() => p.isVisible('#riEscolha [data-lado=meu]'), 6000);
     ok(obsDe((await ler(P)).ris[0]) === 'Escrito no tablet.' && await valorDe(p, '#tmFeito') === 'Escrito no telemóvel.', '2: o relatório mudado noutro aparelho não se apaga em silêncio, e o texto deste fica no ecrã', obsDe((await ler(P)).ris[0]));
     // Desde 28/12/2026 mostra os dois textos e escolhe-se (registo-visita-semana, R); o que não fica vai para o histórico.
     ok(/Escrito no telemóvel\./.test(await p.innerText('#riEscolha')) && /Escrito no tablet\./.test(await p.innerText('#riEscolha')), '2: mostra-se o que é de cada um', await p.innerText('#riEscolha').catch(() => ''));
@@ -392,7 +410,7 @@ CASOS[6] = async () => {
       ok(await cabe(p), '6: o porquê cabe a 360x740');
       await captura(p, '6-voltar-360');
       await p.fill('#tmPorque', 'O porteiro só está na quinta').catch(() => {});
-      await p.click('#riGuardar'); await espera(700);
+      await p.click('#riGuardar'); await ateQue(async () => (await ler(P)).ris[0].voltarRascunho, 5000);
       let d = await ler(P);
       ok(d.estado === 'visita_marcada' && !d.ris[0].concluidaNao && d.ris[0].voltarRascunho === 'O porteiro só está na quinta', '6: guardar em rascunho guarda o porquê sem avisar o escritório', [d.estado, d.ris[0].voltarRascunho]);
       await fechaRI(p); await abreRelatorio(p, M);
