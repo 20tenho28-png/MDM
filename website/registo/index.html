@@ -3194,6 +3194,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
   </div>
   <div class="folha-margem" id="folhaMargem"></div>
   <div class="folha-aviso no-print" id="folhaAviso" role="alert" hidden></div>
+  <div class="folha-aviso no-print" id="folhaFalta" role="status" hidden></div>
   <div class="rever-item no-print" id="folhaSeguinte" style="padding:8px 16px;background:#edf7f6;color:#124c4b" hidden>
     <strong>Folha conferida</strong>
     <button class="btn btn-sm" type="button" id="folhaFaturar">Registar fatura</button>
@@ -8113,9 +8114,16 @@ if (!Element.prototype.replaceChildren) {
     if (!paraConferir(r) || !riD || riD.id !== r.entregaTecnica.ri || riVista) return;
     if (riSujo || riD.guardadoEm !== riGuardado()?.guardadoEm) {toast('O relatório mudou. Guarda e volta a conferi-lo.');return;}
     if (!riD.assTec) {toast('Falta a assinatura do técnico.');return;}
-    const entrega = {id:r.id, ri:riD.id, em:r.entregaTecnica.em, versao:r._versao};
+    const entrega = {id:r.id, ri:riD.id, em:r.entregaTecnica.em, feito:entregaFeito(r)};
     fecharRI(); abrirFolha(r.id, null); folhaEmConferencia=entrega;
     F('folhaGuardar').textContent='Conferir e guardar';vaiDaFolha();
+    folFaltaVe=true;folFaltaPoe();
+  }
+  // O que o relatório entregue diz que se fez. Se isto e a hora da entrega não mudarem, a conferência continua a valer,
+  // mesmo que um colega mexa noutro campo do pedido.
+  function entregaFeito(r) {
+    const d = riLista(r).find(x => x.id === (r.entregaTecnica || {}).ri);
+    return d ? cliNorm([d.linhas, d.materiais, d.obs, !!d.concluidaSim]) : null;
   }
   function renderEntregas() {
     const box=F('agRevisao'), lista=F('agEntregas'), bt=F('agConferir');
@@ -9069,7 +9077,8 @@ if (!Element.prototype.replaceChildren) {
   // opts.manter: grava sem fechar o formulário aberto na folha do pedido (o orçamento grava por cima, num ecrã à parte);
   // opts.erro: onde mostrar o erro (senão vai para o formulário aberto ou para baixo);
   // opts.calado: não mostra a mensagem nem redesenha o ecrã (quem grava muitos de seguida fá-lo uma vez no fim);
-  // opts.duplicado: preenchido por gravar quando o número já existe (quem cria um pedido volta a tentar com o seguinte).
+  // opts.duplicado: preenchido por gravar quando o número já existe (quem cria um pedido volta a tentar com o seguinte);
+  // opts.conflito: preenchido quando um colega gravou o pedido entretanto (a folha de obra volta a tentar por cima dele).
   async function gravar(id, doc, msg, opts) {
     if (!sb) return false;
     // O erro vai para o formulário aberto; sem folha aberta (edição na tabela), aparece em baixo.
@@ -9123,7 +9132,7 @@ if (!Element.prototype.replaceChildren) {
         return true;
       }
       let m = 'Não foi possível guardar. Tenta outra vez.';
-      if (txt.includes('conflito')) { m = 'Alguém alterou este pedido entretanto. Recarrega e repete.'; carregar(); }
+      if (txt.includes('conflito')) { m = 'Alguém alterou este pedido entretanto. Recarrega e repete.'; if (opts) opts.conflito = true; carregar(); }
       else if (txt.includes('duplicate key')) { m = 'Já existe um pedido com este número.'; if (opts) opts.duplicado = true; }
       else if (txt.includes('row-level security') || txt.includes('permission')) m = 'A tua conta não tem autorização para gravar.';
       erroGrav(m);
@@ -9291,6 +9300,10 @@ if (!Element.prototype.replaceChildren) {
   const pontos = s => s ? `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}` : '';
   const numDe = v => { const n = parseValor(v); return n == null || Number.isNaN(n) ? 0 : n; };
   let fol = null, folId = null, folModo = 'visita', folSujo = false, folSugerido = null, folMarc = null;
+  // folBase: a folha que estava gravada quando se abriu esta (para saber se um colega a guardou entretanto). folReservas: o
+  // número já reservado para um pedido cuja folha ainda não se conseguiu gravar; a tentativa seguinte usa o mesmo.
+  let folBase = null;
+  const folReservas = {};
   // O técnico vê a folha só para ler (decisão do dono, 06/12/2026): o mesmo papel, sem preços, sem totais, sem «Factura
   // Nº» e sem nada que se mude (modo «leitura»). Ele preenche o relatório de intervenção (RI).
   const folLeitura = () => souTecnico() || !!fol?.garantiaSemCobranca;
@@ -9410,15 +9423,21 @@ if (!Element.prototype.replaceChildren) {
   // A folha para faturar a partir dos RI do pedido (pedido do dono, 06/12/2026): uma linha de mão de obra por técnico com
   // as horas, os materiais (sem preço: o preço é do escritório), o que foi feito, o dia do primeiro RI e quem foi.
   // Devolve true se trouxe alguma coisa.
+  // Os minutos de cada técnico e os materiais dos relatórios. deRI guarda o nome que o relatório deu ao material: se o
+  // escritório lhe mudar a designação na folha, continua a saber-se que já lá está.
+  function riSoma(ris) {
+    const porTec = new Map(), mats = [];
+    ris.forEach(d => {
+      (d.linhas || []).forEach(l => { const m = riDur(l); if (!m) return; const t = String(l.tec || d.tecResp || '').trim() || 'técnico'; porTec.set(t, (porTec.get(t) || 0) + m); });
+      (d.materiais || []).forEach(m => { const desc = String(m.desc || '').trim(); if (desc) mats.push({g:'mat', ref:'', desc, qtd: numPT(m.qtd) == null ? (m.qtd || '') : numPT(m.qtd), custo:'', venda:null, deRI: desc}); });
+    });
+    return {porTec, mats};
+  }
   function folhaDoRI(r, f) {
     const ris = riLista(r).filter(riTemFeito);
     if (!ris.length) return false;
-    const porTec = new Map(), mats = [], feito = [];
-    ris.forEach(d => {
-      (d.linhas || []).forEach(l => { const m = riDur(l); if (!m) return; const t = String(l.tec || d.tecResp || '').trim() || 'técnico'; porTec.set(t, (porTec.get(t) || 0) + m); });
-      (d.materiais || []).forEach(m => { if (String(m.desc || '').trim()) mats.push({g:'mat', ref:'', desc: String(m.desc).trim(), qtd: numPT(m.qtd) == null ? (m.qtd || '') : numPT(m.qtd), custo:'', venda:null}); });
-      (d.obs || []).map(x => String(x || '').trim()).filter(Boolean).forEach(x => { if (feito.indexOf(x) < 0) feito.push(x); });
-    });
+    const {porTec, mats} = riSoma(ris), feito = [];
+    ris.forEach(d => (d.obs || []).map(x => String(x || '').trim()).filter(Boolean).forEach(x => { if (feito.indexOf(x) < 0) feito.push(x); }));
     const base = f.linhas.find(l => l.g === 'mo') || {g:'mo', ref:'Hora_Técnico', custo:25, venda:null};
     const mo = [...porTec].map(([t, m], i) => Object.assign({}, base, {ref:'Hora_Técnico', custo: tarifa('mo', 'Hora_Técnico')[2], desc: porTec.size > 1 ? `Mão de obra: técnico (${t})` : 'Mão de obra: técnico', qtd: Math.round(m / 60 * 100) / 100}));
     f.linhas = mo.length ? mo.concat(f.linhas.filter(l => l.g !== 'mo'), mats) : f.linhas.concat(mats);
@@ -9445,6 +9464,56 @@ if (!Element.prototype.replaceChildren) {
     return t;
   }
 
+  /* A folha que já existia antes da visita não recebe o relatório: ao conferir, diz-se o que os relatórios do pedido têm e
+     ela não tem (o que uma folha nova traria), com um botão que o traz. Nada entra sozinho e nada trava quem decide que
+     está bem assim. As horas comparam-se pelo total de cada técnico (as linhas sem nome contam para qualquer um) e os
+     materiais pelo nome e pela quantidade: só falta a diferença, por isso trazer duas vezes não duplica. */
+  let folFaltaVe = false;
+  function folhaFaltaDoRI(r, f) {
+    const ris = riLista(r).filter(riTemFeito), {porTec, mats} = riSoma(ris);
+    const chave = x => norm(x).replace(/[^a-z0-9]/g, ''), horas = new Map([...porTec].map(([t, m]) => [t, emCent(m / 60)]));
+    // O nome mais comprido primeiro: a linha do «João Pedro» não conta para o «João».
+    const nomes = [...horas.keys()].sort((a, b) => b.length - a.length);
+    let semNome = 0;
+    f.linhas.filter(l => l.g === 'mo').forEach(l => {
+      const q = emCent(numDe(l.qtd)), t = nomes.find(x => x !== 'técnico' && chave(x) && chave(l.desc).includes(chave(x)));
+      if (t) horas.set(t, horas.get(t) - q); else semNome += q;
+    });
+    for (const [t, q] of horas) { const usa = Math.min(Math.max(q, 0), Math.max(semNome, 0)); semNome -= usa; horas.set(t, q - usa); }
+    const tem = new Map(), pede = new Map();
+    f.linhas.filter(l => l.g === 'mat' || l.g === 'div').forEach(l => { const k = chave(l.deRI || l.desc); if (k) tem.set(k, (tem.get(k) || 0) + numDe(l.qtd)); });
+    mats.forEach(m => { const k = chave(m.desc), o = pede.get(k); if (!o) pede.set(k, m); else o.qtd = num2(numDe(o.qtd) + numDe(m.qtd)) || o.qtd; });
+    const faltam = [...pede].filter(([k, m]) => !tem.has(k) || numDe(m.qtd) - tem.get(k) > 0.005).map(([k, m]) => tem.has(k) ? {...m, qtd: num2(numDe(m.qtd) - tem.get(k))} : m);
+    // Menos de 2 minutos é o arredondamento das horas aos centésimos, não trabalho que falte.
+    return {varios: ris.length > 1, horas: [...horas].filter(([, q]) => q > 2), mats: faltam, tecnicos: porTec.size};
+  }
+  function folFaltaPoe() {
+    const box = F('folhaFalta'), r = rows.find(x => x.id === folId);
+    const x = folFaltaVe && fol && r && folEdita() ? folhaFaltaDoRI(r, fol) : null;
+    if (!x || !(x.horas.length || x.mats.length)) { box.hidden = true; box.replaceChildren(); return; }
+    const min = Math.round(x.horas.reduce((t, [, q]) => t + q, 0) * 0.6), nomes = x.mats.map(m => m.desc);
+    const partes = [min ? `${hhmmDe(min)} de trabalho` : '', nomes.length === 1 ? `1 material (${nomes[0]})` : nomes.length ? `${nomes.length} materiais (${nomes.slice(0, 3).join(', ')}${nomes.length > 3 ? ` e mais ${nomes.length - 3}` : ''})` : ''].filter(Boolean);
+    const txt = `${x.varios ? 'Os relatórios deste pedido têm' : 'O relatório tem'} ${partes.join(' e ')} que não ${!min && nomes.length === 1 ? 'está' : 'estão'} nesta folha.`;
+    if (!box.hidden && box.dataset.txt === txt) return;
+    box.dataset.txt = txt;
+    fill(box, h('b',null, txt), h('button',{class:'btn btn-sm', type:'button', id:'folhaTraz', onclick: folFaltaTraz}, 'Trazer para a folha'),
+      h('button',{class:'btn btn-ghost btn-sm', type:'button', id:'folhaFaltaOk', onclick:() => { folFaltaVe = false; folFaltaPoe(); }}, 'Está bem assim'));
+    box.hidden = false;
+  }
+  function folFaltaTraz() {
+    const r = rows.find(x => x.id === folId); if (!r || !fol || !folEdita()) return;
+    const x = folhaFaltaDoRI(r, fol), dele = l => l.g === 'mo' && l.ref === 'Hora_Técnico', base = fol.linhas.find(dele);
+    x.horas.forEach(([t, q]) => {
+      const desc = x.tecnicos > 1 ? `Mão de obra: técnico (${t})` : 'Mão de obra: técnico', vazia = fol.linhas.find(l => dele(l) && !String(l.qtd == null ? '' : l.qtd).trim());
+      // A linha de técnico que a folha já trazia em branco é a que se preenche; senão entra outra, com o mesmo preço.
+      if (vazia) { vazia.qtd = q / 100; if (vazia.desc === 'Mão de obra: técnico') vazia.desc = desc; }
+      else fol.linhas.push({g:'mo', ref:'Hora_Técnico', desc, qtd: q / 100, custo: base ? base.custo : tarifa('mo', 'Hora_Técnico')[2], venda: base ? base.venda : null});
+    });
+    x.mats.forEach(m => fol.linhas.push(m));
+    folSujo = true; folFaltaVe = false; renderFolha(); folFaltaPoe();
+    toast(x.mats.length ? 'Já está na folha. Falta o preço dos materiais.' : 'Já está na folha. Confere o preço da mão de obra.');
+  }
+
   // marc: a marcação da agenda de onde se começou (tarefa 4.2): a folha fica ligada a ela, com o executante, a data de
   // execução e a marcação nas observações (numa folha que já existia, só a ligação e a data de execução em falta).
   function abrirFolha(id, marc) {
@@ -9454,6 +9523,7 @@ if (!Element.prototype.replaceChildren) {
     // pedido e volta a vir na próxima vez, por isso fechar sem mexer não pergunta nada. «Ainda não guardada» continua na
     // barra (marcaEstado vê que o pedido ainda não tem folha). Só as edições (e o que vem do RI) a deixam por guardar.
     folId = id; fol = r.folha ? JSON.parse(JSON.stringify(r.folha)) : folhaNova(r); folSujo = false;
+    folBase = cliNorm(r.folha); folFaltaVe = false; folFaltaPoe();
     // Só para ler (o técnico) e ainda sem folha: o cabeçalho que vem do pedido, sem número (nem provisório), sem linhas e
     // sem trabalhos inventados. O número e o resto são do escritório quando a preparar.
     if (folLeitura() && !r.folha) Object.assign(fol, {num: '', numProv: false, linhas: [], trabalhos: ''});
@@ -9605,7 +9675,8 @@ if (!Element.prototype.replaceChildren) {
       fill(F('folhaMargem'), ['Para a visita: confirma ou ajusta o que ficou combinado ao telefone ou por email (a caixa amarela) e imprime. O resto veio do pedido e da ficha do cliente. As linhas e os totais ficam em branco para o técnico preencher no local.']);
       return;
     }
-    if (!F('folhaAviso').hidden && !folSemPreco().length) folAvisoFecha();
+    if (!F('folhaAviso').hidden && F('folhaAviso').dataset.tipo === 'preco' && !folSemPreco().length) folAvisoFecha();
+    if (folFaltaVe) folFaltaPoe();
     const t = totaisFolha(fol, folModo);
     for (const k of ['mo','mat','desl','div','total']) { const el = F('fto-' + k); if (el) el.textContent = eur2(t[k]); }
     const c = totaisFolha(fol, 'custos'), d = totaisFolha(fol, 'debito');
@@ -9699,7 +9770,7 @@ if (!Element.prototype.replaceChildren) {
         ? 'A caixa amarela é o que ficou combinado: confirma ou ajusta. Os campos transparentes vieram do pedido e da ficha do cliente e também se corrigem. O tipo de intervenção e a taxa de deslocação podem ficar para o técnico assinalar.'
         : 'Os campos amarelos são para preencher; os transparentes vieram do pedido e da ficha do cliente e podem ser corrigidos. As tarifas são as da folha «Folha1» do Excel.'));
     recalcFolha(); marcaEstado();
-    entradasDocumento(F('folha'));rotulosTabelas(F('folha'));
+    entradasDocumento(F('folha'));rotulosTabelas(F('folha'));repoe();
     atalhosDocumento('folhaAtalhos',F('folha'),[['Cliente','.f-cli'],['Trabalhos','.f-corpo'],['Totais','.f-tots'],['Intervenção','.f-tipo']]);
   }
 
@@ -9720,13 +9791,44 @@ if (!Element.prototype.replaceChildren) {
     F('folhaAviso').hidden = false; F('folhaAviso').dataset.tipo = 'preco';
     const el = F('folha').querySelector(`tr[data-i="${falta[0][1]}"] input[aria-label="Preço unitário"]`); if (el) foca(el, true);
   }
-  async function guardarFolha(imprimir, semPrecoOk) {
+  // porCima: guardar tapa a folha de outra pessoa, por isso o botão não se destaca.
+  function folAvisoMostra(forte, txt, botao, fn, porCima) {
+    fill(F('folhaAviso'), h('span',null, h('b',null, forte + ' '), txt), h('button',{class:'btn btn-sm' + (porCima ? ' btn-ghost' : ''), type:'button', id:'folhaMudouOk', onclick: fn}, botao));
+    F('folhaAviso').hidden = false; F('folhaAviso').dataset.tipo = 'mudou';
+    marcaEstado();
+  }
+  // O relatório ou a entrega mudaram mesmo: conferir assim era conferir outra coisa. O que se escreveu fica no ecrã, e o
+  // botão guarda-o na folha (sem dar o trabalho por conferido) e abre o relatório novo.
+  function folAvisoEntrega(r) {
+    const deNovo = paraConferir(r), et = r.entregaTecnica || {}, ja = !deNovo && et.conferidaEm;
+    folAvisoMostra(deNovo ? 'O relatório mudou depois de o abrires.' : ja ? `${et.por || 'Um colega'} já conferiu este relatório às ${hhmm(new Date(et.conferidaEm))}.` : `O pedido está agora em «${(ESTADOS[r.estado] || ESTADOS.novo).l}»: já não há relatório por conferir.`,
+      deNovo ? 'O que escreveste não se perde: guarda a folha e confere o relatório outra vez.' : ja ? 'O que escreveste continua aqui. Se guardares, a tua folha fica por cima da que lá está.' : 'O que escreveste continua aqui e podes guardá-lo.',
+      deNovo ? 'Guardar e conferir outra vez' : ja ? 'Guardar a minha folha' : 'Guardar a folha', async () => {
+        const id = r.id;
+        folhaEmConferencia = null; F('folhaGuardar').textContent = 'Guardar'; vaiDaFolha();
+        if (!await guardarFolha(false, true, !!ja) || !deNovo || folId !== id) return;
+        fecharFolha(); confereEntrega(id);
+      }, !!ja);
+  }
+  // Um colega guardou esta mesma folha: as duas não cabem no mesmo sítio, por isso quem está a escrever decide.
+  function folAvisoColega(r, imprimir, semPrecoOk) {
+    const f = r.folha || {};
+    folAvisoMostra(`Um colega guardou esta folha${f.guardadaEm ? ' às ' + hhmm(new Date(f.guardadaEm)) : ''}, depois de a abrires.`,
+      `O que escreveste continua aqui. A outra${f.totalDebito ? ` tem ${eur2(f.totalDebito)} a debitar` : ' está guardada'}: para a ver, fecha esta e volta a abrir.`,
+      'Guardar a minha', () => { folAvisoFecha(); guardarFolha(imprimir, semPrecoOk, true); }, true);
+  }
+  // porCima: a pessoa já viu o aviso de que um colega guardou esta folha e quer que fique a sua.
+  async function guardarFolha(imprimir, semPrecoOk, porCima) {
     if(!validarEntradas(F('folha'),'f-'))return false;
     let r = rows.find(x => x.id === folId); if (!r || !fol) return;
     if (!folEdita()) { if (imprimir) imprimirFolha(); return; } // só para ler (o técnico): nunca grava
     const rev = folhaEmConferencia;
-    const confere = () => !rev || (paraConferir(r) && rev.versao===r._versao && rev.id===r.id && r.entregaTecnica.ri===rev.ri && r.entregaTecnica.em===rev.em);
-    if (!confere()) {toast('A entrega mudou. Volta a conferir o relatório antes de guardar.');return;}
+    // Um colega pode mexer noutro campo do pedido sem estragar a conferência: só contam o relatório e a entrega.
+    const confere = () => !rev || (paraConferir(r) && rev.id===r.id && r.entregaTecnica.ri===rev.ri && r.entregaTecnica.em===rev.em && rev.feito===entregaFeito(r));
+    // Sem rede a gravação vai para a fila, que tem as suas regras quando o pedido mudou.
+    const deColega = () => !porCima && !semRede() && cliNorm(r.folha) !== folBase;
+    const mudou = () => { if (!confere()) folAvisoEntrega(r); else if (deColega()) folAvisoColega(r, imprimir, semPrecoOk); else return false; return true; };
+    if (mudou()) return;
     const falta = semPrecoOk ? [] : folSemPreco();
     if (falta.length) { if (folModo !== 'debito') { folModo = 'debito'; renderFolha(); } folAvisoSemPreco(falta, imprimir); return; }
     folAvisoFecha();
@@ -9745,12 +9847,16 @@ if (!Element.prototype.replaceChildren) {
     // O número definitivo reserva-se agora, com rede: o provisório já guardado fica se ainda estiver livre, senão o
     // seguinte (como em folhasFinaliza); um escrito à mão fica se estiver livre; o sugerido de uma folha nova dá lugar ao
     // seguinte livre. Sem rede (ou se ela falha a meio) fica o provisório, marcado na folha.
+    // Um colega abriu entretanto a folha deste pedido: a minha, guardada por cima, fica com o número que ela já tem.
+    if (porCima && doProv && r.folha && r.folha.num && !r.folha.numProv) { num = r.folha.num; prov = false; }
     if (prov && !semRede()) {
       const ano = new Date().getFullYear(), doAno = Number(num.split('/')[1]) === ano;
       if (!doProv && !doAno) prov = false; // escrito à mão, de outro ano: fica como está
       else {
         const id = r.id; F('folhaBarEstado').textContent = 'A dar o número…';
-        try { num = num === velho ? await folhaDefinitiva(id, num) : await reservarFolha(id, doProv ? 0 : Number(num.split('/')[0])); prov = false; }
+        // Um número já reservado numa tentativa que não chegou a gravar é o primeiro a usar: não se gasta outro.
+        const meu = (doProv && folReservas[id]) || (num === velho ? num : '');
+        try { num = meu ? await folhaDefinitiva(id, meu) : await reservarFolha(id, doProv ? 0 : Number(num.split('/')[0])); prov = false; folReservas[id] = num; }
         catch (e) {
           if (folId !== id || !fol) return;
           if (String(e && e.message) === 'folha-usada') { toast(`A folha ${num} já está noutro pedido.`); marcaEstado(); return; }
@@ -9760,36 +9866,56 @@ if (!Element.prototype.replaceChildren) {
         r = rows.find(x => x.id === id) || r;
       }
     }
-    const novo = JSON.parse(JSON.stringify(r)); delete novo.id;
-    if (!confere()) {toast('A entrega mudou. Volta a conferir o relatório.');return;}
-    const primeira = !r.folha;
-    novo.folha = {...fol, num, guardadaEm: new Date().toISOString(), totalCustos: totaisFolha(fol, 'custos').total, totalDebito: totaisFolha(fol, 'debito').total};
-    if (prov) Object.assign(novo.folha, {numProv: true, provPor: eu ? eu.email : null}); else { delete novo.folha.numProv; delete novo.folha.provPor; }
-    // O provisório já guardado ficou definitivo, ou deu lugar a outro: o RI e a obra que o levavam acompanham, com a nota
-    // no histórico (como em folhasFinaliza). Sem rede, só se o número mudou à mão (e o RI continua provisório).
-    const passou = velho && (num !== velho || !prov) ? folhaProvPassa(novo, velho, num, prov) : '';
-    // O valor a debitar só na folha de depois da visita (pelo estado do pedido, não pela vista escolhida no ecrã).
-    novo.historico = (novo.historico || []).slice(-60);
-    if (rev) {
-      novo.entregaTecnica={...r.entregaTecnica,conferidaEm:novo.folha.guardadaEm,por:meuNome()};
-      novo.proximaAcao='Registar fatura ou fechar em garantia';
-      novo.historico.push(nota('Relatório conferido e folha de obra preparada por '+meuNome()));
+    if (mudou()) return;
+    const id0 = r.id;
+    let erro = '';
+    // Se um colega gravou o pedido no mesmo instante, lê-se o pedido outra vez e grava-se por cima do dele só a folha.
+    for (let volta = 0; volta < 2; volta++) {
+      const primeira = !r.folha, novo = JSON.parse(JSON.stringify(r)), escrito = cliNorm(fol); delete novo.id;
+      // Uma cópia inteira: a folha aberta continua a mudar no ecrã e não pode mexer na que ficou gravada.
+      novo.folha = {...JSON.parse(JSON.stringify(fol)), num, guardadaEm: new Date().toISOString(), totalCustos: totaisFolha(fol, 'custos').total, totalDebito: totaisFolha(fol, 'debito').total};
+      if (prov) Object.assign(novo.folha, {numProv: true, provPor: eu ? eu.email : null}); else { delete novo.folha.numProv; delete novo.folha.provPor; }
+      // O provisório já guardado ficou definitivo, ou deu lugar a outro: o RI e a obra que o levavam acompanham, com a nota
+      // no histórico (como em folhasFinaliza). Sem rede, só se o número mudou à mão (e o RI continua provisório).
+      const passou = velho && (num !== velho || !prov) ? folhaProvPassa(novo, velho, num, prov) : '';
+      // O valor a debitar só na folha de depois da visita (pelo estado do pedido, não pela vista escolhida no ecrã).
+      novo.historico = (novo.historico || []).slice(-60);
+      if (rev) {
+        novo.entregaTecnica={...r.entregaTecnica,conferidaEm:novo.folha.guardadaEm,por:meuNome()};
+        novo.proximaAcao='Registar fatura ou fechar em garantia';
+        novo.historico.push(nota('Relatório conferido e folha de obra preparada por '+meuNome()));
+      }
+      novo.historico.push(nota(primeira ? `Folha de obra ${num} aberta${prov ? ' (n.º provisório, sem rede)' : ''}` : `Folha de obra ${num} atualizada${novo.folha.totalDebito && posVisita(r) ? ` (${eur2(novo.folha.totalDebito)} a debitar)` : ''}${passou ? '; ' + passou : ''}${porCima && r.folha && r.folha.guardadaEm ? `; ficou por cima da guardada a ${quando(new Date(r.folha.guardadaEm))}` : ''}`));
+      const msg = primeira ? `Folha de obra ${num} guardada` : passou && !prov ? (num === velho ? `Folha de obra ${num}: número confirmado` : `Folha de obra ${num} (era a provisória ${velho})`) : 'Folha de obra guardada';
+      const o = {erro: m => { erro = m; }};
+      if (await gravar(r.id, novo, msg, o)) {
+        delete folReservas[id0];
+        if (!fol || folId !== id0) return; // a folha fechou entretanto (a sessão acabou, por exemplo)
+        folhaEmConferencia=null; F('folhaGuardar').textContent='Guardar';
+        folFaltaVe = false; folFaltaPoe();
+        if (rev) F('folhaSeguinte').hidden=false;
+        vaiDaFolha();
+        // Guardada com o provisório que outro pedido já tem: diz já que o número vai mudar.
+        if (prov && usado) toast(`${semRede() ? 'Sem rede: fica guardada neste aparelho. ' : ''}O n.º ${num} já está noutro pedido: esta folha recebe outro quando houver rede.`);
+        const mudouNum = fol.num !== num || !!fol.numProv !== prov;
+        // A folha aberta continua a ser a mesma (os campos do ecrã escrevem nela), agora com o que a gravação lhe deu. O que
+        // se escreveu enquanto gravava fica por guardar, não se deita fora.
+        folSujo = cliNorm(fol) !== escrito; folBase = cliNorm(novo.folha);
+        for (const k of ['num', 'numProv', 'provPor', 'guardadaEm', 'totalCustos', 'totalDebito']) if (k in novo.folha) fol[k] = novo.folha[k]; else delete fol[k];
+        folSugerido = fol.numProv ? fol.num : null;
+        if (mudouNum) renderFolha(); else marcaEstado();
+        if (imprimir) imprimirFolha();
+        return true;
+      }
+      if (!fol || folId !== id0) return;
+      if (!o.conflito) break;
+      erro = 'Outra pessoa está a mexer neste pedido. O que escreveste continua aqui: toca outra vez para guardar.';
+      await carregar();
+      if (!fol || folId !== id0) return;
+      r = rows.find(x => x.id === id0) || r;
+      if (mudou()) return;
     }
-    novo.historico.push(nota(primeira ? `Folha de obra ${num} aberta${prov ? ' (n.º provisório, sem rede)' : ''}` : `Folha de obra ${num} atualizada${novo.folha.totalDebito && posVisita(r) ? ` (${eur2(novo.folha.totalDebito)} a debitar)` : ''}${passou ? '; ' + passou : ''}`));
-    const id0 = r.id, msg = primeira ? `Folha de obra ${num} guardada` : passou && !prov ? (num === velho ? `Folha de obra ${num}: número confirmado` : `Folha de obra ${num} (era a provisória ${velho})`) : 'Folha de obra guardada';
-    if (await gravar(r.id, novo, msg, {erro: m => toast(m)})) {
-      if (!fol || folId !== id0) return; // a folha fechou entretanto (a sessão acabou, por exemplo)
-      folhaEmConferencia=null; F('folhaGuardar').textContent='Guardar';
-      if (rev) F('folhaSeguinte').hidden=false;
-      vaiDaFolha();
-      // Guardada com o provisório que outro pedido já tem: diz já que o número vai mudar.
-      if (prov && usado) toast(`${semRede() ? 'Sem rede: fica guardada neste aparelho. ' : ''}O n.º ${num} já está noutro pedido: esta folha recebe outro quando houver rede.`);
-      const mudouNum = fol.num !== num || !!fol.numProv !== prov;
-      folSujo = false; fol = JSON.parse(JSON.stringify(novo.folha)); folSugerido = fol.numProv ? fol.num : null;
-      if (mudouNum) renderFolha(); else marcaEstado();
-      if (imprimir) imprimirFolha();
-      return true;
-    } else if (fol && folId === id0) marcaEstado();
+    toast(erro); marcaEstado();
   }
   // As caixas de texto crescem com o texto (altura em px): no iPad a letra do ecrã é maior que a do papel, por isso mede-se de novo com a letra do papel.
   const folhaAlturas = () => document.querySelectorAll('#folha textarea').forEach(autoAltura);
