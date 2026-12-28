@@ -376,6 +376,13 @@ async function devolver() {
   await espera(300);
   ok(!(await menuDe(e)).includes('Devolver ao técnico'), 'C2: com a fatura registada já não se devolve');
 
+  ok(!E.ctx.erros.length && !T.ctx.erros.length, 'C: sem erros do navegador', [E.ctx.erros, T.ctx.erros]);
+  await E.ctx.close(); await T.ctx.close();
+}
+async function regressar() {
+  const P = PED(61); let d;
+  await poe(P, entregue({ cliente: 'Cliente Devolvido' }));
+  const E = await sessao('escritorio', { hash: '#p/' + P }), e = E.page, T = await tecnico(), t = T.page;
   // C3. De volta ao trabalho por uma pausa: a entrega antiga deixa de trancar o relatório.
   await poe(P, entregue({ cliente: 'Cliente Devolvido' }));
   await e.reload(); await esperaPronto(e); await vai(e, P);
@@ -406,8 +413,8 @@ async function devolver() {
 }
 
 /* ---------- D. Garantia reaberta, fechos sem fatura e orçamento por aceitar (n.º 5, 14 e 15) ---------- */
-async function fechos() {
-  const P = PED(70), P2 = PED(71), P3 = PED(72), P4 = PED(73);
+async function garantia() {
+  const P = PED(70);
   // D1. Fecha em garantia, reabre e faz um trabalho a cobrar.
   await poe(P, entregue({ cliente: 'Cliente em Garantia', folha: folha({ num: '261/' + ANO }), entregaTecnica: conferida }));
   const E = await sessao('escritorio', { hash: '#p/' + P }), e = E.page;
@@ -446,6 +453,12 @@ async function fechos() {
   await fatura(e, 'FT 1/8'); await ateQue(async () => (await dados(P)).estado === 'faturado');
   ok((await dados(P)).fatura === 'FT 1/8' && !(await dados(P)).dataPagamento, 'D1: e fica por pagar', (await dados(P)).dataPagamento);
 
+  ok(!E.ctx.erros.length, 'D1: sem erros do navegador', E.ctx.erros);
+  await E.ctx.close();
+}
+async function semFatura() {
+  const P2 = PED(71), P3 = PED(72); let d;
+  const E = await sessao('escritorio'), e = E.page;
   // D2. Uma visita de contrato sem a assinatura do técnico fecha como contrato, e conta como feita.
   await bd.sql(`insert into public.clientes (id, dados) values ('cliente do contrato', '{"nome":"Cliente do Contrato"}') on conflict do nothing;
     insert into public.contratos (id, cliente_id, dados) values ('CTTESTE', 'cliente do contrato', '{"inicio":"2028-03-01","visitasAno":1,"tipo":"manutencao"}');
@@ -491,6 +504,16 @@ async function fechos() {
   await maisDaFicha(e, 'Fechar sem fatura (contrato)'); await espera(300); await e.click('#t-ok');
   ok(await ateQue(async () => (await dados(P3)).estado === 'resolvido') && (await dados(P3)).motivo === 'Sem fatura (contrato)', 'D3: em «Por faturar» sem entrega, o contrato também fecha');
 
+  // O técnico abre a folha de um pedido fechado sem fatura e não vê valores.
+  const V = await tecnico({ hash: '#p/' + P2 }), v = V.page; await vai(v, P2);
+  await v.locator('#sheetBody .folha-bloco button').click(); await v.waitForSelector('#folhaWrap', { state: 'visible' }); await espera(300);
+  ok(!/€/.test(await v.innerText('#folhaWrap')) && !(await v.isVisible('#folhaGuardar')), 'D3: ao técnico, a folha de um fecho sem fatura não mostra valores', (await v.innerText('#folhaWrap')).match(/.{0,40}€/));
+  ok(!E.ctx.erros.length && !V.ctx.erros.length, 'D3: sem erros do navegador', [E.ctx.erros, V.ctx.erros]);
+  await E.ctx.close(); await V.ctx.close();
+}
+async function aceite() {
+  const P4 = PED(73); let d;
+  const E = await sessao('escritorio'), e = E.page;
   // D4. O técnico fecha um trabalho com o orçamento emitido e sem aceite registado (n.º 15).
   const orcC = { num: `ORC0090_${ANO}`, rev: 1, titulo: 'Orçamento de teste', cliente: { nome: 'Cliente do Orçamento', tipo: 'particular' }, recomendada: 'A', comuns: [], divisoes: [],
     opcoes: [{ k: 'A', titulo: 'Opção inventada um', marca: '', linhas: [{ desc: 'Aparelho inventado um', qtd: 1, preco: 1000, iva: 23 }] }, { k: 'B', titulo: 'Opção inventada dois', marca: '', linhas: [{ desc: 'Aparelho inventado dois', qtd: 1, preco: 1200, iva: 23 }] }] };
@@ -573,11 +596,11 @@ async function versoes() {
   ok(!T.ctx.erros.length && !F.ctx.erros.length && !E.ctx.erros.length, 'E: sem erros do navegador', [T.ctx.erros, E.ctx.erros, F.ctx.erros]);
 }
 
-const PARTES = { A: gatilho, B: fila, C: devolver, D: fechos, E: versoes };
+const PARTES = { A: gatilho, B: fila, C1: devolver, C3: regressar, D1: garantia, D2: semFatura, D4: aceite, E: versoes };
 try {
   await prepara('registo-entrega-casos');
   stub.validade = 5 * 366 * 86400;
-  // PARTES=B,C corre só essas (para trabalhar numa de cada vez); sem nada, todas.
+  // PARTES=B,C1 corre só essas (para trabalhar numa de cada vez); sem nada, todas.
   for (const k of (process.env.PARTES || Object.keys(PARTES).join(',')).split(',')) await PARTES[k]();
   await fim();
 } catch (e) { await rebentou(e); }

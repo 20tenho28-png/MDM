@@ -9614,7 +9614,7 @@ if (!Element.prototype.replaceChildren) {
   const autoAltura = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
   function marcaEstado() {
     const r = rows.find(x => x.id === folId);
-    if (semCobranca(fol)) {F('folhaBarEstado').textContent=(fol.garantiaSemCobranca?'Garantia sem cobrança':'Contrato, sem fatura')+' · 0,00 € a debitar';return;}
+    if (semCobranca(fol) && !souTecnico()) {F('folhaBarEstado').textContent=(fol.garantiaSemCobranca?'Garantia sem cobrança':'Contrato, sem fatura')+' · 0,00 € a debitar';return;}
     const doRI = !(r && r.folha) && fol && fol.doRI ? ` · Veio do RI de ${ddmm(fol.doRI)}` : '';
     F('folhaBarEstado').textContent = r && !r.folha && folEdita() ? 'Ainda não guardada' + doRI : folSujo ? 'Alterações por guardar'
       : r && r.folha && r._pendente ? 'Guardada neste aparelho · envia quando houver rede' : (r && r.folha && r.folha.guardadaEm ? `Guardada a ${quando(new Date(r.folha.guardadaEm))}` : '');
