@@ -7929,6 +7929,10 @@ if (!Element.prototype.replaceChildren) {
   // Todas as faturas de um pedido (as dos trabalhos já fechados e a de agora), e todas as folhas com número.
   const faturasDe = r => fechosDe(r).concat(r).filter(f => f.fatura || f.dataFatura || f.valorFatura != null);
   const folhasDe = r => fechosDe(r).concat(r).map(f => f.folha).filter(f => f && f.num);
+  // O número de uma fatura como uma pessoa o lê: «FT 2600/82», «ft 2600/000082» e «FT2600/82» são a mesma.
+  const nFatura = n => { const s = norm(n).trim().replace(/\s+/g, ' ').replace(/^\d+ (?=\S)/, ''), m = /^([a-z]{2,3})(?: |(?=\d))(.+)$/.exec(s);
+    return {tipo: m ? m[1] : '', num: (m ? m[2] : s).replace(/ /g, '').replace(/(^|\D)0+(?=\d)/g, '$1')}; };
+  const mesmaFatura = (a, b) => { const x = nFatura(a), y = nFatura(b); return !!x.num && x.num === y.num && (!x.tipo || !y.tipo || x.tipo === y.tipo); };
   // Os relatórios do trabalho de agora: os que não são de um trabalho já fechado.
   const risDeAgora = r => { const fora = new Set(fechosDe(r).flatMap(f => f.ris || [])); return riLista(r).filter(d => !fora.has(d.id)); };
   // soFatura: só a fatura já paga de um pedido reaberto antes de isto existir, que dava lugar à fatura nova.
@@ -8172,8 +8176,8 @@ if (!Element.prototype.replaceChildren) {
     a.hidden=!ativa;
     F('folhaWrap').classList.toggle('md-conferencia',ativa);
     if(!ativa)return;
-    const doOrc=faturaProposta(rows.find(x=>x.id===folId)||{}).aceite;
-    F('mdCusto').textContent='Custo interno '+eur2(totaisFolha(fol,'custos').total)+(doOrc!=null?' · Orçamento aceite '+eur2(doOrc):'');
+    const prop=faturaProposta(rows.find(x=>x.id===folId)||{}),doOrc=prop.aceite;
+    F('mdCusto').textContent='Custo interno '+eur2(totaisFolha(fol,'custos').total)+(doOrc!=null?' · Orçamento aceite '+eur2(doOrc)+(prop.jaAd?', já com '+eur2(prop.jaAd)+' faturados':''):'');
     F('mdDebito').textContent='Com fatura '+eur2(totaisFolha(fol,'debito').total)+(ct?' · Em contrato 0,00 €':' · Em garantia 0,00 €');
   }
   async function conferirPara(destino){
@@ -8902,17 +8906,34 @@ if (!Element.prototype.replaceChildren) {
   }
 
   /* O que a fatura propõe, sem IVA. Com orçamento aceite é o valor aceite; se a folha der outro, mostram-se os dois e escolhe-se.
-     O que os ficheiros SAF-T já dizem que se faturou desse orçamento (um adiantamento) desconta-se; se já cobre tudo, é
-     provável que seja esta mesma fatura, e só se avisa. O orçamento de um trabalho já fechado não se cobra outra vez. */
-  function faturaProposta(r) {
-    const folha = r.folha && Number(r.folha.totalDebito) > 0 ? num2(r.folha.totalDebito) : null, valor = num2(r.valor);
-    const gasto = fechosDe(r).some(f => f.aceite && f.aceite.dataAceite === r.dataAceite && (f.aceite.num || null) === (r.num || null) && num2(f.aceite.valor) === valor)
-      || !!(r.fatura && r.dataPagamento && String(r.dataAceite || '') <= String(r.dataFatura || r.dataPagamento)); // reaberto antes de os fechos se guardarem à parte
-    const aceite = r.dataAceite && valor > 0 && !gasto ? valor : null, minhas = new Set(faturasDe(r).map(f => f.fatura).filter(Boolean));
-    const docs = aceite != null && r.num ? mesesOrd().flatMap(m => faturacao[m].docs).filter(d => d.orc === r.num && docConta(d) && !minhas.has(d.n)) : [];
-    const ja = num2(docs.reduce((t, d) => t + docConta(d) * d.liquido, 0)), parte = ja > 0 && ja < (aceite || 0) - 0.005;
-    const orc = aceite == null ? null : parte ? num2(aceite - ja) : aceite;
-    return {aceite, orc, ja, parte, docs: docs.map(d => d.n), folha, resto: folha == null ? null : num2(folha - (parte ? ja : 0)), dif: orc != null && folha != null ? num2(folha - aceite) : 0, v: orc != null ? orc : folha != null ? folha : gasto ? null : r.valor};
+     Desconta-se o que já se faturou do mesmo aceite: as faturas do registo marcadas como adiantamento (as de «Já fechado
+     antes» e a do próprio pedido) e as que só estão nos ficheiros SAF-T. Se estas já cobrem tudo, é provável que uma seja
+     esta mesma fatura, e só se avisa. O orçamento de um trabalho já fechado com a fatura final não se cobra outra vez.
+     corrige: está-se a corrigir a fatura por pagar do próprio pedido, que por isso não se desconta a si mesma. */
+  function faturaProposta(r, corrige) {
+    const folha = r.folha && Number(r.folha.totalDebito) > 0 ? num2(r.folha.totalDebito) : null, valor = num2(r.valor), paga = !!(r.fatura && r.dataPagamento);
+    const antes = fechosDe(r).filter(f => r.dataAceite ? f.aceite && f.aceite.dataAceite === r.dataAceite && (f.aceite.num || null) === (r.num || null) && num2(f.aceite.valor) === valor : !f.aceite);
+    const gasto = (!!r.dataAceite && antes.some(f => !f.adiantamento))
+      || (paga && !r.adiantamento && String(r.dataAceite || '') <= String(r.dataFatura || r.dataPagamento)); // reaberto antes de os fechos se guardarem à parte
+    // Sem orçamento, contam os adiantamentos depois do último trabalho faturado.
+    const adiant = gasto ? [] : antes.slice(antes.map(f => !f.adiantamento).lastIndexOf(true) + 1).concat(r.adiantamento && r.fatura && !corrige ? r : []).filter(f => f.fatura || f.valorFatura != null);
+    const jaAd = num2(adiant.reduce((t, f) => t + (Number(f.valorFatura) || 0), 0));
+    const aceite = r.dataAceite && valor > 0 && !gasto ? valor : null, minhas = faturasDe(r).map(f => f.fatura).filter(Boolean);
+    const docs = aceite != null && r.num ? mesesOrd().flatMap(m => faturacao[m].docs).filter(d => d.orc === r.num && docConta(d) && !minhas.some(n => mesmaFatura(n, d.n))) : [];
+    const base = aceite != null ? aceite : folha != null ? folha : gasto ? null : r.valor, coberto = jaAd > 0 && base != null && jaAd > base - 0.005;
+    const ja = num2(docs.reduce((t, d) => t + docConta(d) * d.liquido, 0)), saf = !coberto && ja > 0 && ja < (aceite || 0) - jaAd - 0.005, tira = num2(jaAd + (saf ? ja : 0));
+    const orc = aceite == null || coberto ? null : num2(aceite - tira), resto = folha == null ? null : num2(folha - tira);
+    return {aceite, orc, ja, saf, parte: tira > 0, docs: docs.map(d => d.n), adiant, jaAd, coberto, base, folha, resto, dif: orc != null && resto > 0 ? num2(folha - aceite) : 0,
+      v: coberto ? null : orc != null ? orc : folha != null ? resto : base != null && jaAd ? num2(base - jaAd) : base};
+  }
+  // Porque é que a fatura final não propõe o valor todo: os adiantamentos já faturados, por palavras.
+  function adiantadoTxt(r, x) {
+    if (!x.adiant.length) return '';
+    const com = x.adiant.filter(f => f.valorFatura != null), sem = x.adiant.filter(f => f.valorFatura == null), nome = f => f.fatura || 'fatura sem número';
+    const de = x.aceite != null ? `Orçamento aceite ${eur2(x.aceite)}` : x.folha != null ? `Folha ${r.folha.num || 'de obra'}: ${eur2(x.folha)}` : `Valor do pedido ${eur2(x.base)}`;
+    const quais = com.length === 1 ? ` adiantamento de ${eur2(com[0].valorFatura)} da ${nome(com[0])}` : `s adiantamentos de ${listaE(com.map(f => `${eur2(f.valorFatura)} (${nome(f)})`))}`;
+    return [!com.length ? '' : x.coberto ? `${de}, já faturado no${quais}. Se ainda há alguma coisa a cobrar, escreve o valor.` : x.base == null ? `Já se faturou o${quais}.` : `${de}, menos o${quais}${x.saf ? '' : `: faltam ${eur2(x.v)}`}.`,
+      ...sem.map(f => `A fatura do adiantamento, ${nome(f)}, não tem o valor escrito: desconta-o ao valor desta.`)].filter(Boolean).join(' ');
   }
   /* O IVA de uma fatura. O valor que se escreve é sempre sem IVA (é o que os Números somam); o total com IVA é o que o cliente
      paga e o que a mensagem de cobrança leva. A taxa vem do orçamento aceite; sem ele, 23 %, à vista e mudável. Um orçamento
@@ -8944,24 +8965,25 @@ if (!Element.prototype.replaceChildren) {
   function leIva(p, v) { const s = F(p + '-iva'), t = s ? faturaComIva(v, s.value, s._fator) : null; return {faturaIva: t == null || s.value === 'misto' ? null : Number(s.value), faturaTotal: t}; }
   // O formulário da fatura: o que se propõe, de onde vem, e a escolha quando o orçamento aceite e a folha não dão o mesmo.
   function camposFatura(r) {
-    const x = faturaProposta(r), ja = r.valorFatura != null && !r.dataPagamento, v = ja ? r.valorFatura : x.v, de = ja ? '' : x.orc != null ? 'orc' : x.folha != null ? 'folha' : '';
+    const x = faturaProposta(r, temFatura(r)), ja = r.valorFatura != null && !r.dataPagamento, v = ja ? r.valorFatura : x.v, de = ja ? '' : x.orc != null ? 'orc' : x.folha != null ? 'folha' : '';
     const nFolha = `Folha ${r.folha && r.folha.num || 'de obra'}${x.parte ? ', menos o já faturado' : ''}`, nOrc = x.parte ? 'Resto do orçamento aceite' : 'Orçamento aceite';
     const chips = !x.dif ? null : [[nOrc, x.orc], [nFolha, x.resto]].map(([nome, q]) => h('button',{class:'chip', type:'button', 'data-valor': String(q), onclick:() => { F('t-fat-v').value = montanteTxt(q); F('t-fat-v').dispatchEvent(new Event('input', {bubbles: true})); }}, `${nome} · ${eur2(q)}`));
     const pinta = () => { const q = parseValor(val('t-fat-v')); (chips || []).forEach(b => b.setAttribute('aria-pressed', String(q != null && Math.abs(q - Number(b.dataset.valor)) < 0.005))); };
-    const adiant = h('p',{class:'hint alert', id:'t-fat-adiant'}, 'O cliente pagou um adiantamento, e o registo não sabe de quanto foi. Se já tem fatura, desconta-o ao valor desta.');
-    adiant.hidden = !r.adiantamento || x.parte;
+    const adiant = h('p',{class:'hint alert', id:'t-fat-adiant'}, 'O cliente pagou um adiantamento, e o registo não sabe de quanto foi. Se já tem fatura, desconta-o ao valor desta. Se esta é a fatura do adiantamento, escreve só o valor dele: a fatura final desconta-o sozinha.');
+    adiant.hidden = !r.adiantamento || !!r.fatura || x.parte;
     const iva = ja && r.faturaTotal != null ? {taxa: r.faturaIva == null ? 'misto' : String(r.faturaIva), fator: r.faturaIva == null && Number(r.valorFatura) ? r.faturaTotal / r.valorFatura : null} : faturaIvaDe(r);
     setTimeout(() => { if (chips && F('t-fat-v')) { F('t-fat-v').addEventListener('input', pinta); pinta(); } }, 0);
     return [
-      campo('t-fat-v','Valor sem IVA (€)', inp('t-fat-v', montanteTxt(v), {inputmode:'decimal'}), de === 'orc' ? `Do orçamento aceite${r.num ? ' ' + r.num : ''} (podes mudar).` : de === 'folha' ? `Da folha ${r.folha.num || 'de obra'} (podes mudar).` : null),
+      campo('t-fat-v','Valor sem IVA (€)', inp('t-fat-v', montanteTxt(v), {inputmode:'decimal'}), de && x.coberto ? null : de === 'orc' ? `Do orçamento aceite${r.num ? ' ' + r.num : ''}${x.parte ? ', menos o já faturado' : ''} (podes mudar).` : de === 'folha' ? `Da folha ${r.folha.num || 'de obra'}${x.parte ? ', menos o já faturado' : ''} (podes mudar).` : null),
       campoIva('t-fat', iva),
       chips ? h('div',{class:'f full fat-escolha', id:'t-fat-escolha'}, h('span',{class:'lbl', id:'t-fat-esc-l'}, `O orçamento aceite e a folha não dão o mesmo: a folha dá ${x.dif > 0 ? 'mais' : 'menos'} ${eur2(Math.abs(x.dif))}. Escolhe o que se faturou.`),
         h('div',{class:'chips', role:'group', 'aria-labelledby':'t-fat-esc-l'}, chips)) : null,
-      x.ja > 0 ? h('p',{class:'hint alert', id:'t-fat-ja'}, x.parte ? `Já se faturaram ${eur2(x.ja)} deste orçamento (${x.docs.join(', ')}): faltam ${eur2(x.orc)} dos ${eur2(x.aceite)} aceites.`
+      x.adiant.length ? h('p',{class:'hint alert', id:'t-fat-adiantado'}, adiantadoTxt(r, x)) : null,
+      x.ja > 0 ? h('p',{class:'hint alert', id:'t-fat-ja'}, x.saf ? `Já se faturaram ${eur2(x.ja)} deste orçamento (${x.docs.join(', ')}): faltam ${eur2(x.orc)} dos ${eur2(x.aceite)} aceites.`
         : `Os ficheiros SAF-T já têm ${x.docs.join(', ')} deste orçamento, com ${eur2(x.ja)}. Se não é esta fatura, confere se ainda há alguma coisa a cobrar.`) : null,
-      r.fatura && r.dataPagamento ? h('p',{class:'hint alert'}, `A fatura ${r.fatura}${r.valorFatura != null ? ` (${eur2(r.valorFatura)})` : ''} já está paga e fica guardada à parte. Confere se o valor desta não leva trabalho que já foi cobrado.`) : null,
+      r.fatura && r.dataPagamento && !x.adiant.includes(r) ? h('p',{class:'hint alert'}, `A fatura ${r.fatura}${r.valorFatura != null ? ` (${eur2(r.valorFatura)})` : ''} já está paga e fica guardada à parte. Confere se o valor desta não leva trabalho que já foi cobrado.`) : null,
       riPorAssinar(r) ? h('p',{class:'hint alert', id:'t-fat-nota'}, `O cliente ainda não assinou o RI de ${ddmm(riPorAssinar(r).dataInicio || today())}. Podes registar a fatura na mesma.`) : null,
-      h('div',{class:'f'}, h('span',{class:'lbl'},'Adiantamento'), h('label',{class:'check'}, h('input',{type:'checkbox', id:'t-fat-a', checked: r.adiantamento ? true : null, onchange: ev => { adiant.hidden = !ev.target.checked || x.parte; }}), 'O cliente pagou um adiantamento')), adiant];
+      h('div',{class:'f'}, h('span',{class:'lbl'},'Adiantamento'), h('label',{class:'check'}, h('input',{type:'checkbox', id:'t-fat-a', checked: r.adiantamento && !(r.fatura && r.dataPagamento) ? true : null, onchange: ev => { adiant.hidden = !ev.target.checked || !!x.adiant.length || x.parte; }}), x.adiant.length ? 'Esta fatura também é de um adiantamento' : 'O cliente pagou um adiantamento')), adiant];
   }
 
   function formTrans(r) {
@@ -17215,8 +17237,8 @@ if (!Element.prototype.replaceChildren) {
     // Por faturar: o que falta à vista (o RI sem a assinatura do cliente, a folha por preparar) e o passo certo no botão:
     // primeiro «Preparar a folha» (vem do RI), depois «Registar fatura» (pedido do dono, 06/12/2026).
     const sinal = t => h('span',{class:'chip chip-sinal'}, t);
-    const porFaturarTxt = r => { if (!verValores()) return ''; const q = faturaProposta(r), fo = q.folha != null ? `Folha ${r.folha.num || ''}: ${eur2(q.folha)}`.replace(' :', ':') : '';
-      return [q.orc != null ? `${q.parte ? 'Resto do orçamento aceite' : 'Orçamento aceite'}: ${eur2(q.orc)}` : fo || (q.v ? eur(q.v) : ''), q.dif ? fo : ''].filter(Boolean).map(y => ' · ' + y).join(''); };
+    const porFaturarTxt = r => { if (!verValores()) return ''; const q = faturaProposta(r), fo = q.folha != null ? `Folha ${r.folha.num || ''}${q.parte ? ', menos o já faturado' : ''}: ${eur2(q.resto)}`.replace(' :', ':') : '';
+      return [q.coberto ? 'Já tudo faturado em adiantamentos' : q.orc != null ? `${q.parte ? 'Resto do orçamento aceite' : 'Orçamento aceite'}: ${eur2(q.orc)}` : fo || (q.v ? eur(q.v) : ''), !q.coberto && q.dif ? fo : ''].filter(Boolean).map(y => ' · ' + y).join(''); };
     // Primeiro os relatórios devolvidos ao técnico: são poucos, prendem a fatura e não há mais nenhum sítio que os lembre.
     const fat = all.filter(x => devolvidoDe(x.r)).sort(ordem).map(x => hjLinha('warn', x.r.cliente || x.r.id, () => openSheet(x.r.id), `Com o técnico, a corrigir: ${devolvidoDe(x.r).motivo}`, bt('Abrir', () => openSheet(x.r.id))))
       .concat(all.filter(x => x.r.estado === 'por_faturar').sort(ordem).map(x => hjLinha(tom(x), x.r.cliente || x.r.id, () => openSheet(x.r.id),

@@ -1,0 +1,156 @@
+/* As faturas de um pedido, o que falta receber, os «Números» e os ficheiros para o Excel (terceira revisão do escritório,
+   28/12/2026). Só dados inventados.
+   A. A fatura final desconta os adiantamentos já faturados do mesmo aceite, diz-o por palavras e deixa mudar o valor.
+   Uso: node website/tests/registo-faturas.mjs (ou website/tests/registo/correr.sh). MDM_PARTES=A,B corre só essas partes. */
+import fs from 'node:fs';
+import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, ok, bd, fim, rebentou, stub } from './registo/comum.mjs';
+
+const DIA = '2028-03-08', ANO = 2028, T = 'Técnico Teste';
+const TRAV = /[\u2013\u2014]/;
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const js = (o) => `$j$${JSON.stringify(o)}$j$::jsonb`;
+const dados = async (id) => (await bd.json(`select dados from pedidos where id = '${id}'`))[0].dados;
+const limpo = (t) => String(t == null ? '' : t).replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
+const dia = (k) => { const x = new Date(DIA + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + k); return x.toISOString().slice(0, 10); };
+
+async function sessao(conta = CONTAS.escritorio, ecra = { largura: 1366, altura: 768 }) {
+  const ctx = await aparelho(ecra);
+  await ctx.clock.setFixedTime(new Date(DIA + 'T11:00:00Z'));
+  const p = await abre(ctx);
+  p.setDefaultTimeout(8000);
+  p.dialogos = [];
+  p.on('dialog', (d) => { p.dialogos.push(d.message()); d.accept().catch(() => {}); });
+  await entra(p, conta); await esperaPronto(p);
+  return p;
+}
+const fecha = async (p) => { for (const b of ['#folhaFechar', '#riFechar']) if (await p.isVisible(b)) { await p.click(b); await espera(150); } for (let i = 0; i < 4 && await p.isVisible('#sheetWrap'); i++) { await p.click('#btnClose'); await espera(150); } };
+const rele = async (p) => { const antes = stub.registo.length; await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await ateQue(() => stub.registo.slice(antes).some((r) => r.caminho.startsWith('/rest/v1/clientes'))); await espera(250); };
+const vai = async (p, id) => { await fecha(p); await rele(p); await p.evaluate((x) => { location.hash = '#p/' + x; }, id); await p.waitForFunction((x) => document.getElementById('sheetSub').textContent.includes(x) && !!document.querySelector('#sheetBody .ficha-topo'), id); await espera(250); };
+const vista = async (p, v) => { await fecha(p); await p.evaluate((x) => { location.hash = '#agenda'; location.hash = '#' + x; }, v); await espera(400); };
+const foto = async (p, n) => { if (process.env.MDM_CAPTURAS) await p.screenshot({ path: `${process.env.MDM_CAPTURAS}/${n}.png` }); };
+const texto = async (p, s) => limpo(await p.innerText(s).catch(() => ''));
+
+const relatorio = (id, horas) => ({ id, grupo: id, num: '', pag: '1', de: '1', dataInicio: DIA, tecResp: T, outrosTec: '', outrosTec2: '', cliente: 'Cliente Fictício', morada: 'Rua Inventada 9', contacto: '900 000 009', tipo: {}, tipoOutro: '',
+  linhas: horas.map(([tec, ini, f]) => ({ desc: 'Trabalho de teste', tec, data: DIA, ini, fim: f })), horasNormais: '', horasExtras: '', materiais: [], obs: ['Trabalho de teste feito'], taxaSim: true, taxaNao: false, concluidaSim: true, concluidaNao: false,
+  assTec: PNG, assCli: PNG, cliNome: 'Contacto', cliObs: [''], descricao: '', equip: [], guardadoEm: DIA + 'T10:00:00.000Z' });
+const folha = (num, total, extra = {}) => ({ num, estado: 'aberta', fatura: '', emissao: DIA, cliente: 'Cliente Fictício', morada: 'Rua Inventada 9', trabalhos: 'Trabalho combinado', observacoes: '', executante: T, tipo: '', taxaDeslocacao: true, orcamento: '', pat: '', refInterna: '', pedidoPor: '',
+  local: 'Lisboa', instalacao: '', dataExecucao: DIA, guardadaEm: DIA + 'T08:00:00.000Z', linhas: [{ g: 'mat', ref: '', desc: 'Obra completa', qtd: 1, custo: total / 2, venda: String(total) }], totalDebito: total, totalCustos: total / 2, ...extra });
+const CONF = (ri) => ({ ri, em: DIA + 'T10:30:00.000Z', conferidaEm: DIA + 'T10:40:00.000Z', por: 'Escritório Teste' });
+const ACEITE = (seq, valor, extra = {}) => ({ num: `ORC00${seq}_${ANO}`, seq, ano: ANO, valor, dataEnvio: '2028-02-20', dataAceite: '2028-02-25', enviadoPor: 'Escritório Teste', envioConfirmado: true, ...extra });
+const FAT = (num, valor, extra = {}) => ({ fatura: num, dataFatura: '2028-02-28', valorFatura: valor, faturaIva: 23, faturaTotal: Math.round(valor * 123) / 100, ...extra });
+let n = 700;
+async function poe(nome, extra) {
+  const id = `PED0${n--}_${ANO}`;
+  await bd.sql(`insert into public.pedidos (id, dados, versao, atualizado, atualizado_por) select '${id}', (dados - 'num' - 'seq' - 'ano' - 'valor' - 'dataEnvio' - 'dataAceite') || ${js({ cliente: nome, contacto: '900 000 009', esperaDe: null, esperaMotivo: null, porConfirmar: false, ...extra })}, 1, now(), atualizado_por from public.pedidos where id = '${PED(2)}'`);
+  return id;
+}
+const muda = (id, o) => bd.sql(`update public.pedidos set dados = dados || ${js(o)}, versao = versao + 1, atualizado = now(), atualizado_por = '${CONTAS.chefe.email}' where id = '${id}'`);
+// Um pedido por faturar, com o relatório conferido e a folha guardada.
+const conferido = (nome, k, folhaDe, extra = {}) => poe(nome, { estado: 'por_faturar', ris: [relatorio(k, [[T, '09:00', '11:00']])], entregaTecnica: CONF(k), folha: folhaDe, ...extra });
+
+const passo = async (p, t) => { await p.locator('#sheetBody .passo-bar button', { hasText: t }).first().click(); await espera(250); };
+const abreFatura = async (p, id) => { await vai(p, id); await passo(p, 'Fatura emitida'); await p.waitForSelector('#t-fat-v'); await espera(200); };
+const form = async (p) => ({ n: await p.inputValue('#t-fat-n'), d: await p.inputValue('#t-fat-d'), v: await p.inputValue('#t-fat-v'), a: await p.isChecked('#t-fat-a'), total: await texto(p, '#t-fat-total') });
+const estado = (id, e) => ateQue(async () => (await dados(id)).estado === e, 5000);
+const reabre = async (p, id) => { await maisDaFicha(p, 'Reabrir: marcar visita'); await p.waitForSelector('#t-acao'); await espera(200); };
+
+// O CSV como o Excel em português o abre: colunas separadas por ponto e vírgula.
+function leCsv(bruto, sep = ';') {
+  const t = bruto.replace(/^\ufeff/, ''), linhas = []; let c = '', l = [], asp = false;
+  for (let i = 0; i < t.length; i++) {
+    const x = t[i];
+    if (asp) { if (x === '"' && t[i + 1] === '"') { c += '"'; i++; } else if (x === '"') asp = false; else c += x; } else if (x === '"') asp = true;
+    else if (x === sep) { l.push(c); c = ''; } else if (x === '\n') { l.push(c.replace(/\r$/, '')); linhas.push(l); l = []; c = ''; } else c += x;
+  }
+  if (c || l.length) { l.push(c); linhas.push(l); }
+  return linhas;
+}
+const comNomes = (ls) => ls.slice(1).map((l) => Object.fromEntries(l.map((v, i) => [ls[0][i], v])));
+async function descarrega(p, botao) {
+  const [dl] = await Promise.all([p.waitForEvent('download'), botao.click()]);
+  return { nome: dl.suggestedFilename(), bruto: fs.readFileSync(await dl.path(), 'utf8') };
+}
+
+try {
+  await prepara('registo-faturas');
+  stub.validade = 4 * 366 * 86400;
+  await bd.sql(`insert into public.config (chave, valor) values ('tarifas', '{"ultimaFolha":200,"ultimaFolhaAno":${ANO}}')`);
+  await bd.sql(`alter database registo set mdm.agora = '${DIA}T11:00:00Z'`);
+  const p = await sessao();
+  const parte = async (nome, fn) => {
+    if (process.env.MDM_PARTES && !process.env.MDM_PARTES.split(',').some((x) => nome.startsWith(x))) return;
+    try { await fn(); } catch (e) {
+      ok(false, `${nome}: parou a meio`, String(e.message).split('\n')[0]);
+      await p.evaluate(() => { location.hash = '#agenda'; }).catch(() => {}); await p.reload(); await esperaPronto(p); await espera(300);
+    }
+  };
+
+  // ---------- A. O adiantamento já faturado ----------
+  await parte('A1', async () => {
+    // O percurso da revisão, pelo ecrã: a fatura do adiantamento, o pagamento, reabrir para a obra e a fatura final.
+    const id = await conferido('Cliente Fictício Adianta', 'riA', folha(`301/${ANO}`, 2000), ACEITE(71, 2000));
+    await abreFatura(p, id);
+    await p.fill('#t-fat-n', 'FT TESTE/30'); await p.fill('#t-fat-v', '800'); await p.check('#t-fat-a'); await espera(100);
+    ok(/fatura do adiantamento/i.test(await texto(p, '#t-fat-adiant')), 'A1: ao marcar o adiantamento, diz o que escrever na fatura dele', await texto(p, '#t-fat-adiant'));
+    await p.click('#t-ok'); await estado(id, 'faturado'); await espera(300);
+    await passo(p, 'Pagamento recebido'); await p.waitForSelector('#t-pag-texto'); await espera(200); await p.click('#t-ok'); await estado(id, 'resolvido'); await espera(300);
+    await reabre(p, id); await p.click('#t-ok'); await estado(id, 'visita_por_marcar'); await espera(300);
+    await muda(id, { estado: 'por_faturar', ris: [relatorio('riA2', [[T, '09:00', '17:00']])], entregaTecnica: CONF('riA2'), folha: folha(`302/${ANO}`, 2000) });
+    await vista(p, 'hoje'); await rele(p);
+    ok(/Cliente Fictício Adianta ?Por faturar · Resto do orçamento aceite: 1 200,00 €/.test(await texto(p, '#hsFat')), 'A1: «Hoje» diz o que falta faturar, não o orçamento inteiro', await texto(p, '#hsFat'));
+    await abreFatura(p, id); await foto(p, 'A1-fatura-final');
+    const f = await form(p), t = await texto(p, '#t-fat-adiantado');
+    ok(f.v === '1200' && f.total === '1 476,00 €', 'A1: a fatura final propõe o que falta', f);
+    ok(/^Orçamento aceite 2 000,00 €, menos o adiantamento de 800,00 € da FT TESTE\/30: faltam 1 200,00 €\./.test(t), 'A1: e diz porquê, por palavras', t);
+    ok(f.n === '' && !f.a && !await p.isVisible('#t-fat-escolha'), 'A1: é outra fatura: sem número, sem a marca de adiantamento e sem nada para escolher (a folha dá o mesmo que o orçamento)', f);
+    await p.fill('#t-fat-n', 'FT TESTE/31'); await p.fill('#t-fat-v', '1250'); await p.click('#t-ok'); await estado(id, 'faturado');
+    const d = await dados(id);
+    ok(d.valorFatura === 1250 && d.fatura === 'FT TESTE/31' && !d.adiantamento && d.fechosAnteriores.length === 1 && d.fechosAnteriores[0].valorFatura === 800, 'A1: o valor muda-se, e as duas faturas ficam', [d.valorFatura, d.fatura, d.adiantamento, d.fechosAnteriores?.length]);
+    // Depois da fatura final, o orçamento está gasto: um terceiro trabalho não o propõe outra vez.
+    await espera(300); await passo(p, 'Pagamento recebido'); await p.waitForSelector('#t-pag-texto'); await espera(200); await p.click('#t-ok'); await estado(id, 'resolvido'); await espera(300);
+    await reabre(p, id); await p.click('#t-ok'); await estado(id, 'visita_por_marcar');
+    await muda(id, { estado: 'por_faturar', ris: [relatorio('riA3', [[T, '09:00', '10:00']])], entregaTecnica: CONF('riA3'), folha: folha(`303/${ANO}`, 60) });
+    await abreFatura(p, id);
+    ok((await form(p)).v === '60' && !await p.isVisible('#t-fat-adiantado'), 'A1: com o orçamento todo faturado, vale a folha do trabalho novo', await form(p));
+  });
+  await parte('A2', async () => {
+    // O adiantamento registado no próprio pedido, já pago.
+    const id = await conferido('Cliente Fictício Resto', 'riB', folha(`304/${ANO}`, 1900), { ...ACEITE(72, 2000), ...FAT('FT TESTE/40', 800), adiantamento: true, dataPagamento: '2028-03-01' });
+    await abreFatura(p, id); await foto(p, 'A2-proprio');
+    const f = await form(p), c = await texto(p, '#t-fat-escolha');
+    ok(f.v === '1200' && !f.a && /menos o adiantamento de 800,00 € da FT TESTE\/40: faltam 1 200,00 €/.test(await texto(p, '#t-fat-adiantado')), 'A2: o adiantamento do próprio pedido também se desconta', [f, await texto(p, '#t-fat-adiantado')]);
+    ok(/Resto do orçamento aceite · 1 200,00 €/.test(c) && /Folha 304\/2028, menos o já faturado · 1 100,00 €/.test(c), 'A2: e a escolha entre o orçamento e a folha desconta-o dos dois lados', c);
+    await p.fill('#t-fat-n', 'FT TESTE/41'); await p.click('#t-ok'); await estado(id, 'faturado');
+    const d = await dados(id);
+    ok(d.valorFatura === 1200 && d.fechosAnteriores?.[0].fatura === 'FT TESTE/40' && d.fechosAnteriores[0].adiantamento === true && !d.adiantamento, 'A2: a do adiantamento fica guardada como tal', [d.valorFatura, d.adiantamento, d.fechosAnteriores]);
+  });
+  await parte('A3', async () => {
+    // Dois adiantamentos; o segundo também está nos ficheiros SAF-T, escrito de outra maneira: não se desconta duas vezes.
+    const fecho = (num, v, extra = {}) => ({ guardadoEm: '2028-03-01T10:00:00.000Z', ris: [], ...FAT(num, v), dataPagamento: '2028-03-01', adiantamento: true, aceite: { dataAceite: '2028-02-25', num: `ORC0073_${ANO}`, valor: 3000 }, ...extra });
+    const id = await conferido('Cliente Fictício Dois Sinais', 'riC', folha(`305/${ANO}`, 3000), { ...ACEITE(73, 3000), fechosAnteriores: [fecho('FT TESTE/50', 500), fecho('FT TESTE/51', 700)] });
+    const mes = { mes: '2028-02', periodo: { de: '2028-02-01', ate: '2028-02-29' }, ficheiro: 'teste.xml', docs: [{ n: 'FT TESTE/000051', tipo: 'FT', estado: 'N', data: '2028-02-28', cliente: 'Cliente Fictício Dois Sinais', liquido: 700, iva: 161, bruto: 861, desc: 'Adiantamento', ivaBase: { 23: 700 }, refs: [], orc: `ORC0073_${ANO}`, por: 'teste' }], recibos: [{ n: 'RG 1', data: '2028-02-29', estado: 'N', cliente: 'Cliente Fictício Dois Sinais', valor: 861, docs: ['FT TESTE/000051'] }] };
+    await bd.sql(`insert into public.faturacao (mes, dados) values ('2028-02', ${js(mes)})`);
+    await p.reload(); await esperaPronto(p); await abreFatura(p, id); await foto(p, 'A3-dois');
+    ok((await form(p)).v === '1800' && /menos os adiantamentos de 500,00 € \(FT TESTE\/50\) e 700,00 € \(FT TESTE\/51\): faltam 1 800,00 €/.test(await texto(p, '#t-fat-adiantado')) && !await p.isVisible('#t-fat-ja'), 'A3: descontam-se os dois, cada um uma vez', [await form(p), await texto(p, '#t-fat-adiantado'), await texto(p, '#t-fat-ja')]);
+    await bd.sql(`delete from public.faturacao where mes = '2028-02'`); await p.reload(); await esperaPronto(p);
+    // O adiantamento cobriu o orçamento todo: não se propõe cobrar outra vez.
+    const tudo = await conferido('Cliente Fictício Tudo Pago', 'riD', folha(`306/${ANO}`, 3000), { ...ACEITE(73, 3000), fechosAnteriores: [fecho('FT TESTE/52', 3000)] });
+    await abreFatura(p, tudo);
+    ok((await form(p)).v === '' && /já faturado no adiantamento de 3 000,00 € da FT TESTE\/52/.test(await texto(p, '#t-fat-adiantado')), 'A3: com tudo já faturado, não propõe valor nenhum e diz porquê', [await form(p), await texto(p, '#t-fat-adiantado')]);
+    // Um adiantamento sem valor escrito: não se inventa.
+    const sem = await conferido('Cliente Fictício Sinal Sem Valor', 'riE', folha(`307/${ANO}`, 3000), { ...ACEITE(73, 3000), fechosAnteriores: [fecho('FT TESTE/53', 0, { valorFatura: null, faturaTotal: null })] });
+    await abreFatura(p, sem);
+    ok((await form(p)).v === '3000' && /FT TESTE\/53.*não tem o valor escrito/.test(await texto(p, '#t-fat-adiantado')), 'A3: sem o valor do adiantamento, diz que é preciso descontá-lo', [await form(p), await texto(p, '#t-fat-adiantado')]);
+    // Um aceite novo, depois do adiantamento de outro orçamento: não se mistura.
+    const novo = await conferido('Cliente Fictício Outro Aceite', 'riF', folha(`308/${ANO}`, 900), { ...ACEITE(74, 900, { dataAceite: '2028-03-05' }), fechosAnteriores: [fecho('FT TESTE/54', 500)] });
+    await abreFatura(p, novo);
+    ok((await form(p)).v === '900' && !await p.isVisible('#t-fat-adiantado'), 'A3: o adiantamento de outro orçamento não se desconta deste', await form(p));
+    // Sem orçamento no registo: a folha também não volta a cobrar o adiantamento.
+    const semOrc = await conferido('Cliente Fictício Sem Orçamento', 'riG', folha(`309/${ANO}`, 1000), { fechosAnteriores: [fecho('FT TESTE/55', 300, { aceite: undefined })] });
+    await abreFatura(p, semOrc);
+    ok((await form(p)).v === '700' && /^Folha 309\/2028: 1 000,00 €, menos o adiantamento de 300,00 € da FT TESTE\/55: faltam 700,00 €/.test(await texto(p, '#t-fat-adiantado')), 'A3: sem orçamento, desconta-se à folha', [await form(p), await texto(p, '#t-fat-adiantado')]);
+  });
+
+  ok(p.context().erros.length === 0, 'sem erros de JavaScript', p.context().erros);
+  await fim();
+} catch (e) { await rebentou(e); }
