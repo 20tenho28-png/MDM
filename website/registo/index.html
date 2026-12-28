@@ -8607,7 +8607,8 @@ if (!Element.prototype.replaceChildren) {
   function parseValor(s) {
     s = String(s || '').replace(/\s|€/g,'');
     if (!s) return null;
-    if (s.includes(',')) s = s.replace(/\./g,'').replace(',','.');
+    // «1.200» sem vírgula é mil e duzentos, nunca 1,20 (o ponto que separa os milhares tem três algarismos a seguir).
+    if (s.includes(',') || /^[+-]?[1-9]\d{0,2}(\.\d{3})+$/.test(s)) s = s.replace(/\./g,'').replace(',','.');
     const v = Number(s); return Number.isFinite(v) ? Math.round(v * 100) / 100 : NaN;
   }
   // Números das colunas da equipa: como parseValor, sem arredondar ao cêntimo; «1.250» sem vírgula conta como mil.
