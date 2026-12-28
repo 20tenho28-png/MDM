@@ -520,7 +520,9 @@ begin
   return v_nova;
 end $$;
 
--- Para o Admin e o escritório, a mesma de migracao.sql, com o número que não volta a servir. O técnico segue pela função de cima.
+-- Para o Admin e o escritório, a mesma de migracao.sql e mais duas recusas: um número que já foi de um pedido apagado, e uma alteração
+-- cujo «criado» não é o do pedido que lá está. O técnico segue pela função de cima. (migracao.sql fica como estava: voltar a corrê-lo
+-- abria config e faturacao ao técnico até papeis.sql correr.)
 create or replace function public.guardar_pedido(p_id text, p_dados jsonb, p_versao integer, p_evento text default null)
 returns integer
 language plpgsql
