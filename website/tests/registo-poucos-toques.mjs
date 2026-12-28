@@ -178,12 +178,12 @@ try {
   await espera(300);
   const fb = await E.page.evaluate(() => {
     const blocos = [...document.querySelectorAll('#sheetBody > *')];
-    const iAcao = blocos.findIndex((b) => b.classList.contains('acao') && !b.classList.contains('folha-bloco') && !b.classList.contains('fechar-t'));
+    const iAcao = blocos.findIndex((b) => b.classList.contains('ficha-topo') && !!b.querySelector('#fichaFalta'));
     const iFolha = blocos.findIndex((b) => b.classList.contains('folha-bloco'));
     const f = blocos[iFolha], bt = f && f.querySelector('button'), r = bt && bt.getBoundingClientRect();
     return { iAcao, iFolha, entre: blocos.slice(iAcao + 1, iFolha).map((b) => b.className), tit: f ? f.querySelector('.what').textContent : '', fundo: r ? r.bottom : 9999, alto: window.innerHeight };
   });
-  ok(fb.iFolha > fb.iAcao && fb.entre.every((c) => /contacto-rapido/.test(c)), 'S1: na ficha, a folha vem logo a seguir à próxima ação (só os contactos pelo meio)', fb);
+  ok(fb.iFolha > fb.iAcao && fb.entre.every((c) => /^(status|clock|contacto-rapido)\b/.test(c)), 'S1: na ficha, a folha vem logo a seguir ao cabeçalho com a próxima ação (só a linha do estado, o relógio e os contactos pelo meio, nenhum outro cartão)', fb);
   ok(/Visita hoje às 10:00 · Folha de obra/.test(fb.tit), 'S1: o título da folha diz a visita de hoje', fb.tit);
   ok(fb.fundo <= fb.alto, 'S1: o botão da folha vê-se sem deslizar em 1366x768', fb);
   ok(!(await visivel(E.page, '#btnFecharT')), 'F8: às 10:05, sem «Cheguei» do técnico, a ficha não tem «Fechar o trabalho» à vista');
@@ -393,9 +393,9 @@ try {
   await ateQue(async () => (await pedido(P3)).estado !== 'visita_marcada', 8000);
   await E.page.evaluate(() => { document.getElementById('toast').hidden = true; });
   await espera(300);
-  await E.page.click('#sheetBody .passo-bar .mais-b');
+  await E.page.click('#sheetAcoes .mais-b');
   const it3 = E.page.locator('[role="menuitem"]', { hasText: 'Desfazer: voltar a Visita marcada' });
-  ok(await it3.count() === 1, 'F3: sem o aviso, «Desfazer» está no «⋯» do Próximo passo');
+  ok(await it3.count() === 1, 'F3: sem o aviso, «Desfazer» está no menu «Mais» da ficha');
   if (await it3.count()) await it3.click();
   const d3 = await ateQue(async () => { const d = await pedido(P3); return d.estado === 'visita_marcada' ? d : null; }, 8000);
   ok(!!d3, 'F3: e volta ao estado anterior', d3 && d3.estado);
@@ -443,6 +443,7 @@ try {
   const ldAntes = await E.page.evaluate(() => { const b = document.getElementById('hjLeads'); return b.hidden ? '' : b.innerText; });
   await E.page.click('#railNovo');
   await E.page.waitForSelector('#sheetWrap:not([hidden]) #t-ok', { timeout: 6000 });
+  await espera(150); // o formulário põe o foco no primeiro campo 40 ms depois
   const n4 = await E.page.evaluate(() => {
     const b = document.getElementById('t-ok').getBoundingClientRect(), s = document.getElementById('sheet').getBoundingClientRect();
     return { origem: document.getElementById('d-origem') && document.getElementById('d-origem').value, acao: document.getElementById('n-acao').value,
@@ -453,9 +454,12 @@ try {
   ok(n4.mais, 'F4: o que se usa pouco fica em «Mais dados», também no computador', n4);
   ok(n4.acao === 'Marcar a visita', 'F4: depois de um telefonema, a próxima ação por omissão é «Marcar a visita»', n4.acao);
   await E.page.fill('#d-cliente', 'Cliente Fictício Kapa');
+  await E.page.fill('#d-localidade','Rua de Teste 20, Lisboa');
+  await E.page.fill('#d-desc','Visita de teste');
   await E.page.fill('#d-contacto', '900 000 020');
   await E.page.click('#t-ok');
-  await E.page.waitForSelector('#sheetWrap:not([hidden]) .passo-bar', { timeout: 8000 });
+  // Falhou uma vez no CI sem se perceber porquê: se voltar a acontecer, diz o que está no ecrã.
+  await E.page.waitForSelector('#sheetWrap:not([hidden]) .passo-bar', { timeout: 8000 }).catch(async (e) => { console.log('ECRÃ', JSON.stringify(await E.page.evaluate(() => ['toast', 't-err', 'sheetTitle', 'sheetSub', 'offBar'].map((k) => [k, (document.getElementById(k) || {}).innerText]).concat([['folha', document.getElementById('sheetWrap').hidden], ['corpo', document.getElementById('sheetBody').innerText.slice(0, 400)]])))); throw e; });
   await espera(300);
   const fn6 = await E.page.evaluate(() => ({ topo: document.getElementById('sheet').scrollTop,
     // Os botões cheios no primeiro ecrã (sem deslizar).
@@ -533,18 +537,21 @@ try {
   await c2().locator('.td-b button:has-text("Começar")').click(); T2.page.__toques++;
   await T2.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
   await espera(300);
-  await toca(T2.page, '#riAjuda button:has-text("Preencher horas")');
+  const as0 = await T2.page.inputValue('#riFim');
+  await toca(T2.page, '#riAgora');
   await espera(300);
   const h2 = await T2.page.evaluate(() => ({ das: document.getElementById('riIni').value, as: document.getElementById('riFim').value,
-    linha: [...document.querySelectorAll('#riPg .ri-tp')].slice(0, 2).map((x) => x.textContent), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }));
-  ok(h2.das === '19:45' && h2.as > '19:45', 'T2: «Das» é a chegada (19:45) e «às» fica depois', h2);
-  ok(h2.linha[0] === '19:45' && h2.linha[1] > '19:45' && !/antes do início|Escolhe/.test(h2.toast), 'T2: «Preencher horas» preenche sem erro', h2);
-  ok(T2.page.__toques === 3, 'T2: Cheguei, Começar, Preencher horas: 3 toques', T2.page.__toques);
+    info: document.getElementById('riDasInfo').textContent, toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }));
+  ok(h2.das === '19:45' && as0 === '' && h2.as === '19:49', 'T2: «Das» é a chegada (19:45), «às» está por preencher e «Agora» põe a hora', [as0, h2]);
+  ok(/Duração 0:04/.test(h2.info) && !/antes do início|Escolhe/.test(h2.toast), 'T2: sem erro', h2);
+  ok(T2.page.__toques === 3, 'T2: Cheguei, Começar, Agora: 3 toques', T2.page.__toques);
   // TEC-04 Sem rede, a barra do RI diz que está só no aparelho; com rede, «Guardado a …».
   await T2.ctx.setOffline(true);
   await T2.page.click('#riGuardar');
   await espera(500);
   const bo = await T2.page.$eval('#riBarEstado', (x) => x.textContent);
+  const l2 = await T2.page.$$eval('#riPg .ri-tp', (xs) => xs.slice(0, 2).map((x) => x.textContent));
+  ok(l2.join('-') === '19:45-19:49', 'T2: e ao guardar a hora fica na linha', l2);
   ok(/neste aparelho/.test(bo) && !/^Guardado a/.test(bo), 'TEC-04: sem rede, o RI diz «Guardado neste aparelho»', bo);
   await T2.ctx.setOffline(false);
   await T2.page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -555,7 +562,7 @@ try {
 
   // ---------- TEC-02 RI assinado com «Obra concluída: Sim»: «Entregar ao escritório» num toque ----------
   await ateQue(async () => ((await pedido(P4)).ris || []).length === 1, 8000);
-  await bd.sql(`update public.pedidos set dados = jsonb_set(dados, '{ris,0}', (dados->'ris'->0) || '{"assCli":"data:image/png;base64,iVBORw0KGgo=","cliNome":"Cliente Delta","concluidaSim":true,"concluidaNao":false,"obs":["Montagem fictícia","","","","",""]}'::jsonb)
+  await bd.sql(`update public.pedidos set dados = jsonb_set(dados, '{ris,0}', (dados->'ris'->0) || '{"assTec":"data:image/png;base64,iVBORw0KGgo=","assCli":"data:image/png;base64,iVBORw0KGgo=","cliNome":"Cliente Delta","concluidaSim":true,"concluidaNao":false,"obs":["Montagem fictícia","","","","",""]}'::jsonb)
     || '{"estado":"em_execucao"}'::jsonb where id = '${P4}'`);
   const T3 = await entrar(CONTAS.tecnico, await instante(DIA, '19:55'), { largura: 820, altura: 1180, tatil: true });
   await hoje(T3.page);
@@ -582,7 +589,8 @@ try {
   //   Novo -> Visita por marcar            3                  4                   1 / 1 / 2
   //   Visita marcada -> Orçamento por fazer 3                  4                   1 / 1 / 2
   //   Em execução -> Por faturar           3                  4                   1 / 1 / 2   (com o RI do técnico já assinado)
-  //   Faturado -> Resolvido                3                  4                   1 / 1 / 2
+  //   Faturado -> Resolvido                3                  4                   pelo formulário (3): decisão de 28/12/2026,
+  //                                        um toque sem dizer o quê não dá uma fatura por paga nem fecha o pedido
   const LIMITE_DEPOIS = { tabela: 1, quadro: 1, ficha: 2 }, MEDIDO_ANTES = { ficha: 3, tabela: 4 };
   const novoS9 = async (n, extra) => {
     const id = `PED${String(90 + n).padStart(4, '0')}_${ANO}`;
@@ -595,10 +603,12 @@ try {
   const ONTEM = soma(DIA, -3);
   const casos9 = [
     ['novo', 'visita_por_marcar', { estado: 'novo' }],
-    ['visita_marcada', 'orcamento_por_fazer', { estado: 'visita_marcada', dataVisita: ONTEM, horaVisita: '10:00' }],
+    ['visita_marcada', 'orcamento_por_fazer', { estado: 'visita_marcada', tipo: 'instalacao', dataVisita: ONTEM, horaVisita: '10:00' }], // numa avaria o passo é outro (registo-escritorio-casos, K)
     ['em_execucao', 'por_faturar', { estado: 'em_execucao', ris: [{ ...riP1, id: 'riS9', grupo: 'riS9' }] }],
     ['faturado', 'resolvido', { estado: 'faturado', fatura: 'FT 1/TESTE', dataFatura: ONTEM, valorFatura: 90, valor: 90 }],
   ];
+  // Com «Passar já»: todos menos o pagamento, que é dinheiro.
+  const comJa9 = casos9.map((x, i) => i).filter((i) => casos9[i][0] !== 'faturado');
   const ids9 = [];
   for (let i = 0; i < casos9.length; i++) ids9.push(await novoS9(i + 1, casos9[i][2]));
   // Três pedidos de cada, um por via (ficha, Tabela, Quadro), para medir cada uma sem mexer nas outras.
@@ -615,16 +625,21 @@ try {
     await espera(250);
     zeraPassos(S9.page);
     S9.page.__toques = 1; // abrir o pedido na lista conta como um toque
-    await toca(S9.page, '#sheetBody .passo-bar .trans > button.btn >> nth=0');
+    // Em «Novo» o botão principal passou a ser «Marcar a visita» (a agenda): o formulário de «Precisa de visita» abre-se
+    // pelo menu «Mais» (um toque a mais do que antes; o caminho curto é «Fica por marcar», medido a seguir).
+    const peloMenu = de === 'novo' && !(await S9.page.$('#sheetBody .passo-bar .trans > button.btn:has-text("Precisa de visita")'));
+    if (peloMenu) { await toca(S9.page, '#sheetAcoes .mais-b'); await toca(S9.page, '.pop [role="menuitem"]:has-text("Precisa de visita")'); }
+    else await toca(S9.page, '#sheetBody .passo-bar .trans > button.btn >> nth=0');
     await S9.page.waitForSelector('#t-ok', { timeout: 5000 });
     await toca(S9.page, '#t-ok');
     const d = await ateQue(async () => { const x = await pedido(id); return x.estado !== de ? x : null; }, 8000);
-    ok(d, `S9 antes (${de}): o caminho antigo grava`, d && d.estado);
-    ok(S9.page.__toques <= MEDIDO_ANTES.ficha, `S9 antes (${de}): abrir, o passo, Confirmar: ${MEDIDO_ANTES.ficha} toques`, S9.page.__toques);
+    ok(d && d.estado === para, `S9 antes (${de}): o caminho pelo formulário grava`, d && d.estado);
+    const lim9 = MEDIDO_ANTES.ficha + (peloMenu ? 1 : 0);
+    ok(S9.page.__toques <= lim9, `S9 antes (${de}): abrir, o passo${peloMenu ? ' (pelo menu «Mais»)' : ''}, Confirmar: ${lim9} toques`, S9.page.__toques);
     await fechaFicha(S9.page);
   }
   // Ficha, depois: abrir (1) e «Passar já» (2), com «Desfazer».
-  for (let i = 0; i < casos9.length; i++) {
+  for (const i of comJa9) {
     const id = ids9[i], [de, para] = casos9[i];
     await S9.page.evaluate(() => { document.getElementById('toast').hidden = true; });
     await S9.page.evaluate((x) => { location.hash = '#p/' + x; }, id);
@@ -650,6 +665,7 @@ try {
     }
     await fechaFicha(S9.page);
   }
+  semJa.push(ids9[3]); // o pagamento
   // O passo que precisa de dados continua a pedi-los: sem «Passar já» onde falta a data da visita, o número ou o valor.
   await S9.page.evaluate(() => { location.hash = '#hoje'; });
   for (const id of semJa) {
@@ -663,7 +679,8 @@ try {
   await S9.page.evaluate(() => { location.hash = '#gerir'; });
   await S9.page.waitForSelector('#tabela .tb-r', { state: 'visible', timeout: 8000 });
   await espera(400);
-  for (let i = 0; i < casos9.length; i++) {
+  ok(await S9.page.locator(`[data-ja="${via9.tabela[3]}"]`).count() === 0, 'S9 Tabela: sem «Passar já» no pagamento');
+  for (const i of comJa9) {
     const id = via9.tabela[i], [de, para] = casos9[i];
     await S9.page.evaluate(() => { document.getElementById('toast').hidden = true; });
     zeraPassos(S9.page);
@@ -677,7 +694,8 @@ try {
   await S9.page.evaluate(() => { location.hash = '#pipeline'; });
   await S9.page.waitForSelector('#board .kcard', { state: 'visible', timeout: 8000 });
   await espera(400);
-  for (let i = 0; i < casos9.length; i++) {
+  ok(await S9.page.locator(`[data-ja="${via9.quadro[3]}"]`).count() === 0, 'S9 Quadro: sem «Passar já» no pagamento');
+  for (const i of comJa9) {
     const id = via9.quadro[i], [de, para] = casos9[i];
     await S9.page.evaluate(() => { document.getElementById('toast').hidden = true; });
     zeraPassos(S9.page);

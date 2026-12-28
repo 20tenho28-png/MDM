@@ -28,7 +28,7 @@ const NOME_LONGO2 = 'Condomínio do Edifício Fictício Ômega Norte n.º 1234';
 
 async function entrar(conta, [largura, altura], tatil = true) {
   const ctx = await aparelho({ largura, altura, tatil, antes: () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) {} } });
-  const page = await abre(ctx);
+  const page = await abre(ctx, '#hoje');
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
   await page.waitForLoadState('networkidle');
@@ -101,8 +101,10 @@ try {
     const p = E.page;
     await vista(p, 'hoje');
     await p.waitForSelector('#hjAl .hj-n, #hjEnv .hj-n, #hjVis .hj-n');
-    await p.click('#hjAl .hj-n >> nth=0').catch(async () => { await p.click('#hjVis .hj-n >> nth=0'); });
-    await p.waitForSelector('#sheetWrap .acao');
+    // O que há em «Alertas», «Visitas» e «Enviar hoje» muda com o dia da semana (numa segunda a seguir a um feriado não há
+    // alertas): serve o primeiro pedido de qualquer das três listas, e basta a ficha estar aberta.
+    await p.locator('#hjAl .hj-n, #hjVis .hj-n, #hjEnv .hj-n').first().click();
+    await p.waitForSelector('#sheetWrap .passo-bar');
     await espera(500);
     const larg = await p.evaluate(() => ['hjEnv', 'hjVis', 'hjAl'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().width)));
     ok(larg.every((w) => w >= 280), '2: com o pedido aberto ao lado, as três listas de Hoje têm largura útil (uma por linha)', larg);
@@ -202,6 +204,8 @@ try {
       const p = E.page;
       await abrePedido(p, 4);
       const alt = dim[1];
+      await p.waitForSelector('#sheetWrap .passo-bar');
+      await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       const noFundo = async () => { const r = await rect(p, '#sheetWrap .passo-bar'); return r && r.y >= 0 && r.b <= alt + 1 && r.b >= alt - 40; };
       ok(await noFundo(), `4: ${nome}, no início do pedido a barra do próximo passo está no fundo do ecrã`, await rect(p, '#sheetWrap .passo-bar'));
       await p.evaluate(() => { const s = document.getElementById('sheet'); s.scrollTop = s.scrollHeight; });
@@ -291,6 +295,7 @@ try {
       const p = E.page;
       if (larga) await p.addStyleTag({ content: '.fluxo-in svg{font-family:monospace!important}' });
       await vista(p, 'pipeline');
+      if (!await p.locator('#diagramaDetalhado').evaluate(el => el.open)) await p.click('#diagramaDetalhado summary');
       await p.waitForTimeout(100);
       const r = await p.evaluate(() => {
         const svg = document.querySelector('#h-fluxo').closest('section').querySelector('svg');
@@ -334,8 +339,11 @@ try {
     const seg = await p.evaluate(() => document.getElementById('v-seguimentos').innerText);
     ok(!/\b1 pagas/.test(seg), '8: Seguimentos, «Da fatura ao pagamento» diz «1 paga» no singular', (seg.match(/.{20}pagas?.{20}/) || [])[0]);
     await C.ctx.close();
-    const T = await entrar(CONTAS.tecnico, ALTO);
+    // As visitas de toda a gente são do escritório: desde 28/12/2026 o técnico só tem as dele, em «O meu dia».
+    const T = await entrar(CONTAS.escritorio, ALTO);
     await vista(T.page, 'hoje');
+    // O carregamento da agenda é assíncrono. A semente inclui uma obra e uma visita no dia.
+    await T.page.waitForFunction(() => document.querySelectorAll('#hjVis .hj-n').length >= 2, null, {timeout: 10000});
     const hoje = await T.page.evaluate(() => document.getElementById('v-hoje').innerText);
     ok(!/(^|\n)\s*obra\s/.test(hoje) && /Obra · /.test(hoje), '8: Hoje, a obra do dia diz «Obra · » antes do nome do cliente', (hoje.match(/.{0,10}[Oo]bra.{0,30}/) || [])[0]);
     await T.ctx.close();
@@ -477,12 +485,17 @@ try {
 
   /* 13. Hoje ao alto: espaço e número vermelho. */
   await seccao('13', async () => {
-    const T = await entrar(CONTAS.tecnico, ALTO);
+    const X = await entrar(CONTAS.tecnico, ALTO);
+    await vista(X.page, 'hoje'); await X.page.waitForSelector('#hjFila');
+    ok(await X.page.evaluate(() => !document.getElementById('hjKpis').getClientRects().length), '13: Hoje ao alto, o técnico não tem os números do escritório (28/12/2026)');
+    await X.ctx.close();
+    // Os números e a fila são agora só do escritório: o espaço que se mede é o mesmo, 18 px ou mais, entre os números e a fila.
+    const T = await entrar(CONTAS.escritorio, ALTO);
     const p = T.page;
     await vista(p, 'hoje');
-    await p.waitForSelector('#hjFila');
+    await p.waitForSelector('#hjFila'); await p.waitForSelector('#hjKpis .kpi');
     const g = await p.evaluate(() => { const k = document.getElementById('hjKpis').getBoundingClientRect(), f = document.querySelector('#v-hoje .hj-fila').getBoundingClientRect(); return Math.round(f.top - k.bottom); });
-    ok(g >= 18, '13: Hoje ao alto, há 18 px ou mais entre os números e o título da fila', g);
+    ok(g >= 18, '13: Hoje ao alto, há 18 px ou mais entre os números e a fila', g);
     const b = await p.evaluate(() => { const bd = document.getElementById('hjBadge'); const ic = document.querySelector('#rail-hoje svg'); if (!bd.textContent) return null; const a = bd.getBoundingClientRect(), i = ic.getBoundingClientRect(); return { dx: Math.round(a.left + a.width / 2 - (i.left + i.width / 2)), dy: Math.round(a.top - i.top) }; });
     ok(b !== null && Math.abs(b.dx) <= 30, '13: o número vermelho de Hoje está junto ao ícone da casa (não no canto do botão)', b);
     await T.ctx.close();

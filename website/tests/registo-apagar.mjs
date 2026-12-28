@@ -21,9 +21,10 @@
       pedido mostra a versão nova.
    10. iPad deitado (1024): o caixote dentro da parte visível da Tabela; dois toques rápidos em «Apagar o pedido» não
       apagam (a confirmação fica à vista); «Desfazer» do aviso e o «⋯» da ficha com 44 px.
+   11. A rede cai logo a seguir a apagar, antes da leitura seguinte: ao abrir outra vez sem rede, o pedido não volta com a cópia.
    Nenhuma caixa do browser (confirm, alert, prompt) em toda a suite.
    Uso: node website/tests/registo-apagar.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, bd, CONTAS, ANO } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, ANO } from './registo/comum.mjs';
 import { SUPABASE_HOST } from './registo/stub-supabase.mjs';
 
 const JANELA = 8000; // o «Desfazer» da página (APAGAR_MS)
@@ -402,6 +403,18 @@ try {
   await J.ctx.close();
   await espera(DEPOIS);
   ok(await existe(ID(17)) && await existe(ID(18)), '10: nada se apagou no iPad sem querer');
+
+  /* 11. Sem rede logo a seguir a apagar. */
+  const N = await entrar(CONTAS.escritorio), n = N.page;
+  await pedidos(n);
+  ok(await temLinha(n, linhaTb(ID(19))) && await temLinha(n, linhaTb(ID(20))), '11: os dois pedidos estão na Tabela');
+  let lidas = 0; stub.perdeResposta = (r) => r.metodo === 'GET' && ++lidas > 0;
+  await n.click(`${linhaTb(ID(19))} .tb-apagar`); await espera(300); await n.click('.pop.apagar button:text-is("Apagar")');
+  ok(await ateQue(async () => !(await existe(ID(19))), DEPOIS + 4000), '11: apagou-se na base de dados'); await espera(500);
+  stub.perdeResposta = null; stub.cortado = true;
+  await n.reload(); await ateQue(() => temLinha(n, linhaTb(ID(20))), 15000);
+  ok(await temLinha(n, linhaTb(ID(20))) && !(await temLinha(n, linhaTb(ID(19)))), '11: ao abrir sem rede, o apagado não volta com a cópia', [await temLinha(n, linhaTb(ID(20))), await temLinha(n, linhaTb(ID(19)))]);
+  stub.cortado = false; await N.ctx.close();
 
   ok(caixas === 0, 'nenhuma caixa do browser (confirm, alert, prompt) em toda a suite', caixas);
   await fim();

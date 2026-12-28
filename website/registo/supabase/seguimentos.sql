@@ -1,6 +1,6 @@
 -- Motor de seguimentos do registo da MDM (23/10/2026)
 -- Cada cliente é seguido do primeiro contacto até a fatura estar paga, e nenhum pedido aberto fica esquecido.
--- Corre depois de migracao.sql, no SQL Editor do projeto. Só acrescenta: uma tabela nova (seguimentos), colunas
+-- Corre depois de migracao.sql e de papeis.sql, no SQL Editor do projeto. Só acrescenta: uma tabela nova (seguimentos), colunas
 -- calculadas da fatura em pedidos (lidas do JSON, não se escrevem), funções, vistas, uma chave em config e a tarefa
 -- diária das 07:00 (pg_cron). Pode correr-se outra vez sem estragar nada: a configuração já gravada não é substituída.
 --
@@ -27,6 +27,11 @@
 --   (dados.primeiraRespostaAtraso). A vista v_escalados_hoje (site.sql) mostra-os no Painel. Não há resumo por email.
 -- Os textos do primeiro contacto (A) levam {link_marcacao}: com a agenda (agenda.sql), a página troca-o pela ligação
 -- para o cliente escolher o dia da visita; sem a agenda, desaparece.
+
+do $$
+begin
+  if to_regprocedure('public.papel()') is null then raise exception 'Corra primeiro supabase/papeis.sql: o motor distingue o contacto do técnico do do escritório.'; end if;
+end $$;
 
 -- ---------- Leituras seguras (o JSON vem da página: nunca rebenta com uma data mal escrita) ----------
 
@@ -245,13 +250,15 @@ returns int language sql immutable set search_path = public as $$
   from (select public.seg_numero(cfg ->> 'esperaPerdaDias') as n) x;
 $$;
 
--- O pedido já foi aceite: tem data de aceite, relatórios de intervenção (ris; ri nos de antes) ou folha de obra.
+-- O pedido já foi aceite: tem data de aceite, relatórios de intervenção (ris; ri nos de antes), folha de obra ou um trabalho
+-- já fechado antes de reabrir (fechosAnteriores).
 create or replace function public.seg_aceite(d jsonb)
 returns boolean language sql immutable set search_path = public as $$
   select coalesce(btrim(d ->> 'dataAceite'), '') <> ''
       or case when jsonb_typeof(d -> 'ris') = 'array' then jsonb_array_length(d -> 'ris') > 0 else false end
       or coalesce(jsonb_typeof(d -> 'ri'), '') = 'object'
-      or coalesce(jsonb_typeof(d -> 'folha'), '') = 'object';
+      or coalesce(jsonb_typeof(d -> 'folha'), '') = 'object'
+      or case when jsonb_typeof(d -> 'fechosAnteriores') = 'array' then jsonb_array_length(d -> 'fechosAnteriores') > 0 else false end;
 $$;
 
 -- O pedido nunca se perde sozinho por silêncio: já aceite, em execução, por faturar ou faturado (também numa pausa
@@ -262,6 +269,12 @@ returns boolean language sql immutable set search_path = public as $$
       or coalesce(d ->> 'estado', '') in ('em_execucao', 'por_faturar', 'faturado')
       or (coalesce(d ->> 'estado', '') in ('espera_cliente', 'espera_fornecedor')
           and coalesce(d ->> 'esperaDe', '') in ('em_execucao', 'por_faturar', 'faturado'));
+$$;
+
+-- Faturado, mas com a data do pagamento já escrita (em «Dados do pedido», por outra versão da página ou à mão): não se cobra.
+create or replace function public.seg_pago(d jsonb)
+returns boolean language sql immutable set search_path = public as $$
+  select coalesce(d ->> 'estado', '') = 'faturado' and coalesce(btrim(d ->> 'dataPagamento'), '') <> '';
 $$;
 
 -- O dono por omissão dos pedidos do site: «donoSite» da configuração; sem ele, o «chefe»; sem os dois, nulo.
@@ -299,6 +312,7 @@ $$;
 -- Um pedido já aceite (seg_aceite) também não é um cliente novo: depois de «Aceitou: marcar a obra», de «É preciso
 -- voltar» ou de uma visita cancelada fica em «Visita por marcar» com a próxima ação que a página escreveu, sem o
 -- rascunho «Primeiro contacto».
+-- Um pedido faturado com data de pagamento (seg_pago) também não tem sequência: já não se cobra.
 create or replace function public.seg_sequencia_de(d jsonb)
 returns text language sql immutable set search_path = public as $$
   select case
@@ -306,7 +320,7 @@ returns text language sql immutable set search_path = public as $$
     when d ->> 'estado' in ('novo', 'visita_por_marcar') and coalesce(d #>> '{contrato,id}', '') = '' and not public.seg_aceite(d) then 'A'
     when d ->> 'estado' = 'espera_cliente' and d ->> 'esperaMotivo' = 'pausa' then 'B'
     when d ->> 'estado' = 'espera_cliente' then 'C'
-    when d ->> 'estado' = 'faturado' then 'D'
+    when d ->> 'estado' = 'faturado' and not public.seg_pago(d) then 'D'
   end;
 $$;
 
@@ -353,6 +367,23 @@ returns text language sql immutable set search_path = public as $$
       else btrim(d ->> 'falta') end, ''), 'a informação em falta');
 $$;
 
+-- O valor de uma fatura num texto para o cliente: o total com IVA, que é o que ele paga (dados.faturaTotal). Só com 0 % não se
+-- escreve «com IVA». Nulo quando não se sabe a taxa: o valor sem IVA nunca vai numa cobrança.
+create or replace function public.seg_valor_fatura(d jsonb)
+returns text language sql immutable set search_path = public as $$
+  select public.seg_eur(t) || case when public.seg_numero(d ->> 'faturaIva') = 0 then '' else ' com IVA' end
+  from (select public.seg_numero(d ->> 'faturaTotal') as t) x where t is not null;
+$$;
+-- O texto com esse valor no sítio de «quem» ({valor_fatura}). Sem valor, sai a frase que o levava, com os parênteses ou as
+-- vírgulas: a mensagem fica sem valor em vez de levar um valor errado.
+create or replace function public.seg_poe_valor(texto text, quem text, v text)
+returns text language sql immutable set search_path = public as $$
+  select case when v is not null then replace(texto, quem, v) else
+    replace(regexp_replace(regexp_replace(texto, '[[:space:]]*\([[:space:]]*' || e || '[[:space:]]*\)', '', 'g'),
+      ',?[[:space:]]+no (valor|montante|total) de ' || e || ',?', '', 'g'), quem, 'o valor da fatura') end
+  from (select regexp_replace(quem, '([{}.()])', '\\\1', 'g') as e) x;
+$$;
+
 -- O rascunho de um passo, com o nome, o ORC, o valor, a fatura e o que falta já preenchidos.
 create or replace function public.seg_texto(cfg jsonb, seq text, num int, canal text, d jsonb, hoje date, out assunto text, out texto text)
 language plpgsql stable set search_path = public as $$
@@ -369,11 +400,12 @@ begin
     ['{falta}', public.seg_falta(d)],
     ['{fatura}', coalesce(d ->> 'fatura', '')],
     ['{data_fatura}', coalesce(to_char(dfat, 'DD/MM/YYYY'), '')],
-    ['{valor_fatura}', public.seg_eur(coalesce(public.seg_numero(d ->> 'valorFatura'), public.seg_numero(d ->> 'valor')))],
     ['{dias}', coalesce((hoje - dfat)::text, '')],
     ['{assinatura}', coalesce(cfg ->> 'assinatura', '')]];
   texto := coalesce(t ->> case canal when 'email' then 'email' when 'telefone' then 'telefone' else 'whatsapp' end, '');
   assunto := case when canal = 'email' then t ->> 'email_assunto' end;
+  texto := public.seg_poe_valor(texto, '{valor_fatura}', public.seg_valor_fatura(d));
+  assunto := public.seg_poe_valor(assunto, '{valor_fatura}', public.seg_valor_fatura(d));
   for i in 1 .. array_length(subs, 1) loop
     texto := replace(texto, subs[i][1], subs[i][2]);
     assunto := replace(assunto, subs[i][1], subs[i][2]);
@@ -410,7 +442,7 @@ begin
     ja_aceite := c.sequencia = 'A' and not sem_resposta and d ->> 'estado' in ('novo', 'visita_por_marcar') and public.seg_aceite(d)
       and exists (select 1 from public.seguimentos x where x.pedido_id = p_id and x.sequencia = c.sequencia and x.ciclo = c.ciclo and x.entrada = v_entrada);
     if not sem_resposta and not ja_aceite then
-      update public.seguimentos s set estado = 'respondido', resultado = coalesce(s.resultado || '; ', '') || 'mudou para ' || coalesce(d ->> 'estado', '?')
+      update public.seguimentos s set estado = 'respondido', resultado = coalesce(s.resultado || '; ', '') || case when public.seg_pago(d) then 'pago' else 'mudou para ' || coalesce(d ->> 'estado', '?') end
         where s.id = (select x.id from public.seguimentos x where x.pedido_id = p_id and x.sequencia = c.sequencia and x.ciclo = c.ciclo
                       and x.estado = 'enviado' order by x.numero desc limit 1);
     end if;
@@ -454,12 +486,14 @@ end $$;
 
 -- Fecha os ciclos ativos de um pedido porque o cliente respondeu: o último passo enviado fica «respondido», os
 -- rascunhos por enviar ficam cancelados e o ciclo fecha com «respondeu». Devolve quantos ciclos fechou.
--- Usam-na «Respondeu» (seg_respondeu) e o contacto registado na página (seg_gatilho).
+-- Usam-na «Respondeu» (seg_respondeu) e o contacto registado na página (seg_gatilho). A cobrança (D) não é do técnico: um
+-- contacto dele nunca a fecha, nem quando o registou sem rede e a fatura saiu entretanto.
 create or replace function public.seg_fecha_resposta(p_pedido text, p_resposta text, p_cancelado text)
 returns int language plpgsql security definer set search_path = public as $$
 declare c record; n int := 0;
 begin
-  for c in select distinct sequencia, ciclo from public.seguimentos where pedido_id = p_pedido and fechado_em is null loop
+  for c in select distinct sequencia, ciclo from public.seguimentos where pedido_id = p_pedido and fechado_em is null
+           and (sequencia <> 'D' or public.papel() is distinct from 'tecnico') loop
     update public.seguimentos set estado = 'respondido', resultado = p_resposta
       where id = (select id from public.seguimentos where pedido_id = p_pedido and sequencia = c.sequencia and ciclo = c.ciclo
                   and estado = 'enviado' order by numero desc limit 1);
@@ -470,6 +504,76 @@ begin
     n := n + 1;
   end loop;
   return n;
+end $$;
+
+-- «Desfazer»: o pedido volta à mesma entrada no estado de onde tinha saído (a página repõe entrouNoEstado), e os lembretes
+-- ficam como estavam antes do passo. Só reabre o último ciclo dessa sequência e só se foi a mudança de estado que o fechou:
+-- o que acabou porque o cliente respondeu, por decisão ou na perda automática fica como está. Devolve se reabriu.
+create or replace function public.seg_volta(p_id text, antes jsonb, depois jsonb)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare v_seq text := public.seg_sequencia_de(depois); v_entrada text := coalesce(depois ->> 'entrouNoEstado', depois ->> 'criado', ''); c record;
+begin
+  if v_seq is null or v_seq is not distinct from public.seg_sequencia_de(antes) then return false; end if;
+  select s.ciclo, s.entrada, s.fecho, s.fechado_em into c from public.seguimentos s
+    where s.pedido_id = p_id and s.sequencia = v_seq order by s.ciclo desc, s.numero limit 1;
+  if not found or c.fechado_em is null then return false; end if;
+  -- Uma entrada nova no estado é depois do fecho do ciclo e da entrada anterior: essa começa um ciclo novo (seg_sincronizar).
+  if c.entrada <> v_entrada and not coalesce(public.instante_de(v_entrada) <= least(c.fechado_em, public.instante_de(antes ->> 'entrouNoEstado')), false) then return false; end if;
+  if not (c.fecho = 'mudou_estado' or (c.fecho = 'perdido' and antes ->> 'estado' = 'perdido'
+      and (jsonb_typeof(antes -> 'perdidoSilencio') is distinct from 'object' or antes #>> '{perdidoSilencio,reabertoEm}' is not null))) then return false; end if;
+  update public.seguimentos s set fechado_em = null, fecho = null,
+      estado = case s.estado when 'cancelado' then 'pendente' when 'respondido' then 'enviado' else s.estado end,
+      resultado = case s.estado when 'cancelado' then nullif(nullif(s.resultado, 'mudou de estado'), 'pago')
+                    when 'respondido' then nullif(regexp_replace(s.resultado, '(; )?(mudou para [a-z_?]+|pago)$', ''), '') else s.resultado end
+    where s.pedido_id = p_id and s.sequencia = v_seq and s.ciclo = c.ciclo;
+  return true;
+end $$;
+
+-- O texto é o que o modelo deu, tal e qual? Só os dias da fatura ({dias}) podem ser outros, porque contam do dia em que se
+-- preparou: seg_refaz pede o modelo com um número de dias que nunca existe (987654) e aqui esse número vale qualquer um.
+create or replace function public.seg_do_modelo(texto text, modelo text)
+returns boolean language sql immutable set search_path = public as $$
+  select coalesce(texto, '') ~ ('^' || replace(regexp_replace(coalesce(modelo, ''), '([][\\.^$*+?(){}|])', '\\\1', 'g'), '987654', '-?[0-9]+') || '$');
+$$;
+
+-- Um rascunho por enviar acompanha o pedido: quando muda um dado que o texto usa (a fatura, a data, o valor, a taxa, o número ou
+-- o valor do orçamento, os nomes, o que falta), refaz-se. Se alguém o editou à mão (o texto já não é o que o modelo dava com os
+-- dados de antes) fica como está, com a marca «dados mudaram» em resultado: a página avisa, e editar o texto tira-a. Corrigir a
+-- data da fatura ou do envio do orçamento muda também o dia de onde se contam os lembretes por enviar. O que já se enviou não muda.
+create or replace function public.seg_refaz(p_id text, antes jsonb, depois jsonb)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  cfg jsonb := public.seg_cfg(); hoje date := public.seg_hoje(); s record; c record; m record; n record; v_dia date; v_dev date;
+  fer boolean := coalesce((cfg ->> 'saltarFeriados')::boolean, true);
+begin
+  for s in select z.* from public.seguimentos z where z.pedido_id = p_id and z.fechado_em is null and z.numero = 0 and z.sequencia in ('C', 'D')
+             and coalesce(z.resultado, '') not in ('reaberto', 'recomeçado') loop
+    v_dia := public.seg_data(depois ->> case s.sequencia when 'C' then 'dataEnvio' else 'dataFatura' end);
+    continue when v_dia is null or v_dia is not distinct from public.seg_data(antes ->> case s.sequencia when 'C' then 'dataEnvio' else 'dataFatura' end);
+    v_dia := least(v_dia, hoje);
+    update public.seguimentos set ancora = v_dia where id = s.id;
+    for c in select z.id, z.numero from public.seguimentos z where z.pedido_id = p_id and z.sequencia = s.sequencia and z.ciclo = s.ciclo and z.estado = 'pendente' loop
+      -- O mesmo dia que seg_proximo dava: contado da data certa, e nunca antes do dia seguinte ao lembrete anterior.
+      v_dev := public.seg_dia_envio(greatest(v_dia + (public.seg_dias(cfg, s.sequencia, depois ->> 'prioridade' = 'P1'))[c.numero],
+        (select max((z.enviado_em at time zone 'Europe/Lisbon')::date) + 1 from public.seguimentos z
+          where z.pedido_id = p_id and z.sequencia = s.sequencia and z.ciclo = s.ciclo and z.numero between 1 and c.numero - 1)), fer);
+      update public.seguimentos set devido_em = v_dev where id = c.id and v_dev is not null;
+    end loop;
+  end loop;
+
+  for s in select z.* from public.seguimentos z where z.pedido_id = p_id and z.estado = 'pendente' and z.fechado_em is null loop
+    v_dia := greatest(hoje, s.devido_em);
+    select * into n from public.seg_texto(cfg, s.sequencia, s.numero, s.canal, depois, v_dia);
+    select * into m from public.seg_texto(cfg, s.sequencia, s.numero, s.canal, antes, v_dia);
+    continue when n.texto is not distinct from m.texto and n.assunto is not distinct from m.assunto;
+    continue when s.rascunho is not distinct from n.texto and s.assunto is not distinct from n.assunto;
+    select * into m from public.seg_texto(cfg, s.sequencia, s.numero, s.canal, antes, coalesce(public.seg_data(antes ->> 'dataFatura'), hoje) + 987654);
+    if public.seg_do_modelo(s.rascunho, m.texto) and (m.assunto is null or public.seg_do_modelo(s.assunto, m.assunto)) then
+      update public.seguimentos set rascunho = n.texto, assunto = n.assunto, resultado = null where id = s.id;
+    else
+      update public.seguimentos set resultado = 'dados mudaram' where id = s.id;
+    end if;
+  end loop;
 end $$;
 
 -- Em cada gravação do pedido. Um contacto com o cliente registado na página («Registar contacto com o cliente», «Falei
@@ -484,6 +588,9 @@ begin
        and (new.dados ->> 'contactoCliente') is distinct from (old.dados ->> 'contactoCliente') then
       perform public.seg_fecha_resposta(new.id, 'contacto registado', 'contacto registado');
     end if;
+    perform public.seg_refaz(new.id, old.dados, new.dados);
+    -- Os que voltam com «Desfazer» também seguem os dados com que o pedido voltou.
+    if public.seg_volta(new.id, old.dados, new.dados) then perform public.seg_refaz(new.id, old.dados, new.dados); end if;
   end if;
   perform public.seg_sincronizar(new.id, new.dados);
   return null;
@@ -599,6 +706,8 @@ begin
 end $$;
 
 -- ---------- Escrever no pedido (com versão, histórico e evento, como a página) ----------
+-- A nota do histórico leva quem a fez («por», como as notas da página): o nome de quem tocou no botão, «motor» na tarefa
+-- diária (a ficha mostra «automático») ou «cliente» quando foi ele que usou a ligação de marcação.
 create or replace function public.seg_patch(p_id text, patch jsonb, p_nota text, p_por text)
 returns void language plpgsql security definer set search_path = public as $$
 declare v_agora text := public.seg_iso(public.seg_agora());
@@ -608,7 +717,7 @@ begin
       || jsonb_build_object('historico',
            coalesce((select jsonb_agg(e order by o) from jsonb_array_elements(case when jsonb_typeof(p.dados -> 'historico') = 'array' then p.dados -> 'historico' else '[]'::jsonb end)
                      with ordinality h(e, o) where o > jsonb_array_length(case when jsonb_typeof(p.dados -> 'historico') = 'array' then p.dados -> 'historico' else '[]'::jsonb end) - 60), '[]'::jsonb)
-           || case when p_nota is null then '[]'::jsonb else jsonb_build_array(jsonb_build_object('em', v_agora, 'texto', p_nota)) end),
+           || case when p_nota is null then '[]'::jsonb else jsonb_build_array(jsonb_strip_nulls(jsonb_build_object('em', v_agora, 'texto', p_nota, 'por', p_por))) end),
     versao = p.versao + 1, atualizado = now(), atualizado_por = p_por
   where p.id = p_id;
   if p_nota is not null then
@@ -660,7 +769,9 @@ begin
     -- A próxima ação que o motor tinha escrito («Aguardar resposta; sem resposta fica perdido a ...») acompanha a data
     -- de seg_proximo quando a regra ou a configuração mudam: a página e a base de dados dizem o mesmo dia. Só mexe no
     -- texto do motor, nunca numa ação escrita por uma pessoa; sem nota nem evento.
-    if x.tipo in ('perdido', 'decidir') and x.devido > hoje and coalesce(x.pd ->> 'proximaAcao', '') like 'Aguardar resposta; sem resposta %' then
+    -- O mesmo com «Enviar ...» quando a data da fatura ou do envio se corrigiu e o lembrete passou para mais tarde (seg_refaz).
+    if x.devido > hoje and (x.tipo in ('perdido', 'decidir') and coalesce(x.pd ->> 'proximaAcao', '') like 'Aguardar resposta; sem resposta %'
+        or x.tipo = 'enviar' and x.numero > 0 and coalesce(x.pd ->> 'proximaAcao', '') like 'Enviar ' || x.rotulo || ' por %') then
       select * into v_acao from public.seg_acao(x.pid);
       if v_acao.acao is not null and (v_acao.acao is distinct from x.pd ->> 'proximaAcao' or v_acao.data::text is distinct from x.pd ->> 'dataProximaAcao') then
         perform public.seg_patch(x.pid, public.seg_patch_acao(v_acao.acao, v_acao.data), null, 'motor');
@@ -713,7 +824,7 @@ begin
   v_dias := coalesce((cfg -> 'sequencias' -> 'D' ->> 'escalarDepoisDia')::int, 60);
   v_chefe := nullif(btrim(coalesce(cfg ->> 'chefe', '')), '');
   for r in select p.id, p.dados from public.pedidos p
-           where p.dados ->> 'estado' = 'faturado' and coalesce(p.dados ->> 'cobrancaEscalada', '') = '' loop
+           where p.dados ->> 'estado' = 'faturado' and not public.seg_pago(p.dados) and coalesce(p.dados ->> 'cobrancaEscalada', '') = '' loop
     v_ancora := coalesce(public.seg_data(r.dados ->> 'dataFatura'),
       (select min(z.ancora) from public.seguimentos z where z.pedido_id = r.id and z.sequencia = 'D' and z.numero = 0));
     continue when v_ancora is null or hoje - v_ancora <= v_dias;
@@ -828,10 +939,10 @@ begin
   if p_texto is null and p_canal in ('whatsapp','email','telefone') and p_canal <> s.canal then
     select p.dados into v_d from public.pedidos p where p.id = s.pedido_id;
     select * into v_txt from public.seg_texto(public.seg_cfg(), s.sequencia, s.numero, p_canal, v_d, public.seg_hoje());
-    update public.seguimentos set canal = p_canal, rascunho = v_txt.texto, assunto = v_txt.assunto where id = p_id;
+    update public.seguimentos set canal = p_canal, rascunho = v_txt.texto, assunto = v_txt.assunto, resultado = null where id = p_id;
   else
     update public.seguimentos set rascunho = coalesce(p_texto, rascunho), assunto = coalesce(p_assunto, assunto),
-      canal = case when p_canal in ('whatsapp','email','telefone') then p_canal else canal end where id = p_id;
+      canal = case when p_canal in ('whatsapp','email','telefone') then p_canal else canal end, resultado = null where id = p_id;
   end if;
 end $$;
 
@@ -973,13 +1084,20 @@ create view public.v_perdidos_silencio with (security_invoker = true) as
 select semana, sequencia, count(*) as perdidos, count(*) filter (where reaberto) as reabertos
 from public.v_perdidos_silencio_lista group by semana, sequencia;
 
--- Da fatura ao pagamento, em dias.
+-- Da fatura ao pagamento, em dias. Um pedido reaberto conta uma vez por cada fatura: as dos trabalhos já fechados
+-- (fechosAnteriores) e a de agora.
 create view public.v_dias_pagamento with (security_invoker = true) as
 select id as pedido_id, dados ->> 'cliente' as cliente, fatura_num, fatura_data, pagamento_data,
        pagamento_data - fatura_data as dias, fatura_valor, fatura_adiantamento,
        date_trunc('month', pagamento_data)::date as mes
 from public.pedidos
-where fatura_data is not null and pagamento_data is not null;
+where fatura_data is not null and pagamento_data is not null
+union all
+select p.id, p.dados ->> 'cliente', nullif(btrim(f.v ->> 'fatura'), ''), public.seg_data(f.v ->> 'dataFatura'), public.seg_data(f.v ->> 'dataPagamento'),
+       public.seg_data(f.v ->> 'dataPagamento') - public.seg_data(f.v ->> 'dataFatura'), public.seg_numero(f.v ->> 'valorFatura'),
+       coalesce(f.v ->> 'adiantamento', '') = 'true', date_trunc('month', public.seg_data(f.v ->> 'dataPagamento'))::date
+from public.pedidos p cross join lateral jsonb_array_elements(case when jsonb_typeof(p.dados -> 'fechosAnteriores') = 'array' then p.dados -> 'fechosAnteriores' else '[]'::jsonb end) f(v)
+where public.seg_data(f.v ->> 'dataFatura') is not null and public.seg_data(f.v ->> 'dataPagamento') is not null;
 
 -- ---------- Permissões ----------
 revoke all on public.v_seguimentos_hoje, public.v_seg_proximo, public.v_violacoes, public.v_taxa_resposta,
@@ -992,15 +1110,16 @@ declare f text;
 begin
   -- Internas: só o gatilho, a tarefa diária e as outras funções as chamam.
   foreach f in array array['seg_sincronizar(text, jsonb, date)', 'seg_gatilho()', 'seg_patch(text, jsonb, text, text)', 'seg_diario(date)',
-                           'seg_cron()', 'seg_novo_ciclo(text, text, text, text)', 'seg_fecha_resposta(text, text, text)'] loop
+                           'seg_cron()', 'seg_novo_ciclo(text, text, text, text)', 'seg_fecha_resposta(text, text, text)',
+                           'seg_volta(text, jsonb, jsonb)', 'seg_refaz(text, jsonb, jsonb)', 'seg_do_modelo(text, text)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  -- O que a página chama (cada uma confirma que a conta está em colaboradores) e as três regras que seg_proximo lê
+  -- O que a página chama (cada uma confirma que a conta está em colaboradores) e as regras que as vistas e seg_proximo leem
   -- com as permissões de quem chama (só olham para o JSON que recebem; fechadas a quem não entrou).
   foreach f in array array['seg_enviar(bigint, text, text, text, text)', 'seg_desfazer(bigint)', 'seg_editar(bigint, text, text, text)',
                            'seg_respondeu(text, text)', 'seg_reabrir(text)', 'seg_recomecar(text)', 'seg_correr()',
                            'seg_proximo(text)', 'seg_acao(text)', 'seg_cfg()', 'seg_quem()',
-                           'seg_espera_perda(jsonb)', 'seg_aceite(jsonb)', 'seg_protegido(jsonb)'] loop
+                           'seg_espera_perda(jsonb)', 'seg_aceite(jsonb)', 'seg_pago(jsonb)', 'seg_protegido(jsonb)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
@@ -1023,6 +1142,21 @@ declare r record;
 begin
   for r in select id, dados from public.pedidos loop
     perform public.seg_sincronizar(r.id, r.dados);
+  end loop;
+end $$;
+
+-- As cobranças que já estavam preparadas levavam o valor sem IVA: trocam-no pelo total com IVA ou, sem ele, ficam sem valor. Só se
+-- mexe nesse número, tal como o motor o escreveu; o resto do texto fica, também o que o escritório lá mudou. Correr outra vez não muda nada.
+do $$
+declare r record; v_velho text;
+begin
+  for r in select s.id, s.rascunho, p.dados from public.seguimentos s join public.pedidos p on p.id = s.pedido_id
+           where s.sequencia = 'D' and s.estado = 'pendente' and s.fechado_em is null and s.rascunho is not null loop
+    v_velho := public.seg_eur(coalesce(public.seg_numero(r.dados ->> 'valorFatura'), public.seg_numero(r.dados ->> 'valor')));
+    if v_velho <> '' and strpos(replace(r.rascunho, v_velho || ' com IVA', ''), v_velho) > 0 then
+      update public.seguimentos set rascunho = public.seg_poe_valor(r.rascunho, v_velho, public.seg_valor_fatura(r.dados)),
+        assunto = public.seg_poe_valor(assunto, v_velho, public.seg_valor_fatura(r.dados)) where id = r.id;
+    end if;
   end loop;
 end $$;
 

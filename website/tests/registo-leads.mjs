@@ -45,7 +45,7 @@ async function entrar(conta, disp = {}, simples = false) {
   const ctx = await aparelho({ ...disp, antes: () => { try { if (!window.__simples) localStorage.setItem('registo-simples', '0'); } catch (e) { /* sem armazenamento */ } } });
   if (simples) await ctx.addInitScript(() => { window.__simples = true; });
   await ctx.addInitScript(prendeLigacoes);
-  const page = await abre(ctx);
+  const page = await abre(ctx, '#hoje');
   page.on('dialog', (d) => d.accept());
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
@@ -118,6 +118,10 @@ try {
   ].join('\n'));
   // A tarefa diária corre antes de abrir (a página não a corre outra vez no mesmo dia): os rascunhos do dia ficam prontos e
   // os orçamentos com o seguimento devido (L5 e Gama) ficam com a próxima ação do motor, com a data do seguimento (passada).
+  // O envio do Gama fica a 10 dias (na semente são 6): o seguimento do 3.º dia passa para o dia útil seguinte, e a seguir a um
+  // fim de semana com feriado calhava no próprio dia, sem atraso (segunda-feira, 28/12/2026).
+  await bd.sql(`update public.seguimentos set ancora = public.seg_hoje() - 10, devido_em = public.seg_hoje() - 10, enviado_em = now() - interval '10 days'
+    where pedido_id = '${GAMA}' and sequencia = 'C' and numero = 0`);
   await bd.sql(`select public.seg_diario(public.seg_hoje())`);
   const ESPERADA = [L3, L1, L5, GAMA, L6, L7, L4, BETA, ALFA, L2];
 

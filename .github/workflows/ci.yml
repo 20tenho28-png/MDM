@@ -90,11 +90,20 @@ jobs:
       - name: Run the site and WhatsApp bridge tests (mocked Supabase and Meta)
         run: node --test 'website/tests/ponte-site/*.test.mjs'
 
-  registo-browser:
-    name: Registo (testes de browser, Postgres local)
+  # As suites do registo em quatro partes ao mesmo tempo (seguidas passavam de meia hora). O trabalho a seguir, com o nome de
+  # sempre, só fica verde se as quatro partes ficarem.
+  registo-partes:
+    name: Registo, parte ${{ matrix.parte }} de 4
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
+        # O histórico todo: a suite registo-valores-versoes abre a página de um commit antigo com a base de dados nova.
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -113,4 +122,14 @@ jobs:
       - name: Run the register browser suites
         env:
           NODE_PATH: ${{ runner.temp }}/pw/node_modules
+          MDM_PARTE: ${{ matrix.parte }}/4
         run: website/tests/registo/correr.sh
+
+  registo-browser:
+    name: Registo (testes de browser, Postgres local)
+    needs: registo-partes
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: All four parts passed
+        run: test "${{ needs.registo-partes.result }}" = "success"

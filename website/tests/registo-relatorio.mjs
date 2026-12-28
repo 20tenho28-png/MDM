@@ -95,6 +95,9 @@ try {
   await lin0.locator('input[aria-label="Fim"]').fill('11:30');
   await mat0.locator('input[aria-label="Material"]').fill('Filtro novo');
   await mat0.locator('input[aria-label="Quantidade"]').fill('2');
+  // As colunas de valores sem nenhum valor não aparecem (Bloco 4): o escritório chega a elas com «Mostrar valores».
+  ok(!(await mat0.locator('input[aria-label="Valor unitário"]').isVisible()), '1: sem valores, a coluna «Val. Unit.» não aparece');
+  await page.click('#riValBt');
   await mat0.locator('input[aria-label="Valor unitário"]').fill('10,50');
   await page.locator('canvas[aria-label="Assinatura do técnico"]').scrollIntoViewIfNeeded();
   const c = await page.locator('canvas[aria-label="Assinatura do técnico"]').boundingBox();
@@ -579,8 +582,18 @@ try {
   await abrePedido(W.page, 4);
   await W.page.click('#btnFecharT');
   await W.page.fill('#fc-feito', Array.from({ length: 80 }, (_, i) => `trabalho${i}`).join(' ') + ' FIM-DO-TEXTO');
-  await W.page.fill('#fc-ini', ''); await W.page.fill('#fc-fim', '');
+  // Com horas: sem elas, desde 28/12/2026, entregar pergunta primeiro (registo-visita-semana, 3).
+  await W.page.fill('#fc-ini', '09:00'); await W.page.fill('#fc-fim', '10:00');
   await W.page.check('input[name="fc-estado"][value="concluido"]');
+    {
+      const p = W.page;
+      await p.click('#t-ok');
+      ok(await p.isVisible('#fc-ass') && /assinatura do técnico/.test(await p.innerText('#t-err')), 'Fecho concluído exige assinatura do técnico');
+      await p.locator('#fc-ass').scrollIntoViewIfNeeded(); await espera(200);
+      const b=await p.locator('#fc-ass').boundingBox();
+      await p.mouse.move(b.x+10,b.y+12); await p.mouse.down();
+      await p.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:5}); await p.mouse.up();
+    }
   await W.page.click('#t-ok');
   const t14 = await esperaToast(W.page, /Trabalho fechado/);
   ok(/Trabalho fechado/.test(t14) && /mais comprido do que cabe no papel/.test(t14), '14: ao fechar, o aviso diz que o texto é mais comprido do que cabe no papel', t14);

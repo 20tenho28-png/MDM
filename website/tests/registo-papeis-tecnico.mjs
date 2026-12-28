@@ -47,9 +47,11 @@ const hojeLx = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/
 const HA = (dia, hh) => `public.ag_hora('${dia}', '${hh}')`;
 const soma = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 const segunda = (iso) => soma(iso, -((new Date(iso + 'T12:00:00Z').getUTCDay() + 6) % 7));
+// Bloco 5 (11/12/2026): no computador o histórico passou para uma coluna ao lado do corpo da ficha (#fichaLado, dentro de
+// #sheet). Espera-se por um título em qualquer das duas, e o «sem €» do técnico lê a ficha inteira (corpo e histórico).
 const abrePedido = async (page, id) => {
   await page.evaluate((x) => { location.hash = '#p/' + x; }, id);
-  await page.waitForSelector('#sheetWrap:not([hidden]) #sheetBody h3');
+  await page.waitForSelector('#sheetWrap:not([hidden]) #sheet h3');
   await espera(300);
 };
 const fechaPedido = async (page) => { await page.evaluate(() => { const b = document.getElementById('btnClose'); if (b && !document.getElementById('sheetWrap').hidden) b.click(); }); await espera(200); };
@@ -184,14 +186,14 @@ try {
   ok(await T.page.$eval('#v-prazos', (x) => x.hidden) && !(await T.page.$eval('#orcCfg', (x) => x.offsetParent !== null)), '2: Definições e a tabela de preços (#orcCfg) fechadas ao técnico');
   for (const id of [P1, P2, P3, P4, PED(5), PED(6)]) {
     await abrePedido(T.page, id);
-    const t = await T.page.$eval('#sheetBody', (b) => b.textContent);
+    const t = await T.page.$eval('#sheet', (b) => b.textContent);
     const bts = await T.page.$$eval('#sheetWrap button', (xs) => xs.map((x) => x.textContent.trim()));
     ok(!t.includes('€'), `2: sem «€» no pedido ${id} do técnico`, t.slice(Math.max(0, t.indexOf('€') - 120), t.indexOf('€') + 20));
     ok(!bts.some((b) => ORC_ENTRADA.test(b)), `2: o pedido ${id} do técnico sem botões do orçamento`, bts.filter((b) => ORC_ENTRADA.test(b)));
     if (id !== PED(6)) ok(bts.includes('Pedir orçamento'), `2: o pedido ${id} do técnico tem «Pedir orçamento»`, bts);
     await T.page.click('#sheetWrap details.dados summary'); await espera(150);
     ok(!(await T.page.$('#d-valor')), `2: «Dados do pedido» ${id} sem o valor`);
-    await T.page.click('#sheetWrap .passo-bar .mais-b').catch(() => {}); await espera(150);
+    await T.page.click('#sheetAcoes .mais-b'); await espera(150);
     const its = await T.page.$$eval('[role=menuitem]', (xs) => xs.map((x) => x.textContent.trim()));
     ok(!its.some((x) => ORC_ENTRADA.test(x)), `2: o «⋯» do passo do pedido ${id} sem orçamento`, its);
     await T.page.keyboard.press('Escape'); await espera(100);
@@ -215,14 +217,14 @@ try {
 
   // ---------- 2b. Aceite de um orçamento com duas opções; «Dados do pedido»; o PDF do RI do escritório ----------
   await abrePedido(T.page, PORC);
-  ok(!(await T.page.$eval('#sheetBody', (b) => b.textContent)).includes('€'), '2b: sem «€» no pedido com o orçamento de duas opções');
+  ok(!(await T.page.$eval('#sheet', (b) => b.textContent)).includes('€'), '2b: sem «€» no pedido com o orçamento de duas opções');
   await T.page.click('#sheetWrap details.dados summary'); await espera(150);
   const dados2b = await T.page.$eval('#sheetWrap details.dados', (b) => b.textContent);
   ok(!/escreve-se aqui|mudam-se lá|O número vem do orçamento|não foi enviado nem aceite/.test(dados2b) && !(await T.page.$('#d-num-aux')),
     '2b: «Dados do pedido» do técnico sem a ajuda do valor e do orçamento', dados2b.slice(0, 400));
   let btAceitou = await T.page.$('#sheetWrap button:has-text("Aceitou: começar o trabalho")');
   if (!btAceitou) {
-    await T.page.click('#sheetWrap .passo-bar .mais-b'); await espera(150);
+    await T.page.click('#sheetAcoes .mais-b'); await espera(150);
     btAceitou = await T.page.$('[role=menuitem]:has-text("Aceitou: começar o trabalho")');
   }
   ok(!!btAceitou, '2b: o técnico tem «Aceitou: começar o trabalho»');

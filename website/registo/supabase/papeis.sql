@@ -13,12 +13,9 @@
 -- * Mudar as chaves de config (prazos, seguimentos, agenda, objetivos, preços, contadores…) fica para o Admin (papel
 --   «chefe», que a página mostra como «Admin») e o escritório. O técnico já não avança o contador dos números de
 --   orçamento nem o da folha de obra.
--- O resto (margens e custos da folha de obra, números do negócio) esconde-se na página.
--- Ainda por fechar na base de dados: a regra «pedidos: colaboradores» (migracao.sql) dá ao técnico o pedido inteiro, e o
--- JSON do pedido (dados) leva o valor, a fatura, as linhas do orçamento com os preços e os custos da folha de obra; daí
--- também as colunas fatura_num e fatura_valor e as vistas sobre pedidos. A página não lhos mostra, mas quem usar a API com
--- a sessão do técnico lê-os. Fechar isto pede tirar o dinheiro de pedidos.dados para uma tabela só do escritório (como
--- orcamento_calculo) ou um caminho próprio para o técnico: é uma mudança de desenho que fica para decisão do dono.
+-- O resto (o valor, a fatura e os custos que estão dentro do pedido, os rascunhos da cobrança, o valor do contrato na ficha) fecha-o
+-- supabase/valores.sql, que corre depois deste e de todos os outros: o técnico deixa de ler a tabela pedidos e lê uma vista sem os
+-- valores. Este ficheiro repõe a regra «config: ler» sem a parte de valores.sql: se voltar a correr, valores.sql corre a seguir.
 
 alter table public.colaboradores add column if not exists papel text not null default 'escritorio';
 alter table public.colaboradores drop constraint if exists colaboradores_papel_chk;

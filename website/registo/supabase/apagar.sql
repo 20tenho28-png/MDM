@@ -8,6 +8,8 @@
 --   ler, criar e mudar continuam para todos os colaboradores (o técnico precisa dos pedidos na rua); apagar uma linha de
 --   pedidos fica só para o Admin e o escritório. Na app, apagar passa sempre por apagar_pedido, que deixa «Pedido apagado»
 --   em eventos.
+-- As regras de ler, criar e mudar deste ficheiro dão ao técnico a tabela com os valores: depois de o correr, corre-se valores.sql, que
+-- lha fecha e lhe dá os pedidos sem eles.
 
 create or replace function public.apagar_pedido(p_id text)
 returns void

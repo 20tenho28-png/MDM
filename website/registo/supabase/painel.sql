@@ -301,7 +301,7 @@ select c.passo, c.nome, c.acao_padrao, c.tem_estado,
                     where public.passo_de(jsonb_build_object('estado', e.estado), (now() at time zone 'Europe/Lisbon')::date) = c.passo)
          or (c.passo in (3, 4) and exists (select 1 from public.pedidos p where public.data_de(p.dados ->> 'dataVisita') is not null))
          or (c.passo in (7, 8, 9) and exists (select 1 from public.pedidos p where p.dados ? 'obra' or public.data_de(p.dados ->> 'dataAceite') is not null))
-         or (c.passo in (10, 11) and exists (select 1 from public.pedidos p where nullif(p.dados ->> 'fatura', '') is not null))
+         or (c.passo in (10, 11) and exists (select 1 from public.pedidos p where nullif(p.dados ->> 'fatura', '') is not null or jsonb_path_exists(p.dados, '$.fechosAnteriores[*].fatura')))
        ) as registado
 from public.v_catalogo_passos c
 left join i on i.passo = c.passo
@@ -374,9 +374,10 @@ with ev as (
          extract(epoch from (ev.ate - ev.em)) / 86400.0 as dias
   from ev where ev.ate is not null and ev.estado_seguinte is distinct from ev.estado
 ), fat as (
-  select public.data_de(dados ->> 'dataFatura')
+  -- Do pedido à primeira fatura: num pedido reaberto, a primeira está em fechosAnteriores.
+  select coalesce((select min(public.data_de(f.v ->> 'dataFatura')) from jsonb_array_elements(case when jsonb_typeof(dados -> 'fechosAnteriores') = 'array' then dados -> 'fechosAnteriores' else '[]'::jsonb end) f(v)), public.data_de(dados ->> 'dataFatura'))
          - coalesce(public.data_de(dados ->> 'dataPedido'), (public.instante_de(dados ->> 'criado') at time zone 'Europe/Lisbon')::date) as dias
-  from public.pedidos where public.data_de(dados ->> 'dataFatura') is not null
+  from public.pedidos where public.data_de(dados ->> 'dataFatura') is not null or jsonb_path_exists(dados, '$.fechosAnteriores[*].dataFatura')
 )
 select c.passo, c.nome,
        count(dur.dias) as n_amostras,
@@ -477,7 +478,7 @@ cross join lateral (values
   ('contacto', nullif(p.dados ->> 'contacto', '') is not null),
   ('dataVisita', public.data_de(p.dados ->> 'dataVisita') is not null),
   ('porConfirmar', coalesce((p.dados ->> 'porConfirmar')::boolean, false)),
-  ('dataFatura', public.data_de(p.dados ->> 'dataFatura') is not null),
+  ('dataFatura', public.data_de(p.dados ->> 'dataFatura') is not null or jsonb_path_exists(p.dados, '$.fechosAnteriores[*].dataFatura')),
   ('obra', p.dados ? 'obra')
 ) as x(campo, preenchido)
 group by x.campo

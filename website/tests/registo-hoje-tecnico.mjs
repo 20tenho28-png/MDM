@@ -133,15 +133,22 @@ try {
   ok(!/[\u2014\u2013]/.test(await T.page.$eval('#hjFila', (x) => x.innerText)), '1: sem travessões');
 
   // ---------- 2. Começar numa reparação: o relatório de intervenção, preenchido e ligado ----------
+  // No telemóvel, «Começar» abre o registo rápido mesmo sem «Cheguei» (28/12/2026): daqui passa-se ao relatório completo.
+  const completo = async () => { await T.page.waitForSelector('#riWrap:not([hidden]) #tmFeito', { timeout: 6000 }); await espera(500); await T.page.click('#tmModo'); await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 }); };
+  const minLx = () => { const [a, b] = new Date().toLocaleTimeString('pt-PT', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit', hour12: false }).split(':').map(Number); return a * 60 + b; };
+  const comecou = minLx();
   await cartao(T.page, 'Cliente Fictício Beta').locator('.td-b button:has-text("Começar")').click();
-  await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
+  await completo();
   await espera(300);
   const riEcra = await T.page.evaluate(() => {
     const v = (l) => { const e = document.querySelector(`#riPg input[aria-label="${l}"]`); return e ? e.value : null; };
     return { cliente: v('Cliente'), morada: v('Morada'), das: (document.getElementById('riIni') || {}).value, as: (document.getElementById('riFim') || {}).value };
   });
   ok(riEcra.cliente === 'Cliente Fictício Beta' && /Rua Inventada 2/.test(riEcra.morada || ''), '2: «Começar» numa reparação abre o relatório com o cliente e a morada', riEcra);
-  ok(riEcra.das === '15:00' && riEcra.as === '16:30', '2: as horas da marcação vêm em «Das» e «às»', riEcra);
+  // «Das» é a hora da marcação; quem começa perto dela sem ter tocado em «Cheguei» começa à hora de agora (o relógio é o real).
+  const dasMin = Number(riEcra.das.slice(0, 2)) * 60 + Number(riEcra.das.slice(3)), perto = comecou >= 780 && comecou <= 930;
+  ok((riEcra.das === '15:00' && !(comecou >= 785 && comecou <= 925)) || (perto && Math.abs(dasMin - comecou) <= 6), '2: a hora da marcação (ou a de agora, perto dela) vem em «Das»', [riEcra, comecou]);
+  ok(riEcra.as === '', '2: e «às» fica por preencher no próprio dia (a hora marcada ainda não é a hora a que se saiu)', riEcra);
   const d2 = await ateQue(async () => { const d = await pedido(P2); return (d.ris || []).length ? d : null; }, 8000);
   const ri2 = d2 && d2.ris[0];
   ok(ri2 && Number(ri2.marcacao) === mRep, '2: o relatório fica gravado no pedido, ligado à marcação', ri2 && ri2.marcacao);
@@ -154,7 +161,7 @@ try {
   ok(/Continuar/.test(tB) && !/Começar/.test(tB), '2: depois de começar, o botão diz «Continuar»', tB);
   ok(/Em curso/.test(await cartao(T.page, 'Cliente Fictício Beta').locator('.td-est').innerText()), '2: e a marcação mostra «Em curso»', tB);
   await cartao(T.page, 'Cliente Fictício Beta').locator('.td-b button:has-text("Continuar")').click();
-  await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
+  await T.page.waitForSelector('#riWrap:not([hidden])', { timeout: 6000 }); await espera(300);
   ok(/Guardado/.test(await T.page.$eval('#riBarEstado', (x) => x.textContent)), '2: «Continuar» abre o relatório já guardado', await T.page.$eval('#riBarEstado', (x) => x.textContent));
   await fechaRI(T.page);
   ok(((await pedido(P2)).ris || []).length === 1, '2: «Continuar» não cria outro relatório');
@@ -164,7 +171,7 @@ try {
   // folha de obra, que agora o escritório prepara; ver a secção 9) e «Folha de obra» abre a folha para ler.
   const riAntes3 = ((await pedido(P4)).ris || []).length;
   await cartao(T.page, 'Condomínio Fictício Delta').locator('.td-b button:has-text("Começar")').click();
-  await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
+  await completo();
   const d3 = await ateQue(async () => { const d = await pedido(P4); return (d.ris || []).length > riAntes3 ? d : null; }, 8000);
   const r3 = d3 && d3.ris[d3.ris.length - 1];
   ok(r3 && Number(r3.marcacao) === mObra, '3: «Começar» numa instalação abre o relatório de intervenção, gravado e ligado à marcação', r3 && r3.marcacao);
@@ -175,7 +182,7 @@ try {
   await ateQue(async () => (await cartao(T.page, 'Condomínio Fictício Delta').innerText()).includes('Continuar'), 5000);
   ok(/Continuar/.test(await cartao(T.page, 'Condomínio Fictício Delta').innerText()), '3: a segunda vez diz «Continuar»');
   await cartao(T.page, 'Condomínio Fictício Delta').locator('.td-b button:has-text("Continuar")').click();
-  await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
+  await T.page.waitForSelector('#riWrap:not([hidden])', { timeout: 6000 }); await espera(300);
   const ver3 = (await bd.json(`select versao from public.pedidos where id = '${P4}'`))[0].versao;
   await fechaRI(T.page);
   await espera(400);
@@ -205,6 +212,11 @@ try {
   // ---------- 5. Sem rede: começar a visita ----------
   await T.ctx.setOffline(true);
   await cartao(T.page, 'Cliente Fictício Alfa').locator('.td-b button:has-text("Começar")').click();
+  await T.page.waitForSelector('#riWrap:not([hidden])');
+  if(await T.page.isVisible('#tmVisita')){
+    ok(!!await T.page.inputValue('#tmIni-texto'),'5: a hora de chegada aparece também no registo rápido sem rede');
+    await T.page.click('#tmModo');
+  }
   await T.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
   await espera(400);
   const ri5 = await T.page.evaluate(() => { const v = (l) => { const e = document.querySelector(`#riPg input[aria-label="${l}"]`); return e ? e.value : null; }; return { cliente: v('Cliente'), das: (document.getElementById('riIni') || {}).value }; });
@@ -228,6 +240,15 @@ try {
     await T.page.fill('#fc-feito', 'Reparação de teste feita');
     await T.page.fill('#fc-ini', ''); await T.page.fill('#fc-fim', '');
     await T.page.check('input[name="fc-estado"][value="concluido"]');
+    {
+      const p = T.page;
+      await p.click('#t-ok');
+      ok(await p.isVisible('#fc-ass') && /assinatura do técnico/.test(await p.innerText('#t-err')), 'Fecho concluído exige assinatura do técnico');
+      await p.locator('#fc-ass').scrollIntoViewIfNeeded(); await espera(200);
+      const b=await p.locator('#fc-ass').boundingBox();
+      await p.mouse.move(b.x+10,b.y+12); await p.mouse.down();
+      await p.mouse.move(b.x+b.width/2,b.y+b.height/2,{steps:5}); await p.mouse.up();
+    }
     await T.page.click('#t-ok');
   }
   ok(await ateQue(async () => (await marcEstado(mRep)) === 'feita', 8000), '6: guardar o fecho marca a marcação como feita', await marcEstado(mRep));
@@ -327,7 +348,8 @@ try {
   ok((await marcEstado(mAmanha)) === 'marcada' && (await marcEstado(mOutro)) === 'marcada' && (await marcEstado(mOutro2)) === 'marcada' && (await marcEstado(mObraE)) === 'marcada', '9: começar não muda o estado das marcações na base de dados');
   await E.ctx.close();
 
-  // ---------- 10. Chegada depois do fim da marcação: «às» é «Das» mais a duração da marcação (até às 23:59) ----------
+  // ---------- 10. Chegada depois do fim da marcação: «Das» é a chegada e «às» fica por preencher no próprio dia ----------
+  // (Num dia anterior «às» é «Das» mais a duração da marcação: registo-tecnico-casos, caso 4.)
   // A hora de chegada vai direta para o pedido, para o teste não depender do relógio.
   const P6 = PED(6);
   const mTarde = await marca(P6, 'reparacao', [TEC], HA(HOJE, '07:00'), HA(HOJE, '08:00'));
@@ -338,11 +360,12 @@ try {
   await poeChegada(P5, mTarde2, '23:15');
   const T10 = await entrar(CONTAS.tecnico, IPAD);
   await hoje(T10.page);
-  const horas10 = async (cliente) => {
+  const horas10 = async (cliente, ate) => {
     await cartao(T10.page, cliente).locator('.td-b button:has-text("Começar")').click();
     await T10.page.waitForSelector('#riWrap:not([hidden]) #riPg input', { timeout: 6000 });
     await espera(300);
     const ecra = await T10.page.evaluate(() => ({ das: document.getElementById('riIni').value, as: document.getElementById('riFim').value }));
+    await T10.page.fill('#riFim-texto', ate); await T10.page.press('#riFim-texto', 'Enter');
     await T10.page.click('#riAjuda button:has-text("Preencher horas")');
     await espera(300);
     ecra.linha = await T10.page.$$eval('#riPg .ri-tp', (xs) => xs.slice(0, 2).map((x) => x.textContent));
@@ -350,11 +373,11 @@ try {
     await hoje(T10.page);
     return ecra;
   };
-  const e10 = await horas10('Cliente Fictício Zeta');
-  ok(e10.das === '21:00' && e10.as === '22:00', '10: chegada às 21:00 numa marcação das 07:00 às 08:00: «Das» 21:00 e «às» 22:00 (a duração da marcação)', e10);
+  const e10 = await horas10('Cliente Fictício Zeta', '2200');
+  ok(e10.das === '21:00' && e10.as === '', '10: chegada às 21:00 numa marcação das 07:00 às 08:00: «Das» 21:00, e «às» fica por preencher no próprio dia', e10);
   ok(e10.linha.join('-') === '21:00-22:00', '10: e «Preencher horas» aceita e preenche a linha', e10.linha);
-  const e10b = await horas10('Empresa Fictícia Épsilon');
-  ok(e10b.das === '23:15' && e10b.as === '23:59', '10: chegada às 23:15 numa marcação de 1h30: «às» fica nas 23:59', e10b);
+  const e10b = await horas10('Empresa Fictícia Épsilon', '2359');
+  ok(e10b.das === '23:15' && e10b.as === '', '10: chegada às 23:15 numa marcação de 1h30: «Das» 23:15, e «às» por preencher', e10b);
   ok(e10b.linha.join('-') === '23:15-23:59', '10: e «Preencher horas» aceita', e10b.linha);
   ok(T10.ctx.erros.length === 0, '10: nenhum erro de JavaScript', T10.ctx.erros);
   await T10.ctx.close();

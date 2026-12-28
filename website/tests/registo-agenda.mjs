@@ -94,12 +94,13 @@ try {
   ok(await um(equipa('tecnico'), `with u as (update public.ausencias set tipo = 'ferias' returning 1) select count(*) from u`) === '0', '1: o técnico não muda ausências (0 linhas)');
   ok(await um(equipa('tecnico'), `with d as (delete from public.ausencias returning 1) select count(*) from d`) === '0', '1: o técnico não apaga ausências (0 linhas)');
   ok((await bd.json(`select tipo from public.ausencias`)).length === 1 && (await bd.json(`select tipo from public.ausencias`))[0].tipo === 'falta', '1: a ausência continua intacta depois das tentativas do técnico');
-  // Nem por tabela: apagar a sua linha de técnicos e voltar a pô-la (a regra de tecnicos deixa) não pode levar as ausências
-  // atrás (a chave estrangeira não apaga em cascata; a página nunca apaga técnicos, desativa-os).
+  // Nem por tabela: apagar uma linha de técnicos e voltar a pô-la não pode levar as ausências atrás (a chave estrangeira não apaga em
+  // cascata; a página nunca apaga técnicos, desativa-os). A tabela só a muda o Admin e o escritório; ao técnico, nem a linha dele.
   ok((await bd.sql(`select confdeltype from pg_constraint where conrelid = 'public.ausencias'::regclass and contype = 'f'`)).trim() !== 'c', '1: apagar um técnico não apaga as ausências em cascata');
-  const eCasc = await codigo(equipa('tecnico'), `create temp table t_tec on commit drop as select * from public.tecnicos where id = '${TEC}'; delete from public.tecnicos where id = '${TEC}'; insert into public.tecnicos select * from t_tec`);
+  const repoeLinha = `create temp table t_tec on commit drop as select * from public.tecnicos where id = '${TEC}'; delete from public.tecnicos where id = '${TEC}'; insert into public.tecnicos select * from t_tec`, eCasc = await codigo(equipa('escritorio'), repoeLinha);
+  ok(await codigo(equipa('tecnico'), repoeLinha) === '42501', '1: o técnico não mexe na equipa, nem para apagar e repor a sua linha');
   // A chave é «on delete restrict»: o Postgres 16 responde 23503 (chave estrangeira) e os mais novos 23001 (restrict); os dois recusam.
-  ok(eCasc === '23503' || eCasc === '23001', '1: o técnico apaga e repõe a sua linha de técnicos: recusado enquanto tem ausências (23503 ou 23001)', eCasc);
+  ok(eCasc === '23503' || eCasc === '23001', '1: o escritório apaga e repõe a linha de um técnico: recusado enquanto tem ausências (23503 ou 23001)', eCasc);
   ok((await bd.json(`select tipo from public.ausencias`)).length === 1 && (await bd.json(`select id from public.tecnicos where id = '${TEC}'`)).length === 1, '1: a ausência e o técnico continuam lá');
   // Quem tem sessão mas não é da equipa.
   ok(await um(equipa('intruso'), `select count(*) from public.ausencias`) === '0', '1: quem não está em colaboradores não vê ausências');
@@ -1080,7 +1081,9 @@ try {
   const blocoAg = '#sheetWrap .block:has(h3:text-is("Agenda"))';
   const temMarc = await E.page.waitForSelector(`${blocoAg} .mais-b`, { timeout: 6000 }).then(() => true, () => false);
   ok(temMarc, '16: a folha da obra mostra a instalação marcada, com o menu ⋯');
-  ok(await E.page.$(`${blocoAg} button:has-text("Marcar a instalação")`) === null, '16: enquanto está marcada, não há «Marcar a instalação»');
+  // «Marcar a instalação» é agora o botão principal da ficha (no cabeçalho) quando a obra está por marcar e não há
+  // relatório: procura-se na ficha toda, e não só no bloco da agenda (revisão do Bloco 3, 11/12/2026).
+  ok(await E.page.$('#sheetWrap button:has-text("Marcar a instalação")') === null, '16: enquanto está marcada, não há «Marcar a instalação»');
   if (temMarc) {
     await E.page.click(`${blocoAg} .mais-b`);
     await E.page.click('.pop button:has-text("Cancelar a marcação")');
@@ -1088,7 +1091,8 @@ try {
   ok(await ateQue(async () => (await marcEstado(idI16)) === 'cancelada', 6000), '16: «Cancelar a marcação» cancela a instalação');
   const d16 = await dadosDe(P4);
   ok(!(d16.obra || {}).dataInstalacao && d16.proximaAcao === 'Remarcar a obra' && d16.dataProximaAcao === hojeLx(), '16: a obra fica sem data e com «Remarcar a obra» para hoje', [d16.obra, d16.proximaAcao, d16.dataProximaAcao]);
-  ok(await E.page.waitForSelector(`${blocoAg} button:has-text("Marcar a instalação")`, { timeout: 6000 }).then(() => true, () => false), '16: a folha do pedido volta a ter o botão «Marcar a instalação»');
+  ok(await E.page.waitForSelector('#sheetWrap button:has-text("Marcar a instalação")', { timeout: 6000 }).then(() => true, () => false), '16: a folha do pedido volta a ter o botão «Marcar a instalação»');
+  ok((await E.page.$$('#sheetWrap button:has-text("Marcar a instalação")')).length === 1, '16: uma vez só (o botão principal da ficha)');
   await E.page.evaluate(() => { location.hash = '#agenda'; });
   ok(await ateQue(() => E.page.$eval('#agPor', (x) => /Condomínio Fictício Delta/.test(x.innerText)), 6000), '16: e a obra aparece em «Por marcar»', await E.page.$eval('#agPor', (x) => x.innerText));
 
