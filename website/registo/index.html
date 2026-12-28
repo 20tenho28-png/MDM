@@ -7543,7 +7543,7 @@ if (!Element.prototype.replaceChildren) {
     // Quanto ocupa o que fica neste aparelho para usar sem rede (o Safari dá cerca de 5 MB a cada site).
     const et = F('espacoTxt'); if (et && eu) { const mb = espacoUsado() * 2 / 1048576; et.textContent = `Guardado neste aparelho para usar sem rede: ${mb.toLocaleString('pt-PT', {maximumFractionDigits: 1})} MB de cerca de 5 MB.${espacoFalta ? ' ' + espacoFalta : ''}`; }
     fill(box,
-      h('p',{class:'note', style:'margin:0'}, 'Descarrega todos os pedidos em CSV (abre no Excel e no Google Sheets, separador vírgula, valores com vírgula decimal). Abertos primeiro, pela ordem da triagem; depois os fechados.'),
+      h('p',{class:'note', style:'margin:0'}, 'Descarrega todos os pedidos num ficheiro que abre em colunas no Excel, com dois cliques. Abertos primeiro, pela ordem da triagem; depois os fechados.'),
       h('div',{class:'row-end'}, h('button',{class:'btn', type:'button', disabled: status !== 'ok' || !n, onclick: descarregarCSV}, `Exportar CSV (${n})`),
         h('button',{class:'btn btn-ghost', type:'button', disabled: status !== 'ok' || !cliUltima, onclick:() => baixarCSV(gerarCSVClientes(cliUltima.lista), `clientes-mdm-${today()}.csv`)}, `Exportar clientes (${cliUltima ? cliUltima.lista.length : 0})`)));
   }
@@ -7666,8 +7666,20 @@ if (!Element.prototype.replaceChildren) {
     setTimeout(() => URL.revokeObjectURL(url), 2000);
     toast('CSV descarregado');
   }
-  // Texto que começa por + - = @ (telefones «+351…», notas «- …») seria lido como fórmula no Excel: leva uma plica antes.
-  const csvTxt = v => csvCell(v != null && /^[=+\-@\t\r]/.test(String(v)) ? "'" + v : v);
+  /* Os CSV são para abrir no Excel em português com dois cliques: colunas separadas por ponto e vírgula (as vírgulas ficavam
+     todas na primeira coluna), a marca UTF-8 no início (baixarCSV), vírgula decimal (dec) e datas dia/mês/ano (csvDia).
+     csvTxt é para o texto que alguém escreveu: o que o Excel leria como fórmula (começa por = + - @), como data (a folha
+     «5/2028») ou como um número que não cabe (um telefone com 12 algarismos) leva uma plica antes. Um telefone com o indicativo
+     fica «(+351) 900 000 000»: lê-se bem e já é texto. */
+  const CSV_TEL = /^\+(351|\d{1,3}(?=[\s.-]))[\s.-]*(?=\d[\d\s.-]{5,})/;
+  const csvMuda = s => { const d = /^(\d{1,2})[/-](\d{1,4})(?:[/-]\d{1,4})?$/.exec(s), n = /^\d[\d\s.]*$/.test(s) ? s.replace(/\D/g, '') : '';
+    return /^[=+\-@\t\r]/.test(s) || (!!d && (Number(d[1]) <= 12 || (Number(d[1]) <= 31 && Number(d[2]) <= 12))) || n.length > 11 || /^0\d/.test(n); };
+  const csvTxt = v => { if (v == null) return ''; const s = String(v); return csvCell(CSV_TEL.test(s) ? s.replace(CSV_TEL, '(+$1) ') : csvMuda(s.trim()) ? "'" + s : s); };
+  const csvDia = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : d || ''; };
+  // Uma linha: {tx: …} é texto escrito por alguém; o resto (números, datas, nomes de estados) vem da página.
+  const csvLinha = xs => xs.map(v => v && typeof v === 'object' && 'tx' in v ? csvTxt(v.tx) : typeof v === 'number' ? `"${v}"` : csvCell(v)).join(';');
+  // O valor de uma coluna da equipa.
+  const csvExtra = (c, v) => c.tipo === 'caixa' ? (v ? 'Sim' : '') : c.tipo === 'numero' && v != null && v !== '' ? String(v).replace('.', ',') : c.tipo === 'data' && /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? csvDia(v) : {tx: v};
   function gerarCSVClientes(lista) {
     const ext = tbCfg(TB_CLI).extra;
     const cab = ['Cliente','Situação','Motivo','Tipo','Dono','Prioridade','Pessoa de contacto','Telefone','Email','NIF','Morada','Localidade','Próximo contacto','Contactado em','Contrato','Ritmo (meses)','Próxima visita','Faturas','Faturado 12 meses s/IVA','Última fatura','Por cobrar c/IVA','Por cobrar s/IVA (taxa por indicar)','Pedidos','Pedidos abertos','Valor em aberto s/IVA','Notas', ...ext.map(c => c.nome)];
@@ -7677,10 +7689,10 @@ if (!Element.prototype.replaceChildren) {
     const fora = souTecnico() ? cab.map((n, i) => ['Faturas', 'Faturado 12 meses s/IVA', 'Última fatura', 'Por cobrar c/IVA', 'Por cobrar s/IVA (taxa por indicar)'].indexOf(n) >= 0 ? i : -1).filter(i => i >= 0) : [];
     const linhas = lista.map(c => { const f = c.cfg; return [
       tx(c.nome), MOTIVO[c.estado], motivoTxt(c, ref), cliTexto('tipoCliente', f.tipoCliente).replace(/^vazio$/, ''), tx(f.dono), cliTexto('prioridade', f.prioridade).replace(/^vazio$/, ''), tx(f.contacto), tx(f.telefone), tx(f.email), tx(f.nif), tx(f.morada), tx(c.localidade),
-      f.proximoContacto, c.contactado, c.contrato ? 'Sim' : '', c.cadencia || '', c.proxima, c.n, dec(c.total12), c.ultima, dec(c.porCobrar), c.porCobrarSem ? dec(c.porCobrarSem) : '', c.pedidos.length, c.abertos.length, dec(c.valorAberto), tx(f.notas),
-      ...ext.map(z => { const v = (f.extra || {})[z.id]; return z.tipo === 'caixa' ? (v ? 'Sim' : '') : z.tipo === 'numero' && v != null && v !== '' ? String(v).replace('.', ',') : tx(v); }),
-    ].filter((v, i) => fora.indexOf(i) < 0).map(v => v && typeof v === 'object' && 'tx' in v ? csvTxt(v.tx) : typeof v === 'number' ? `"${v}"` : csvCell(v)).join(','); });
-    return [cab.filter((n, i) => fora.indexOf(i) < 0).map(csvCell).join(','), ...linhas].join('\n') + '\n';
+      csvDia(f.proximoContacto), csvDia(c.contactado), c.contrato ? 'Sim' : '', c.cadencia || '', csvDia(c.proxima), c.n, dec(c.total12), csvDia(c.ultima), dec(c.porCobrar), c.porCobrarSem ? dec(c.porCobrarSem) : '', c.pedidos.length, c.abertos.length, dec(c.valorAberto), tx(f.notas),
+      ...ext.map(z => csvExtra(z, (f.extra || {})[z.id])),
+    ].filter((v, i) => fora.indexOf(i) < 0); }).map(csvLinha);
+    return [csvLinha(cab.filter((n, i) => fora.indexOf(i) < 0).map(tx)), ...linhas].join('\n') + '\n';
   }
 
   /* ---------- Folha na Drive ---------- */
@@ -7695,16 +7707,16 @@ if (!Element.prototype.replaceChildren) {
       'Folha de obra', 'Fatura', 'Data da fatura', 'Valor da fatura s/IVA', 'Total da fatura c/IVA', 'Data do pagamento', 'Faturas anteriores', 'Valor das faturas anteriores s/IVA', ...tbCfg().extra.map(c => c.nome)];
     // As faturas dos trabalhos já fechados de um pedido reaberto: uma coluna para as ler e outra para as somar.
     const antes = r => fechosDe(r).filter(f => f.fatura || f.valorFatura != null);
-    const antesTxt = f => [f.fatura || 'Sem número', f.dataFatura ? 'de ' + f.dataFatura : '', f.valorFatura != null ? dec(f.valorFatura) + ' s/IVA' : '', f.dataPagamento ? 'paga a ' + f.dataPagamento : 'por receber'].filter(Boolean).join(', ');
+    const antesTxt = f => [f.fatura || 'Sem número', f.dataFatura ? 'de ' + csvDia(f.dataFatura) : '', f.valorFatura != null ? dec(f.valorFatura) + ' s/IVA' : '', f.dataPagamento ? 'paga a ' + csvDia(f.dataPagamento) : 'por receber'].filter(Boolean).join(', ');
     const linhas = [...abertos, ...fechados].map(({r, rel, sem, pe}) => [
       r.id, tx(r.num), tx(r.cliente), tx(r.contacto), tx(r.localidade), TIPOS[r.tipo] || '', pe.p, (ESTADOS[r.estado] || {}).l || r.estado,
-      (ESTADOS[r.estado] || {}).bola || '', r.entrouNoEstado && !r.porConfirmar ? iso(new Date(r.entrouNoEstado)) : '', tx(r.dono), tx(acaoTxt(r.proximaAcao)), r.dataProximaAcao,
-      sem || '', sem ? tempoTxt(r, rel) : '', dec(r.valor), r.dataPedido, r.dataVisita, r.dataEnvio,
+      (ESTADOS[r.estado] || {}).bola || '', r.entrouNoEstado && !r.porConfirmar ? csvDia(iso(new Date(r.entrouNoEstado))) : '', tx(r.dono), tx(acaoTxt(r.proximaAcao)), csvDia(r.dataProximaAcao),
+      sem || '', sem ? tempoTxt(r, rel) : '', dec(r.valor), csvDia(r.dataPedido), csvDia(r.dataVisita), csvDia(r.dataEnvio),
       tx([r.enviadoPor, POR_ONDE[r.enviadoPorOnde]].filter(Boolean).join(', ')), r.seguimentos || 0, fechoPago(r) ? '' : tx(r.motivo), r.porConfirmar ? 'Sim' : '', tx(r.notas),
-      probDe(r) + '%', dec(previsaoDe(r)), r.dataFechoPrevista,
-      ...(verValores() ? [tx(r.folha && r.folha.num), tx(r.fatura), r.dataFatura, dec(r.valorFatura), dec(r.faturaTotal), r.dataPagamento, tx(antes(r).map(antesTxt).join('; ')), antes(r).length ? dec(antes(r).reduce((t, f) => t + (Number(f.valorFatura) || 0), 0)) : ''] : Array(8).fill('')), ...tbCfg().extra.map(c => { const v = (r.extra || {})[c.id]; return c.tipo === 'caixa' ? (v ? 'Sim' : '') : c.tipo === 'numero' && v != null && v !== '' ? String(v).replace('.', ',') : tx(v); }),
-    ].map(v => v && typeof v === 'object' && 'tx' in v ? csvTxt(v.tx) : typeof v === 'number' ? `"${v}"` : csvCell(v)).join(','));
-    return [cab.map(csvCell).join(','), ...linhas].join('\n') + '\n';
+      probDe(r) + '%', dec(previsaoDe(r)), csvDia(r.dataFechoPrevista),
+      ...(verValores() ? [tx(r.folha && r.folha.num), tx(r.fatura), csvDia(r.dataFatura), dec(r.valorFatura), dec(r.faturaTotal), csvDia(r.dataPagamento), tx(antes(r).map(antesTxt).join('; ')), antes(r).length ? dec(antes(r).reduce((t, f) => t + (Number(f.valorFatura) || 0), 0)) : ''] : Array(8).fill('')), ...tbCfg().extra.map(c => csvExtra(c, (r.extra || {})[c.id])),
+    ]).map(csvLinha);
+    return [csvLinha(cab.map(tx)), ...linhas].join('\n') + '\n';
   }
   function desenharResto(g) {
     if (g !== desenhoGeracao || !porDesenhar.length) return;

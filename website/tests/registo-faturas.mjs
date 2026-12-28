@@ -6,6 +6,7 @@
    C. «A contactar», a exportação de clientes, a ficha do cliente e o Quadro dizem o total da fatura com IVA, ou «sem IVA»
       quando não se sabe a taxa; nunca o valor do orçamento.
    D. Em «Números», cada barra e cada número que se toca abre exatamente os pedidos que contou.
+   E. Os ficheiros CSV abrem em colunas no Excel em português, e nenhum texto vira fórmula nem data.
    Uso: node website/tests/registo-faturas.mjs (ou website/tests/registo/correr.sh). MDM_PARTES=A,B corre só essas partes. */
 import fs from 'node:fs';
 import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, ok, bd, fim, rebentou, stub } from './registo/comum.mjs';
@@ -276,6 +277,7 @@ try {
     for (const [caixa, nome, min] of [['#pnCarga', 'Carga por dono', 3], ['#donos', 'Por dono', 3], ['#pnPerdas', 'Motivos de perda', 2], ['#valor', 'Motivos da perda, 90 dias', 2], ['#fila', 'Fila por estado', 4]]) {
       const bs = await barras(caixa);
       ok(bs.length >= min, `D: (preparação) «${nome}» tem barras`, bs);
+      if (caixa === '#fila') { await p.locator('#fila').scrollIntoViewIfNeeded(); await foto(p, 'D-fila'); }
       if (caixa === '#pnCarga' || caixa === '#donos') ok(bs.some((b) => b[0] === 'Sem dono' && b[1] >= 1), `D: (preparação) «${nome}» tem «Sem dono»`, bs);
       for (const [rot, k] of bs) {
         await abrir(); await p.locator(`${caixa} .bar`).filter({ has: p.locator('.bl', { hasText: rot }) }).first().click(); await espera(350);
@@ -307,10 +309,36 @@ try {
     ok(ps.some((x) => x[0] === 'Seguimento' && x[1] > 0), 'D: (preparação) há pedidos em seguimento', ps);
     for (const [rot, k] of ps) {
       await abrir(); await p.locator('#pnPassos button').filter({ has: p.locator('.pt', { hasText: rot }) }).first().click(); await espera(250);
-      const c = await p.locator('#pnFila button.lp').count();
+      const c = await p.locator('#pnFila button.lp').count(); if (rot === 'Cobrar') await foto(p, 'D-passo');
       ok(c === k, `D: o passo «${rot}» diz ${k} e mostra ${k}`, [k, c, (await texto(p, '#pnFila')).slice(0, 300)]);
       await p.locator('#pnFilaModo').click();
     }
+  });
+
+  // ---------- E. Os ficheiros para o Excel ----------
+  await parte('E', async () => {
+    const mau = await poe('=1+1; Fictício "Aspas", Lda', { estado: 'faturado', ...FAT('FT TESTE/99', 1234.5, { dataFatura: '2028-02-01' }), notas: 'Linha 1\nLinha 2; com ponto e vírgula', contacto: '+351 900 000 098', localidade: '@casa', dataPedido: '2028-01-31', folha: folha(`5/${ANO}`, 1234.5) });
+    await poe('Cliente Fictício Hífen', { estado: 'novo', notas: '-2 máquinas', contacto: '+351900000097', dono: '+Teste' });
+    await bd.sql(`insert into public.clientes (id, dados) values ('cliente ficticio hifen', ${js({ nome: 'Cliente Fictício Hífen', telefone: '+351 900 000 097', nif: '509999990', proximoContacto: '2028-04-02', notas: '=SOMA(A1:A9)' })}) on conflict (id) do update set dados = excluded.dados`);
+    await p.reload(); await esperaPronto(p); await vista(p, 'prazos'); await p.waitForSelector('#export button');
+    const a = await descarrega(p, p.locator('#export button', { hasText: 'Exportar CSV' })), b = await descarrega(p, p.locator('#export button', { hasText: 'Exportar clientes' }));
+    await vista(p, 'contactos'); const c = await descarrega(p, p.locator('#btnCliCSV'));
+    if (process.env.MDM_CAPTURAS) { fs.writeFileSync(`${process.env.MDM_CAPTURAS}/pedidos.csv`, a.bruto); fs.writeFileSync(`${process.env.MDM_CAPTURAS}/clientes.csv`, b.bruto); }
+    for (const [nome, x] of [['pedidos', a], ['clientes', b], ['clientes, dos Contactos', c]]) {
+      const ls = leCsv(x.bruto), larg = ls[0].length;
+      ok(x.bruto.charCodeAt(0) === 0xfeff && larg > 15 && ls.every((l) => l.length === larg), `E: ${nome}: abre em colunas (marca UTF-8 e ponto e vírgula)`, [x.bruto.charCodeAt(0), larg, ls.find((l) => l.length !== larg)]);
+      const formula = ls.flat().filter((z) => /^[=+@\t\r]/.test(z) || /^-(?!\d+(,\d+)?%?$)/.test(z));
+      ok(!formula.length, `E: ${nome}: nenhum texto começa por =, +, - ou @`, formula);
+      ok(!ls.flat().some((z) => /^\d{4}-\d{2}-\d{2}$/.test(z)) && ls.flat().some((z) => /^\d{2}\/\d{2}\/20\d{2}$/.test(z)), `E: ${nome}: as datas leem-se dia/mês/ano`, ls.flat().filter((z) => /^\d{4}-\d{2}-\d{2}$/.test(z)).slice(0, 5));
+    }
+    const xs = comNomes(leCsv(a.bruto)), l = xs.find((x) => x.Pedido === mau) || {};
+    ok(/=1\+1; Fictício "Aspas", Lda$/.test(l.Cliente) && l['Data da fatura'] === '01/02/2028' && l['Data do pedido'] === '31/01/2028' && l['Valor da fatura s/IVA'] === '1234,50' && l['Total da fatura c/IVA'] === '1518,44' && /Linha 2; com ponto/.test(l.Notas), 'E: o ponto e vírgula, as aspas e as linhas de dentro ficam na célula certa', l);
+    ok(l.Contacto === '(+351) 900 000 098' && (xs.find((x) => x.Cliente === 'Cliente Fictício Hífen') || {}).Contacto === '(+351) 900000097', 'E: os telefones com + continuam a ler-se', [l.Contacto, (xs.find((x) => x.Cliente === 'Cliente Fictício Hífen') || {}).Contacto]);
+    ok(l['Folha de obra'] === `'5/${ANO}`, 'E: uma folha «5/2028» não vira a data «maio de 2028»', l['Folha de obra']);
+    const y = comNomes(leCsv(b.bruto)).find((x) => x.Cliente === 'Cliente Fictício Hífen') || {};
+    ok(y['Próximo contacto'] === '02/04/2028' && /=SOMA/.test(y.Notas) && y.NIF === '509999990', 'E: a ficha do cliente também', y);
+    const nota = await p.$eval('#export .note', (x) => x.textContent);
+    ok(/em colunas no Excel/.test(nota) && !/vírgula/.test(nota), 'E: o texto das Definições diz como abre', nota);
   });
 
   ok(p.context().erros.length === 0, 'sem erros de JavaScript', p.context().erros);
