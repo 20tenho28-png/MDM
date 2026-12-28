@@ -707,7 +707,7 @@ CASOS[10] = async () => {
   await doisToques('#assinaturaAplicar');
   ok(T.p.dlg.length === 0 && await T.p.isVisible('.tm-resumo img') && await T.p.isVisible('#riEntregar'), '10: dois toques em «Usar assinatura» não pedem para a retirar', [T.p.dlg, await botoes(T.p, '#tmVisita')]);
   // Passado meio segundo, o mesmo sítio volta a contar; e dois toques no mesmo botão contam os dois.
-  const c = await T.p.locator('#tmCorrigir').boundingBox(); await T.p.touchscreen.tap(c.x + c.width / 2, c.y + c.height / 2); await espera(400);
+  await espera(400); const c = await T.p.locator('#tmCorrigir').boundingBox(); await T.p.touchscreen.tap(c.x + c.width / 2, c.y + c.height / 2); await espera(400);
   ok(T.p.dlg.length === 1, '10: um toque de propósito, depois disso, conta', T.p.dlg);
   await T.fecha('10');
   const Q = await cria(), N = await marca(Q, `${SEG} 10:00`, `${SEG} 11:00`), U = await entrar(`${SEG} 10:00`, { largura: 820, altura: 1180 });

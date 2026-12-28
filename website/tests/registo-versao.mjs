@@ -80,7 +80,7 @@ try {
   let codigo = null, msg = '';
   try {
     await bd.sql(`begin; set local role authenticated; set local request.jwt.claims to '{"role":"authenticated","email":"${CONTAS.escritorio.email}"}';
-      select guardar_pedido('${ID}', '{"estado":"novo"}'::jsonb, 1, 'teste'); commit;`);
+      select guardar_pedido('${ID}', (select dados || '{"estado":"novo"}' from public.pedidos where id = '${ID}'), 1, 'teste'); commit;`);
   } catch (e) { codigo = e.code; msg = e.message; }
   ok(codigo === 'P0001' && /conflito/.test(msg), '4: guardar_pedido com uma versão antiga dá «conflito» (P0001)', [codigo, msg]);
   ok((await pedido()).versao === 3, '4: e não muda o pedido');
