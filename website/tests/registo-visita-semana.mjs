@@ -1,0 +1,261 @@
+/* Registo: a semana do técnico (segunda revisão do percurso, 28/12/2026). Postgres local com os SQL de produção e dados
+   inventados (website/tests/registo/), stub do Supabase, Chromium com o relógio parado na semana de 13 a 17 de março de
+   2028. O percurso normal está em registo-visita-movel e os casos difíceis da mesma visita em registo-visita-casos; aqui
+   está o que acontece todas as semanas:
+   1.  O relatório devolvido, o que ficou por entregar de um dia para o outro e a visita que passa da meia-noite entregam-se.
+   2.  O que se escreve fica num rascunho neste aparelho, e o «voltar» fecha o relatório em vez de sair da aplicação.
+   3.  Nenhum relatório se entrega com zero horas sem uma pergunta, «Das» e «às» contam sem mais um toque, e a faixa do fundo
+       diz sempre o que falta. Começar sem chegar, e a visita com duas pessoas, também no registo rápido.
+   5.  Uma obra de vários dias tem um relatório por dia, e «Continuo amanhã».
+   6.  Na ficha, o botão principal do técnico é o do trabalho.
+   7.  «Cheguei» desfaz-se, corrige-se e pergunta quando é muito antes da hora.
+   8.  O cliente assina no resumo do registo rápido, antes da entrega.
+   9.  Antes das 09:00 aceita-se nos três sítios, com um aviso.
+   10. Dois toques seguidos não carregam no botão que aparece por baixo.
+   11. O motivo da devolução está no cimo do relatório.
+   12. O «Hoje» do técnico é só o trabalho dele, com nomes na barra e alvos de 44 px.
+   Uso: node website/tests/registo-visita-semana.mjs [n.º do caso ...] (ou website/tests/registo/correr.sh). */
+import fs from 'node:fs';
+import path from 'node:path';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, maisDaFicha, CONTAS, PED } from './registo/comum.mjs';
+
+const TEC = 'Técnico Teste', AJU = 'Ajudante Fictício';
+// A semana: hora de inverno, Lisboa é UTC.
+const SEG = '2028-03-13', TER = '2028-03-14', QUA = '2028-03-15', QUI = '2028-03-16', SEX = '2028-03-17';
+const quando = (t) => new Date(`${t.replace(' ', 'T')}:00Z`);
+const CAP = process.env.CASOS_CAPTURAS || '';
+const captura = async (p, nome) => { if (CAP) { fs.mkdirSync(CAP, { recursive: true }); await p.screenshot({ path: path.join(CAP, nome + '.png') }); } };
+const linhaBd = async (id) => (await bd.json(`select dados, versao from public.pedidos where id = '${id}'`))[0];
+const ler = async (id) => (await linhaBd(id)).dados;
+const estadoMarc = async (n) => (await bd.sql(`select estado from public.marcacoes where id = ${n}`)).trim();
+const txt = (o) => `'${JSON.stringify(o).replace(/'/g, "''")}'::jsonb`;
+
+// Um pedido inventado por caso, com a visita marcada.
+let nPed = 40;
+async function cria(extra = {}, fica = false) {
+  const id = PED(nPed++);
+  if (!fica) await bd.sql('delete from public.marcacoes');
+  await bd.sql(`insert into public.pedidos (id, dados, versao, atualizado, atualizado_por) select '${id}', dados || ${txt({
+    cliente: 'Cliente Fictício ' + id.slice(3, 7), estado: 'visita_marcada', tipo: 'reparacao', descricao: 'O quarto não arrefece', proximaAcao: 'Fazer a visita', entrouNoEstado: '2028-03-10T10:00:00.000Z', ...extra })}, 1, now(), 'chefe@registo-teste.invalid' from public.pedidos where id = '${PED(2)}'`);
+  return id;
+}
+// Uma marcação de «dia hora» a «dia hora». dois: o técnico e o ajudante.
+async function marca(id, ini, fim, tipo = 'reparacao', dois = false) {
+  const t = (n) => `(select id from public.tecnicos where nome = '${n}')`;
+  return Number((await bd.sql(`insert into public.marcacoes (pedido_id, tipo, tecnicos, inicio, fim, estado, origem) values ('${id}', '${tipo}', array[${t(TEC)}${dois ? ', ' + t(AJU) : ''}], '${ini}+00', '${fim}+00', 'confirmada', 'escritorio') returning id`)).trim().split('\n')[0]);
+}
+const mudaPedido = (id, patch) => bd.sql(`update public.pedidos set dados = dados || ${txt(patch)}, versao = versao + 1 where id = '${id}'`);
+const VAZIAS = (n, x) => Array.from({ length: n }, () => ({ ...x }));
+const linha = (ini, fim, data = '13/03/2028', desc = 'O quarto não arrefece', tec = TEC) => ({ desc, tec, data, ini, fim });
+function ri(id, marcacao, dia, x = {}) {
+  const { linhas = [], materiais = [], obs = [], ...resto } = x;
+  return { id, grupo: id, num: '', dataInicio: dia, tecResp: TEC, outrosTec: '', outrosTec2: '', cliente: 'Cliente Fictício', morada: 'Rua Inventada 2', contacto: '900 000 002', tipo: {}, tipoOutro: '',
+    linhas: linhas.concat(VAZIAS(10 - linhas.length, { desc: '', tec: '', data: '', ini: '', fim: '' })),
+    materiais: materiais.concat(VAZIAS(12 - materiais.length, { desc: '', adq: false, stk: false, cli: false, qtd: '', vun: '', vtot: '' })),
+    obs: obs.concat(Array(6 - obs.length).fill('')), horasNormais: '', horasExtras: '', horasMao: false, orcSim: false, orcNao: false, orcNum: '', taxaSim: true, taxaNao: false, mat1: '', mat2: '', mat3: '', tempo: '', km: '',
+    concluidaNao: false, concluidaSim: false, assTec: '', cliNome: '', assCli: '', cliObs: ['', '', ''], descricao: 'O quarto não arrefece', equip: [], ...(marcacao == null ? {} : { marcacao }), guardadoEm: `${dia}T18:00:00.000Z`, ...resto };
+}
+const ASS = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const horasDe = (d) => d.linhas.filter((l) => l.ini || l.fim).map((l) => l.ini + '-' + l.fim).join(' ');
+const obsDe = (d) => d.obs.filter(Boolean).join(' ');
+
+// As perguntas do browser respondem-se com p.aceita (sim por omissão) e ficam em p.dlg.
+async function entrar(t, { largura = 390, altura = 844, conta = CONTAS.tecnico, tatil = true } = {}) {
+  const ctx = await aparelho({ largura, altura, tatil });
+  await ctx.clock.setFixedTime(quando(t));
+  const p = await abre(ctx);
+  p.dlg = []; p.aceita = true;
+  p.on('dialog', (d) => { p.dlg.push(d.message()); (p.aceita ? d.accept() : d.dismiss()).catch(() => {}); });
+  await entra(p, conta);
+  await p.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
+  await p.waitForLoadState('networkidle'); await espera(250);
+  p.dlg.length = 0;
+  return { ctx, p, relogio: (h) => ctx.clock.setFixedTime(quando(h)), fecha: async (quem) => { ok(ctx.erros.length === 0, quem + ': sem erros de JavaScript', ctx.erros); await ctx.close(); } };
+}
+const card = (n) => `#hjFila .td-c[data-marc="${n}"]`;
+const porEntregar = (id) => `#hjFila .td-porent[data-pedido="${id}"]`;
+const reler = async (p) => {
+  await p.waitForLoadState('networkidle');
+  const pedidos = p.waitForResponse(/rest\/v1\/(v_)?pedidos\?/);
+  await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await pedidos; await p.waitForResponse(/v_agenda\?/); await p.waitForLoadState('networkidle'); await espera(200);
+};
+// A aplicação aberta outra vez (o telemóvel tinha-a fechado): sai do ecrã e recarrega.
+const reabre = async (p) => { await p.reload(); await p.waitForSelector('#hjFila .td-c, #hjFila .td-vazio, #sheetWrap:not([hidden])'); await p.waitForLoadState('networkidle'); await espera(400); };
+const rapido = (p) => p.isVisible('#tmVisita');
+const botoes = (p, sel) => p.$$eval(sel + ' button', (bs) => bs.filter((b) => b.getClientRects().length).map((b) => ({ t: b.textContent.trim(), cheio: !b.classList.contains('btn-ghost') })));
+const cheios = async (p, sel) => (await botoes(p, sel)).filter((b) => b.cheio).map((b) => b.t).join('|');
+const valorDe = (p, sel) => p.$eval(sel, (e) => e.value).catch(() => null);
+const texto = (p, sel) => p.$eval(sel, (e) => (e.hidden || !e.getClientRects().length ? '' : e.innerText.replace(/\s+/g, ' '))).catch(() => '');
+const aviso = (p) => p.$eval('#tmErro', (e) => (e.hidden ? '' : e.textContent)).catch(() => '');
+const toast = (p) => p.$eval('#toast', (e) => (e.hidden ? '' : e.textContent));
+async function chega(p, n, id) {
+  await p.click(card(n) + ' .tm-chegar');
+  await ateQue(async () => !!(await ler(id)).chegadas?.[n]);
+  await p.waitForSelector(card(n) + ' .td-cheg');
+}
+async function comeca(p, n, id) {
+  await chega(p, n, id);
+  await p.click(card(n) + ' button:has-text("Começar")');
+  await p.waitForSelector('#tmFeito');
+  await ateQue(async () => (await ler(id)).ris?.some((x) => Number(x.marcacao) === n));
+  await espera(350);
+}
+const fechaRI = async (p) => { await p.click('#riFechar'); await p.waitForSelector('#riWrap', { state: 'hidden' }); await espera(150); };
+async function risca(p, sel) {
+  const b = await p.locator(sel).boundingBox();
+  await p.mouse.move(b.x + b.width * 0.15, b.y + b.height * 0.4); await p.mouse.down();
+  await p.mouse.move(b.x + b.width * 0.5, b.y + b.height * 0.75, { steps: 4 }); await p.mouse.move(b.x + b.width * 0.8, b.y + b.height * 0.3, { steps: 4 }); await p.mouse.up();
+  await espera(150);
+}
+const usaAssinatura = async (p) => { await p.waitForSelector('#assinaturaTela'); await risca(p, '#assinaturaTela'); await p.click('#assinaturaAplicar'); await espera(250); };
+const assina = async (p, bt = '#tmAssinar') => { await p.click(bt); await usaAssinatura(p); };
+const entregue = async (id, ms = 6000) => await ateQue(async () => { const x = await ler(id); return x.estado === 'por_faturar' ? x : null; }, ms) || await ler(id);
+// O escritório devolve o relatório ao técnico, pela página.
+async function devolve(id, motivo, t) {
+  const E = await entrar(t, { largura: 1366, altura: 800, tatil: false, conta: CONTAS.escritorio });
+  await E.p.evaluate((h) => { location.hash = h; }, '#p/' + id);
+  await E.p.waitForSelector('#sheetWrap:not([hidden]) #sheetAcoes .mais-b');
+  await maisDaFicha(E.p, 'Devolver ao técnico'); await E.p.waitForSelector('#t-dev'); await espera(150);
+  await E.p.fill('#t-dev', motivo); await E.p.click('#t-ok');
+  await ateQue(async () => (await ler(id)).estado === 'em_execucao');
+  await E.ctx.close();
+}
+// Um relatório escrito no registo rápido, de princípio a fim, sem assinar.
+async function escreve(p, relogio, n, id, fim, feito) { await comeca(p, n, id); await relogio(fim); await p.click('#tmAgora'); await p.fill('#tmFeito', feito); }
+
+const CASOS = {};
+
+// ---------- 1. O relatório que ficou preso ----------
+CASOS[1] = async () => {
+  // Devolvido, no mesmo dia: corrige-se, assina-se e entrega-se.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`);
+    let T = await entrar(`${SEG} 10:00`);
+    await escreve(T.p, T.relogio, M, P, `${SEG} 10:45`, 'Sonda trocada.');
+    await assina(T.p); await T.p.click('#riEntregar'); await entregue(P); await T.ctx.close();
+    await devolve(P, 'Faltou dizer que sonda foi', `${SEG} 11:30`);
+    T = await entrar(`${TER} 09:00`); // no dia seguinte, com a visita já dada por feita
+    await T.p.click('#hjFila .td-dev button:has-text("Corrigir o relatório")'); await T.p.waitForSelector('#riWrap:not([hidden])'); await espera(300);
+    ok(await rapido(T.p), '1: o relatório do registo rápido devolvido abre outra vez no registo rápido');
+    if (await rapido(T.p)) { await T.p.fill('#tmFeito', 'Sonda da unidade interior trocada.'); await assina(T.p); } else { await assina(T.p, '#riTelaTec'); }
+    await T.p.click('#riEntregar').catch(() => {});
+    const d = await entregue(P);
+    ok(d.estado === 'por_faturar' && d.entregaTecnica?.ri === d.ris[0].id && d.ris.length === 1, '1: devolvido, corrige-se e entrega-se no dia seguinte', [d.estado, await aviso(T.p), await toast(T.p)]);
+    ok(obsDe(d.ris[0]) === 'Sonda da unidade interior trocada.' && horasDe(d.ris[0]) === '10:00-10:45' && !d.relatorioDevolvido, '1: com o que se corrigiu e as horas de antes', [obsDe(d.ris[0]), horasDe(d.ris[0])]);
+    await T.fecha('1 (devolvido)');
+  }
+  // Esquecido, já assinado: no dia seguinte está no cimo de «O meu dia» e entrega-se com um toque.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 16:00`, `${SEG} 17:00`), Q = await cria({}, true), N = await marca(Q, `${TER} 10:00`, `${TER} 11:00`);
+    let T = await entrar(`${SEG} 16:00`);
+    await escreve(T.p, T.relogio, M, P, `${SEG} 16:50`, 'Gás reposto.'); await assina(T.p);
+    await T.p.click('#riGuardar'); await ateQue(async () => !!(await ler(P)).ris[0].assTec); await T.ctx.close();
+    T = await entrar(`${TER} 09:30`);
+    const c = await texto(T.p, porEntregar(P));
+    ok(/ontem por entregar/.test(c) && /Falta só entregar/.test(c), '1: o relatório assinado ontem aparece no dia seguinte em «O meu dia», com o que falta', c);
+    const topo = await T.p.evaluate(([a, b]) => { const y = (s) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect().top : null; }; return [y(a), y(b)]; }, [porEntregar(P), card(N)]);
+    ok(topo[0] != null && topo[0] < topo[1], '1: por cima do trabalho de hoje', topo);
+    await captura(T.p, '1-ontem-assinado');
+    await T.p.click(porEntregar(P) + ' button:has-text("Entregar ao escritório")').catch(() => {});
+    const d = await entregue(P);
+    ok(d.estado === 'por_faturar' && d.entregaTecnica?.ri === d.ris[0].id && await ateQue(async () => (await estadoMarc(M)) === 'feita'), '1: e entrega-se com um toque', [d.estado, await toast(T.p)]);
+    ok(await ateQue(async () => !(await T.p.$(porEntregar(P))), 3000), '1: depois disso sai do dia');
+    await T.fecha('1 (esquecido, assinado)');
+  }
+  // Esquecido, por assinar: diz o que falta, abre-se e acaba-se.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 16:00`, `${SEG} 17:00`);
+    let T = await entrar(`${SEG} 16:00`);
+    await comeca(T.p, M, P); await T.p.fill('#tmFeito', 'Filtros limpos.'); await T.p.click('#riGuardar'); await ateQue(async () => obsDe((await ler(P)).ris[0]) === 'Filtros limpos.'); await T.ctx.close();
+    T = await entrar(`${QUA} 09:30`);
+    const c = await texto(T.p, porEntregar(P));
+    ok(/13\/03 por entregar/.test(c) && /as horas e a tua assinatura/.test(c), '1: dois dias depois, o relatório por assinar diz o que falta', c);
+    await captura(T.p, '1-por-assinar');
+    await T.p.click(porEntregar(P) + ' button').catch(() => {}); // o nome do cliente é o primeiro botão: abre-se pelo de baixo
+    await T.p.evaluate(() => { if (!document.getElementById('sheetWrap').hidden) document.getElementById('btnClose').click(); });
+    await T.p.click(porEntregar(P) + ' button:has-text("Acabar o relatório")').catch(() => {});
+    await T.p.waitForSelector('#tmFeito', { timeout: 4000 }).catch(() => {});
+    ok(await rapido(T.p) && !(await T.p.isVisible('#tmAgora')), '1: abre no registo rápido, sem «Agora» (a visita não é de agora)');
+    await T.p.fill('#tmFim-texto', '1650'); await assina(T.p); await T.p.click('#riEntregar');
+    const d = await entregue(P);
+    ok(d.estado === 'por_faturar' && horasDe(d.ris[0]) === '16:00-16:50' && d.ris[0].dataInicio === SEG, '1: e entrega-se, com o dia em que se fez', [d.estado, horasDe(d.ris[0]), d.ris[0].dataInicio]);
+    await T.fecha('1 (esquecido, por assinar)');
+  }
+  // A visita que passa da meia-noite: uma linha, com as horas certas no relatório, nos extras e na folha.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 22:30`, `${SEG} 23:30`);
+    const T = await entrar(`${SEG} 22:30`);
+    await comeca(T.p, M, P); await T.relogio(`${TER} 00:40`);
+    await T.p.click('#tmAgora'); await T.p.fill('#tmFeito', 'Bomba de condensados trocada.');
+    ok(/2:10/.test(await texto(T.p, '#tmTempo')) && /dia seguinte/.test(await texto(T.p, '#tmTempo')), '1: das 22:30 às 00:40 mostra a duração e que acaba no dia seguinte', await texto(T.p, '#tmTempo'));
+    await captura(T.p, '1-meia-noite');
+    await assina(T.p); await T.p.click('#riEntregar').catch(() => {});
+    const d = await entregue(P), r = d.ris[0];
+    ok(d.estado === 'por_faturar' && horasDe(r) === '22:30-00:40' && r.totalMin === 130 && r.horasNormais === '0:00' && r.horasExtras === '2:10', '1: entrega-se com 2:10, todas extras', [d.estado, horasDe(r), r.totalMin, r.horasNormais, r.horasExtras]);
+    ok(T.p.dlg.length === 0, '1: sem perguntas (são menos de 12 horas)', T.p.dlg);
+    await T.fecha('1 (meia-noite)');
+    const E = await entrar(`${TER} 09:00`, { largura: 1366, altura: 800, tatil: false, conta: CONTAS.escritorio });
+    await E.p.evaluate((h) => { location.hash = h; }, '#p/' + P); await E.p.waitForSelector('#btnPrincipal'); await E.p.click('#btnPrincipal'); await E.p.waitForSelector('#riPrepararFolha:not([hidden])');
+    ok(await valorDe(E.p, '#riDurTotal') === '2:10', '1: no relatório que o escritório vê, a duração total é 2:10', await valorDe(E.p, '#riDurTotal'));
+    await E.p.click('#riPrepararFolha'); await E.p.waitForSelector('#folhaWrap:not([hidden])'); await espera(300);
+    const q = await E.p.$$eval('#folha tr', (trs) => trs.filter((t) => /Mão de obra: técnico/.test((t.querySelector('input[aria-label="Designação"]') || {}).value || '')).map((t) => t.querySelector('input[aria-label="Quantidade"]').value));
+    ok(q.join() === '2,17', '1: e a folha de obra traz 2,17 horas de técnico', q);
+    await E.fecha('1 (meia-noite, escritório)');
+  }
+  // Da tarde para a noite: as normais até às 17:00, o resto extras. E mais de 12 horas pergunta antes.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 16:00`, `${SEG} 18:00`), T = await entrar(`${SEG} 16:00`);
+    await comeca(T.p, M, P); await T.p.fill('#tmFim-texto', '0030'); await T.p.fill('#tmFeito', 'Compressor trocado.'); await T.p.click('#riGuardar');
+    let r = await ateQue(async () => { const x = (await ler(P)).ris[0]; return x.totalMin === 510 ? x : null; }) || (await ler(P)).ris[0];
+    ok(r.totalMin === 510 && r.horasNormais === '1:00' && r.horasExtras === '7:30', '1: das 16:00 às 00:30 são 8:30, com uma hora normal', [r.totalMin, r.horasNormais, r.horasExtras]);
+    await espera(300);
+    await T.p.fill('#tmFim-texto', '1530'); T.p.aceita = false; await T.p.click('#tmAssinar'); await espera(300);
+    ok(T.p.dlg.some((x) => /23:30|22:30/.test(x) && /dia seguinte/.test(x)) && !(await T.p.isVisible('#assinaturaTela')) && !!(await aviso(T.p)), '1: um fim antes do início por engano pergunta, e dizendo que não volta-se às horas', [T.p.dlg, await aviso(T.p)]);
+    T.p.aceita = true; await T.p.click('#tmAssinar'); await espera(300);
+    ok(await T.p.isVisible('#assinaturaTela'), '1: e dizendo que sim, assina-se');
+    await T.fecha('1 (mais de 12 horas)');
+  }
+  // A visita marcada para passar da meia-noite não é uma obra de dois dias, e continua no dia seguinte com o mesmo relatório.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 22:30`, `${TER} 00:30`), T = await entrar(`${SEG} 22:40`);
+    await comeca(T.p, M, P); await T.p.fill('#tmFeito', 'Quadro verificado.'); await T.p.click('#riGuardar'); await ateQue(async () => obsDe((await ler(P)).ris[0]) === 'Quadro verificado.'); await espera(300); await fechaRI(T.p);
+    await T.relogio(`${TER} 00:20`); await reler(T.p);
+    ok(!(await T.p.$(porEntregar(P))) && /Continuar/.test(await texto(T.p, card(M))), '1: depois da meia-noite, a visita que ainda decorre fica no cartão dela', await texto(T.p, '#hjFila'));
+    await T.p.click(card(M) + ' button:has-text("Continuar")'); await T.p.waitForSelector('#tmFeito'); await espera(250);
+    ok(await valorDe(T.p, '#tmFeito') === 'Quadro verificado.' && await valorDe(T.p, '#tmIni') === '22:40', '1: e abre o mesmo relatório', [await valorDe(T.p, '#tmFeito'), await valorDe(T.p, '#tmIni')]);
+    await T.p.click('#tmAgora'); await assina(T.p); await T.p.click('#riEntregar');
+    const d = await entregue(P);
+    ok(d.estado === 'por_faturar' && d.ris.length === 1 && d.ris[0].dataInicio === SEG && d.ris[0].totalMin === 100, '1: um só relatório, com a data em que começou', [d.estado, d.ris.length, d.ris[0].dataInicio, d.ris[0].totalMin]);
+    await T.fecha('1 (marcada para a noite)');
+  }
+  // O que trava a entrega continua a travar: a visita cancelada e o pedido que já seguiu.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`), T = await entrar(`${SEG} 10:00`);
+    await escreve(T.p, T.relogio, M, P, `${SEG} 10:30`, 'Placa trocada.'); await assina(T.p); await T.p.click('#riGuardar'); await ateQue(async () => !!(await ler(P)).ris[0].assTec); await espera(300);
+    await bd.sql(`update public.marcacoes set estado = 'cancelada' where id = ${M}`); await reler(T.p);
+    await T.p.click('#riEntregar'); await espera(700);
+    ok(/cancelada/.test(await aviso(T.p)) && !(await ler(P)).entregaTecnica, '1: com a visita cancelada não se entrega, e diz-se', await aviso(T.p));
+    // Dada por feita na agenda, sem ninguém entregar: o trabalho tem de chegar ao escritório.
+    await bd.sql(`update public.marcacoes set estado = 'feita' where id = ${M}`); await reler(T.p);
+    await T.p.click('#riEntregar');
+    ok((await entregue(P)).estado === 'por_faturar', '1: com a visita dada por feita na agenda, entrega-se', await aviso(T.p));
+    await T.fecha('1 (o que trava)');
+  }
+};
+
+// CASOS-SEGUINTES
+
+try {
+  await prepara('registo-visita-semana');
+  stub.validade = 3 * 366 * 86400;
+  await bd.sql(`insert into public.tecnicos (nome, cor, telefone, email, zonas) select '${AJU}', '#AA5500', '900 000 010', 'ajudante@registo-teste.invalid', '{}' where not exists (select 1 from public.tecnicos where nome = '${AJU}')`);
+  const pedidos = process.argv.slice(2);
+  for (const k of Object.keys(CASOS)) if (!pedidos.length || pedidos.includes(k)) {
+    // Um caso que rebenta conta como falha e não esconde os seguintes.
+    const t0 = Date.now();
+    try { await CASOS[k](); } catch (e) { ok(false, `${k}: exceção: ${String((e && e.message) || e).slice(0, 400)}`); }
+    if (process.env.CASOS_TEMPOS) console.log(`caso ${k}: ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  }
+  await fim();
+} catch (e) { await rebentou(e); }

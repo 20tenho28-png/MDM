@@ -6,7 +6,8 @@
        «Registo rápido» nem a passar do rápido ao completo e voltar sem guardar.
    2.  Guardar o rascunho e passar ao relatório completo funcionam com a visita cancelada, feita ou com o pedido noutro
        estado, e com a versão do pedido a mudar pelo meio (fica o que o escritório e o que o técnico escreveram). Assinar,
-       entregar e pedir peça dizem o que mudou e guardam o texto.
+       entregar e pedir peça dizem o que mudou e guardam o texto. A visita só dada por feita na agenda não trava nada (28/12/2026):
+       o trabalho está feito e tem de chegar ao escritório.
    6.  Na visita para orçamento o botão principal é «Precisa de orçamento»; em todas há «É preciso voltar».
    7.  «Fechar o trabalho» a partir de uma marcação usa só o relatório dela, ou cria um; pede só o que falta.
    13. Uma peça já usada, ou de um assunto já concluído, não volta a aparecer «em falta».
@@ -224,7 +225,12 @@ CASOS[2] = async () => {
     await p.fill('#tmFim-texto', '1440'); await p.fill('#tmFeito', 'Compressor verificado, falta a placa.');
     await aplica(P, M); if (sabe) await reler(p);
     const antes = await ler(P);
-    if (sabe) {
+    if (sabe && k === 'feita') {
+      await p.click('#tmAssinar'); await espera(400);
+      ok(await p.isVisible('#assinaturaGrande') && !(await aviso(p)), `${onde}: assina-se na mesma`, await aviso(p));
+      await p.click('#assinaturaCancelar'); await espera(200);
+      await p.fill('#tmFeito', 'Compressor verificado, falta a placa. Cliente avisado.');
+    } else if (sabe) {
       await p.click('#tmAssinar'); await espera(900);
       ok(!(await p.isVisible('#assinaturaGrande')), `${onde}: não se assina`);
       const t = await aviso(p);
@@ -274,16 +280,21 @@ CASOS[2] = async () => {
     ok(!(await p.isVisible('#riWrap')), '2: e volta a «O meu dia»');
     await fecha('2 (peça, nota)');
   }
-  // Entregar: assinado, e a visita cai antes de entregar.
-  for (const k of ['cancelada', 'estado']) {
+  // Entregar: assinado, e a visita cai antes de entregar. Dada por feita na agenda, sem entrega, entrega-se.
+  for (const k of ['cancelada', 'estado', 'feita']) {
     const P = await cria(), M = await marca(P, '14:00', '15:00'), { p, fecha } = await entrar('14:00');
     await comeca(p, M, P);
     await p.fill('#tmFim-texto', '1440'); await p.fill('#tmFeito', 'Placa trocada.');
     await p.click('#tmAssinar'); await risca(p, '#assinaturaTela'); await p.click('#assinaturaAplicar');
     await p.waitForSelector('#riEntregar');
-    await (k === 'cancelada' ? bd.sql(`update public.marcacoes set estado = 'cancelada' where id = ${M}`) : muda.estado[1](P, M));
-    if (k === 'cancelada') await reler(p);
+    await (k === 'cancelada' ? bd.sql(`update public.marcacoes set estado = 'cancelada' where id = ${M}`) : muda[k][1](P, M));
+    if (k !== 'estado') await reler(p);
     await p.click('#riEntregar'); await espera(1200);
+    if (k === 'feita') {
+      const x = await ler(P);
+      ok(x.estado === 'por_faturar' && x.entregaTecnica?.ri === x.ris[0].id && x.notas === 'Nota do escritório', '2: entregar com a visita dada por feita na agenda entrega, e fica a nota do escritório', [x.estado, x.notas]);
+      await fecha('2 (entregar, feita)'); continue;
+    }
     const d = await ler(P), t = `${await aviso(p)} ${await p.$eval('#toast', (e) => (e.hidden ? '' : e.textContent))}`;
     ok(!d.entregaTecnica && !!d.ris[0].assTec && obsDe(d.ris[0]) === 'Placa trocada.', `2: entregar com a visita mudada (${k}) não entrega e guarda o relatório assinado`, [!!d.entregaTecnica, !!d.ris[0].assTec]);
     ok((k === 'cancelada' ? /cancelada/i : /À espera de peça/).test(t) && /guardado/.test(t), `2: e diz o que mudou e que está guardado (${k})`, t);
