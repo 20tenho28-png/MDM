@@ -2616,7 +2616,7 @@ body:has(.janela-mdm[open]){overflow:hidden}
       <div class="eyebrow">MDM · Climatização</div>
       <h1>Registo de pedidos</h1>
     </div>
-    <div class="f"><label for="l-email">Email</label><input id="l-email" type="email" autocomplete="username" required></div>
+    <div class="f"><label for="l-email">Nome</label><input id="l-email" type="text" autocomplete="username" autocapitalize="words" autocorrect="off" spellcheck="false" placeholder="Primeiro e último nome" required></div>
     <div class="f"><label for="l-pass">Palavra-passe</label><input id="l-pass" type="password" autocomplete="current-password" required></div>
     <p class="err" id="l-err" hidden></p>
     <button class="btn" type="submit" id="l-ok">Entrar</button>
@@ -7673,9 +7673,9 @@ if (!Element.prototype.replaceChildren) {
   function renderEquipa() {
     const box = F('equipa');
     if (!equipa.length) { fill(box, h('p',{class:'empty'}, 'Sem colaboradores autorizados.')); return; }
-    fill(box, h('table',null, h('thead',null, h('tr',null, h('th',null,'Nome'), h('th',null,'Email'))),
-      h('tbody',null, equipa.map(c => h('tr',null, h('td',null, c.nome || ''), h('td',{class:'sub'}, c.email))))),
-      h('p',{class:'note', style:'padding:10px 12px'}, 'Para dar acesso a mais alguém: criar a conta em Supabase, Authentication, Users, e juntar o email à tabela colaboradores.'));
+    fill(box, h('table',null, h('thead',null, h('tr',null, h('th',null,'Nome'), h('th',null,'Entra com'))),
+      h('tbody',null, equipa.map(c => h('tr',null, h('td',null, c.nome || ''), h('td',{class:'sub'}, contaInterna(c.email) ? 'o nome' : c.email))))),
+      h('p',{class:'note', style:'padding:10px 12px'}, `Para dar acesso a mais alguém: criar a conta em Supabase, Authentication, Users, com o nome sem acentos (nome.apelido${CONTA_DOM}), e juntá-la à tabela colaboradores.`));
   }
   function descarregarCSV() { baixarCSV(gerarCSV(), `registo-mdm-${today()}.csv`); }
   // O Safari do iOS 12 não conhece «download»: abre o ficheiro numa janela nova em vez de sair da página.
@@ -19433,10 +19433,18 @@ if (!Element.prototype.replaceChildren) {
   }
   // A sessão acabou (renovação recusada, ou saiu-se da conta noutro sítio): volta à entrada sem apagar nada. A cópia e as
   // filas ficam guardadas por conta e enviam-se quando esta conta entrar outra vez; outra conta não as vê.
+  /* Entra-se pelo nome (pedido do dono, 28/12/2026). O Supabase só conhece contas com email: a de «Luís Martins» é
+     luis.martins@registo.mdmassist.pt, um endereço da empresa que não recebe correio e que nunca aparece no ecrã. Maiúsculas, acentos e
+     espaços a mais não contam. Quem tem uma conta com email verdadeiro escreve-o no mesmo campo. */
+  const CONTA_DOM = '@registo.mdmassist.pt';
+  const contaDe = t => { t = String(t || '').trim(); if (t.indexOf('@') >= 0) return t;
+    const s = t.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, ''); return s ? s + CONTA_DOM : ''; };
+  const contaInterna = e => String(e || '').slice(-CONTA_DOM.length) === CONTA_DOM;
+  const nomeDaConta = e => !contaInterna(e) ? String(e || '') : String(e).slice(0, -CONTA_DOM.length).split('.').map(x => x.charAt(0).toUpperCase() + x.slice(1)).join(' ');
   function sessaoAcabou(motivo) {
     if (!sessao) return;
     guardaAbertos();
-    const email = eu && eu.email, n = pendentes();
+    const email = eu && (contaDe(eu.nome) === eu.email ? eu.nome : nomeDaConta(eu.email)), n = pendentes();
     sair();
     erroLogin((motivo === 'conta' ? 'Não foi possível confirmar a tua conta: entra outra vez.' : 'A sessão neste aparelho acabou: entra outra vez.')
       + (n ? ` ${n === 1 ? 'A alteração guardada neste aparelho envia-se' : `As ${n} alterações guardadas neste aparelho enviam-se`} depois de entrares.` : ''));
@@ -20467,7 +20475,8 @@ if (!Element.prototype.replaceChildren) {
   }
   F('loginForm').addEventListener('submit', async ev => {
     ev.preventDefault(); erroLogin('');
-    const email = F('l-email').value.trim(), password = F('l-pass').value;
+    const email = contaDe(F('l-email').value), password = F('l-pass').value;
+    if (!email) { erroLogin('Escreve o teu nome.'); return; }
     F('l-ok').disabled = true;
     try {
       if (!navigator.onLine) throw {message: 'Sem rede', code: 'REDE'};
@@ -20479,7 +20488,7 @@ if (!Element.prototype.replaceChildren) {
       await entrar(r.data.session);
     } catch (e) {
       const txt = String((e && e.message) || '');
-      erroLogin(txt.includes('Invalid login') ? 'Email ou palavra-passe errados.' : eRede(e) ? 'Sem ligação: para entrar é preciso rede. Verifica a internet.' : 'Não foi possível entrar. Tenta outra vez.');
+      erroLogin(txt.includes('Invalid login') ? 'Nome ou palavra-passe errados. Escreve o primeiro e o último nome, como Luís Martins.' : eRede(e) ? 'Sem ligação: para entrar é preciso rede. Verifica a internet.' : 'Não foi possível entrar. Tenta outra vez.');
     } finally { F('l-ok').disabled = false; }
   });
   // «Sair» avisa de tudo o que ainda não está na base de dados (as filas desta conta e o que não entrou) antes de o
@@ -20521,13 +20530,13 @@ if (!Element.prototype.replaceChildren) {
     if (!guardada) {
       F_LOGIN();
       let ultimo = ''; try { ultimo = localStorage.getItem('registo-ultimo') || ''; } catch (e) {}
-      if (ultimo) { F('l-email').value = ultimo; if (!navigator.onLine) erroLogin('Sem rede: para entrar outra vez neste aparelho é preciso rede. O que ficou guardado nele não se perde.'); }
+      if (ultimo) { F('l-email').value = nomeDaConta(ultimo); if (!navigator.onLine) erroLogin('Sem rede: para entrar outra vez neste aparelho é preciso rede. O que ficou guardado nele não se perde.'); }
     } else if (!navigator.onLine) await entrar({user: {email: guardada.user.email}, semRede: true});
     else {
       const r = await comPrazo(sb.auth.getSession(), ENTRADA_MS);
       if (r && r.data && r.data.session) await entrar(r.data.session);
       else if (r === ESGOTOU || (r && r.error && eRede(r.error))) { redeMal = true; await entrar({user: {email: guardada.user.email}, semRede: true}); }
-      else { F_LOGIN(); erroLogin('A sessão neste aparelho acabou: entra outra vez.'); F('l-email').value = guardada.user.email; }
+      else { F_LOGIN(); erroLogin('A sessão neste aparelho acabou: entra outra vez.'); F('l-email').value = nomeDaConta(guardada.user.email); }
     }
     // Sem tempo real (rede a bloquear websockets), recarrega de minuto a minuto; com ele, confirma a cada 5 minutos.
     // Nem a meio de escrever num campo (Objetivos, Probabilidades, Definições): a página redesenhada apagava o que se escrevia.

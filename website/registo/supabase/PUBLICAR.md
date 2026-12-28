@@ -59,7 +59,26 @@ select (select count(*) from public.pedidos) as pedidos,
 
 Os pedidos e os clientes são os de antes, as mudanças são 0 (ou só as que alguém fez entretanto) e as duas últimas colunas dizem `true`. Depois, com a conta do Admin: abrir «Hoje», um pedido e a Agenda.
 
-## 5. Voltar atrás
+## 5. Juntar uma pessoa
+
+Só depois da secção 3: antes dela, a base de dados ainda dá os valores ao técnico. Entra-se com o nome e a palavra-passe. Por trás, a conta de «Luís Martins» é `luis.martins@registo.mdmassist.pt`: minúsculas, sem acentos, um ponto entre os nomes. Esse endereço não recebe correio, por isso uma palavra-passe esquecida muda-se no painel do Supabase.
+
+1. **O dono, no painel do Supabase:** Authentication, Users, «Add user», «Create new user». Escreve o endereço, escolhe uma palavra-passe com 12 letras ou mais (o nome é fácil de adivinhar, a palavra-passe não pode ser) e deixa «Auto Confirm User» ligado. A palavra-passe não se escreve em mais lado nenhum.
+2. **No SQL Editor**, o nome e o papel (`chefe`, que é o Admin, `escritorio` ou `tecnico`):
+
+```sql
+insert into public.colaboradores (email, nome, papel) values ('luis.martins@registo.mdmassist.pt', 'Luís Martins', 'escritorio');
+```
+
+3. **Um técnico** entra também na agenda, com o mesmo endereço:
+
+```sql
+insert into public.tecnicos (nome, email) values ('NOME DO TÉCNICO', 'nome.apelido@registo.mdmassist.pt');
+```
+
+Para tirar o acesso: apagar a linha de `colaboradores` e a conta em Authentication. O histórico fica com o nome.
+
+## 6. Voltar atrás
 
 Nada disto apaga dados.
 
