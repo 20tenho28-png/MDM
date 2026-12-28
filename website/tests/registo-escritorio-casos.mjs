@@ -467,10 +467,15 @@ try {
       // «11» passou a ser uma hora certa (28/12/2026): fica 11:00, e não a hora proposta.
       ok(await t.inputValue('#riIni-texto') === '11:10' && await t.inputValue('#riFim-texto') === '11:00', 'G: guardar não repõe «Das» e «às»', [await t.inputValue('#riIni-texto'), await t.inputValue('#riFim-texto')]);
     } else ok(false, 'G: «Das» e «às» estão à vista');
-    // Fechar e abrir outra vez não traz restos do que ficou por escrever.
+    // Fechar sem guardar deixa o que se escreveu neste aparelho, e di-lo; ao abrir volta, e «Deitar fora» apaga-o de vez.
     await t.fill('#ri-hora-2-texto', '7'); await t.evaluate(() => document.getElementById('riFechar').click()); await espera(300);
     await t.locator(`#hjFila .td-c[data-marc="${mG}"] button`).filter({ hasText: 'Continuar' }).first().tap(); await t.waitForSelector('#ri-hora-2-texto'); await espera(200);
-    ok(await t.inputValue('#ri-hora-2-texto') === '', 'G: ao abrir outra vez não vem o que se deitou fora', await t.inputValue('#ri-hora-2-texto'));
+    ok(await t.inputValue('#ri-hora-2-texto') === '07:00' && /O que escreveste fica neste aparelho/.test(t.dialogos.at(-1) || '') && await t.isVisible('#riRecFora'), 'G: ao abrir outra vez volta o que ficou por guardar', [await t.inputValue('#ri-hora-2-texto'), t.dialogos.at(-1)]);
+    await t.click('#riRecFora'); await espera(300);
+    ok(await t.inputValue('#ri-hora-2-texto') === '' && await t.inputValue('#ri-hora-0-texto') === '09:30', 'G: e «Deitar fora» volta ao relatório guardado', await t.inputValue('#ri-hora-2-texto'));
+    await t.evaluate(() => document.getElementById('riFechar').click()); await espera(300);
+    await t.locator(`#hjFila .td-c[data-marc="${mG}"] button`).filter({ hasText: 'Continuar' }).first().tap(); await t.waitForSelector('#ri-hora-2-texto'); await espera(200);
+    ok(await t.inputValue('#ri-hora-2-texto') === '' && !await t.isVisible('#riRecFora'), 'G: ao abrir outra vez não vem o que se deitou fora', await t.inputValue('#ri-hora-2-texto'));
     ok(t.context().erros.length === 0, 'G: sem erros de JavaScript no telemóvel', t.context().erros);
   });
 

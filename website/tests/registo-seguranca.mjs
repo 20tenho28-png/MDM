@@ -231,7 +231,7 @@ CASOS['2'] = async () => {
     const c = await ateQue(async () => { const x = await campos(p); return x[0]?.length === 2 && x; }) || await campos(p);
     ok(c.length === 1 && c[0].length === 2 && c[0].some(([k, ps]) => k === 'estado' && ps.includes('fatura') && ps.includes('valorFatura') && !ps.includes('proximaAcao')) && c[0].some(([k]) => k === 'proximaAcao'), '2: chegou outro conflito do mesmo pedido: do antigo só saiu a próxima ação, que o novo repete', c);
     const t = await abreLista(p); await foto(p, '2-dois-conflitos');
-    ok(/FT TESTE\/4321/.test(t) && /1\s?234,56/.test(t) && /«Ligar ao cliente por causa do NIF»/.test(t) && !/undefined|null|\[object/.test(t), '2: o cartão mostra a fatura que falta escolher e a próxima ação', t);
+    ok(/FT TESTE\/4321/.test(t) && /1\s?518,51\s€ com IVA/.test(t) && /«Ligar ao cliente por causa do NIF»/.test(t) && !/undefined|null|\[object/.test(t), '2: o cartão mostra a fatura que falta escolher e a próxima ação', t);
     ok(/A de Chefe Teste/.test(await p.innerText('.cf-campo[data-k="estado"]')), '2: cada campo diz de quem é a outra', await p.innerText('.cf-campo[data-k="estado"]'));
     await p.click('.cf-campo[data-k="estado"] .cf-op[data-lado="minha"]'); await p.click('.cf-campo[data-k="proximaAcao"] .cf-op[data-lado="dele"]');
     await p.click('.pop.conflitos button:has-text("Guardar as escolhas")');
