@@ -3,6 +3,8 @@
    A. A fatura final desconta os adiantamentos já faturados do mesmo aceite, diz-o por palavras e deixa mudar o valor.
    B. Um pedido tem no máximo uma fatura por pagar: outro número pergunta se é a correção dela ou outra fatura, e nunca a
       apaga. Um pedido perdido com uma fatura por pagar diz que ela existe quando reabre, e ela continua a contar.
+   C. «A contactar», a exportação de clientes, a ficha do cliente e o Quadro dizem o total da fatura com IVA, ou «sem IVA»
+      quando não se sabe a taxa; nunca o valor do orçamento.
    Uso: node website/tests/registo-faturas.mjs (ou website/tests/registo/correr.sh). MDM_PARTES=A,B corre só essas partes. */
 import fs from 'node:fs';
 import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, ok, bd, fim, rebentou, stub } from './registo/comum.mjs';
@@ -203,6 +205,52 @@ try {
     await abreFatura(p, a); await p.fill('#t-fat-n', 'FT TESTE/66'); await p.click('#t-ok'); await espera(300);
     await p.locator('#t-fat-qual button', { hasText: 'É outra fatura' }).click(); await espera(300); await foto(p, 'B2-adiantamento');
     ok(/Quando for paga, escreve a data do pagamento em «Dados do pedido»/.test(await texto(p, '#t-fat-qual')) && (await dados(a)).fatura === 'FT TESTE/65', 'B2: com um adiantamento por pagar, diz como se chega à fatura final', await texto(p, '#t-fat-qual'));
+  });
+
+  // ---------- C. Quanto é que o cliente deve ----------
+  await parte('C1', async () => {
+    await bd.sql(`delete from public.pedidos where dados->>'estado' in ('por_faturar', 'faturado') or dados->>'fatura' is not null`);
+    await bd.sql('delete from public.faturacao'); await p.reload(); await esperaPronto(p);
+    const fat = (nome, num, quando, v, extra = {}) => poe(nome, { estado: 'faturado', ...FAT(num, v, { dataFatura: quando }), entrouNoEstado: quando + 'T12:00:00.000Z', ...extra });
+    await fat('Cliente Fictício Deve', 'FT TESTE/70', '2028-01-10', 1200, ACEITE(76, 2000));
+    await fat('Cliente Fictício Duas', 'FT TESTE/72', '2028-03-07', 900, ACEITE(77, 950));
+    await fat('Cliente Fictício Duas', 'FT TESTE/71', '2028-01-04', 100);
+    await fat('Cliente Fictício Sem Taxa', 'FT TESTE/73', '2028-01-12', 200, { ...ACEITE(78, 999), faturaIva: null, faturaTotal: null });
+    await fecha(p); await rele(p); await vista(p, 'clientes'); await foto(p, 'C1-contactar');
+    const v = await texto(p, '#v-clientes'), kpi = await texto(p, '#cliKpis');
+    ok(/Por cobrar ?3 ?1 599,00 € com IVA e 200,00 € sem IVA, há mais de 30 dias/i.test(kpi), 'C1: o número de cima diz quanto está por cobrar', kpi);
+    ok(/FT TESTE\/70 de 10\/01\/28 sem pagamento registado, 1 476,00 € com IVA/.test(v) && !/2 ?000,00/.test(v), 'C1: a linha diz o total da fatura, não o orçamento', v.slice(0, 1200));
+    ok(/FT TESTE\/71 de 04\/01\/28 sem pagamento registado, 123,00 € com IVA/.test(v) && !/950,00/.test(v), 'C1: com duas faturas, fala da que está em atraso', v.slice(0, 1200));
+    ok(/FT TESTE\/73 de 12\/01\/28 sem pagamento registado, 200,00 € sem IVA/.test(v) && !/999,00/.test(v), 'C1: sem se saber a taxa, diz «sem IVA»', v.slice(0, 1200));
+    // A exportação e a ficha do cliente.
+    await vista(p, 'prazos'); await p.waitForSelector('#export button');
+    const c = await descarrega(p, p.locator('#export button', { hasText: 'Exportar clientes' })), xs = comNomes(leCsv(c.bruto, c.bruto.split('\n')[0].includes(';') ? ';' : ',')), de = (x) => xs.find((y) => y.Cliente === 'Cliente Fictício ' + x) || {};
+    ok(de('Deve')['Por cobrar c/IVA'] === '1476,00' && de('Duas')['Por cobrar c/IVA'] === '1230,00' && de('Sem Taxa')['Por cobrar c/IVA'] === '0,00' && Object.entries(de('Sem Taxa')).some(([k, z]) => /Por cobrar s\/IVA/.test(k) && z === '200,00'), 'C1: a exportação de clientes leva o que falta receber', [de('Deve'), de('Duas'), de('Sem Taxa')]);
+    ok(/1 476,00 € com IVA/.test(limpo(de('Deve').Motivo)) && !xs.some((x) => /2 ?000,00/.test(limpo(x.Motivo))), 'C1: e o mesmo texto', de('Deve').Motivo);
+    await vista(p, 'contactos'); await espera(200);
+    ok(/1 476,00 €/.test(await p.locator('#cliTabela tr', { hasText: 'Fictício Deve' }).first().innerText().then(limpo)), 'C1: a tabela dos contactos também', await p.locator('#cliTabela tr', { hasText: 'Fictício Deve' }).first().innerText().then(limpo));
+    await p.locator('#cliTabela button', { hasText: 'Fictício Duas' }).first().click(); await espera(400);
+    ok(/Por cobrar ?1 230,00 € ?2 faturas por receber/i.test(await texto(p, '#sheetBody')), 'C1: e a ficha do cliente', (await texto(p, '#sheetBody')).slice(0, 300));
+    await fecha(p); await vista(p, 'pipeline'); await espera(200);
+    const col = await texto(p, '#board .col[data-estado="faturado"] .col-h');
+    ok(/2 706,00 € com IVA e 200,00 € sem IVA/.test(col) && !/3 ?949|2 ?950/.test(col), 'C1: a coluna «Faturado» do Quadro soma as faturas, não os orçamentos', col);
+  });
+  await parte('C3', async () => {
+    // «Hoje» > faturas por receber: a lista que abre diz o que falta receber de cada uma, e a soma do grupo também.
+    await vista(p, 'hoje'); await p.click('#hsReceber'); await espera(500); await foto(p, 'C3-tabela');
+    const cab = await p.$$eval('#tabela thead th', (xs) => xs.map((x) => x.textContent.replace('⋯', '').trim()));
+    const l = await texto(p, '#tabela');
+    ok(cab.includes('Por receber') && /1 476,00 €/.test(l) && /200,00 € s\/IVA/.test(l) && /4 pedidos · 2 706,00 € com IVA e 200,00 € sem IVA/.test(l), 'C3: a Tabela das faturas por receber tem a coluna «Por receber», com a soma', [cab, l.slice(0, 500)]);
+    await p.selectOption('#fEstado', 'novo'); await espera(300);
+    ok(!(await p.$$eval('#tabela thead th', (xs) => xs.map((x) => x.textContent))).some((x) => /Por receber/.test(x)), 'C3: nas outras listas a coluna não aparece');
+  });
+  await parte('C2', async () => {
+    // A mesma fatura no pedido e nos ficheiros SAF-T conta uma vez.
+    const mes = { mes: '2028-01', periodo: { de: '2028-01-01', ate: '2028-01-31' }, ficheiro: 'teste.xml', docs: [{ n: 'FT TESTE/70', tipo: 'FT', estado: 'N', data: '2028-01-10', cliente: 'Cliente Fictício Deve', liquido: 1200, iva: 276, bruto: 1476, desc: 'Obra', ivaBase: { 23: 1200 }, refs: [], orc: null, por: 'teste' }], recibos: [] };
+    await bd.sql(`insert into public.faturacao (mes, dados) values ('2028-01', ${js(mes)}), ('2028-02', ${js({ ...mes, mes: '2028-02', docs: [], periodo: { de: '2028-02-01', ate: '2028-02-29' } })})`);
+    await p.reload(); await esperaPronto(p); await vista(p, 'clientes');
+    ok(/Por cobrar ?3 ?1 599,00 € com IVA e 200,00 € sem IVA/i.test(await texto(p, '#cliKpis')), 'C2: a fatura que também está nos SAF-T não conta duas vezes', await texto(p, '#cliKpis'));
+    await bd.sql(`delete from public.faturacao where mes in ('2028-01', '2028-02')`); await p.reload(); await esperaPronto(p);
   });
 
   ok(p.context().erros.length === 0, 'sem erros de JavaScript', p.context().erros);
