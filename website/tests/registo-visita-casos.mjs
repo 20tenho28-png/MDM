@@ -86,10 +86,11 @@ async function entrar(h, { largura = 390, altura = 844, conta = CONTAS.tecnico, 
   return { ctx, p, fecha: async (quem) => { ok(ctx.erros.length === 0, quem + ': sem erros de JavaScript', ctx.erros); ctx.erros.length = 0; if (limpo) await ctx.close(); } };
 }
 const card = (n) => `#hjFila .td-c[data-marc="${n}"]`;
-// Ler outra vez (como ao voltar à aplicação): espera pelos pedidos e pela agenda desta leitura, e não de uma anterior.
+// Ler outra vez (como ao voltar à aplicação): espera pelos pedidos e pela agenda desta leitura, e não de uma anterior. O técnico
+// lê os pedidos pela vista v_pedidos (valores.sql).
 const reler = async (p) => {
   await p.waitForLoadState('networkidle');
-  const pedidos = p.waitForResponse(/rest\/v1\/pedidos\?/);
+  const pedidos = p.waitForResponse(/rest\/v1\/(v_)?pedidos\?/);
   await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await pedidos; await p.waitForResponse(/v_agenda\?/); await p.waitForLoadState('networkidle'); await espera(200);
 };
@@ -302,8 +303,9 @@ CASOS[2] = async () => {
     ok(!!d && d.notas === 'O cliente paga por transferência' && d.entregaTecnica?.ri === d.ris[0].id, '2: com o pedido mudado pelo meio, a entrega entra à primeira', d && [d.estado, d.notas]);
     await fecha('2 (entregar, nota)');
   }
-  // Sem rede: o rascunho fica no aparelho, o escritório cancela, e a rede volta com o relatório ainda aberto. O que ficou de
-  // fora por o pedido ter mudado volta a entrar com «Guardar», por cima do que o escritório deixou.
+  // Sem rede: o rascunho fica no aparelho, o escritório cancela, e a rede volta com o relatório ainda aberto. O texto junta-se
+  // sozinho ao que o escritório deixou (28/12/2026; antes ficava de fora até se tocar outra vez em «Guardar»), e «Guardar»
+  // continua a não apagar nada.
   {
     const P = await cria(), M = await marca(P, '14:00', '15:00'), { ctx, p, fecha } = await entrar('14:00', { limpo: true });
     await comeca(p, M, P);
@@ -316,10 +318,11 @@ CASOS[2] = async () => {
     await p.click('#tmModo'); await espera(200);
     await muda.cancelada[1](P, M);
     await ctx.setOffline(false); await reler(p);
-    await ateQue(async () => /não entr/.test(await p.innerText('#offTxt').catch(() => '')), 8000);
-    await p.click('#riGuardar');
-    const d = await ateQue(async () => { const x = await ler(P); return obsDe(x.ris[0]) === 'Escrito sem rede.' ? x : null; }, 5000) || await ler(P);
-    ok(obsDe(d.ris[0]) === 'Escrito sem rede.' && d.estado === 'visita_por_marcar', '2: com a rede de volta e a visita cancelada, «Guardar» põe o texto no pedido como o escritório o deixou', [obsDe(d.ris[0]), d.estado]);
+    const s = await ateQue(async () => { const x = await ler(P); return obsDe(x.ris[0]) === 'Escrito sem rede.' ? x : null; }, 8000) || await ler(P);
+    ok(obsDe(s.ris[0]) === 'Escrito sem rede.' && s.estado === 'visita_por_marcar' && !/não entr|mudaram o mesmo/.test(await p.innerText('#offTxt').catch(() => '')), '2: com a rede de volta e a visita cancelada, o texto junta-se sozinho ao pedido como o escritório o deixou', [obsDe(s.ris[0]), s.estado]);
+    await p.click('#riGuardar'); await espera(500);
+    const d = await ler(P);
+    ok(obsDe(d.ris[0]) === 'Escrito sem rede.' && d.estado === 'visita_por_marcar' && await valorDe(p, '#tmFeito') === 'Escrito sem rede.', '2: e «Guardar», com o relatório ainda aberto, não muda nada', [obsDe(d.ris[0]), d.estado]);
     await fecha('2 (sem rede)');
   }
   // O mesmo relatório mudado noutro aparelho (o tablet): não se grava por cima sem avisar, e nada desaparece do ecrã.
