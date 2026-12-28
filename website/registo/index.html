@@ -4335,6 +4335,9 @@ if (!Element.prototype.replaceChildren) {
   const valorN = r => Number(r.valor) || 0;
   // Ganho: orçamento aceite (dataAceite) ou resolvido com orçamento; a data é a do aceite, senão a do fecho.
   const dataGanho = r => semCobranca(r) ? null : r.dataAceite || (r.estado === 'resolvido' && r.num ? r.dataFecho : null) || null;
+  const ganho90 = r => { const d = dataGanho(r); return !!d && d >= addDays(today(), -90); };
+  const perdido90 = r => r.estado === 'perdido' && (r.dataFecho || '') >= addDays(today(), -90);
+  const motivoPerda = r => r.motivo || 'Sem motivo';
   // Um número (em Hoje, nas fugas, no «Ver todos» do Procurar) abre exatamente os pedidos que contou: sai tudo o que podia
   // esconder algum (a procura, o dono, a prioridade, o cliente e a vista de antes) e os grupos recolhidos vêm abertos.
   const irPara = (estado, quem, cli, q) => { fpAplica({estado, dono: quem, cli, q}); tbVerTudo = fpFiltros(); setTab('gerir'); renderAll(); };
@@ -4356,14 +4359,14 @@ if (!Element.prototype.replaceChildren) {
     const tile = (l, v, s, tone, onclick, small) => h('button',{class:'kpi' + (tone ? ' t-' + tone : ''), type:'button', onclick},
       h('span',{class:'k-l'},l), h('span',{class:'k-v'}, ready ? v : '\u00a0', ready && small ? h('small',null, small) : null), h('span',{class:'k-s'}, ready ? s : ' '));
     F('kpis').replaceChildren(
-      tile('Bola com a MDM', mdm.length, `${ab.length} pedidos abertos`, '', () => irPara('abertos')),
+      tile('Bola com a MDM', mdm.length, `${ab.length} pedidos abertos`, '', () => irPara('mdm')),
       tile('Atrasados', verm.length, verm.length ? 'Decidir hoje na triagem' : 'Nada fora do prazo', verm.length ? 'bad' : '', () => irPara('vermelhos')),
       tile('Vencem hoje', hoje.length, hoje.length ? 'Confirmar quem faz' : 'Nada para hoje', hoje.length ? 'warn' : '', () => irPara('hoje')),
       tile('Sem contacto há 30 dias', s30.length, s30.length ? 'Fechar ou dar ação para hoje' : 'Nenhum parado', s30.length ? 'warn' : '', () => irPara('sem30')),
-      tile('Novos esta semana', novos7.length, novos7.length ? `${novos7.filter(r => !fechado(r)).length} ainda abertos` : 'Nenhum pedido nos últimos 7 dias', '', () => irPara('todos')),
-      tile('Orçamentos à espera', orcs.length, orcs.length ? `${eur(soma(orcs.map(x => x.r)))} s/IVA à espera de resposta` : 'Nenhum orçamento enviado por decidir', '', () => irPara('espera_cliente')),
-      tile('Ganhos em 90 dias', ganhos.length, ganhos.length ? `${eur(soma(ganhos))} s/IVA aceites` : 'Nenhum orçamento aceite', ganhos.length ? 'good' : '', () => irPara('todos')),
-      tile('Taxa de aceitação', taxa == null ? '\u00a0' : `${taxa}%`, taxa == null ? 'Sem orçamentos decididos em 90 dias' : `${ganhos.length} aceites, ${perdidos.length} perdidos com orçamento`, taxa != null && taxa < 40 ? 'warn' : '', () => irPara('perdido')),
+      tile('Novos esta semana', novos7.length, novos7.length ? `${novos7.filter(r => !fechado(r)).length} ainda abertos` : 'Nenhum pedido nos últimos 7 dias', '', () => irPara('novos7')),
+      tile('Orçamentos à espera', orcs.length, orcs.length ? `${eur(soma(orcs.map(x => x.r)))} s/IVA à espera de resposta` : 'Nenhum orçamento enviado por decidir', '', () => irPara('orc_espera')),
+      tile('Ganhos em 90 dias', ganhos.length, ganhos.length ? `${eur(soma(ganhos))} s/IVA aceites` : 'Nenhum orçamento aceite', ganhos.length ? 'good' : '', () => irPara('ganhos90')),
+      tile('Taxa de aceitação', taxa == null ? '\u00a0' : `${taxa}%`, taxa == null ? 'Sem orçamentos decididos em 90 dias' : `${ganhos.length} aceites, ${perdidos.length} perdidos com orçamento`, taxa != null && taxa < 40 ? 'warn' : '', () => irPara('decididos90')),
     );
   }
 
@@ -4416,7 +4419,7 @@ if (!Element.prototype.replaceChildren) {
       h('span',{class:'ld'}, '?', h('small',null,'data')), h('span',{class:'ln'}, r.cliente || 'Sem nome'), h('span',{class:'la'}, r.dono || 'Sem dono'), h('span',{class:'lt'}, 'Falta a data da visita'))));
   }
 
-  function renderFila(all) {
+  function renderFilaEstado(all) {
     const box = F('fila');
     if (status !== 'ok') { box.replaceChildren(stateMsg()); F('filaCount').textContent = ''; return; }
     const ab = all.filter(x => ABERTOS.includes(x.r.estado));
@@ -4447,7 +4450,7 @@ if (!Element.prototype.replaceChildren) {
       const k = conta(mdm, n), e = conta(esp, n), v = mdm.filter(x => (x.r.dono || 'Sem dono') === n && x.sem === 'vermelho').length;
       const porP = PRIOS.map(p => [`s${p}`, mdm.filter(x => (x.r.dono || 'Sem dono') === n && x.pe.p === p).length]);
       return barra(n, `${e ? e + ' em espera' : 'nada em espera'}${v ? ` · ${v} ${v === 1 ? 'atrasado' : 'atrasados'}` : ''}`, porP, max, `${k}/${lim}`,
-        {limite: lim, over: k > lim, title: `${n}: ${k} com a bola na MDM, limite ${lim}; ${e} em espera`, onclick: () => irPara('abertos', n)});
+        {limite: lim, over: k > lim, title: `${n}: ${k} com a bola na MDM, limite ${lim}; ${e} em espera`, onclick: () => irPara('mdm', n)});
     })), legP());
   }
 
@@ -4504,7 +4507,7 @@ if (!Element.prototype.replaceChildren) {
         vt('À espera de resposta', String(abertos.length), abertos.length ? `${eur(soma(abertos))} s/IVA` : 'todos decididos'),
         vt('Ganhos', String(ganhos.length), ganhos.length ? `${eur(soma(ganhos))} s/IVA` : 'nenhum aceite'),
         vt('Perdidos', String(perdidos.length), perdidos.filter(r => r.num).length ? `${eur(soma(perdidos.filter(r => r.num)))} s/IVA com orçamento` : 'nenhum perdido')),
-      lista.length ? h('div',{class:'bars'}, h('span',{class:'eyebrow', style:'padding:4px 4px 2px'}, 'Motivos da perda'), lista.map(([m, n]) => barra(m, null, [['c2', n]], max, n, {title:`${m}: ${n}`, onclick:() => irPara('perdido')})))
+      lista.length ? h('div',{class:'bars'}, h('span',{class:'eyebrow', style:'padding:4px 4px 2px'}, 'Motivos da perda'), lista.map(([m, n]) => barra(m, null, [['c2', n]], max, n, {title:`${m}: ${n}`, onclick:() => irPara('perdido90:' + m)})))
         : h('p',{class:'empty'}, 'Nenhum pedido perdido nos últimos 90 dias.'));
     box.querySelectorAll('.bar .bt i.c2').forEach(i => { i.style.setProperty('--seg', 'var(--c2)'); });
   }
@@ -4565,6 +4568,14 @@ if (!Element.prototype.replaceChildren) {
     ['hoje_orcamentos', 'Orçamentos a tratar', orcamentoATratar, true],
     ['hoje_faturas', 'Por faturar e por receber', x => x.r.estado === 'por_faturar' || !!devolvidoDe(x.r) || porReceber30(x.r), true],
     ['por_receber', 'Faturas por receber', x => porReceber(x.r), true],
+    ['mdm', 'Com a MDM', x => DA_MDM.includes(x.r.estado), true],
+    ['novos7', 'Novos nos últimos 7 dias', x => dataPedidoDe(x.r) >= addDays(today(), -6), true],
+    ['orc_espera', 'Orçamentos à espera de resposta', x => x.r.estado === 'espera_cliente' && x.r.esperaMotivo === 'decisao', true],
+    ['ganhos90', 'Ganhos em 90 dias', x => ganho90(x.r), true],
+    ['decididos90', 'Orçamentos decididos em 90 dias', x => ganho90(x.r) || (perdido90(x.r) && !!x.r.num), true],
+    // Os perdidos por motivo: todos, e os dos últimos 90 dias. O que está escolhido fica na lista mesmo sem pedidos.
+    ...[...new Set(rows.filter(r => r.estado === 'perdido').map(motivoPerda).concat(/^perdido(90)?:/.test(fEstado) ? fEstado.slice(fEstado.indexOf(':') + 1) : []))]
+      .flatMap(m => [['perdido:' + m, 'Perdidos: ' + m, x => x.r.estado === 'perdido' && motivoPerda(x.r) === m, true], ['perdido90:' + m, 'Perdidos em 90 dias: ' + m, x => perdido90(x.r) && motivoPerda(x.r) === m, true]]),
   ];
   // Ganhos sem fatura: pedido fechado com orçamento que não aparece em nenhum ficheiro SAF-T posterior ao fecho.
   function semFaturaSaft() {
@@ -5757,7 +5768,7 @@ if (!Element.prototype.replaceChildren) {
     // 4. previsão dos pedidos abertos
     const ab = rows.filter(r => ABERTOS.includes(r.estado));
     const prev = ab.reduce((t, r) => t + previsaoDe(r), 0), emJogo = ab.reduce((t, r) => t + valorN(r), 0);
-    const w4 = dashCartao('Previsão em aberto', h('button',{class:'dw-num', type:'button', onclick:() => { setTab('gerir'); tbAgrupar('estado'); }},
+    const w4 = dashCartao('Previsão em aberto', h('button',{class:'dw-num', type:'button', onclick:() => { tabelaNoTablet = true; fpGrupo('estado'); irPara('abertos'); }},
       h('b',null, eur(prev)), h('small',null, emJogo ? `de ${eur(emJogo)} em pedidos abertos (valor × probabilidade)` : 'Sem valores nos pedidos abertos')));
     // 5. pedidos abertos por passo
     const porEstado = ABERTOS.map((k, i) => ({k, nome: ESTADOS[k].l, cor: DASH_CORES[i % DASH_CORES.length], n: ab.filter(r => r.estado === k).length})).filter(x => x.n);
@@ -7204,7 +7215,8 @@ if (!Element.prototype.replaceChildren) {
      Escrito para correr em Safari antigo (iPad): sem «?.», sem «??», sem métodos recentes. */
   var VISTAS_PAINEL = ['v_passos','v_fila_humana','v_atrasos','v_funil','v_tempos','v_carga','v_followups','v_bloqueados','v_perdas','v_tendencia','v_cobertura','v_config'];
   // Vistas de site.sql (entregas 3 e 8): se ainda não existirem no Supabase, só o bloco delas fica vazio, com o aviso.
-  var VISTAS_PAINEL_OPC = ['v_escalados_hoje', 'v_primeiro_contacto'];
+  // v_itens: os que não esperam uma pessoa, para a lista de um passo ter todos os que o número dele conta.
+  var VISTAS_PAINEL_OPC = ['v_escalados_hoje', 'v_primeiro_contacto', 'v_itens'];
   var pnOpcFalta = {};
   var pnFalta = false;
   var pn = null, pnErro = '', pnSoMeus = true, pnPasso = null, pnMais = false;
@@ -7213,6 +7225,7 @@ if (!Element.prototype.replaceChildren) {
     if (!sb) return Promise.resolve();
     return lerComCache('painel', () => VISTAS_PAINEL.concat(VISTAS_PAINEL_OPC).map(function (v) {
       var q = sb.from(v).select('*');
+      if (v === 'v_itens') q = q.in('aguarda', ['externo', 'maquina']).order('desde', {ascending:true, nullsFirst:false});
       if (v === 'v_fila_humana') q = q.order('ordem_prioridade', {ascending:true}).order('desde', {ascending:true, nullsFirst:false});
       else if (v === 'v_passos' || v === 'v_tempos' || v === 'v_atrasos') q = q.order('passo');
       else if (v === 'v_funil') q = q.order('mes');
@@ -7260,7 +7273,8 @@ if (!Element.prototype.replaceChildren) {
     var vis, titulo;
     if (pnPasso) {
       var p = pn.v_passos.filter(function (x) { return x.passo === pnPasso; })[0];
-      vis = fila.filter(function (x) { return x.passo === pnPasso; });
+      vis = fila.filter(function (x) { return x.passo === pnPasso; }).concat((pn.v_itens || []).filter(function (x) { return x.passo === pnPasso; }).map(function (x) {
+        return Object.assign({}, x, {passo_nome: p ? p.nome : '', acao: x.acao || (p ? p.acao_padrao : ''), acao_em_falta: !x.acao, fora: x.aguarda !== 'externo' ? '' : x.estado === 'espera_fornecedor' ? 'fornecedor' : 'cliente'}); }));
       titulo = 'Passo ' + pnPasso + (p ? ', ' + p.nome : '') + ': de todos';
     } else if (pnSoMeus) { vis = meus; titulo = 'teus'; }
     else { vis = fila; titulo = 'de todos'; }
@@ -7270,7 +7284,7 @@ if (!Element.prototype.replaceChildren) {
     F('painelBadge').textContent = meus.length ? String(meus.length) : '';
     var box = F('pnFila');
     if (!vis.length) {
-      fill(box, h('p',{class:'empty'}, pnPasso ? 'Nada à espera de uma pessoa neste passo.' : (pnSoMeus ? 'Nada à tua espera. ' + (fila.length ? 'Há ' + pnPlural(fila.length, 'item', 'itens') + ' na fila da equipa.' : '') : 'Nada à espera de ninguém.')));
+      fill(box, h('p',{class:'empty'}, pnPasso ? 'Nenhum pedido neste passo.' : (pnSoMeus ? 'Nada à tua espera. ' + (fila.length ? 'Há ' + pnPlural(fila.length, 'item', 'itens') + ' na fila da equipa.' : '') : 'Nada à espera de ninguém.')));
     } else {
       var limite = pnMais ? vis.length : 25;
       fill(box, vis.slice(0, limite).map(function (x) {
@@ -7279,7 +7293,7 @@ if (!Element.prototype.replaceChildren) {
         return h('button',{class:'lp u-' + x.prioridade_efetiva, type:'button', style:'--stripe:var(--u);--tone:var(--' + tom + ')', onclick: function () { if (rows.some(function (r) { return r.id === x.id; })) openSheet(x.id); else toast('Este pedido ainda não chegou à página. Recarrega.'); }},
           h('span',{class:'ld'}, x.prioridade_efetiva, h('small',null, 'passo ' + x.passo)),
           h('span',{class:'ln'}, x.cliente || 'Sem nome'),
-          h('span',{class:'la'}, x.passo_nome + ' · ' + x.acao + (x.acao_em_falta ? ' (sem próxima ação)' : '') + (pnSoMeus && !pnPasso ? '' : ' · ' + (x.dono || 'Sem dono')) + (x.aguarda === 'revisao' ? ' · para rever' : '') + (x.por_confirmar ? ' · por confirmar' : '')),
+          h('span',{class:'la'}, x.passo_nome + ' · ' + x.acao + (x.acao_em_falta ? ' (sem próxima ação)' : '') + (pnSoMeus && !pnPasso ? '' : ' · ' + (x.dono || 'Sem dono')) + (x.aguarda === 'revisao' ? ' · para rever' : x.fora ? ' · à espera do ' + x.fora : '') + (x.por_confirmar ? ' · por confirmar' : '')),
           h('span',{class:'lt'}, quandoTxt, h('small',{style:'display:block;font-weight:400;color:var(--ink-2)'}, x.desde ? 'no passo desde ' + pnDia(x.desde) : '')));
       }), vis.length > limite ? h('button',{class:'lp', type:'button', onclick: function () { pnMais = true; renderPnFila(); }}, h('span',{class:'ld'}, '…'), h('span',{class:'ln', style:'color:var(--accent)'}, 'Ver mais ' + (vis.length - limite))) : null);
     }
@@ -7376,7 +7390,7 @@ if (!Element.prototype.replaceChildren) {
     var max = Math.max.apply(null, [cfg.limite_dono].concat(c.map(function (x) { return Number(x.bola_mdm) || 0; })));
     fill(F('pnCarga'), h('div',{class:'bars'}, c.map(function (x) {
       return barra(x.dono, x.em_espera + ' em espera · ' + x.atrasados + (Number(x.atrasados) === 1 ? ' atrasado' : ' atrasados'), [['c1', Number(x.bola_mdm) || 0]], max, x.bola_mdm + '/' + x.limite,
-        {limite: x.limite, over: x.acima_limite, title: x.dono + ': ' + x.bola_mdm + ' com a bola na MDM (limite ' + x.limite + '), ' + x.em_espera + ' em espera, ' + x.atrasados + ' fora do prazo' + (x.acima_limite ? ', acima do limite' : ''), onclick: function () { irPara('abertos', x.dono === 'Sem dono' ? '' : x.dono); }});
+        {limite: x.limite, over: x.acima_limite, title: x.dono + ': ' + x.bola_mdm + ' com a bola na MDM (limite ' + x.limite + '), ' + x.em_espera + ' em espera, ' + x.atrasados + ' fora do prazo' + (x.acima_limite ? ', acima do limite' : ''), onclick: function () { irPara('mdm', x.dono); }});
     })), h('p',{class:'note', style:'padding:0 12px 10px'}, 'Conta os pedidos com a bola na MDM; o traço é o limite por dono (Prazos e exportar). A vermelho, acima do limite.'));
   }
 
@@ -7431,7 +7445,7 @@ if (!Element.prototype.replaceChildren) {
     if (!p.length) { fill(F('pnPerdas'), h('p',{class:'empty'}, 'Nenhum pedido perdido.')); return; }
     var max = Math.max.apply(null, p.map(function (x) { return Number(x.n_total) || 0; }));
     fill(F('pnPerdas'), h('div',{class:'bars'}, p.map(function (x) {
-      return barra(x.motivo, x.n_90_dias + ' nos últimos 90 dias · ' + x.com_orcamento + ' com orçamento', [['c2', Number(x.n_total) || 0]], max, x.n_total, {title: x.motivo + ': ' + x.n_total, onclick: function () { irPara('perdido'); }});
+      return barra(x.motivo, x.n_90_dias + ' nos últimos 90 dias · ' + x.com_orcamento + ' com orçamento', [['c2', Number(x.n_total) || 0]], max, x.n_total, {title: x.motivo + ': ' + x.n_total, onclick: function () { irPara('perdido:' + x.motivo); }});
     })));
     F('pnPerdas').querySelectorAll('.bar .bt i.c2').forEach(function (i) { i.style.setProperty('--seg', 'var(--c2)'); });
   }
@@ -7713,7 +7727,7 @@ if (!Element.prototype.replaceChildren) {
     // desenhar tudo de uma vez levava meio segundo). Um novo desenho antes de acabar recomeça a fila; mudar de vista
     // desenha logo o que ainda faltar dessa vista.
     const fila = [['painel', () => renderKpis(all)], ['gerir', () => renderLista(all)], ['painel', () => renderHoje(all)],
-      ['painel', () => renderVisitas(all)], ['painel', () => renderFila(all)], ['painel', () => renderDonos(all)], ['painel', renderMeses], ['painel', renderValor],
+      ['painel', () => renderVisitas(all)], ['painel', () => { renderFilaEstado(all); renderFila(all); }], ['painel', () => renderDonos(all)], ['painel', renderMeses], ['painel', renderValor],
       ['painel', renderOrigem], ['painel', renderAtividade], ['prazos', renderPrazos], ['prazos', renderEquipa], ['faturacao', renderFaturacao],
       ['clientes contactos', renderClientes], ['prazos', renderExport], ['pipeline', () => renderPipeline(all)], ['seguimentos', renderSeg], ['prazos', renderSegCfg],
       ['agenda', renderAgenda], ['contratos', renderContratos], ['agenda prazos', renderAgCfg], ['hoje', () => renderInicio(all)], ['leads', () => renderLeads(all)], ['prazos', renderProb], ['painel', renderDash],

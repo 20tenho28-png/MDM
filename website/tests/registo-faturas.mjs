@@ -5,6 +5,7 @@
       apaga. Um pedido perdido com uma fatura por pagar diz que ela existe quando reabre, e ela continua a contar.
    C. «A contactar», a exportação de clientes, a ficha do cliente e o Quadro dizem o total da fatura com IVA, ou «sem IVA»
       quando não se sabe a taxa; nunca o valor do orçamento.
+   D. Em «Números», cada barra e cada número que se toca abre exatamente os pedidos que contou.
    Uso: node website/tests/registo-faturas.mjs (ou website/tests/registo/correr.sh). MDM_PARTES=A,B corre só essas partes. */
 import fs from 'node:fs';
 import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, ok, bd, fim, rebentou, stub } from './registo/comum.mjs';
@@ -251,6 +252,65 @@ try {
     await p.reload(); await esperaPronto(p); await vista(p, 'clientes');
     ok(/Por cobrar ?3 ?1 599,00 € com IVA e 200,00 € sem IVA/i.test(await texto(p, '#cliKpis')), 'C2: a fatura que também está nos SAF-T não conta duas vezes', await texto(p, '#cliKpis'));
     await bd.sql(`delete from public.faturacao where mes in ('2028-01', '2028-02')`); await p.reload(); await esperaPronto(p);
+  });
+
+  // ---------- D. «Números»: cada número abre o que contou ----------
+  await parte('D', async () => {
+    const e = (k) => ({ entrouNoEstado: dia(k) + 'T10:00:00.000Z', criado: dia(k) + 'T10:00:00.000Z', dataPedido: dia(k), dataProximaAcao: dia(3) });
+    const eu = 'Escritório Teste', orc = (seq, v, k) => ACEITE(seq, v, { dataEnvio: dia(k), dataAceite: null });
+    await poe('Cliente Fictício D1', { estado: 'novo', ...e(0), dono: null });
+    for (let i = 0; i < 3; i++) await poe(`Cliente Fictício D2${i}`, { estado: 'visita_por_marcar', ...e(-2), dono: eu });
+    await poe('Cliente Fictício D3', { estado: 'espera_cliente', esperaDe: 'orcamento_por_fazer', esperaMotivo: 'decisao', ...e(-1), ...orc(81, 1000, -1), dono: eu });
+    await poe('Cliente Fictício D4', { estado: 'espera_cliente', esperaDe: 'visita_por_marcar', esperaMotivo: 'pausa', falta: ['NIF'], ...e(-1), dono: eu });
+    await poe('Cliente Fictício D5', { estado: 'espera_fornecedor', esperaDe: 'em_execucao', esperaMotivo: 'pausa', ...e(-1), dono: null });
+    const fim_ = (k) => ({ dataFecho: dia(k), proximaAcao: null, dataProximaAcao: null });
+    await poe('Cliente Fictício D6', { estado: 'perdido', motivo: 'Preço', ...e(-20), ...orc(82, 500, -18), ...fim_(-5) });
+    await poe('Cliente Fictício D7', { estado: 'perdido', motivo: 'Preço', ...e(-200), ...fim_(-150) });
+    await poe('Cliente Fictício D8', { estado: 'perdido', motivo: 'Prazo', ...e(-20), ...fim_(-3) });
+    await poe('Cliente Fictício D9', { estado: 'em_execucao', ...e(-3), ...orc(83, 700, -10), dataAceite: dia(-2), dono: 'Outro Teste' });
+    await p.reload(); await esperaPronto(p); await espera(300);
+    const linhas = () => p.evaluate(() => [...document.querySelectorAll('#tabela tr.tb-r')].filter((x) => x.checkVisibility()).map((x) => x.querySelector('.tb-nome').textContent.trim()).sort());
+    const abrir = async () => { await vista(p, 'painel'); await p.evaluate(() => { document.querySelectorAll('#v-painel details').forEach((d) => { d.open = true; }); }); await espera(250); };
+    // As barras: [rótulo, número, linhas que a página abriu].
+    const barras = async (caixa) => { await abrir(); return p.evaluate((c) => [...document.querySelectorAll(c + ' .bar:not([disabled])')].map((b) => [b.querySelector('.bl').firstChild.textContent, parseInt(b.querySelector('.bn').textContent, 10)]), caixa); };
+    for (const [caixa, nome, min] of [['#pnCarga', 'Carga por dono', 3], ['#donos', 'Por dono', 3], ['#pnPerdas', 'Motivos de perda', 2], ['#valor', 'Motivos da perda, 90 dias', 2], ['#fila', 'Fila por estado', 4]]) {
+      const bs = await barras(caixa);
+      ok(bs.length >= min, `D: (preparação) «${nome}» tem barras`, bs);
+      if (caixa === '#pnCarga' || caixa === '#donos') ok(bs.some((b) => b[0] === 'Sem dono' && b[1] >= 1), `D: (preparação) «${nome}» tem «Sem dono»`, bs);
+      for (const [rot, k] of bs) {
+        await abrir(); await p.locator(`${caixa} .bar`).filter({ has: p.locator('.bl', { hasText: rot }) }).first().click(); await espera(350);
+        const l = await linhas();
+        ok(l.length === k, `D: «${nome}», a barra «${rot}» diz ${k} e abre ${k}`, [k, l.length, l.slice(0, 12)]);
+      }
+    }
+    await abrir(); await p.locator('#pnCarga .bar', { hasText: 'Sem dono' }).click(); await espera(350); await foto(p, 'D-sem-dono');
+    const semDono = await linhas();
+    ok(semDono.includes('Cliente Fictício D1') && !semDono.includes('Cliente Fictício D5') && !semDono.some((x) => /D2|D3|D4/.test(x)), 'D: «Sem dono» abre só os que não têm dono e estão com a MDM', semDono);
+    // Os mosaicos do resumo do mês.
+    await abrir();
+    const ts = await p.evaluate(() => [...document.querySelectorAll('#kpis .kpi')].map((b) => [b.querySelector('.k-l').textContent, b.querySelector('.k-v').textContent, b.querySelector('.k-s').textContent]));
+    ok(ts.length === 8, 'D: (preparação) os oito mosaicos', ts);
+    for (const [rot, v, sub] of ts) {
+      const k = rot === 'Taxa de aceitação' ? (sub.match(/\d+/g) || [0]).reduce((t, x) => t + Number(x), 0) : parseInt(v, 10);
+      await abrir(); await p.locator('#kpis .kpi', { hasText: rot }).click(); await espera(350);
+      const l = await linhas();
+      ok(l.length === k, `D: o mosaico «${rot}» diz ${k} e abre ${k}`, [k, sub, l.length, l.slice(0, 12)]);
+    }
+    // «Previsão em aberto» soma todos os abertos: abre-os todos, sem o filtro que lá estava.
+    await abrir(); await p.locator('#kpis .kpi', { hasText: 'Vencem hoje' }).click(); await espera(300);
+    await abrir(); await p.locator('#dash button.dw-num').click(); await espera(400);
+    const ab = (await bd.json(`select count(*)::int k from pedidos where dados->>'estado' not in ('resolvido', 'perdido')`))[0].k;
+    ok((await linhas()).length === ab, 'D: «Previsão em aberto» abre os pedidos que soma', [ab, (await linhas()).length]);
+    // Os 12 passos: o número grande conta também os que esperam o cliente ou o fornecedor.
+    await abrir();
+    const ps = await p.evaluate(() => [...document.querySelectorAll('#pnPassos button:not([disabled])')].map((b) => [b.querySelector('.pt').textContent, Number(b.querySelector('.pv').textContent)]));
+    ok(ps.some((x) => x[0] === 'Seguimento' && x[1] > 0), 'D: (preparação) há pedidos em seguimento', ps);
+    for (const [rot, k] of ps) {
+      await abrir(); await p.locator('#pnPassos button').filter({ has: p.locator('.pt', { hasText: rot }) }).first().click(); await espera(250);
+      const c = await p.locator('#pnFila button.lp').count();
+      ok(c === k, `D: o passo «${rot}» diz ${k} e mostra ${k}`, [k, c, (await texto(p, '#pnFila')).slice(0, 300)]);
+      await p.locator('#pnFilaModo').click();
+    }
   });
 
   ok(p.context().erros.length === 0, 'sem erros de JavaScript', p.context().erros);
