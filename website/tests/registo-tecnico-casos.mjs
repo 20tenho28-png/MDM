@@ -410,6 +410,49 @@ CASOS[6] = async () => {
   }
 };
 
+// ---------- 7. Ler um relatório no telemóvel ----------
+CASOS[7] = async () => {
+  const OBS = ['Compressor da unidade exterior trocado e vácuo feito durante 40 minutos com bomba.', 'O disjuntor do quadro estava queimado: troquei-o por um de 16 A.', 'A cliente pediu para voltarmos em junho para limpar os filtros da sala e dos quartos.'];
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`); await bd.sql(`update public.marcacoes set estado = 'feita' where id = ${M}`);
+    await mudaPedido(P, { estado: 'por_faturar', ris: [ri('riLer', M, SEG, { linhas: [linha('10:00', '11:00')], obs: OBS, concluidaSim: true, assTec: ASS })], entregaTecnica: { ri: 'riLer', em: `${SEG}T11:05:00.000Z` } });
+    const T = await entrar(`${SEG} 12:00`), p = T.p;
+    await toca(p, card(M) + ' button:has-text("Ver relatório")'); await p.waitForSelector('#riPg .ri-obs'); await espera(300);
+    const v = await p.evaluate((obs) => { const b = document.querySelector('#riPg .ri-obs'), x = b.innerText.replace(/\s+/g, ' '), t = b.querySelector('.ri-obs-txt'); return { tem: obs.every((o) => x.includes(o)), corta: !t || t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 2, linhas: [...b.querySelectorAll('.ri-oline')].filter((e) => e.getClientRects().length).length }; }, OBS);
+    ok(v.tem && !v.corta && v.linhas === 0, '7: as observações leem-se inteiras, em texto corrido', v);
+    ok(!/Guardar e imprimir/.test(await cheios(p, '#riWrap .folha-bar')), '7: «Guardar e imprimir» não é o botão cheio do técnico', await cheios(p, '#riWrap .folha-bar'));
+    await p.locator('#riPg .ri-obs').scrollIntoViewIfNeeded(); await captura(p, '7-observacoes');
+    // No papel fica como era: as linhas, e não o texto corrido.
+    await p.emulateMedia({ media: 'print' }); await p.evaluate(() => document.body.classList.add('a-imprimir-ri'));
+    const papel = await p.evaluate(() => { const vis = (e) => !!e && e.getClientRects().length > 0; return [vis(document.querySelector('#riPg .ri-oline')), vis(document.querySelector('#riPg .ri-obs-txt'))]; });
+    ok(papel[0] && !papel[1], '7: no papel ficam as linhas do modelo', papel);
+    await T.fecha('7 (ler)');
+    const E = await escritorio(`${SEG} 14:00`); await E.p.evaluate((h) => { location.hash = h; }, '#p/' + P); await E.p.waitForSelector('#btnPrincipal'); await E.p.click('#btnPrincipal'); await E.p.waitForSelector('#riPg .ri-obs'); await espera(300);
+    ok(await E.p.$$eval('#riPg .ri-oline', (xs) => xs.filter((e) => e.getClientRects().length).length) === 6, '7: no computador do escritório nada muda');
+    await E.fecha('7 (escritório)');
+  }
+  // Por assinar, as linhas continuam a escrever-se.
+  {
+    const P = await cria(), M = await marca(P, `${SEG} 10:00`, `${SEG} 11:00`); await mudaPedido(P, { ris: [ri('riMuda', M, SEG, { linhas: [linha('10:00', '10:20'), linha('10:30', '11:00')], obs: ['Uma.', 'Duas.'] })] });
+    const T = await entrar(`${SEG} 11:00`), p = T.p; await toca(p, card(M) + ' button:has-text("Continuar")'); await p.waitForSelector('#riPg .ri-obs'); await espera(300);
+    ok(await p.$$eval('#riPg .ri-oline', (xs) => xs.filter((e) => e.getClientRects().length).length) === 6 && !/Guardar e imprimir/.test(await cheios(p, '#riWrap')), '7: num relatório que ainda se muda ficam as linhas, e imprimir também não é o botão cheio', await cheios(p, '#riWrap'));
+    await T.fecha('7 (por assinar)');
+  }
+  // Uma obra de três dias em 360 de largura: a etiqueta do dia de hoje fica à vista.
+  {
+    const P = await cria({ estado: 'em_execucao', tipo: 'instalacao', descricao: 'Instalar três splits' }), M = await marca(P, `${QUA} 08:00`, `${SEX} 17:00`, 'instalacao');
+    await mudaPedido(P, { ris: [QUA, QUI, SEX].map((dia, k) => ri('riO' + k, M, dia, { linhas: [linha('09:00', '12:00', TEC, dia.split('-').reverse().join('/'))], obs: ['Dia ' + (k + 1) + '.'], visitaRapida: true, inicioVisita: '09:00' })) });
+    const T = await entrar(`${SEX} 12:00`, { largura: 360, altura: 740 }), p = T.p; await toca(p, card(M) + ' button:has-text("Continuar")'); await p.waitForSelector('#riDias:not([hidden])'); await espera(300);
+    const c = await p.$eval('#riDias [aria-pressed="true"]', (e) => { const r = e.getBoundingClientRect(); return [e.textContent, Math.round(r.left), Math.round(r.right), innerWidth]; });
+    ok(/17\/03/.test(c[0]) && c[1] >= 0 && c[2] <= c[3], '7: numa obra de três dias, a etiqueta do dia atual fica dentro do ecrã a 360', c);
+    await captura(p, '7-dias-360');
+    await toca(p, '#riDias button:has-text("15/03")').catch(() => {}); await espera(300);
+    const b = await p.$eval('#riDias [aria-pressed="true"]', (e) => { const r = e.getBoundingClientRect(); return [e.textContent, Math.round(r.left), Math.round(r.right), innerWidth]; });
+    ok(/15\/03/.test(b[0]) && b[1] >= 0 && b[2] <= b[3], '7: e a do primeiro dia também, quando se abre', b);
+    await T.fecha('7 (obra)');
+  }
+};
+
 try {
   await prepara('registo-tecnico-casos');
   stub.validade = 3 * 366 * 86400;

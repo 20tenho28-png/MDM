@@ -1751,6 +1751,9 @@ table.ri-t{width:100%;height:100%;border-collapse:collapse;table-layout:fixed;fo
 .ri-obs-h{background:var(--ri-g);font-weight:700;font-size:8.1pt;text-align:center;padding:1mm;border-bottom:1px solid #000}
 .ri-oline{border-bottom:1px solid #000;height:5mm;display:flex}
 .ri-oline:last-child{border-bottom:0}
+.ri-obs-txt{display:none}
+@media screen and (max-width:640px){#riPg .ri-obs.so-ler .ri-oline{display:none}#riPg .ri-obs.so-ler .ri-obs-txt{display:block;margin:0;padding:8px 6px;font-size:16px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere}}
+@media screen{html[data-disp=telefone] #riPg .ri-obs.so-ler .ri-oline{display:none}html[data-disp=telefone] #riPg .ri-obs.so-ler .ri-obs-txt{display:block;margin:0;padding:8px 6px;font-size:16px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere}}
 .ri-bottom{display:flex;gap:2.5mm;flex:0 0 auto}
 .ri-bl{width:41%;display:flex;flex-direction:column;gap:1.5mm}
 .ri-br{flex:1;display:flex;flex-direction:column;gap:1mm}
@@ -12143,6 +12146,8 @@ if (!Element.prototype.replaceChildren) {
     return h('input',{type:'checkbox', checked: obj[k] ? true : null, disabled: riPode() ? null : true, 'aria-label': label,
       onchange: ev => { obj[k] = ev.target.checked; riMuda(); if (depois) depois(ev.target.checked); }});
   }
+  // As observações em texto corrido: no telemóvel, um relatório só para ler mostra-as assim, inteiras (as linhas do modelo cortavam-nas).
+  const riObsTxt = d => (d.obs || []).map(o => String(o || '').trim()).filter(Boolean).join(d.visitaRapida ? ' ' : '\n') || 'Sem observações.';
   // O RI no ecrã: o que se vê (a versão assinada guardada, a ver) ou o que se edita.
   const riDoc = () => riVista ? riVista.ri : riD;
   function riCalcHoras() {
@@ -12179,6 +12184,7 @@ if (!Element.prototype.replaceChildren) {
     F('riPg').querySelectorAll('input.rf:not([data-fixo])').forEach(el => { el.readOnly = !(el.hasAttribute('data-cli') ? riPodeCli() : pode); });
     F('riPg').querySelectorAll('input[type=checkbox]').forEach(el => { el.disabled = !pode; });
     F('riPg').querySelectorAll('.ri-limpar').forEach(el => { el.hidden = !(el.dataset.campo === 'assCli' ? riPodeCli() : riPodeTec() && (pode || !!riD.assTec)); });
+    const obs = F('riPg').querySelector('.ri-obs'); if (obs) { obs.classList.toggle('so-ler', !pode); obs.querySelector('.ri-obs-txt').textContent = riObsTxt(riD); }
     renderRiAjuda(); renderRiEquip(); // o painel dos equipamentos também fecha com a assinatura
   }
   // Assinatura com o dedo ou o rato: toque (iPad antigo, sem pointer events) e rato. Guarda-se pequena: no máximo 1,5
@@ -12473,6 +12479,7 @@ if (!Element.prototype.replaceChildren) {
     F('riBarTitulo').textContent = `Relatório de intervenção · ${d.cliente || r.cliente || ''}`;
     F('riGuardar').hidden = !canWrite || !!riVista || (riEntregue() && !riPodeCli()); F('riPdf').hidden = !canWrite || !!riVista; F('riImprimir').hidden = !canWrite;
     F('riImprimir').textContent = riVista ? 'Imprimir' : 'Guardar e imprimir';
+    F('riImprimir').classList.toggle('btn-ghost', souTecnico()); // o passo do técnico está na faixa do fundo
     renderRiAjuda();
     // Cabeçalho como no papel: o n.º da obra na 1.ª caixa, o ano depois da «/» (o da folha N/AAAA, senão o do dia).
     const numM = /^(.*?)\/(\d{4})$/.exec(String(d.num || '')), numN = numM ? numM[1] : String(d.num || '');
@@ -12549,13 +12556,13 @@ if (!Element.prototype.replaceChildren) {
           h('tbody',null, matRows),
           h('tfoot',null, h('tr',null, h('td',{colspan:'6', class:'ri-ftt'}, pg.transMat != null && verValores() ? `Transporte ${eurPT(pg.transMat)} · Total / Total a Transportar` : 'Total / Total a Transportar'),
             h('td',{class:'g'}, h('input',{class:'rf rc', id:'riMatTotal', readonly:true, 'data-fixo':'1', value: riMatTotal(d, pg.transMat), 'aria-label':'Total de materiais'})))))),
-        h('section',{class:'ri-box ri-obs'},
+        h('section',{class:'ri-box ri-obs' + (pode ? '' : ' so-ler')},
           h('div',{class:'ri-obs-top'},
             h('div',{class:'ri-orc'}, h('span',{class:'ri-b'}, 'Serviço realizado conforme orçamento'),
               h('label',{class:'ri-cb'}, 'Sim', riCx(d, 'orcSim', 'Conforme orçamento: sim')), h('span',null,'N.º'), h('span',{class:'ri-ln'}, riIn(d, 'orcNum', {c:1, label:'N.º do orçamento'})),
               h('label',{class:'ri-cb'}, 'Não', riCx(d, 'orcNao', 'Conforme orçamento: não'))),
             h('div',{class:'ri-obs-r'}, h('div',{class:'ri-obs-h'}, 'Observações do Técnico Responsável'))),
-          d.obs.map((o, i) => h('div',{class:'ri-oline'}, riIn(d.obs, i, {label:'Observações ' + (i + 1)})))),
+          d.obs.map((o, i) => h('div',{class:'ri-oline'}, riIn(d.obs, i, {label:'Observações ' + (i + 1)}))), h('p',{class:'ri-obs-txt'}, riObsTxt(d))),
         h('section',{class:'ri-bottom'},
           h('div',{class:'ri-bl'},
             h('div',{class:'ri-box'}, h('div',{class:'ri-bh'}, 'Deslocação:'),
@@ -12656,6 +12663,9 @@ if (!Element.prototype.replaceChildren) {
       if (riSujo && canWrite && !confirm('O relatório tem alterações por guardar. Ver o outro mesmo assim?' + (rascLe(d.id) ? ' O que escreveste fica neste aparelho.' : ''))) return;
       abrirRI(r.id, riLista(r).findIndex(y => y.id === x.id));
     }}, `${ddmm(x.dataInicio)} · ${qual(x)}${hhmmDe(horas(x))}`)));
+    // No telemóvel a lista desliza para o lado: o relatório que está aberto fica à vista.
+    const a = box.querySelector('[aria-pressed="true"]').getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (a.left < b.left || a.right > b.right) box.scrollLeft += a.left - b.left - (b.width - a.width) / 2;
   }
   // O texto do botão (e se aparece) e o aviso da linha, a partir do que está escrito agora.
   function riEqBotao(e, btn, aviso) {
