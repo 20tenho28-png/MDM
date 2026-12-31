@@ -23,7 +23,7 @@
    Uso: node website/tests/registo-tecnico-terreno.mjs (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
 import path from 'node:path';
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED, REGISTO } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, CONTAS, PED, REGISTO, listasDeHoje } from './registo/comum.mjs';
 
 const APARELHOS = [
   { nome: 'deitado', largura: 1180, altura: 820, tatil: true, tablet: true },
@@ -704,16 +704,20 @@ try {
   const C = await entrar(CONTAS.chefe, { largura: 1366, altura: 800, tatil: false });
   const cp = C.page;
   await cp.evaluate(() => { location.hash = '#hoje'; });
+  await cp.waitForSelector('#hsTr .hj-l, #hsTr .hs-feito', { timeout: 10000 }); await listasDeHoje(cp);
   await cp.waitForSelector('#hjKpis .kpi', { timeout: 10000 });
   await espera(400);
   await captura(cp, 'depois-chefe-1-hoje');
   const hc = await cp.evaluate(() => {
     const vis = (e) => !!e && e.getClientRects().length > 0;
     const k = document.getElementById('hjKpis');
-    return { kpis: vis(k), ordem: [...document.getElementById('v-hoje').children].map((e) => e.id || e.className.split(' ')[0]),
+    return { kpis: vis(k), ordem: [...document.getElementById('v-hoje').children].map((e) => e.id || e.className.split(' ')[0]), foco: [...document.getElementById('hjFoco').children].map((e) => e.id || e.className || e.getAttribute('aria-labelledby')),
       agora: !!document.querySelector('.td-agora'), rotulos: [...document.querySelectorAll('#hjKpis .k-l')].map((x) => x.textContent.trim()) };
   });
-  ok(hc.kpis && hc.ordem.join(' ') === 'hjOla hjLeads hjCopia hjCopiaSem hjSimples hjKpis hjDono hj-fila hj-grid', 'chefe: em «Hoje», as secções continuam pela ordem de sempre (os números antes da fila e das listas)', hc.ordem);
+  // Desde 31/12/2026 (pedido do dono: o ecrã era «supercomplexo»), o modo simples começa por «Para tratar» e as visitas; o aviso das cópias vem a
+  // seguir, e o que lá estava fica atrás de «Ver todas as listas e números», pela ordem de sempre.
+  ok(hc.kpis && hc.ordem.join(' ') === 'hjOla hjFoco hjCopia hjCopiaSem hjTudoBt hjLeads hjSimples hjKpis hjDono hj-fila hj-grid', 'chefe: em «Hoje», as secções continuam pela ordem de sempre (os números antes da fila e das listas)', hc.ordem);
+  ok(hc.foco.join(' ') === 'hs-lista h-hj-vis hsAnt', 'chefe: por cima, o que há para tratar, as visitas de hoje e os antigos por arrumar', hc.foco);
   ok(!hc.agora && hc.rotulos.join('|') === 'Para enviar|Visitas hoje|Atrasados|Por marcar', 'chefe: os mesmos quatro números, sem cartão de técnico', hc);
   // A folha de obra do escritório: as cinco colunas e os totais, como sempre (também sem linhas com preço).
   await cp.goto(cp.url().replace(/#.*$/, '') + '#p/' + PC);

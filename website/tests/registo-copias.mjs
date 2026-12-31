@@ -491,7 +491,7 @@ try {
   X = await entrar(CONTAS.chefe);
   ok(/tem 9 dias/.test(await aviso(X.page) || ''), '8: ao fim de 7 dias o Admin vê o aviso, com os dias', await aviso(X.page));
   await X.page.click('#rail-hoje');
-  ok(await X.page.isVisible('#hjCopia .btn') && await X.page.isVisible('#hjEnv') && await X.page.evaluate(() => !document.querySelector('dialog[open]')), '8: o aviso está em Hoje e não bloqueia nada');
+  ok(await X.page.isVisible('#hjCopia .btn') && await X.page.isVisible('#hsTr') && await X.page.evaluate(() => !document.querySelector('dialog[open]')), '8: o aviso está em Hoje e não bloqueia nada');
   // Sem rede: diz que precisa dela, e nada fica dado como guardado.
   let desceu = 0; X.page.on('download', () => { desceu++; });
   stub.limpa(); await X.ctx.setOffline(true); await espera(200);

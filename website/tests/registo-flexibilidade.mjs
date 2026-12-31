@@ -22,7 +22,7 @@
   10. Um pedido novo que o filtro esconde: a mensagem diz-o, com «Limpar», e a coluna vazia do Quadro diz porquê. O favorito
       de um dono sem pedidos mostra zero e diz porquê. O mês de um pedido sem data é o da hora de Lisboa.
    Uso: node website/tests/registo-flexibilidade.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, bd, CONTAS, PED, ANO, listasDeHoje } from './registo/comum.mjs';
 
 const CAPTURAS = process.env.MDM_CAPTURAS || '';
 const TRAV = /[\u2013\u2014]/;
@@ -43,7 +43,7 @@ async function entrar(conta, disp = {}, ctx0 = null, hash = '') {
   await espera(400);
   return { ctx, page };
 }
-const vai = async (page, v) => { await page.evaluate((h) => { location.hash = '#' + h; }, v); await espera(400); };
+const vai = async (page, v) => { await page.evaluate((h) => { location.hash = '#' + h; }, v); await espera(400); if (v === 'hoje') await listasDeHoje(page); };
 const captura = async (page, nome) => { if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/${nome}.png` }); };
 const nomes = (page) => page.$$eval('#tabela tr.tb-r', (trs) => trs.filter((t) => t.offsetParent).map((t) => t.querySelector('.tb-cli button:not(.tb-folha)').textContent));
 // Os grupos da tabela, pela ordem do ecrã: nome, contagem escrita, aberto ou fechado e o nome para leitores de ecrã.

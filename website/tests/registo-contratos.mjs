@@ -16,7 +16,7 @@
    B) Página (Chromium, stub do Supabase), mais abaixo.
    Uso: node website/tests/registo-contratos.mjs (ou website/tests/registo/correr.sh). */
 import path from 'node:path';
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, CONTAS, W, bd } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, CONTAS, W, bd, listasDeHoje } from './registo/comum.mjs';
 
 const EMAILS = { chefe: CONTAS.chefe.email, escritorio: CONTAS.escritorio.email, tecnico: CONTAS.tecnico.email };
 const ANON = ['anon', { role: 'anon' }];
@@ -415,7 +415,8 @@ async function partePagina() {
   // Hoje, no modo simples (outro aparelho do escritório).
   const S = await entrar(CONTAS.escritorio, true);
   await S.page.waitForFunction(() => /0 de 1/.test((document.getElementById('hsCtCount') || {}).textContent || ''), null, { timeout: 8000 }).catch(() => {});
-  const hs = await S.page.$eval('#hjSimples', (x) => ({ vis: !x.hidden, ct: document.getElementById('hsCt').innerText, n: document.getElementById('hsCtCount').textContent }));
+  await S.page.evaluate(() => { location.hash = '#hoje'; }); await espera(300); await listasDeHoje(S.page);
+  const hs = await S.page.$eval('#hjSimples', (x) => ({ vis: !x.hidden && x.getClientRects().length > 0, ct: document.getElementById('hsCt').innerText, n: document.getElementById('hsCtCount').textContent }));
   ok(hs.vis && hs.ct.includes(NOME) && hs.ct.includes(`Visita 1 de ${esperadas}`) && hs.n === '0 de 1 marcadas ou feitas', 'Hoje (modo simples): «Contratos este mês» mostra a visita, «0 de 1»', hs);
   await captura(S.page, 'hoje-simples');
 

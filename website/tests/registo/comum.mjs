@@ -182,6 +182,13 @@ export async function maisDaFicha(page, texto) {
   await page.locator('.pop [role="menuitem"]', { hasText: texto }).first().click();
 }
 
+// Hoje no modo simples só mostra o que há para tratar (31/12/2026). As leads, as listas e os números de sempre abrem com um toque em «Ver
+// todas as listas e números»: as suites que os verificam abrem-nos assim, como uma pessoa. No ecrã completo não há nada para abrir.
+export async function listasDeHoje(page) {
+  const b = page.locator('#hjTudoBt');
+  if (await b.isVisible() && await b.getAttribute('aria-expanded') === 'false') { await b.click(); await espera(150); }
+}
+
 /* Contar os passos como uma pessoa (o teste da secretária cansada, 06/12/2026): cada toque e cada tecla contam, e cada
    diálogo do browser (confirm, alert) fica registado. contaPassos(page) liga a contagem; toca e escreve somam. */
 export function contaPassos(page) {

@@ -152,7 +152,8 @@ CASOS['13'] = async () => {
   const n3 = await regista('Cliente Fictício Terceiro', 'Barulho'), n4 = await regista('Cliente Fictício Quarto Lda', 'Cheiro');
   await deOutro(n3, 'Cliente Fictício do Site B'); await deOutro(n4, 'Cliente Fictício do Site C');
   let perdidas = 0; stub.perdeResposta = (r) => /rpc\/guardar_pedido/.test(r.caminho) && r.status === 200 && ++perdidas === 1;
-  await E.rede(true); await espera(1500); stub.perdeResposta = null; await p.evaluate(() => window.dispatchEvent(new Event('online'))); await vazia(p); await espera(400);
+  // Espera-se que a resposta se perca mesmo: com a máquina carregada, 1,5 s certos não chegavam para a pedir (31/12/2026).
+  await E.rede(true); await ateQue(async () => perdidas >= 1, 10000); await espera(1500); stub.perdeResposta = null; await p.evaluate(() => window.dispatchEvent(new Event('online'))); await vazia(p); await espera(400);
   const c3 = await cli('Cliente Fictício Terceiro'), c4 = await cli('Cliente Fictício Quarto Lda');
   ok(c3.length === 1 && c4.length === 1 && new Set([n3, n4, c3[0]?.id, c4[0]?.id]).size === 4 && perdidas >= 1, '13: dois seguidos ficam cada um com o seu número, uma só vez, mesmo com uma resposta perdida', [n3, n4, c3.map((x) => x.id), c4.map((x) => x.id), perdidas]);
   ok((await ler(n3)).cliente === 'Cliente Fictício do Site B' && (await ler(n4)).cliente === 'Cliente Fictício do Site C', '13: e os dos outros ficam como estavam');

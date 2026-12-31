@@ -6,6 +6,7 @@ async function sessao(movel=false) {
   p.setDefaultTimeout(9000);
   p.on('dialog',d=>d.accept());
   await entra(p,CONTAS.escritorio);await esperaPronto(p);
+  await p.click('#rail-agenda');await p.waitForSelector('#v-agenda',{state:'visible'});await espera(200); // a app abre em «Hoje» (31/12/2026)
   return p;
 }
 try {
