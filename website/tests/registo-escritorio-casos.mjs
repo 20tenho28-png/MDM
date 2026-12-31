@@ -221,6 +221,13 @@ try {
   for (const h of ['3', '4']) { await p.fill(q, h); await p.click('#folhaGuardar'); await ateQue(async () => Number(String((await dados(idC)).folha.linhas[0].qtd).replace(',', '.')) === Number(h), 2500); }
   const f4 = (await dados(idC)).folha;
   ok(f4.totalDebito === 135 && String(f4.linhas[0].qtd) === '4' && await texto(p, '#fto-total') === '135,00 €', 'C: depois de guardar duas vezes, a linha mudada continua a gravar-se', [f4.totalDebito, f4.linhas[0].qtd, await p.innerText('#fto-total')]);
+  // O mesmo com a rede lenta, sem esperar pela primeira gravação: antes a segunda perdia-se por baixo do «guardada» da primeira.
+  stub.atraso = 700;
+  try {
+    await p.fill(q, '5'); await p.click('#folhaGuardar'); await espera(120); await p.fill(q, '6'); await p.click('#folhaGuardar');
+    ok(await ateQue(async () => String((await dados(idC)).folha.linhas[0].qtd) === '6', 7000), 'C: com a rede lenta, guardar a folha durante outra gravação espera por ela e guarda a última conta', (await dados(idC)).folha.linhas[0].qtd);
+    await espera(1500);
+  } finally { stub.atraso = 0; }
   // «1.200» é mil e duzentos: antes lia-se 1,20 € e a folha saía mil vezes mais barata, sem aviso.
   for (const [escrito, total] of [['1.200', '1 225,00 €'], ['1.200,50', '1 225,50 €'], ['1200', '1 225,00 €'], ['12.5', '37,50 €'], ['0.125', '25,13 €']]) {
     await p.fill(q, '1'); await p.fill(pv, escrito);

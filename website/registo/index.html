@@ -10394,6 +10394,13 @@ if (!Element.prototype.replaceChildren) {
     doc.atualizadoPor = eu ? eu.email : null;
     return doc;
   }
+  // Outra gravação a meio (com a rede fraca pode demorar 12 s): a folha de obra e o relatório esperam que ela acabe e gravam a seguir.
+  // Só o aviso não chegava: o «guardado» da primeira tapava-o, e ficava por enviar o que se tinha acabado de escrever.
+  async function esperaGravacao() {
+    if (!saving) return;
+    toast('Ainda a guardar a alteração anterior. Esta segue já a seguir.');
+    while (saving) await new Promise(ok => setTimeout(ok, 60));
+  }
   const APAGADO_ENTRETANTO = 'Este pedido foi apagado entretanto noutro aparelho. Copia o que precisares antes de sair.';
   async function gravar(id, doc, msg, opts) {
     if (!sb) return false;
@@ -11189,6 +11196,7 @@ if (!Element.prototype.replaceChildren) {
   }
   // porCima: a pessoa já viu o aviso de que um colega guardou esta folha e quer que fique a sua.
   async function guardarFolha(imprimir, semPrecoOk, porCima) {
+    if (saving) { const f0 = fol; await esperaGravacao(); if (!fol || fol !== f0) return; }
     if(!validarEntradas(F('folha'),'f-'))return false;
     let r = rows.find(x => x.id === folId); if (!r || !fol) return;
     if (!folEdita()) { if (imprimir) imprimirFolha(); return; } // só para ler (o técnico): nunca grava
@@ -12906,6 +12914,7 @@ if (!Element.prototype.replaceChildren) {
   // Se o pedido mudou pelo meio, lê-se outra vez e o relatório grava-se por cima da versão nova (só ele: o resto fica como o
   // escritório o deixou). Se foi este relatório que mudou, junta-se ou escolhe-se (riJuntaCom). repete: a segunda tentativa.
   async function guardarRI(imprimir, semPerguntas, repete) {
+    if (saving) { const d0 = riD; await esperaGravacao(); if (!riD || riD !== d0) return false; }
     if(tmAtivo()&&tmSujo&&!tmAplicar('rascunho'))return false;
     if(tmAtivo()&&tmOcupado)return false;
     if(tmAtivo()&&!imprimir)semPerguntas=true;
