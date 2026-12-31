@@ -59,6 +59,8 @@ const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 function estatico() {
   return http.createServer((req, res) => {
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    // Como no site: o registo só existe em /registo/ (e a página também em /registo, sem a barra); na raiz não há nada dele.
+    if (!/^\/(registo|assets)(\/|$)/.test(p)) { res.writeHead(404); return res.end(); }
     let f = p.startsWith('/assets/') ? path.join(W, p) : path.join(REGISTO, p.replace(/^\/registo/, ''));
     if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, 'index.html');
     if (!(f.startsWith(REGISTO) || f.startsWith(path.join(W, 'assets'))) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }

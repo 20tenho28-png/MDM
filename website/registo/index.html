@@ -10,6 +10,12 @@
 <meta name="apple-mobile-web-app-title" content="Registo MDM">
 <!-- A versão desta página: o publica.py escreve-a aqui e em versao.txt (o aviso de versão nova compara as duas). -->
 <meta name="versao-registo" content="">
+<script>
+// O endereço escrito sem a barra no fim (mdmassist.pt/registo) abre esta página, mas os ficheiros ao lado dela (a biblioteca da base
+// de dados, o motor, os logótipos, o sw.js, o versao.txt) pediam-se à raiz do site, onde não estão: não se conseguia entrar. Acerta
+// o endereço aqui, antes de pedir qualquer um, sem carregar a página outra vez.
+if (/\/registo$/.test(location.pathname)) { try { history.replaceState(null, '', location.pathname + '/' + location.search + location.hash); } catch (e) { location.replace(location.pathname + '/' + location.search + location.hash); } }
+</script>
 <link rel="apple-touch-icon" href="icone-180.png">
 <script>
 // Disposição: telefone, tablet estreito (ao alto), tablet largo (deitado) ou escritório (rato). Pelo ecrã e pelo tipo de

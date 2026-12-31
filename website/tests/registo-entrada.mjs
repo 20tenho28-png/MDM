@@ -7,6 +7,7 @@
    - o chefe entra: o nome aparece em cima, o tempo real liga, a lista de pedidos mostra os pedidos abertos da semente e
      «Todos os pedidos» mostra também o resolvido; cada leitura vai à base de dados com a sessão dele (papel
      authenticated e o email dele nas claims), nenhuma como anon;
+   - o endereço sem a barra no fim (mdmassist.pt/registo) entra na mesma: o site serve a página aí sem reencaminhar;
    - recarregar a página entra sozinho com a sessão guardada no aparelho;
    - «Sair» (em «Mais», no modo simples) pede confirmação, avisa o servidor, tira a sessão do aparelho e volta à entrada; recarregar já não entra;
    - nenhum erro de JavaScript nem erro na consola.
@@ -107,5 +108,19 @@ try {
 
   ok(ctx.erros.length === 0, 'sem erros de JavaScript', ctx.erros);
   ok(ctx.consola.length === 0, 'sem erros na consola', ctx.consola);
+
+  // 8. O endereço escrito sem a barra no fim. O servidor de teste faz como o site desde 23/12/2026: dá a página em /registo, sem
+  // passar para /registo/, e os ficheiros ao lado dela só existem em /registo/. (O browser adianta-se a pedir os da raiz: dá 404.)
+  for (const resto of ['', '?x=1#agenda']) {
+    const c = await aparelho(), p = await c.newPage(), url = new URL(page.url());
+    await p.goto(`${url.origin}/registo${resto}`); await p.waitForSelector('#login', { state: 'visible' });
+    ok(new URL(p.url()).pathname === '/registo/' && (!resto || p.url().endsWith(resto)), `8: /registo${resto} passa para o endereço com a barra, com o que vinha a seguir`, p.url());
+    ok(await p.isHidden('#l-err'), '8: e a entrada abre sem nenhum erro', await p.textContent('#l-err'));
+    await entra(p, CONTAS.tecnico);
+    ok(await ateQue(async () => (await p.isHidden('#login')) && (await p.textContent('#userTxt')) === CONTAS.tecnico.nome, 8000), '8: e entra-se', await p.textContent('#l-err'));
+    ok((await p.evaluate(() => ['sw.js', 'versao.txt', 'logo-ri.jpg'].map((f) => new URL(f, document.baseURI).pathname).join())) === '/registo/sw.js,/registo/versao.txt,/registo/logo-ri.jpg', '8: e os outros ficheiros (sem rede, versão nova, logótipos) pedem-se no sítio certo');
+    ok(c.erros.length === 0, '8: sem erros de JavaScript', c.erros);
+    await c.close();
+  }
   await fim();
 } catch (e) { await rebentou(e); }
