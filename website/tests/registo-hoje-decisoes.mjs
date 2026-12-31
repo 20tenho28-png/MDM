@@ -53,8 +53,10 @@ try {
     ok(await ateQue(async () => !!(await dados(2)).contactoCliente && (await dados(2)).proximaAcao === 'Marcar a visita', 9000) && await parouTudo(2), 'A: um colega disse «Não atendeu» na mesma chamada, e «Sim, falei» pára os lembretes na mesma', [(await dados(2)).proximaAcao, await segs(2)]);
     ok(await resto(page) && /Falta marcar a visita/.test(await aviso(page)), 'A: e o aviso diz o que falta', await aviso(page)); await espera(500);
     // O mesmo, mas a página dele volta a ler antes de ele responder (a chamada durou): a pergunta fica.
-    await tocaLinha(page, 7); await tocaLinha(sp, 7); await espera(300); await poeRelogio(`${D} 09:20+00`); await responde(sp, 'nao'); await naoAtendeu(7); await poeRelogio(`${D} 09:30+00`); await relê(page);
-    ok(/^Falaste com Ocupado Dois Fictício \(210 000 107\)\? Ainda não ?Sim, falei$/.test(await pergunta(page)), 'A: quem está ao telefone continua com a pergunta no ecrã depois de a página reler', await pergunta(page));
+    await tocaLinha(page, 7); await tocaLinha(sp, 7); await espera(300); await poeRelogio(`${D} 09:20+00`); await responde(sp, 'nao'); await naoAtendeu(7); await poeRelogio(`${D} 09:30+00`);
+    await page.evaluate(() => { window.__sumiu = 0; window.__vigia = setInterval(() => { const c = document.getElementById('enviei'); if (c.hidden || !/Ocupado Dois Fictício/.test(c.textContent)) window.__sumiu++; }, 10); }); await relê(page);
+    ok(await ateQue(async () => /^Falaste com Ocupado Dois Fictício \(210 000 107\)\? Ainda não ?Sim, falei$/.test(await pergunta(page)), 8000), 'A: quem está ao telefone continua com a pergunta no ecrã depois de a página reler', await pergunta(page));
+    const sumiu = await page.evaluate(() => { clearInterval(window.__vigia); return window.__sumiu; }); ok(sumiu === 0, 'A: e ela nunca saiu do ecrã pelo meio', sumiu);
     await responde(page, 'sim'); ok(await ateQue(async () => (await dados(7)).proximaAcao === 'Marcar a visita', 9000) && await parouTudo(7), 'A: e a resposta vale', [(await dados(7)).proximaAcao, await segs(7)]); await espera(500);
     semErros(S.ctx, 'A, secretária'); await S.ctx.close();
 

@@ -123,7 +123,12 @@ export async function passaDias(de, ate, resultado, so = null) {
 export const pergunta = (p) => p.evaluate(() => { const c = document.getElementById('enviei'); return c.hidden ? '' : c.innerText.replace(/\s+/g, ' ').trim(); });
 // Responde à pergunta como uma pessoa: espera que ela apareça e que os botões respondam.
 export async function responde(p, qual) { const s = { sim: '#envieiSim', nao: '#envieiNao', fora: '#envieiFora' }[qual]; await p.waitForSelector(`${s}:not([disabled])`, { state: 'visible' }); await espera(450); await p.click(s); }
-export const relê = async (p) => { await p.evaluate(() => window.dispatchEvent(new Event('online'))); await espera(900); await p.waitForLoadState('networkidle'); await espera(250); };
+// A página lê tudo outra vez. Espera-se pelas respostas (os lembretes e a agenda chegam a seguir aos pedidos), e não por um tempo certo: com a máquina carregada demoram mais do que
+// ele, e «networkidle» já está dado por cumprido depois de a página abrir. Sem rede não chegam: espera-se seis segundos.
+export const relê = async (p) => {
+  const vem = Promise.all(['pedidos', 'seguimentos', 'v_agenda'].map((x) => p.waitForResponse((r) => r.url().includes(`/rest/v1/${x}?`), { timeout: 6000 }).then((r) => r.finished()).catch(() => null)));
+  await p.evaluate(() => window.dispatchEvent(new Event('online'))); await espera(900); await vem; await espera(300);
+};
 // Um pedido do site que nunca teve resposta, com telefone e o canal «telefone» (é o que o site grava a quem deixa o número).
 export const doSite = (n, nome, dias = 0, extra = {}) => base(n, nome, 'novo', dias, { origem: 'site', canal: 'telefone', contacto: `210 000 ${String(100 + n)}`, ultimoContacto: null, criado: as(dia(dias), '09:00'), entrouNoEstado: as(dia(dias), '09:00'), dataPedido: dia(dias), ...extra });
 export const orc = (n, env, extra = {}) => ({ num: `ORC${String(n).padStart(4, '0')}_${ANO}`, seq: n, ano: Number(ANO), valor: 500, dataEnvio: dia(env), enviadoPorOnde: 'whatsapp', esperaDe: 'orcamento_por_fazer', esperaMotivo: 'decisao', entrouNoEstado: as(dia(env), '10:00'), ...extra });
