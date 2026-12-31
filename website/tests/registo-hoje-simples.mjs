@@ -75,15 +75,22 @@ const prendeLigacoes = () => {
   const clique = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () { if (/^(mailto|tel|https?):/.test(this.href) && !/127\.0\.0\.1/.test(this.href)) { window.__ligacoes.push(this.href); return; } return clique.call(this); };
 };
+// A página lê os pedidos e, a seguir, os textos preparados, a agenda e os contratos: só se mede depois de tudo chegar e de o ecrã parar de mudar.
+// Com a máquina carregada isso demora, e medir antes dava falhas que não o eram.
+async function quieto(page) {
+  let antes = '';
+  for (let i = 0, iguais = 0; i < 100 && iguais < 3; i++) { const t = await page.evaluate(() => document.getElementById('v-hoje').textContent + document.getElementById('kpis').textContent); iguais = t === antes && !/A carregar/.test(t) ? iguais + 1 : 0; antes = t; await espera(120); }
+}
 async function entrar(conta = CONTAS.chefe, disp = TELEFONE, completo = false) {
   const ctx = await aparelho({ ...disp, antes: completo ? () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) { /* sem armazenamento */ } } : undefined });
   await ctx.addInitScript(prendeLigacoes);
   const page = await abre(ctx, '#hoje');
   page.setDefaultTimeout(8000);
   page.avisos = []; page.on('dialog', (d) => { page.avisos.push(d.message()); d.accept(); });
+  const leituras = Promise.all(['seguimentos', 'v_agenda', ...(conta === CONTAS.tecnico ? [] : ['v_contrato_visitas'])].map((x) => page.waitForResponse((r) => r.url().includes(`/rest/v1/${x}?`), { timeout: 20000 }).catch(() => null)));
   await entra(page, conta);
   await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
-  await page.waitForLoadState('networkidle'); await espera(500);
+  await leituras; await page.waitForLoadState('networkidle'); await quieto(page);
   return { ctx, page };
 }
 // «Para tratar» como a pessoa o vê: só o que tem tamanho no ecrã.
@@ -128,6 +135,10 @@ try {
     // O que interessa vê-se sem deslizar: as cinco linhas e os antigos por arrumar, por cima da barra de baixo.
     const cabe = await page.evaluate(() => ({ fundo: Math.round(document.getElementById('hsAnt').getBoundingClientRect().bottom), barra: Math.round(document.querySelector('.rail').getBoundingClientRect().top) }));
     ok(cabe.fundo <= cabe.barra, `A: ${papel}: as cinco linhas e os antigos veem-se sem deslizar`, cabe);
+    // A letra da página vem da Google; sem ela, cada aparelho usa a sua. Com uma das mais largas, continua a caber e nada se corta.
+    const larga = await page.evaluate(async () => { const d = document.documentElement, l = ['--font-body', '--font-display']; l.forEach((k) => d.style.setProperty(k, '"DejaVu Sans"')); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const m = { fundo: Math.round(document.getElementById('hsAnt').getBoundingClientRect().bottom), barra: Math.round(document.querySelector('.rail').getBoundingClientRect().top), cortado: [...document.querySelectorAll('#hsTr .hj-n, #hsTr .hj-s, #hsTr .btn, #hsAnt b, #hsAnt .btn')].filter((x) => x.getClientRects().length && x.scrollWidth > x.clientWidth + 1).map((x) => x.innerText) }; l.forEach((k) => d.style.removeProperty(k)); return m; });
+    ok(larga.fundo <= larga.barra && !larga.cortado.length, `A: ${papel}: também com uma letra mais larga`, larga);
     ok(!TRAV.test(e.texto) && !/undefined|NaN|\[object/.test(e.texto), `A: ${papel}: o texto não tem travessões nem restos de programação`);
     ok(l.linhas.length === 5 && l.depois.length === 0, `B: ${papel}: à vista ficam cinco linhas`, l.linhas.map((x) => x.nome));
     ok(l.linhas.every((x) => x.bts.length === 1 && x.porque.length > 8 && x.mais), `B: ${papel}: cada linha tem a razão, um só botão e o resto no «⋯»`, l.linhas);
@@ -328,6 +339,12 @@ try {
     await Q.page.evaluate(() => { const s = document.getElementById('sheet'); s.scrollTop = s.scrollHeight; }); await espera(150); q = await veem();
     ok(q.bts.every(Boolean) && q.fimLe, 'G: e deslizando lê-se o texto até ao fim', q);
     semErros(Q.ctx, 'G, telemóvel pequeno'); await Q.ctx.close();
+    // A ordem: as obras já aceites, depois os urgentes, e só depois os outros.
+    await semeia([base(31, 'Visita Normal Fictícia', 'visita_por_marcar', -70, { porConfirmar: true }), base(32, 'Orçamento Normal Fictício', 'orcamento_por_fazer', -70, { porConfirmar: true }), base(33, 'Visita Urgente Fictícia', 'visita_por_marcar', -70, { porConfirmar: true, prioridade: 'P1' }), base(34, 'Obra Fictícia', 'em_execucao', -70, { porConfirmar: true })]);
+    const O = await entrar(), vistos = []; await O.page.click('#hsAntBt'); await O.page.waitForSelector('#antCartao');
+    for (let i = 0; i < 4; i++) { const x = await O.page.$eval('#antCartao', (e) => [Number(e.dataset.id.slice(3, 7)), /Urgente/.test(e.querySelector('.ant-i').textContent)]); vistos.push(x); await tocaAnt(O.page, '#antCartao [data-ant=saltar]'); await espera(100); }
+    ok(vistos.map((x) => x[0]).join() === '34,33,32,31' && vistos.filter((x) => x[1]).map((x) => x[0]).join() === '33', 'G: primeiro as obras aceites, depois os urgentes (e di-lo), depois os outros', vistos);
+    semErros(O.ctx, 'G, ordem'); await O.ctx.close();
     // Sem nenhum por confirmar, a linha não existe.
     await semeia([base(5, 'Orçamento Fictício', 'orcamento_por_fazer', -1)]);
     const Z = await entrar();
@@ -527,6 +544,19 @@ try {
     await espera(700); await tocaLinha(page, 99); await espera(200); g = await ligacoes(page);
     ok(g.length === 1 && /subject=\S/.test(g[0]) && /body=\S{30}/.test(g[0]), 'N: e «Responder» continua a levar o texto preparado', g); await page.click('#envieiNao'); await espera(500);
     semErros(ctx, 'N, escrever'); await ctx.close();
+
+    // A rede lenta: os pedidos já se veem, mas os textos e a agenda ainda não chegaram. O toque espera por eles.
+    await semeia([lead(58, 'Apressado'), base(59, 'Marcar Já Fictício', 'visita_por_marcar', 0)]);
+    const R = await aparelho({ ...TELEFONE }); await R.addInitScript(prendeLigacoes); const rp = await abre(R, '#hoje'); rp.setDefaultTimeout(8000);
+    await rp.route(/\/rest\/v1\/(seguimentos|v_agenda)\?/, async (r) => { await espera(2200); return r.fallback(); });
+    await entra(rp, CONTAS.chefe); await rp.waitForSelector(`#hsTr .hj-l[data-id="${ID(58)}"]`); await tocaLinha(rp, 58); await espera(250);
+    ok((await ligacoes(rp)).length === 0 && /a ir buscar o texto/.test(await aviso(rp)), 'N: com a rede lenta, «Responder» espera pelo texto, e di-lo', await aviso(rp));
+    await ateQue(async () => await rp.evaluate(() => window.__ligacoes.length > 0), 6000); g = await ligacoes(rp);
+    ok(g.length === 1 && /subject=\S/.test(g[0]) && /body=\S{30}/.test(g[0]) && await aviso(rp) === '', 'N: e abre a mensagem com ele', g);
+    await rp.reload(); await rp.waitForSelector(`#hsTr .hj-l[data-id="${ID(59)}"]`); await tocaLinha(rp, 59); await espera(250);
+    ok(!(await rp.isVisible('#sheetWrap')) && /a ir buscar a agenda/.test(await aviso(rp)), 'N: «Marcar» espera pela agenda', await aviso(rp));
+    ok(await rp.waitForSelector('#sheetWrap .bloco-agenda .ag-acao button', { timeout: 9000 }).then(() => true, () => false), 'N: e mostra as horas livres, em vez da data escrita à mão');
+    semErros(R, 'N, rede lenta'); await R.close();
 
     // A chamada atendida fica registada, fecha os lembretes e a linha pede a visita. Num telemóvel pequeno, as três respostas cabem.
     const tel = (n) => ({ contacto: `210 000 0${n}`, canal: 'telefone' });

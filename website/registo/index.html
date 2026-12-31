@@ -1572,14 +1572,14 @@ html[data-disp=telefone] .hj-dono,html[data-disp=escritorio] .hj-dono{display:no
 #v-hoje.hs-on:not(.hs-tudo) > .hj-leads,#v-hoje.hs-on:not(.hs-tudo) > .hj-grid,#v-hoje.hs-on:not(.hs-tudo) > .kpis,#v-hoje.hs-on:not(.hs-tudo) > .hj-fila:not(.hj-fila-tec){display:none!important}
 .hs{display:grid;grid-template-columns:minmax(0,1fr);grid-gap:20px;align-items:start;margin-bottom:18px}
 .hs > section:not(.hs-lista){order:-1}
-.hs .hj-l{padding:11px 8px 11px 16px;min-height:66px}
+.hs .hj-l{padding:10px 8px 10px 16px;min-height:66px}
 .hs .hj-n{white-space:normal;overflow-wrap:anywhere;font-size:15.5px;line-height:1.3}
 .hs .hj-s{white-space:normal;overflow-wrap:anywhere;font-size:13.5px;line-height:1.4}
 .hs .hj-acoes{grid-column:2;grid-row:1/3;flex-wrap:nowrap;align-items:center}
 .hs .hj-acoes .btn{white-space:nowrap}
 .hs .hj-s > *{margin-right:0;vertical-align:baseline}
 .hs-u{color:var(--bad);font-weight:600}
-.hs-q{color:var(--ink);font-weight:600;white-space:nowrap}
+.hs-q{color:var(--ink);font-weight:600}
 @media (max-width:639px){.hs-p{display:block}.hs-s{display:none}}
 html[data-disp=largo].com-pedido .hs-p{display:block}
 html[data-disp=largo].com-pedido .hs-s{display:none}
@@ -17770,7 +17770,6 @@ if (!Element.prototype.replaceChildren) {
   let trTodos = false, trDesenho = '', hjTudoAberto = false;
   // O que o sistema escreve sozinho na próxima ação. Se lá está outra coisa, foi alguém que a escreveu, e é essa a razão que se mostra.
   const TR_AUTO = /^(Responder ao cliente|Responder no WhatsApp|Combinar a data da visita|Marcar (a|outra vez a) visita|Fazer a visita( \(.*\))?|(Fazer|Rever) e enviar o orçamento|Ligar ao cliente se não responder|Voltar a pedir ao cliente o que falta|Enviar ao cliente o pedido do que falta|Perguntar ao fornecedor pela peça|Voltar a perguntar ao fornecedor|Abrir a folha de obra e encomendar o equipamento|Emitir a fatura e registar o número|Confirmar o pagamento|Fazer o seguimento seguinte|Primeira resposta em atraso|(Enviar|Ligar:) (Primeiro contacto|Informação em falta|Orçamento|Pagamento)(: (resposta|pedido)| \d+\/\d+)?( por (WhatsApp|email|telefone))?|Aguardar (resposta|o pagamento); .*|Cobrança em atraso: fatura .*|Remarcar a obra|Instalar e trazer o RI assinado|Marcar a manutenção do contrato|Confirmar os dados importados do Excel)$/;
-  const trDias = (n, um, mais) => `${n} ${n === 1 ? um : mais}`;
   // O dia útil seguinte, para «Passar para ...»: amanhã, ou o dia da semana quando há um fim de semana ou um feriado pelo meio.
   const trSeguinte = () => { const d = addUteis(today(), 1); return {d, txt: d === addDays(today(), 1) ? 'amanhã' : `${DIA_LONGO[new Date(d + 'T12:00').getDay()]}, ${dataCurta(d)}`}; };
   async function trAdia(id) {
@@ -17822,8 +17821,22 @@ if (!Element.prototype.replaceChildren) {
     (novo.historico = (novo.historico || []).slice(-60)).push(nota(`Insistiu com o cliente; à espera de resposta até ${ddmmA(d)}`));
     return gravar(id, novo, `Registado. Volta a aparecer ${trNoDia(d)}.`, {manter: true, desfazer: {antes: r, de: ddmmA(r.dataProximaAcao)}});
   }
+  // Os textos preparados e a agenda chegam a seguir aos pedidos. Com a rede lenta, quem tocava logo num botão abria uma mensagem em branco, ou a
+  // data escrita à mão em vez das horas livres: espera-se por eles, uns segundos no máximo (passado mais tempo, o navegador já não deixa abrir
+  // a conversa). Devolve false quando o toque já não vale: outro está à espera, ou saiu-se da conta.
+  let trEspera = false;
+  async function trChegou(ja, msg) {
+    if (trEspera) return false;
+    if (ja() || semRede()) return true;
+    trEspera = true; toast(msg, null, 5000);
+    for (const ate = Date.now() + 4000; !ja() && sessao && Date.now() < ate;) await new Promise(ok => setTimeout(ok, 50));
+    trEspera = false; F('toast').hidden = true;
+    return !!sessao;
+  }
   // Marcar a visita ou a obra: no telemóvel, com as horas livres na própria ficha (um toque marca); nos outros, na agenda, com o pedido escolhido.
-  function trMarca(r) {
+  async function trMarca(r0) {
+    if (!await trChegou(() => agTabela !== null, 'Só um instante, a ir buscar a agenda.')) return;
+    const r = rows.find(y => y.id === r0.id); if (!r) return;
     const tipo = agFalta(r);
     if (tipo && ehTelefone()) { if (openSheet(r.id) !== false) marcarPelaAgenda(r, tipo); return; }
     ldMarcar(r);
@@ -17841,7 +17854,8 @@ if (!Element.prototype.replaceChildren) {
   }
   // Falar com o cliente: pelo rascunho; sem ele, a conversa pelo contacto que houver (um pedido do site só com telefone não tem email); sem
   // nenhum, abre-se o pedido para o escrever.
-  function trFala(id) {
+  async function trFala(id) {
+    if (!await trChegou(() => segTabela !== null, 'Só um instante, a ir buscar o texto.')) return;
     const r = rows.find(y => y.id === id); if (!r) return;
     const x = trRascunho(r), c = contactosDe(r), q = x ? x.canal : ldCanal(r, c);
     if (x && segMudou(x)) { openSheet(id); toast('Os dados do pedido mudaram depois de alguém escrever este texto: confere-o antes de o enviar.', null, 9000); }
@@ -17871,7 +17885,7 @@ if (!Element.prototype.replaceChildren) {
     // mesmo que o prazo já tenha passado ou haja um lembrete por enviar.
     const adiado = !!(r.dataProximaAcao && r.dataProximaAcao > hoje), devido = depois || ((x.sem === 'vermelho' || x.sem === 'amarelo') && !adiado);
     const lembrete = !!s && !adiado, n = x.urg === Infinity ? null : diasDesde(iso(new Date(x.urg)));
-    const quando = depois ? (r.dataProximaAcao ? `para ${dataCurta(r.dataProximaAcao)}` : '') : n == null ? '' : n > 0 ? `${trDias(n, 'dia', 'dias')} de atraso` : 'para hoje';
+    const quando = depois ? (r.dataProximaAcao ? `para ${dataCurta(r.dataProximaAcao)}` : '') : n == null ? '' : n > 0 ? `${n}\u00a0${n === 1 ? 'dia' : 'dias'} de\u00a0atraso` : 'para hoje';
     const k = (grupo, porque, bt, mais, semQuando) => ({grupo: x.pe.p === 'P1' ? 0 : grupo, porque, quando: semQuando ? '' : quando, rot: canWrite ? bt[0] : 'Abrir', fn: canWrite ? bt[1] : abre, mais: canWrite ? (mais || []).filter(Boolean) : []});
     // O texto escrito à mão de um lembrete cujos dados mudaram confere-se primeiro (abre o pedido): podia levar o valor antigo ao cliente.
     const ras = trRascunho(r), canal = ras ? ras.canal : ldCanal(r, contactosDe(r)), mudou = !!ras && segMudou(ras), confere = mudou ? ' (os dados mudaram: confere o texto)' : '';
@@ -18030,7 +18044,8 @@ if (!Element.prototype.replaceChildren) {
   const antAceite = r => ['por_faturar', 'faturado', 'em_execucao'].includes(r.estado), antDinheiro = r => r.estado === 'por_faturar' || r.estado === 'faturado',
     antSemDia = r => antDinheiro(r) || (r.estado === 'espera_cliente' && r.esperaMotivo !== 'pausa' && !!r.dataEnvio);
   const antDia = r => String(r.dataPedido || r.criado || '').slice(0, 10);
-  const antLista = () => rows.filter(r => ABERTOS.includes(r.estado) && r.porConfirmar).sort((a, b) => (ANT_ORDEM.indexOf(a.estado) - ANT_ORDEM.indexOf(b.estado)) || antDia(b).localeCompare(antDia(a)) || String(a.id).localeCompare(String(b.id)));
+  const antPeso = r => antAceite(r) ? 0 : r.prioridade === 'P1' ? 1 : 2; // as obras aceites, os urgentes, os outros
+  const antLista = () => rows.filter(r => ABERTOS.includes(r.estado) && r.porConfirmar).sort((a, b) => (antPeso(a) - antPeso(b)) || (ANT_ORDEM.indexOf(a.estado) - ANT_ORDEM.indexOf(b.estado)) || antDia(b).localeCompare(antDia(a)) || String(a.id).localeCompare(String(b.id)));
   let ant = null, antSaltados = {}, antVolta = false; // ant: {id, versao, passo: '' | 'sim' | 'feito' | 'nao', saltados, desde}; antVolta: abriu-se um pedido a partir do cartão
   const antNoEcra = () => !!ant && canWrite && !souTecnico() && !currentId && !F('sheetWrap').hidden && !!(F('antCartao') || F('antFim'));
   function abrirAntigos() {
@@ -18116,7 +18131,7 @@ if (!Element.prototype.replaceChildren) {
     const liga = (rot, qual, fn) => h('button',{class:'lk-sec', type:'button', 'data-ant': qual, onclick: fn}, rot), voltar = liga('Voltar atrás', 'voltar', () => antPasso('')), abrir = rot => liga(rot, 'abrir', antAbre);
     fill(body, h('div',{class:'ant', id:'antCartao', 'data-id': r.id},
       h('h3',{tabindex:'-1'}, r.cliente || 'Sem nome'),
-      linha(ESTADOS[r.estado].l, TIPOS[r.tipo], String(r.localidade || '').split('\n')[0]),
+      linha(ESTADOS[r.estado].l, TIPOS[r.tipo], r.prioridade === 'P1' ? 'Urgente' : null, String(r.localidade || '').split('\n')[0]),
       linha(dia ? `Pedido de ${dataCurta(dia)}${dia.slice(0, 4) === today().slice(0, 4) ? '' : ' de ' + dia.slice(0, 4)}, ${haDias(diasDesde(dia))}` : null, r.num ? `${r.num}${r.valor && verValores() ? ', ' + eur(r.valor) : ''}` : null),
       // O que ficou por fazer, escrito por alguém, é o que mais ajuda a lembrar o trabalho.
       r.proximaAcao && r.proximaAcao !== IMP_ACAO ? h('p',{class:'ant-t'}, h('b',null, 'Ficou por fazer: '), acaoTxt(r.proximaAcao)) : null,
@@ -18142,7 +18157,8 @@ if (!Element.prototype.replaceChildren) {
     hjArruma(simp);
     renderHojeSimples(all);
     const d = new Date(), hora = d.getHours();
-    F('hjOla').textContent = `${hora < 13 ? 'Bom dia' : hora < 20 ? 'Boa tarde' : 'Boa noite'}${eu && eu.nome ? ', ' + eu.nome : ''}. ${DIA_LONGO[d.getDay()].charAt(0).toUpperCase() + DIA_LONGO[d.getDay()].slice(1)}, ${dataCurta(today())}.`;
+    // No telemóvel, em modo simples, só o dia: o nome já está no canto, e a linha a mais empurrava a lista para baixo.
+    F('hjOla').textContent = `${simp && ehTelefone() ? '' : `${hora < 13 ? 'Bom dia' : hora < 20 ? 'Boa tarde' : 'Boa noite'}${eu && eu.nome ? ', ' + eu.nome : ''}. `}${DIA_LONGO[d.getDay()].charAt(0).toUpperCase() + DIA_LONGO[d.getDay()].slice(1)}, ${dataCurta(today())}.`;
     renderHjLeads(all);
     if (status !== 'ok') { if (simp) { renderTratar(all, [], []); F('hjVis').closest('section').hidden = true; F('hjFoco').classList.add('so'); } ['hjEnv','hjVis','hjAl'].forEach(k => fill(F(k), stateMsg())); fill(F('hjKpis')); if (souTecnico()) { ['hjVis','hjAl'].forEach(k => { F(k).closest('section').hidden = true; }); F('hjKpis').hidden = true; } return; }
     const eu1 = meuNome();
