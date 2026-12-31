@@ -104,7 +104,7 @@ const linha = (page, n) => page.locator(`#hsTr .hj-l[data-id="${ID(n)}"]`);
 const tocaLinha = async (page, n) => { await linha(page, n).locator('button.btn').first().click(); };
 const menuLinha = async (page, n) => { await linha(page, n).locator('.mais-b').click(); await page.waitForSelector('.pop.menu [role=menuitem]'); return page.$$eval('.pop.menu [role=menuitem]', (xs) => xs.map((x) => x.innerText.trim())); };
 const escolhe = (page, texto) => page.locator('.pop.menu [role=menuitem]', { hasText: texto }).first().click();
-const abreTodos = async (page) => { if (await page.locator('#hsTr .hj-mais', { hasText: 'Ver os outros' }).count()) { await page.click('#hsTr .hj-mais'); await espera(150); } };
+const abreTodos = async (page) => { if (await page.locator('#hsOutros[aria-expanded=false]').count()) { await page.click('#hsOutros'); await espera(150); } };
 const fecha = async (page) => { if (await page.isVisible('#btnClose')) { await page.click('#btnClose'); await espera(250); } };
 const hoje = async (page) => { await page.evaluate(() => { location.hash = '#hoje'; }); await espera(350); };
 const ligacoes = (page) => page.evaluate(() => { const l = window.__ligacoes.slice(); window.__ligacoes.length = 0; return l; });
@@ -301,7 +301,7 @@ try {
     ok(d.motivo === 'Desistiu ou adiou' && d.dataFecho === HOJE && !d.porConfirmar && !d.proximaAcao, 'G: com o motivo e a data', [d.motivo, d.dataFecho]);
     await page.click('#toast button');
     ok(await ateQue(async () => { const x = (await pedido(ID(20))).dados; return x.estado === 'visita_por_marcar' && x.porConfirmar === true; }, 6000), 'G: «Desfazer» repõe o pedido como estava');
-    ok(await ateQue(async () => /pedidos? antigos? por arrumar/.test((await lista(page)).antigos) || true, 100) && await page.isVisible('#sheetWrap'), 'G: e continua-se a arrumar');
+    ok(await ateQue(async () => /^3 pedidos antigos por arrumar/.test((await lista(page)).antigos), 4000) && await page.isVisible('#sheetWrap'), 'G: volta a contar como por arrumar, e continua-se', (await lista(page)).antigos);
     // O telemóvel volta atrás com o gesto de sempre
     await page.goBack(); await espera(400);
     ok(!(await page.isVisible('#sheetWrap')) && await page.isVisible('#v-hoje'), 'G: voltar atrás no telemóvel fecha e fica em Hoje');
@@ -316,15 +316,15 @@ try {
     ok(page.avisos.length === 0, 'G: sem perguntas do navegador', page.avisos);
     semErros(ctx, 'G');
     await ctx.close();
-    // Com uma descrição comprida e notas (como as do Excel), num telemóvel pequeno, as três respostas veem-se sem deslizar, e o texto lê-se todo.
+    // Com uma descrição comprida e notas (como as do Excel), num telemóvel pequeno, as quatro respostas veem-se sem deslizar, e o texto lê-se todo.
     await semeia([base(21, 'Antigo Comprido Fictício', 'orcamento_por_fazer', -61, { porConfirmar: true, descricao: 'Trabalho inventado com muitos pormenores. '.repeat(7) + 'Fim da descrição.', notas: 'Notas inventadas. '.repeat(6) + 'Fim das notas.' })]);
     const Q = await entrar(CONTAS.chefe, { largura: 360, altura: 640, tatil: true });
     await Q.page.click('#hsAnt button'); await Q.page.waitForSelector('#antCartao'); await espera(200);
     const veem = () => Q.page.evaluate(() => { const alto = (e) => e.getBoundingClientRect(), s = alto(document.getElementById('sheet')), t = [...document.querySelectorAll('#antCartao .ant-t')].pop();
-      const bts = ['sim', 'nao', 'saltar'].map((k) => document.querySelector(`#antCartao [data-ant=${k}]`)).map((b) => { const r = alto(b), c = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.bottom <= Math.min(s.bottom, innerHeight) + 1 && b.contains(c); });
+      const bts = ['sim', 'feito', 'nao', 'saltar'].map((k) => document.querySelector(`#antCartao [data-ant=${k}]`)).map((b) => { const r = alto(b), c = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.bottom <= Math.min(s.bottom, innerHeight) + 1 && b.contains(c); });
       const f = document.createRange(); f.selectNodeContents(t); const u = [...f.getClientRects()].pop(), por = document.querySelector('#antCartao .ant-p').getBoundingClientRect(); return { bts, fimLe: u.bottom <= por.top + 1 }; });
     let q = await veem();
-    ok(q.bts.every(Boolean), 'G: com um texto comprido, as três respostas estão à vista sem deslizar', q);
+    ok(q.bts.every(Boolean), 'G: com um texto comprido, as quatro respostas estão à vista sem deslizar', q);
     await Q.page.evaluate(() => { const s = document.getElementById('sheet'); s.scrollTop = s.scrollHeight; }); await espera(150); q = await veem();
     ok(q.bts.every(Boolean) && q.fimLe, 'G: e deslizando lê-se o texto até ao fim', q);
     semErros(Q.ctx, 'G, telemóvel pequeno'); await Q.ctx.close();
@@ -509,7 +509,7 @@ try {
     // Ligar: o número lê-se, e a pergunta fica até se responder, mesmo que a página se recarregue.
     await tocaLinha(page, 53); await espera(200); g = await ligacoes(page);
     ok(g.length === 1 && /^tel:\+?351210000053/.test(g[0]), 'N: «Ligar» abre a chamada', g);
-    ok(/Falaste com Ao Telefone Fictício \(210 000 053\)\?/.test(await page.innerText('#envieiTxt')), 'N: e mostra o número, para quem liga de outro telefone', await page.innerText('#envieiTxt'));
+    ok(/Falaste com Ao Telefone Fictício \(210\s000\s053\)\?/.test(await page.innerText('#envieiTxt')), 'N: e mostra o número, para quem liga de outro telefone', await page.innerText('#envieiTxt'));
     await page.reload(); await page.waitForSelector('#hsTr .hj-l'); await espera(900);
     ok(await page.isVisible('#enviei') && /Falaste com Ao Telefone/.test(await page.innerText('#envieiTxt')), 'N: a pergunta não desaparece, nem ao recarregar: a chamada pode ter sido comprida');
     ok(await page.isVisible('#envieiFora'), 'N: e quem não chegou a ligar pode dizê-lo');
@@ -527,6 +527,28 @@ try {
     await espera(700); await tocaLinha(page, 99); await espera(200); g = await ligacoes(page);
     ok(g.length === 1 && /subject=\S/.test(g[0]) && /body=\S{30}/.test(g[0]), 'N: e «Responder» continua a levar o texto preparado', g); await page.click('#envieiNao'); await espera(500);
     semErros(ctx, 'N, escrever'); await ctx.close();
+
+    // A chamada atendida fica registada, fecha os lembretes e a linha pede a visita. Num telemóvel pequeno, as três respostas cabem.
+    const tel = (n) => ({ contacto: `210 000 0${n}`, canal: 'telefone' });
+    await semeia([lead(55, 'Atendeu', tel(55)), lead(56, 'Sem Ligar', tel(56)), base(57, 'Fatura ao Telefone Fictício', 'faturado', -1, { ...tel(57), fatura: 'FT TESTE/57', dataFatura: dia(-40), valorFatura: 100, faturaIva: 23, faturaTotal: 123, proximaAcao: 'Confirmar o pagamento' })]);
+    await bd.sql('select public.seg_diario(null)');
+    const C = await entrar(CONTAS.chefe, { largura: 320, altura: 568, tatil: true }), cp = C.page;
+    await tocaLinha(cp, 56); await espera(300);
+    const caixa = await cp.evaluate(() => { const r = (e) => e.getBoundingClientRect(), b = [...document.querySelectorAll('#enviei .enviei-b button')].filter((x) => x.getClientRects().length), rail = r(document.querySelector('.rail'));
+      return { nomes: b.map((x) => x.innerText.trim()), dentro: b.every((x) => r(x).left >= 0 && r(x).right <= innerWidth && r(x).bottom <= rail.top + 1 && r(x).height >= 40), sobre: b.some((x, i) => b.slice(i + 1).some((y) => r(x).left < r(y).right && r(y).left < r(x).right && r(x).top < r(y).bottom && r(y).top < r(x).bottom)), alto: Math.round(r(document.getElementById('enviei')).height) }; });
+    ok(caixa.nomes.join() === 'Não liguei,Não atendeu,Sim, falei' && caixa.dentro && !caixa.sobre && caixa.alto <= 170, 'N: num telemóvel de 320, as três respostas da chamada cabem, sem se taparem', caixa);
+    await cp.click('#envieiFora'); await espera(500);
+    ok(!(await cp.isVisible('#enviei')) && (await bd.json(`select count(*)::int n from public.seguimentos where pedido_id = '${ID(56)}' and estado = 'pendente'`))[0].n === 1 && /sem resposta|chegou hoje/.test((await lista(cp)).linhas.find((x) => x.id === ID(56)).porque), 'N: «Não liguei» não regista nada, e a linha continua lá', await lista(cp));
+    await tocaLinha(cp, 55); await espera(300); await cp.click('#envieiSim');
+    ok(await ateQue(async () => /^Já falaste com o cliente: falta marcar a visita/.test(((await lista(cp)).linhas.find((x) => x.id === ID(55)) || {}).porque || ''), 8000), 'N: «Sim, falei»: a linha passa a pedir a visita', await lista(cp));
+    const s55 = (await bd.json(`select estado, fecho, fechado_em is not null as fechado from public.seguimentos where pedido_id = '${ID(55)}' and numero = 0`))[0], d55 = (await pedido(ID(55))).dados;
+    ok(s55.fechado && s55.fecho === 'respondeu' && d55.contactoCliente && d55.proximaAcao === 'Marcar a visita' && d55.dataProximaAcao === HOJE && d55.historico.some((x) => /por telefone/.test(x.texto)), 'N: fica no histórico, e os lembretes param', [s55, d55.proximaAcao, d55.historico.slice(-3)]);
+    ok(!(await cp.isVisible('#enviei')) && !cp.url().includes('#p/') && cp.avisos.length === 0, 'N: sem abrir a ficha, sem mais perguntas');
+    await espera(600); await tocaLinha(cp, 57); await espera(300);
+    ok(/Falaste com Fatura ao Telefone Fictício \(210\s000\s057\)\?/.test(await cp.innerText('#envieiTxt')), 'N: numa fatura com um lembrete por telefone, a mesma pergunta', await cp.innerText('#envieiTxt'));
+    await cp.click('#envieiSim'); await cp.waitForSelector('#sheetBody .ficha-topo');
+    ok(await ateQue(async () => /respondeu/.test((await pedido(ID(57))).dados.proximaAcao), 6000), 'N: e abre o pedido, para dizer o que se combinou');
+    semErros(C.ctx, 'N, chamadas'); await C.ctx.close();
 
     // Um orçamento sem valor não deixa um buraco na mensagem; insistir sem lembrete preparado não conta como resposta; e o texto antigo confere-se.
     const orc = (n, x) => ({ num: `ORC00${n}_${ANO}`, seq: n, ano: Number(ANO), dataEnvio: dia(-10), enviadoPorOnde: 'whatsapp', esperaDe: 'orcamento_por_fazer', esperaMotivo: 'decisao', valor: null, ...x });
@@ -547,7 +569,7 @@ try {
     ok((await ligacoes(vp)).length === 0 && await vp.isVisible('#sheetWrap'), 'N: e não abre logo a mensagem com o valor antigo'); await fecha(vp); await hoje(vp);
     // A fatura de dez dias: insistir não pára a cobrança.
     await menuLinha(vp, 62); await escolhe(vp, 'Ligar'); await espera(300);
-    ok((await ligacoes(vp)).length === 1 && /Falaste com Dez Dias Fictício \(900 000 162\)\?/.test(await vp.innerText('#envieiTxt')), 'N: insistir numa fatura abre a chamada e pergunta', await vp.innerText('#envieiTxt'));
+    ok((await ligacoes(vp)).length === 1 && /Falaste com Dez Dias Fictício \(900\s000\s162\)\?/.test(await vp.innerText('#envieiTxt')), 'N: insistir numa fatura abre a chamada e pergunta', await vp.innerText('#envieiTxt'));
     await vp.click('#envieiSim');
     ok(await ateQue(async () => (await pedido(ID(62))).dados.dataProximaAcao > HOJE, 6000), 'N: fica à espera uns dias'); const d62 = (await pedido(ID(62))).dados;
     ok(!d62.contactoCliente && !/respondeu/.test(d62.proximaAcao) && (await bd.json(`select count(*)::int n from public.seguimentos where pedido_id = '${ID(62)}' and fechado_em is null`))[0].n > 0, 'N: e os lembretes do pagamento continuam', d62.proximaAcao);
@@ -587,14 +609,17 @@ try {
     semErros(T.ctx, 'O, telemóvel'); await T.ctx.close();
     // Ficou por marcar sem ninguém ter respondido ao cliente: continua à vista.
     await semeia([base(73, 'Sem Resposta Fictício', 'visita_por_marcar', 4, { ...semContacto, contacto: 'espera@exemplo.invalid' }), base(74, 'Visita Feita Fictícia', 'visita_marcada', 0, { dataVisita: HOJE }), base(75, 'Com Relatório Fictício', 'em_execucao', -1, { tipo: 'instalacao', ris: [{ id: 'riZ', dataInicio: dia(-1), linhas: [], materiais: [] }] }),
-      base(76, 'Escrita Parecida Fictícia', 'orcamento_por_fazer', -1, { proximaAcao: 'Fazer e enviar o orçamento da máquina do 2.º andar' }), base(77, 'Adiantamento Fictício', 'em_execucao', 9, { fatura: 'FT TESTE/77', dataFatura: dia(-45), valorFatura: 50, adiantamento: true, proximaAcao: 'Encomendar a máquina' })]);
+      base(76, 'Escrita Parecida Fictícia', 'orcamento_por_fazer', -1, { proximaAcao: 'Fazer e enviar o orçamento da máquina do 2.º andar' }), base(77, 'Adiantamento Fictício', 'em_execucao', 9, { fatura: 'FT TESTE/77', dataFatura: dia(-45), valorFatura: 50, adiantamento: true, proximaAcao: 'Encomendar a máquina' }),
+      base(78, 'Administração Fictícia', 'visita_por_marcar', -1, { proximaAcao: 'Telefonar ao administrador do prédio' })]);
     await bd.sql(`insert into public.marcacoes (pedido_id, tipo, tecnicos, inicio, fim, estado) select '${ID(74)}', 'visita', array[id], public.ag_hora('${HOJE}', '08:00'), public.ag_hora('${HOJE}', '08:30'), 'feita' from public.tecnicos limit 1`);
-    const W = await entrar(CONTAS.chefe, COMPUTADOR), w = (await lista(W.page)).linhas, de = (n) => w.find((x) => x.id === ID(n)) || { porque: 'não aparece', bts: [] };
+    const W = await entrar(CONTAS.chefe, COMPUTADOR); await abreTodos(W.page); const w = (await lista(W.page)).linhas, de = (n) => w.find((x) => x.id === ID(n)) || { porque: 'não aparece', bts: [] };
     ok(/^Visita por marcar: o cliente ainda não teve resposta$/.test(de(73).porque) && de(73).bts[0] === 'Responder', 'O: quem ficou por marcar sem ter tido resposta continua à vista', de(73));
     ok(/^A visita foi hoje: falta dizer como correu$/.test(de(74).porque), 'O: uma visita de hoje já feita não se diz «marcada para hoje»', de(74));
     ok(/^Obra em curso: ver se já acabou/.test(de(75).porque) && de(75).bts[0] === 'Abrir', 'O: com o relatório escrito, não falta marcar o dia', de(75));
     ok(/^Fazer e enviar o orçamento da máquina do 2\.º andar/.test(de(76).porque), 'O: uma ação escrita à mão lê-se, mesmo quando começa como as do sistema', de(76));
     ok(/^Adiantamento de .* por receber, há 45 dias$/.test(de(77).porque), 'O: uma fatura velha por receber aparece, mesmo com o pedido noutro passo', de(77));
+    const m78 = await menuLinha(W.page, 78);
+    ok(/^Telefonar ao administrador do prédio/.test(de(78).porque) && de(78).bts[0] === 'Abrir' && m78.includes('Marcar visita'), 'O: uma ação escrita à mão que fala de outra coisa não leva o botão do passo, que fica no «⋯»', [de(78), m78]);
     semErros(W.ctx, 'O, razões'); await W.ctx.close();
   }
 
@@ -639,6 +664,34 @@ try {
     }
     await espera(200); if (await page.isVisible('#btnClose')) await page.click('#btnClose'); semErros(ctx, 'P'); await ctx.close();
 
+    // «Já está feito» chega ao fim em todos os passos: com a fatura tratada fecha, sem ela fica por faturar. E não estraga a taxa de aceitação.
+    const PASSOS = { novo: {}, visita_por_marcar: {}, visita_marcada: { dataVisita: dia(-30) }, orcamento_por_fazer: { num: `ORC0201_${ANO}`, valor: 300 }, espera_cliente: { num: `ORC0202_${ANO}`, valor: 400, dataEnvio: dia(-40), esperaDe: 'orcamento_por_fazer', esperaMotivo: 'decisao' }, espera_fornecedor: { esperaDe: 'em_execucao', esperaMotivo: 'pausa' }, em_execucao: {} }, nomes = Object.keys(PASSOS);
+    await semeia(nomes.flatMap((e, i) => [A(200 + i, `Tratada ${i}`, e, PASSOS[e]), A(220 + i, `Falta ${i}`, e, PASSOS[e])]).concat([
+      base(240, 'Ganho Fictício', 'em_execucao', 9, { num: `ORC0240_${ANO}`, valor: 500, dataEnvio: dia(-20), dataAceite: dia(-5) }), base(241, 'Perdido Fictício', 'perdido', null, { num: `ORC0241_${ANO}`, valor: 500, dataEnvio: dia(-20), dataFecho: dia(-3), motivo: 'Preço', proximaAcao: null })]));
+    const F = await entrar(), fp = F.page, cf = () => fp.evaluate(() => (document.getElementById('antCartao') || { dataset: {} }).dataset.id || null), taxa = () => fp.evaluate(() => [...document.querySelectorAll('#kpis .kpi')].map((x) => x.textContent).find((x) => /Taxa de aceitação/.test(x)) || '');
+    const taxaAntes = await taxa(); ok(/50%/.test(taxaAntes) && /1 aceites, 1 perdidos/.test(taxaAntes), 'P: a taxa de aceitação de partida', taxaAntes);
+    await fp.click('#hsAntBt'); await fp.waitForSelector('#antCartao'); const presos = [];
+    for (let i = 0; i < 14 && await cf(); i++) {
+      const id = await cf(), n = Number(id.slice(3, 7)); await tocaAnt(fp, '#antCartao [data-ant=feito]'); await tocaAnt(fp, `#antCartao [data-fatura=${n < 220 ? 'tratada' : 'falta'}]`);
+      if (!(await ateQue(async () => (await pedido(id)).versao > 1 && await cf() !== id, 6000))) { presos.push([id, await aviso(fp)]); break; }
+    }
+    const fim = await bd.json(`select id, dados->>'estado' e, dados->>'motivo' m, dados->>'porConfirmar' c from public.pedidos where id between '${ID(200)}' and '${ID(239)}' order by id`);
+    ok(!presos.length && fim.length === 14 && fim.every((x) => x.c === 'false' && (Number(x.id.slice(3, 7)) < 220 ? x.e === 'perdido' && x.m === 'Já estava feito (antes do registo)' : x.e === 'por_faturar')), 'P: «Já está feito» chega ao fim em todos os passos, com a fatura tratada ou por passar', [presos, fim]);
+    ok(/Está tudo arrumado/.test(await fp.innerText('#antFim')), 'P: e no fim diz que está tudo arrumado'); await tocaAnt(fp, '#antFim [data-ant=fechar]'); await espera(300);
+    ok((await lista(fp)).conta === '7 para hoje' && (await lista(fp)).linhas.every((x) => /^Trabalho feito: falta a folha de obra$/.test(x.porque)), 'P: os sete por faturar ficam em «Para tratar»', await lista(fp));
+    ok(await taxa() === taxaAntes, 'P: o que já estava feito não baixa a taxa de aceitação', await taxa());
+    semErros(F.ctx, 'P, já feito'); await F.ctx.close();
+
+    // O dia escolhido vale mesmo: a rotina das 07:00 corre todas as manhãs até lá, e não o muda.
+    const LONGE = { novo: { origem: 'email', canal: 'email', contacto: 'longe@exemplo.invalid', ultimoContacto: null }, visita_por_marcar: {}, orcamento_por_fazer: {}, espera_cliente: { esperaDe: 'orcamento_por_fazer', esperaMotivo: 'pausa', falta: ['fotos do local'] }, espera_fornecedor: PASSOS.espera_fornecedor, em_execucao: {} };
+    await semeia(Object.keys(LONGE).map((e, i) => A(250 + i, `Longe ${i}`, e, LONGE[e])));
+    const M = await entrar(), mp = M.page; await mp.click('#hsAntBt'); await mp.waitForSelector('#antCartao'); let ultimo = '';
+    for (let i = 0; i < 6; i++) { const id = await mp.evaluate(() => document.getElementById('antCartao').dataset.id); await tocaAnt(mp, '#antCartao [data-ant=sim]'); await espera(80); const q = await mp.$$eval('#antCartao [data-quando]', (xs) => xs.map((x) => x.dataset.quando)); ultimo = q[q.length - 1]; await tocaAnt(mp, `#antCartao [data-quando="${ultimo}"]`); await ateQue(async () => (await pedido(id)).versao > 1, 6000); await espera(150); }
+    await bd.sql(`do $$ declare d date := '${HOJE}'; begin while d < '${ultimo}'::date - 1 loop d := d + 1; perform public.seg_diario(d); end loop; end $$;`);
+    const longe = await bd.json(`select id, dados->>'estado' e, dados->>'dataProximaAcao' d, dados->>'porConfirmar' c from public.pedidos order by id`);
+    ok(longe.length === 6 && longe.every((x, i) => x.e === Object.keys(LONGE)[i] && x.d === ultimo && x.c === 'false'), 'P: confirmados para daqui a um mês, nenhum volta antes, com a rotina da manhã a correr todos os dias', [ultimo, longe]);
+    semErros(M.ctx, 'P, um mês'); await M.ctx.close();
+
     // Os que se deixaram para depois não voltam logo ao princípio; abrir o pedido a partir do cartão volta ao cartão; o aviso não tapa o «×».
     const comprido = 'Descrição inventada muito comprida. '.repeat(14);
     await semeia([A(91, 'Primeiro', 'visita_por_marcar', { descricao: comprido }), A(92, 'Segundo', 'visita_por_marcar', { dataPedido: dia(-40), descricao: comprido }), A(93, 'Terceiro', 'visita_por_marcar', { dataPedido: dia(-50), descricao: comprido })]);
@@ -649,6 +702,11 @@ try {
     ok(await cb() === c2 && c1 !== c2, 'P: ao voltar, continua onde se ia, e não no que se deixou para depois', [c1, c2, await cb()]);
     await tocaAnt(bp, '#antCartao [data-ant=abrir]'); await bp.waitForSelector('#sheetBody .ficha-topo'); await espera(200); await bp.click('#btnClose');
     ok(await ateQue(async () => await cb() === c2, 4000), 'P: fechar o pedido aberto a partir do cartão volta ao cartão', await cb());
+    // Também com o «voltar» do telemóvel: do pedido para o cartão, e do cartão para Hoje.
+    await tocaAnt(bp, '#antCartao [data-ant=abrir]'); await bp.waitForSelector('#sheetBody .ficha-topo'); await espera(200); await bp.goBack();
+    ok(await ateQue(async () => await cb() === c2, 4000), 'P: o «voltar» do telemóvel também', await cb());
+    await bp.goBack(); await espera(400); ok(!(await bp.isVisible('#sheetWrap')) && await bp.isVisible('#v-hoje'), 'P: e outra vez, volta a Hoje');
+    await bp.click('#hsAntBt'); await bp.waitForSelector('#antCartao');
     await tocaAnt(bp, '#antCartao [data-ant=sim]'); await tocaAnt(bp, `#antCartao [data-quando="${HOJE}"]`); await bp.waitForFunction(() => !document.getElementById('toast').hidden); await espera(500);
     const tapa = await bp.evaluate(() => { const t = document.getElementById('toast').getBoundingClientRect(), b = [document.getElementById('btnClose'), ...document.querySelectorAll('#antCartao button')].filter((x) => x.getClientRects().length).map((x) => [x.innerText.trim().slice(0, 12), x.getBoundingClientRect()]); return b.filter(([, r]) => r.top < t.bottom && r.bottom > t.top && r.left < t.right && r.right > t.left).map(([n]) => n); });
     ok(tapa.length === 0, 'P: com um texto comprido, o aviso não tapa nenhum botão, nem o «×»', tapa);
