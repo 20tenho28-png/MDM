@@ -1316,7 +1316,10 @@ try {
   await IP.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.escritorio.nome);
   await IP.waitForLoadState('networkidle');
   await agenda(IP);
-  const DB17 = (await bd.json(`select to_char(inicio at time zone 'Europe/Lisbon', 'YYYY-MM-DD') as dia from public.agenda_sugerir('${P2}', 60, null) order by inicio limit 1`))[0].dia;
+  // Um dia depois de hoje, como vagaLivre pede: num pedido urgente a primeira sugestão pode ser para hoje, e na véspera de um feriado
+  // ou à sexta-feira a semana de hoje já não tem mais nenhum dia (31/12/2026).
+  const DB17 = (await bd.json(`select to_char(inicio at time zone 'Europe/Lisbon', 'YYYY-MM-DD') as dia from public.agenda_sugerir('${P2}', 60, null)
+    where (inicio at time zone 'Europe/Lisbon')::date > '${hojeLx()}'::date order by inicio limit 1`))[0].dia;
   await semanaDe(IP, DB17);
   await IP.waitForSelector(pegaBeta, { timeout: 6000 });
   await IP.tap(pegaBeta);

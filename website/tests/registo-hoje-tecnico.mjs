@@ -118,7 +118,9 @@ try {
     '1: e «Fechar o trabalho» só nos cartões já «Em curso» ou com a hora acabada (visita marcada ou em execução)', [agoraLx, cs.map((c) => [c.est, c.t.match(/até \d{2}:\d{2}/), c.bts])]);
   // Amanhã: dobrado.
   const am = await T.page.evaluate(() => { const d = document.querySelector('#hjFila details.td-amanha'); return d ? { aberto: d.open, t: d.innerText.replace(/\s+/g, ' '), n: d.querySelectorAll('.td-c').length } : null; });
-  ok(am && !am.aberto && (AMANHA === soma(HOJE, 1) ? /^Amanhã \(1\)/ : /^Próximo dia útil, \S+ \d{2}\/\d{2} \(1\)/).test(am.t) && am.n === 1, '1: amanhã (o dia útil seguinte) numa secção dobrada, com a marcação desse dia', am);
+  // A data certa, e com o ano quando já é do ano seguinte («seg 04/01/2027», visto a 31/12/2026).
+  const dataAm = `${AMANHA.slice(8)}/${AMANHA.slice(5, 7)}${AMANHA.slice(0, 4) === HOJE.slice(0, 4) ? '' : '/' + AMANHA.slice(0, 4)}`;
+  ok(am && !am.aberto && (AMANHA === soma(HOJE, 1) ? /^Amanhã \(1\)/ : new RegExp(`^Próximo dia útil, \\S+ ${dataAm} \\(1\\)`)).test(am.t) && am.n === 1, '1: amanhã (o dia útil seguinte) numa secção dobrada, com a marcação desse dia', am);
   if (am) {
     await T.page.click('#hjFila details.td-amanha > summary');
     const amT = await T.page.$eval('#hjFila details.td-amanha', (d) => d.open && d.innerText.replace(/\s+/g, ' '));
