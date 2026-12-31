@@ -509,8 +509,9 @@ try {
     ok(!(await cp.isVisible('#enviei')) && !cp.url().includes('#p/') && cp.avisos.length === 0, 'N: sem abrir a ficha, sem mais perguntas');
     await espera(600); await tocaLinha(cp, 57); await espera(300);
     ok(/Falaste com Fatura ao Telefone Fictício \(210\s000\s057\)\?/.test(await cp.innerText('#envieiTxt')), 'N: numa fatura com um lembrete por telefone, a mesma pergunta', await cp.innerText('#envieiTxt'));
-    await cp.click('#envieiSim'); await cp.waitForSelector('#sheetBody .ficha-topo');
-    ok(await ateQue(async () => /respondeu/.test((await pedido(ID(57))).dados.proximaAcao), 6000), 'N: e abre o pedido, para dizer o que se combinou');
+    await cp.click('#envieiSim');
+    ok(await ateQue(async () => /^Registado\. Volta a aparecer /.test(await aviso(cp)), 8000) && !(await cp.isVisible('#sheetWrap')), 'N: e diz quando volta a aparecer, sem abrir a ficha', await aviso(cp));
+    ok((await bd.json(`select count(*)::int n from public.seguimentos where pedido_id = '${ID(57)}' and fechado_em is null`))[0].n > 0 && !/respondeu/.test((await pedido(ID(57))).dados.proximaAcao), 'N: a cobrança continua: falar com o cliente não é ele ter pago', (await pedido(ID(57))).dados.proximaAcao);
     semErros(C.ctx, 'N, chamadas'); await C.ctx.close();
 
     // Um orçamento sem valor não deixa um buraco na mensagem; insistir sem lembrete preparado não conta como resposta; e o texto antigo confere-se.

@@ -17,30 +17,11 @@
    - L: o que ia para o cliente, o que o técnico lê e o que está escrito ao lado: o «(+ IVA)», «Desfazer», a peça por encomendar e «Sair».
    Uso: node website/tests/registo-hoje-respostas.mjs [A B ...] (ou website/tests/registo/correr.sh). */
 import { prepara, aparelho, entra, ok, fim, rebentou, espera, ateQue, bd, stub, CONTAS, ANO, BASE } from './registo/comum.mjs';
-import { TELEFONE, TABLET, COMPUTADOR, TRAV, soma, ID, pedido, fazPedido, semeia, ligacoes, entrar, recarrega, poeRelogio, soltaRelogio, manha, lista, ecra, linha, tocaLinha, menuLinha, escolhe, abreTodos, fecha, hoje, aviso, semErros,
-  verLinha, ateLinha } from './registo/hoje.mjs';
+import { TELEFONE, TABLET, COMPUTADOR, TRAV, soma, ID, pedido, semeia, ligacoes, entrar, recarrega, poeRelogio, soltaRelogio, manha, lista, ecra, linha, tocaLinha, menuLinha, escolhe, abreTodos, fecha, hoje, aviso, semErros,
+  verLinha, ateLinha, D, dia, as, base, dados, segs, ultimas, noDia, pergunta, responde, relê, doSite, orc, abrePed, passoDe } from './registo/hoje.mjs';
 
 const PARTES = process.argv.slice(2).filter((x) => /^[A-L]$/.test(x));
 const corre = (l) => !PARTES.length || PARTES.includes(l);
-const D = '2027-01-12', dia = (n) => soma(D, n), as = (d, h = '09:30') => `${d}T${h}:00.000Z`; // terça-feira; em janeiro a hora de Lisboa é a UTC
-const base = (...x) => fazPedido(Date.parse(as(D)), D)(...x);
-const MESES = ['jan', 'fev', 'mar'], curta = (d) => `${Number(d.slice(8))} ${MESES[Number(d.slice(5, 7)) - 1]}`;
-const dados = async (n) => (await pedido(typeof n === 'number' ? ID(n) : n)).dados;
-const segs = (n) => bd.json(`select sequencia as s, numero as n, estado as e, resultado as r, fecho as f, fechado_em is not null as fechado, devido_em::text as d, canal from public.seguimentos where pedido_id = '${typeof n === 'number' ? ID(n) : n}' order by id`);
-const ultimas = (d, k = 3) => (d.historico || []).slice(-k).map((x) => x.texto);
-// Um dia, como a pessoa o começa: a rotina das 07:00 já correu e a página abre em Hoje às 09:30.
-async function noDia(d, { conta = CONTAS.chefe, disp = TELEFONE, completo = false, rotina = true, ...o } = {}) { if (rotina) await manha(d); else await poeRelogio(`${d} 09:30+00`); return entrar(conta, disp, completo, { quando: as(d), ...o }); }
-const pergunta = (p) => p.evaluate(() => { const c = document.getElementById('enviei'); return c.hidden ? '' : c.innerText.replace(/\s+/g, ' ').trim(); });
-// Responde à pergunta como uma pessoa: espera que ela apareça e que os botões respondam.
-async function responde(p, qual) { const s = { sim: '#envieiSim', nao: '#envieiNao', fora: '#envieiFora' }[qual]; await p.waitForSelector(`${s}:not([disabled])`, { state: 'visible' }); await espera(450); await p.click(s); }
-const relê = async (p) => { await p.evaluate(() => window.dispatchEvent(new Event('online'))); await espera(900); await p.waitForLoadState('networkidle'); await espera(250); };
-// Um pedido do site que nunca teve resposta, com telefone e o canal «telefone» (é o que o site grava a quem deixa o número).
-const doSite = (n, nome, dias = 0, extra = {}) => base(n, nome, 'novo', dias, { origem: 'site', canal: 'telefone', contacto: `210 000 ${String(100 + n)}`, ultimoContacto: null, criado: as(dia(dias), '09:00'), entrouNoEstado: as(dia(dias), '09:00'), dataPedido: dia(dias), ...extra });
-const orc = (n, env, extra = {}) => ({ num: `ORC${String(n).padStart(4, '0')}_${ANO}`, seq: n, ano: Number(ANO), valor: 500, dataEnvio: dia(env), enviadoPorOnde: 'whatsapp', esperaDe: 'orcamento_por_fazer', esperaMotivo: 'decisao', entrouNoEstado: as(dia(env), '10:00'), ...extra });
-const abrePed = async (p, n) => { await p.evaluate((x) => { location.hash = '#p/' + x; }, typeof n === 'number' ? ID(n) : n); await p.waitForSelector('#sheetBody .ficha-topo'); await espera(350); };
-// Um passo da ficha, pelo botão dele: o principal, o discreto ao lado, ou a entrada do menu «Mais».
-const passoDe = async (p, rot) => { const b = p.locator('#sheet button', { hasText: rot }).locator('visible=true'); if (await b.count()) return b.first().click(); await p.click('#sheetAcoes .mais-b'); await espera(300); return p.locator('.pop [role=menuitem]', { hasText: rot }).first().click(); };
-
 try {
   await prepara('registo-hoje-respostas');
 

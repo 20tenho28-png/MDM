@@ -1,6 +1,6 @@
-/* Peças comuns às suites do Hoje no modo simples (registo-hoje-simples e registo-hoje-respostas): os pedidos inventados, a entrada na página, o
-   que a pessoa vê e onde toca. */
-import { aparelho, abre, entra, ok, espera, ateQue, bd, stub, CONTAS, ANO } from './comum.mjs';
+/* Peças comuns às suites do Hoje no modo simples (registo-hoje-simples, registo-hoje-respostas e registo-hoje-decisoes): os pedidos inventados, a
+   entrada na página, o que a pessoa vê, onde toca, e os dias que passam. */
+import { aparelho, abre, entra, ok, espera, ateQue, bd, stub, CONTAS, ANO, BASE } from './comum.mjs';
 
 export const TELEFONE = { largura: 390, altura: 844, tatil: true };
 export const TABLET = { largura: 1024, altura: 768, tatil: true };
@@ -21,10 +21,8 @@ export const fazPedido = (agora, hoje) => (n, cliente, estado, dias, extra = {})
   dono: PESSOA, proximaAcao: { novo: 'Responder ao cliente', visita_por_marcar: 'Combinar a data da visita', orcamento_por_fazer: 'Fazer e enviar o orçamento', em_execucao: 'Abrir a folha de obra e encomendar o equipamento',
     por_faturar: 'Emitir a fatura e registar o número', espera_cliente: 'Ligar ao cliente se não responder', visita_marcada: 'Fazer a visita', faturado: 'Confirmar o pagamento', espera_fornecedor: 'Perguntar ao fornecedor pela peça' }[estado],
   dataProximaAcao: dias == null ? null : soma(hoje, dias), acumuladoH: 0, seguimentos: 0, escalado: false, historico: [{ em: new Date(agora).toISOString(), texto: 'Pedido de teste registado' }], ...extra } });
-export async function semeia(pedidos) {
-  await bd.sql('truncate public.pedidos cascade; truncate public.eventos;');
-  if (pedidos.length) await bd.sql(`insert into public.pedidos (id, dados, versao) values ${pedidos.map((p) => `('${p.id}', '${JSON.stringify(p.dados).replace(/'/g, "''")}'::jsonb, 1)`).join(',\n')};`);
-}
+export const junta = (pedidos) => bd.sql(`insert into public.pedidos (id, dados, versao) values ${pedidos.map((p) => `('${p.id}', '${JSON.stringify(p.dados).replace(/'/g, "''")}'::jsonb, 1)`).join(',\n')};`);
+export async function semeia(pedidos) { await bd.sql('truncate public.pedidos cascade; truncate public.eventos;'); if (pedidos.length) await junta(pedidos); }
 
 // As ligações que a página abre (WhatsApp, email, telefone) ficam guardadas em vez de saírem da página.
 export const prendeLigacoes = () => {
@@ -94,3 +92,51 @@ export const semErros = (ctx, onde) => ok(ctx.erros.length === 0, `${onde}: sem 
 // A linha de um pedido na lista (ou em «Depois»), quando lá está; e esperar até ela dizer o que se espera.
 export const verLinha = async (page, n) => { const l = await lista(page); return l.linhas.concat(l.depois).find((x) => x.id === ID(n)) || null; };
 export const ateLinha = (page, n, cond, ms = 6000) => ateQue(async () => cond(await verLinha(page, n)), ms);
+
+/* ---------- O dia parado das suites que andam dias para a frente (registo-hoje-respostas e registo-hoje-decisoes) ----------
+   Terça-feira, 12 de janeiro de 2027: assim dão o mesmo em qualquer dia. Em janeiro a hora de Lisboa é a UTC. */
+export const D = '2027-01-12', dia = (n) => soma(D, n), as = (d, h = '09:30') => `${d}T${h}:00.000Z`;
+export const base = (...x) => fazPedido(Date.parse(as(D)), D)(...x);
+const pid = (n) => (typeof n === 'number' ? ID(n) : n);
+export const dados = async (n) => (await pedido(pid(n))).dados;
+export const segs = (n) => bd.json(`select sequencia as s, ciclo as c, numero as n, estado as e, resultado as r, fecho as f, fechado_em is not null as fechado, devido_em::text as d, canal from public.seguimentos where pedido_id = '${pid(n)}' order by id`);
+export const ultimas = (d, k = 3) => (d.historico || []).slice(-k).map((x) => x.texto);
+// Um dia, como a pessoa o começa: a rotina das 07:00 já correu e a página abre em Hoje às 09:30.
+export async function noDia(d, { conta = CONTAS.chefe, disp = TELEFONE, completo = false, rotina = true, ...o } = {}) { if (rotina) await manha(d); else await poeRelogio(`${d} 09:30+00`); return entrar(conta, disp, completo, { quando: as(d), ...o }); }
+// O mesmo aparelho noutro dia, com o que lá ficou guardado: a página estava fechada e abre outra vez.
+export async function outroDia(ctx, page, d, conta = CONTAS.chefe) {
+  await poeRelogio(`${d} 09:30+00`); await ctx.clock.setSystemTime(new Date(as(d))); await page.goto('about:blank');
+  const leituras = chegou(page, conta); await page.goto(`${BASE}/registo/#hoje`); await page.waitForFunction((n) => document.getElementById('userTxt') && document.getElementById('userTxt').textContent === n, conta.nome); await leituras; await page.waitForLoadState('networkidle'); await quieto(page);
+}
+// Os dias que passam sem ninguém abrir a página: em cada um corre a rotina das 07:00 e, às 10:00, dá-se a cada lembrete que está para hoje o resultado pedido
+// («enviado» ou «nao_atendeu»), pela função que a página chama e com a conta do dono. Assim os lembretes gastam-se como na vida real.
+export async function passaDias(de, ate, resultado, so = null) {
+  const jwt = JSON.stringify({ role: 'authenticated', email: CONTAS.chefe.email, sub: '00000000-0000-4000-8000-000000000001' });
+  for (let d = de; d <= ate; d = soma(d, 1)) {
+    await manha(d); await poeRelogio(`${d} 10:00+00`);
+    for (const s of await bd.json('select id, pedido_id as p from public.v_seguimentos_hoje order by id')) {
+      if (so && !so.map(pid).includes(s.p)) continue;
+      await bd.sql(`begin; set local role authenticated; set local request.jwt.claims to '${jwt}'; select public.seg_enviar(${s.id}, null, null, null, ${resultado === 'enviado' ? 'null' : `'${resultado}'`}); commit;`);
+    }
+  }
+}
+export const pergunta = (p) => p.evaluate(() => { const c = document.getElementById('enviei'); return c.hidden ? '' : c.innerText.replace(/\s+/g, ' ').trim(); });
+// Responde à pergunta como uma pessoa: espera que ela apareça e que os botões respondam.
+export async function responde(p, qual) { const s = { sim: '#envieiSim', nao: '#envieiNao', fora: '#envieiFora' }[qual]; await p.waitForSelector(`${s}:not([disabled])`, { state: 'visible' }); await espera(450); await p.click(s); }
+export const relê = async (p) => { await p.evaluate(() => window.dispatchEvent(new Event('online'))); await espera(900); await p.waitForLoadState('networkidle'); await espera(250); };
+// Um pedido do site que nunca teve resposta, com telefone e o canal «telefone» (é o que o site grava a quem deixa o número).
+export const doSite = (n, nome, dias = 0, extra = {}) => base(n, nome, 'novo', dias, { origem: 'site', canal: 'telefone', contacto: `210 000 ${String(100 + n)}`, ultimoContacto: null, criado: as(dia(dias), '09:00'), entrouNoEstado: as(dia(dias), '09:00'), dataPedido: dia(dias), ...extra });
+export const orc = (n, env, extra = {}) => ({ num: `ORC${String(n).padStart(4, '0')}_${ANO}`, seq: n, ano: Number(ANO), valor: 500, dataEnvio: dia(env), enviadoPorOnde: 'whatsapp', esperaDe: 'orcamento_por_fazer', esperaMotivo: 'decisao', entrouNoEstado: as(dia(env), '10:00'), ...extra });
+export const abrePed = async (p, n) => { await p.evaluate((x) => { location.hash = '#p/' + x; }, pid(n)); await p.waitForSelector('#sheetBody .ficha-topo'); await espera(350); };
+// Um passo da ficha, pelo botão dele: o principal, o discreto ao lado, ou a entrada do menu «Mais».
+export const passoDe = async (p, rot) => { const b = p.locator('#sheet button', { hasText: rot }).locator('visible=true'); if (await b.count()) return b.first().click(); await p.click('#sheetAcoes .mais-b'); await espera(300); return p.locator('.pop [role=menuitem]', { hasText: rot }).first().click(); };
+// «Mudar o que falta, quem trata ou o dia», no «⋯» da linha. Devolve o que o formulário trazia e o aviso.
+export async function muda(p, n, { acao = null, data = null, falei = false } = {}) {
+  await abreTodos(p); await menuLinha(p, n); await escolhe(p, 'Mudar o que falta'); await p.waitForSelector('#mr-acao'); await espera(200);
+  const antes = await p.inputValue('#mr-acao'), v = (await pedido(ID(n))).versao;
+  if (acao) await p.fill('#mr-acao', acao);
+  if (data) await p.evaluate((x) => { const e = document.getElementById('mr-data'); e.value = x; e._atualiza?.(); e.dispatchEvent(new Event('change', { bubbles: true })); }, data);
+  if (falei) await p.check('#mr-falei');
+  await p.locator('.pop.mudar button', { hasText: 'Guardar' }).click(); await ateQue(async () => (await pedido(ID(n))).versao > v, 8000); await espera(400);
+  return { antes, aviso: await aviso(p) };
+}
