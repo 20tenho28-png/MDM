@@ -17939,6 +17939,10 @@ if (!Element.prototype.replaceChildren) {
     if (fica) { novo.proximaAcao = fica.proximaAcao; novo.dataProximaAcao = fica.dataProximaAcao; }
     return gravar(id, novo, 'Contacto registado.', {manter: true});
   }
+  // Uma instalação ou uma obra já aceite leva dias, e a agenda só os reserva a um pedido em execução: em «Visita por marcar» dava-lhe uma hora. A não ser
+  // que quem escreveu a ação fale de uma visita («Marcar outra visita: falta ver a cobertura»): essa é de uma hora.
+  const trObra = r => r.estado === 'visita_por_marcar' && !!r.dataAceite && ['instalacao', 'obra'].includes(r.tipo);
+  const trDaVisita = r => { const a = String(r.proximaAcao || '').trim(); return /visita/i.test(a) && !TR_AUTO.test(a); };
   // Já se falou com o cliente. Num pedido novo, ou por marcar, o que falta é marcar a visita; à espera dele, é decidir o passo seguinte; nos outros
   // fica o que estava combinado. antes: o pedido como estava antes da chamada; «Desfazer» repõe só o que ela escreveu (seg_enviar), e o que um colega
   // gravou no pedido entretanto fica. Só há «Desfazer» onde a linha volta mesmo a pedir a resposta: os lembretes que um contacto fecha não voltam (seg_volta).
@@ -17947,8 +17951,9 @@ if (!Element.prototype.replaceChildren) {
     if (r.estado === 'espera_cliente') return trRespondeu(id);
     const novo = JSON.parse(JSON.stringify(r)), marcar = r.estado === 'novo' || r.estado === 'visita_por_marcar'; delete novo.id;
     marcaContacto(r, novo);
-    // «Marcar outra visita: ...» (escrita no fecho da visita anterior) diz o que se vai lá fazer, e que é uma visita e não a obra: fica.
-    if (marcar) { if (!/^Marcar outra visita\b/.test(r.proximaAcao || '')) novo.proximaAcao = 'Marcar a visita'; novo.dataProximaAcao = today(); } else waRepoe(r, novo);
+    // «Marcar outra visita: ...» (escrita no fecho da visita anterior), ou a visita que alguém escreveu numa obra já aceite: diz o que se vai lá fazer, e
+    // que é uma visita e não a obra. Fica.
+    if (marcar) { if (!/^Marcar outra visita\b/.test(r.proximaAcao || '') && !(trObra(r) && trDaVisita(r))) novo.proximaAcao = 'Marcar a visita'; novo.dataProximaAcao = today(); } else waRepoe(r, novo);
     const volta = Object.assign({}, r); if (antes) ['proximaAcao', 'dataProximaAcao', 'ultimoContacto', 'seguimentos', 'ultimoSeguimento'].forEach(k => { volta[k] = antes[k]; });
     return gravar(id, novo, marcar ? 'Registado. Falta marcar a visita.' : 'Registado.', {manter: true, desfazer: marcar ? {antes: volta, de: '«por responder»'} : null});
   }
@@ -17982,14 +17987,11 @@ if (!Element.prototype.replaceChildren) {
   async function trMarca(r0) {
     if (!await trChegou(() => agTabela !== null, 'Só um instante, a ir buscar a agenda.')) return;
     let r = rows.find(y => y.id === r0.id); if (!r) return;
-    // Uma instalação ou uma obra já aceite leva dias, e a agenda só os reserva a um pedido em execução: em «Visita por marcar» dava-lhe uma hora.
-    // Passa primeiro para lá, como em «Aceitou: começar o trabalho». Se quem escreveu a ação fala de uma visita («Marcar outra visita: ...»), é uma
-    // visita; outra ação fica, para continuar à vista se afinal não se escolher o dia. O primeiro dia de uma obra que já lá esteve sai, como
-    // em agenda_cancelar: com ele, a agenda não propunha os dias.
-    const acao = String(r.proximaAcao || '').trim(), escrita = TR_AUTO.test(acao) ? '' : acao;
-    if (r.estado === 'visita_por_marcar' && r.dataAceite && ['instalacao', 'obra'].includes(r.tipo) && agFalta(r) && !/visita/i.test(escrita)) {
-      const jaTeve = !!(r.obra || {}).dataInstalacao;
-      if (!await confirmarTrans({r, t: {id: 'obra', label: 'Marcar a obra', para: 'em_execucao'}, manter: true, v: {'t-dono': r.dono || meuNome(), 't-acao': escrita || (jaTeve ? 'Remarcar a obra' : sugestaoAcao('em_execucao')), 't-data': today()},
+    // Passa primeiro para «Em execução», como em «Aceitou: começar o trabalho». Uma ação que alguém escreveu fica, para continuar à vista se afinal não
+    // se escolher o dia. O primeiro dia de uma obra que já lá esteve sai, como em agenda_cancelar: com ele, a agenda não propunha os dias.
+    if (trObra(r) && !trDaVisita(r) && agFalta(r)) {
+      const jaTeve = !!(r.obra || {}).dataInstalacao, acao = String(r.proximaAcao || '').trim();
+      if (!await confirmarTrans({r, t: {id: 'obra', label: 'Marcar a obra', para: 'em_execucao'}, manter: true, v: {'t-dono': r.dono || meuNome(), 't-acao': acao && !TR_AUTO.test(acao) ? acao : jaTeve ? 'Remarcar a obra' : sugestaoAcao('em_execucao'), 't-data': today()},
         extra: jaTeve ? {obra: Object.assign({}, r.obra, {dataInstalacao: null})} : null, msg: 'Em execução: falta escolher o dia'})) return;
       await carregarAgenda(); r = rows.find(y => y.id === r0.id); if (!r) return;
     }

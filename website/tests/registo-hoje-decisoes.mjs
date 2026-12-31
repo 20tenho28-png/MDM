@@ -251,10 +251,12 @@ try {
       x = await marca(81); ok(x.m.tipo === 'instalacao' && x.m.f > x.m.i && x.d.obra.dataInstalacao === x.m.i, `H: ${nome}: e «Marcar» reserva os dias da obra, e não uma hora`, [x.m, x.d.obra]); ok(!x.l || !/cancelar ou repor/.test(x.l.porque), `H: ${nome}: sem a lista dizer que a marcação está errada`, x.l);
       x = await marca(82); ok(x.m.tipo === 'instalacao' && x.m.f > x.m.i && x.d.estado === 'em_execucao', `H: ${nome}: com uma ação escrita à mão que não fala de visitas, «Marcar» reserva os dias da obra`, [x.m, x.d.estado]);
       x = await marca(83, 'Marcar a obra', true); ok(x.d.estado === 'em_execucao' && x.d.proximaAcao === 'Confirmar se o elevador já funciona' && /^Confirmar se o elevador já funciona/.test((x.l || {}).porque), `H: ${nome}: «Marcar a obra» sem se escolher o dia deixa à vista o que alguém escreveu`, [x.d.proximaAcao, x.l]);
-      x = await marca(84); ok(x.m.tipo === 'visita' && x.d.estado === 'visita_marcada', `H: ${nome}: se a ação fala de uma visita, é uma visita`, [x.m, x.d.estado]);
-      // Liga-se para combinar a visita que o técnico pediu: a conversa não a transforma numa obra.
-      await abreTodos(page); await menuLinha(page, 85); await escolhe(page, /^Ligar/); await responde(page, 'sim'); await resto(page); await espera(500); ok((await dados(85)).proximaAcao === 'Marcar outra visita: falta ver a cobertura' && /^Marcar outra visita: falta ver a cobertura/.test((await verLinha(page, 85) || {}).porque), `H: ${nome}: depois de falar, a linha continua a dizer o que se vai lá fazer`, await verLinha(page, 85));
-      x = await marca(85); ok(x.m.tipo === 'visita' && x.d.estado === 'visita_marcada', `H: ${nome}: e «Marcar» marca a visita`, [x.m, x.d.estado]); semErros(ctx, `H, ${nome}`); await ctx.close();
+      // A visita que o técnico pediu, e a que alguém escreveu: ligar para a combinar não a transforma numa obra.
+      for (const [n, acao] of [[85, 'Marcar outra visita: falta ver a cobertura'], [84, 'Combinar visita técnica com o empreiteiro']]) {
+        await abreTodos(page); await menuLinha(page, n); await escolhe(page, /^Ligar/); await responde(page, 'sim'); await resto(page); await espera(500); const l = await verLinha(page, n); ok((await dados(n)).proximaAcao === acao && ((l || {}).porque || '').startsWith(acao), `H: ${nome}: «${acao}»: depois de falar, a linha continua a dizer o que se vai lá fazer`, l);
+        x = await marca(n); ok(x.m.tipo === 'visita' && x.d.estado === 'visita_marcada', `H: ${nome}: e «Marcar» marca a visita, de uma hora`, [x.m, x.d.estado]);
+      }
+      semErros(ctx, `H, ${nome}`); await ctx.close();
     }
 
     // O pedido novo, com a prioridade escolhida à mão no fim.
