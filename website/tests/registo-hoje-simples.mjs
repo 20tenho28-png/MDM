@@ -24,30 +24,16 @@
      técnico, o dia escolhido que não se respeitava, o «Já está feito» sem saída, a pergunta da chamada que desaparecia, e os textos.
    Uso: node website/tests/registo-hoje-simples.mjs [A B ...] (ou website/tests/registo/correr.sh). */
 import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, bd, CONTAS, ANO } from './registo/comum.mjs';
+import { TELEFONE, TABLET, COMPUTADOR, TRAV, PESSOA, soma, ID, pedido, fazPedido, semeia, prendeLigacoes, ligacoes, entrar, lista, ecra, linha, tocaLinha, menuLinha, escolhe, abreTodos, fecha, hoje, aviso, semErros } from './registo/hoje.mjs';
 
 const PARTES = process.argv.slice(2).filter((x) => /^[A-P]$/.test(x));
 const corre = (l) => !PARTES.length || PARTES.includes(l);
-const TELEFONE = { largura: 390, altura: 844, tatil: true };
-const TABLET = { largura: 1024, altura: 768, tatil: true };
-const COMPUTADOR = { largura: 1366, altura: 768 };
-const soma = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 const HOJE = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Lisbon' });
 const dia = (n) => soma(HOJE, n);
-const limpa = (t) => String(t || '').replace(/\s+/g, ' ').trim();
-const ID = (n) => `PED${String(n).padStart(4, '0')}_${ANO}`;
-const pedido = async (id) => (await bd.json(`select dados, versao from public.pedidos where id = '${id}'`))[0];
-const TRAV = /[\u2014\u2013]/;
+const pessoa = PESSOA;
 
-/* Os pedidos de cada caso. «dias» é a data da próxima ação (contada de hoje); o relógio de cada um recomeça agora, para o atraso vir só
-   dessa data e não da hora a que a suite corre. */
-const pessoa = 'Chefe Teste';
-const base = (n, cliente, estado, dias, extra = {}) => ({ id: ID(n), dados: {
-  cliente, contacto: `900 000 ${String(100 + n)}`, contactoNome: null, localidade: `Rua Inventada ${n}, 1000-001 Lisboa`, tipo: 'reparacao', origem: 'telefone', canal: 'whatsapp', unidades: 1,
-  prioridade: 'P3', prioridadeEntrada: 'P3', descricao: `Trabalho inventado n.º ${n}`, dataPedido: dia(-20), porConfirmar: false, estado,
-  entrouNoEstado: new Date(Date.now() - 600000).toISOString(), criado: new Date(Date.now() - 20 * 86400000).toISOString(), ultimoContacto: new Date(Date.now() - 19 * 86400000).toISOString(),
-  dono: pessoa, proximaAcao: { novo: 'Responder ao cliente', visita_por_marcar: 'Combinar a data da visita', orcamento_por_fazer: 'Fazer e enviar o orçamento', em_execucao: 'Abrir a folha de obra e encomendar o equipamento',
-    por_faturar: 'Emitir a fatura e registar o número', espera_cliente: 'Ligar ao cliente se não responder', visita_marcada: 'Fazer a visita', faturado: 'Confirmar o pagamento', espera_fornecedor: 'Perguntar ao fornecedor pela peça' }[estado],
-  dataProximaAcao: dias == null ? null : dia(dias), acumuladoH: 0, seguimentos: 0, escalado: false, historico: [{ em: new Date().toISOString(), texto: 'Pedido de teste registado' }], ...extra } });
+/* Os pedidos de cada caso. «dias» é a data da próxima ação (contada de hoje). */
+const base = (...x) => fazPedido(Date.now(), HOJE)(...x);
 const semContacto = { origem: 'site', canal: 'email', ultimoContacto: null };
 const DIA = () => [
   base(1, 'Urgente Fictício', 'visita_por_marcar', -2, { prioridade: 'P1' }),
@@ -64,61 +50,8 @@ const DIA = () => [
   base(22, 'Antigo Obra Fictício', 'em_execucao', -62, { porConfirmar: true }),
   base(23, 'Antigo Escreveu Fictício', 'visita_por_marcar', -63, { porConfirmar: true, whatsappNovo: { em: new Date().toISOString(), texto: 'Bom dia' } }),
 ];
-async function semeia(pedidos) {
-  await bd.sql('truncate public.pedidos cascade; truncate public.eventos;');
-  await bd.sql(`insert into public.pedidos (id, dados, versao) values ${pedidos.map((p) => `('${p.id}', '${JSON.stringify(p.dados).replace(/'/g, "''")}'::jsonb, 1)`).join(',\n')};`);
-}
-// As ligações que a página abre (WhatsApp, email, telefone) ficam guardadas em vez de saírem da página.
-const prendeLigacoes = () => {
-  window.__ligacoes = [];
-  window.open = (u) => { window.__ligacoes.push(String(u)); return {}; };
-  const clique = HTMLAnchorElement.prototype.click;
-  HTMLAnchorElement.prototype.click = function () { if (/^(mailto|tel|https?):/.test(this.href) && !/127\.0\.0\.1/.test(this.href)) { window.__ligacoes.push(this.href); return; } return clique.call(this); };
-};
-// A página lê os pedidos e, a seguir, os textos preparados, a agenda e os contratos: só se mede depois de tudo chegar e de o ecrã parar de mudar.
-// Com a máquina carregada isso demora, e medir antes dava falhas que não o eram.
-async function quieto(page) {
-  let antes = '';
-  for (let i = 0, iguais = 0; i < 100 && iguais < 3; i++) { const t = await page.evaluate(() => document.getElementById('v-hoje').textContent + document.getElementById('kpis').textContent); iguais = t === antes && !/A carregar/.test(t) ? iguais + 1 : 0; antes = t; await espera(120); }
-}
-async function entrar(conta = CONTAS.chefe, disp = TELEFONE, completo = false) {
-  const ctx = await aparelho({ ...disp, antes: completo ? () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) { /* sem armazenamento */ } } : undefined });
-  await ctx.addInitScript(prendeLigacoes);
-  const page = await abre(ctx, '#hoje');
-  page.setDefaultTimeout(8000);
-  page.avisos = []; page.on('dialog', (d) => { page.avisos.push(d.message()); d.accept(); });
-  const leituras = Promise.all(['seguimentos', 'v_agenda', ...(conta === CONTAS.tecnico ? [] : ['v_contrato_visitas'])].map((x) => page.waitForResponse((r) => r.url().includes(`/rest/v1/${x}?`), { timeout: 20000 }).catch(() => null)));
-  await entra(page, conta);
-  await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, conta.nome);
-  await leituras; await page.waitForLoadState('networkidle'); await quieto(page);
-  return { ctx, page };
-}
-// «Para tratar» como a pessoa o vê: só o que tem tamanho no ecrã.
-const lista = (page) => page.evaluate(() => {
-  const vis = (e) => !!e && e.getClientRects().length > 0, t = (e) => (e ? e.innerText.replace(/\s+/g, ' ').trim() : ''), caixa = document.getElementById('hsTr');
-  const linhas = [...caixa.querySelectorAll('.hj-l')].filter(vis).map((l) => ({ id: l.dataset.id, nome: t(l.querySelector('.hj-n')), porque: t(l.querySelector('.hj-s')), bts: [...l.querySelectorAll('button.btn')].filter(vis).map(t),
-    cheio: [...l.querySelectorAll('button.btn')].filter(vis).some((b) => !b.classList.contains('btn-ghost')), mais: vis(l.querySelector('.mais-b')), depois: l.classList.contains('hs-dep') }));
-  return { linhas: linhas.filter((l) => !l.depois), depois: linhas.filter((l) => l.depois), conta: t(document.getElementById('hsTrCount')), vazio: t(caixa.querySelector('.hs-feito')),
-    outros: t([...caixa.querySelectorAll('.hj-mais')].filter(vis)[0]), antigos: vis(document.getElementById('hsAnt')) ? t(document.getElementById('hsAnt')) : '', barra: document.getElementById('hjBadge').textContent };
-});
-// O que há no ecrã: títulos, números, avisos e botões à vista.
-const ecra = (page) => page.evaluate(() => {
-  const v = document.getElementById('v-hoje'), vis = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
-  return { titulos: [...v.querySelectorAll('h2')].filter(vis).map((e) => e.childNodes[0].textContent.trim()), numeros: [...v.querySelectorAll('.kpi')].filter(vis).length, botoes: [...v.querySelectorAll('button, a')].filter(vis).length,
-    avisos: [...v.querySelectorAll('.cop-av, .hj-leads')].filter(vis).length, ecras: +(document.documentElement.scrollHeight / innerHeight).toFixed(2), largura: document.documentElement.scrollWidth, janela: innerWidth, texto: v.innerText };
-});
-const linha = (page, n) => page.locator(`#hsTr .hj-l[data-id="${ID(n)}"]`);
-const tocaLinha = async (page, n) => { await linha(page, n).locator('button.btn').first().click(); };
-const menuLinha = async (page, n) => { await linha(page, n).locator('.mais-b').click(); await page.waitForSelector('.pop.menu [role=menuitem]'); return page.$$eval('.pop.menu [role=menuitem]', (xs) => xs.map((x) => x.innerText.trim())); };
-const escolhe = (page, texto) => page.locator('.pop.menu [role=menuitem]', { hasText: texto }).first().click();
-const abreTodos = async (page) => { if (await page.locator('#hsOutros[aria-expanded=false]').count()) { await page.click('#hsOutros'); await espera(150); } };
-const fecha = async (page) => { if (await page.isVisible('#btnClose')) { await page.click('#btnClose'); await espera(250); } };
-const hoje = async (page) => { await page.evaluate(() => { location.hash = '#hoje'; }); await espera(350); };
-const ligacoes = (page) => page.evaluate(() => { const l = window.__ligacoes.slice(); window.__ligacoes.length = 0; return l; });
-const aviso = (page) => page.$eval('#toast', (t) => (t.hidden ? '' : t.innerText.replace(/\s+/g, ' ')));
 // Um toque no cartão dos antigos, ao ritmo de uma pessoa: nos primeiros instantes o cartão novo não responde (toques a dobrar).
 const tocaAnt = async (page, sel) => { await espera(380); await page.click(sel); };
-const semErros = (ctx, onde) => ok(ctx.erros.length === 0, `${onde}: sem erros de JavaScript`, ctx.erros);
 
 try {
   await prepara('registo-hoje-simples');
@@ -480,7 +413,7 @@ try {
     const l = (await lista(page)).linhas, de = (n) => l.find((x) => x.id === ID(n)) || { porque: 'não aparece', bts: [] };
     const espero = [[31, /^A visita foi a \d+ \S+: falta dizer como correu$/, 'Abrir'], [32, /^Falta a data da visita$/, 'Marcar'], [33, /^Orçamento por rever: o cliente pediu alterações/, 'Já enviei'], [34, /^Orçamento enviado há 10 dias, sem resposta$/, 'Insistir'],
       [35, /^À espera do cliente: fotos do local$/, 'Pedir'], [36, /^À espera do fornecedor: perguntar se já chegou/, 'Já perguntei'], [37, /^Obra aceite: falta marcar o dia/, 'Marcar'], [38, /^Fatura de \d+ \S+ por receber, há 40 dias$/, 'Insistir'],
-      [39, /^Trabalho feito hoje: falta conferir o relatório do técnico$/, 'Conferir'], [40, /^O cliente respondeu: falta decidir o passo seguinte/, 'Abrir'], [41, /^Já falaste com o cliente: falta marcar a visita/, 'Marcar'], [42, /^Pedido novo do site, sem resposta há 20 dias \(falta o contacto\)$/, 'Abrir'],
+      [39, /^Trabalho feito há 1 dia: falta conferir o relatório do técnico$/, 'Conferir'], [40, /^O cliente respondeu: falta decidir o passo seguinte/, 'Abrir'], [41, /^Já falaste com o cliente: falta marcar a visita/, 'Marcar'], [42, /^Pedido novo do site, sem resposta há 20 dias \(falta o contacto\)$/, 'Abrir'],
       [43, /^Obra aceite: falta marcar o dia/, 'Marcar'], [44, /^Com o técnico, a corrigir o relatório: faltam as horas/, 'Abrir']];
     for (const [n, re, bt] of espero) ok(re.test(de(n).porque) && de(n).bts.join() === bt, `M: ${de(n).nome || ID(n)}: a razão e o botão`, [de(n).porque, de(n).bts]);
     ok(l.length === espero.length && new Set(l.map((x) => x.id)).size === l.length, 'M: cada um uma só vez, e mais nenhum', l.map((x) => x.nome));

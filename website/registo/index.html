@@ -1939,6 +1939,10 @@ html body.a-imprimir .folha textarea{font-size:inherit!important;min-height:0}
 .enviei-mais .enviei-l{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
 /* Com perguntas à espera, os avisos (e o «Desfazer» deles) sobem para cima delas. */
 html.com-enviei .toast{margin-bottom:var(--enviei-h,0px)}
+/* E o fundo de Hoje ganha o espaço delas: as últimas linhas e «Ver todas as listas e números» ficavam por baixo da caixa, sem se lhes poder tocar. */
+html.com-enviei #v-hoje{padding-bottom:var(--enviei-h,0px)}
+/* «Arrumar os antigos» tem as respostas dele nesse sítio: a pergunta sobre outro cliente espera que o cartão feche. */
+html.arruma .enviei{visibility:hidden}
 .enviei-b .btn{margin-left:8px}
 html[data-disp=estreito] .enviei{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
 /* No computador fica ao canto: várias perguntas ao meio tapavam a lista e o Quadro. */
@@ -4375,6 +4379,16 @@ if (!Element.prototype.replaceChildren) {
   }
   const ultimaVista = {};
   let entradaDireta = !location.hash || location.hash === '#';
+  // De 27 a 31/12/2026 o primeiro ecrã era a Agenda, e a página escrevia «#agenda» no endereço sem ninguém o pedir: o atalho guardado, o endereço
+  // que o telemóvel completa e o separador aberto continuavam a cair lá. No modo simples, esse «#agenda» vale como o endereço limpo ao abrir a
+  // página e, uma só vez, ao recarregar; recarregar na Agenda continua na Agenda. O técnico não: a dele foi ele que a escolheu.
+  let agendaDeAntes = false;
+  try {
+    // O Safari antigo não tem o primeiro; o segundo é o de antes (0: abriu-se a página; 1: recarregou-se).
+    const nav = (performance.getEntriesByType('navigation')[0] || {}).type || (performance.navigation && performance.navigation.type === 0 ? 'navigate' : '');
+    agendaDeAntes = location.hash === '#agenda' && ((nav === 'navigate' && !document.wasDiscarded) || !localStorage.getItem('registo-hoje-visto'));
+    localStorage.setItem('registo-hoje-visto', '1');
+  } catch (e) {}
   let tab = 'hoje', porDesenhar = [], desenhoGeracao = 0, tabelaNoTablet = false; // porDesenhar: vistas por desenhar (renderAll)
   try { const s = localStorage.getItem('registo-tab'); if (TABS.includes(s)) tab = s; } catch (e) {}
   if (TABS.includes(location.hash.replace('#',''))) tab = location.hash.replace('#','');
@@ -7886,9 +7900,12 @@ if (!Element.prototype.replaceChildren) {
     if (location.hash === h) return;
     try { if (novo && !(history.state && history.state.livre)) history.pushState(null, '', h); else history.replaceState(null, '', h); } catch (e) {}
   }
+  // O endereço do que está aberto na folha. Um pedido por registar também tem o seu: sem ele, o «voltar» do telemóvel saía do registo e levava,
+  // sem perguntar, tudo o que se tinha escrito.
+  const enderecoAberto = () => modo === 'novo' ? '#novo' : '#p/' + currentId;
   function abreDoEndereco() {
     const m = /^#p\/([A-Za-z0-9_]+)$/.exec(location.hash);
-    if (m && rows.some(r => r.id === m[1])) { if (currentId !== m[1] && !openSheet(m[1])) enderecoPara('#p/' + currentId); }
+    if (m && rows.some(r => r.id === m[1])) { if (currentId !== m[1] && !openSheet(m[1])) enderecoPara(enderecoAberto(), modo === 'novo'); }
     else if (m && status === 'ok') enderecoPara('#' + tab); // sem os dados ainda (a abrir), o endereço fica para quando chegarem
   }
   window.addEventListener('popstate', () => {
@@ -7897,7 +7914,7 @@ if (!Element.prototype.replaceChildren) {
     const t = location.hash.replace('#', '');
     if (/^p\//.test(t)) { abreDoEndereco(); return; }
     if (!F('sheetWrap').hidden) {
-      if (sheetSujo && canWrite && !confirm(sujoDiz('Há alterações por guardar. Fechar mesmo assim?'))) { enderecoPara('#p/' + currentId, true); return; }
+      if (sheetSujo && canWrite && !confirm(sujoDiz('Há alterações por guardar. Fechar mesmo assim?'))) { enderecoPara(enderecoAberto(), true); return; }
       closeSheet();
     }
     if (TABS.includes(t) && t !== tab) setTab(t);
@@ -9669,7 +9686,8 @@ if (!Element.prototype.replaceChildren) {
     const aceiteFalta = emMao && est === 'concluido' && (souTecnico() || x.entregar);
     if (emMao && !aceiteFalta) t = null;
     const para = t ? t.para : r.estado;
-    let data = t ? dataProposta(para, p, {}) : today();
+    // Encomendar a peça é para hoje: com a data do prazo do fornecedor, ninguém no escritório a via durante dias (31/12/2026).
+    let data = t && est !== 'falta' ? dataProposta(para, p, {}) : today();
     if (est === 'voltar' && vdata && vdata < data) data = vdata;
     novo.dono = r.dono || meuNome();
     novo.proximaAcao = est === 'concluido' ? (emMao && !aceiteFalta ? 'Trabalho concluído: confirmar o orçamento aceite e passar a «Por faturar»' : t ? sugestaoAcao(para, {}) : 'Emitir a fatura e registar o número') : est === 'orcamento' ? (t ? sugestaoAcao(para, {}) : 'Fazer e enviar o orçamento') : est === 'falta' ? `Encomendar ou pedir ao fornecedor: ${falta}` : `Marcar outra visita${vdata ? ' para ' + ddmm(vdata) : ''}: ${porque}`;
@@ -10110,7 +10128,8 @@ if (!Element.prototype.replaceChildren) {
     if (!atual || (fila ? !naFila || naFila.n !== fila.n : atual._versao !== versao)) { toast('O pedido mudou entretanto: abre-o e muda o estado à mão.'); return; }
     const doc = JSON.parse(JSON.stringify(antes)); delete doc.id;
     doc.historico = (atual.historico || []).slice(-60).concat([nota(`Desfeito: voltou a ${de}`)]);
-    Promise.resolve(gravar(id, doc, `Desfeito: voltou a ${de}`)).then(ok => {
+    // Com outro pedido (ou um novo) aberto ao lado, o que lá está escrito fica como está.
+    Promise.resolve(gravar(id, doc, `Desfeito: voltou a ${de}`, currentId === id ? undefined : {manter: true})).then(ok => {
       if (ok && u && u.versao === versao && u.depois) u.depois(); // o que a mudança fez fora do pedido (as marcações dadas por feitas)
       const a = document.activeElement;
       if (ok && currentId === id && !F('sheetWrap').hidden && !modo && !trans && (!a || a === document.body || !document.body.contains(a) || a.closest('#toast'))) setTimeout(() => { const b = document.activeElement; if (currentId === id && !modo && !trans && (!b || b === document.body)) focaPrincipal(true); }, 60);
@@ -12284,11 +12303,11 @@ if (!Element.prototype.replaceChildren) {
     return r;
   }
 
-  /* O «voltar» do telemóvel (28/12/2026): com o relatório ou a folha de obra abertos fecha-os, com a pergunta de sempre se
+  /* O «voltar» do telemóvel (28/12/2026): com o relatório, a folha de obra ou a procura abertos fecha-os, com a pergunta de sempre se
      houver alterações por guardar, em vez de sair da aplicação. Cada um põe um passo no histórico do browser ao abrir; ao
      fechar pelo botão, esse passo sai. */
   let voltaCalada = false;
-  const ecraAberto = () => !F('riWrap').hidden ? 'ri' : !F('folhaWrap').hidden ? 'folha' : '';
+  const ecraAberto = () => !F('riWrap').hidden ? 'ri' : !F('folhaWrap').hidden ? 'folha' : !F('procura').hidden ? 'procura' : '';
   function ecraAbre(nome) {
     const s = history.state || {};
     try { if (s.ecra || s.livre) history.replaceState({ecra: nome}, ''); else history.pushState({ecra: nome}, ''); } catch (e) {}
@@ -12301,6 +12320,7 @@ if (!Element.prototype.replaceChildren) {
   // O «voltar» com um destes ecrãs à frente. false: a pessoa quis ficar (o passo volta ao histórico).
   function ecraVolta() {
     const nome = ecraAberto(); if (!nome) return true;
+    if (nome === 'procura') { fechaProcura(); return false; }
     if (telaModal.open) telaModal.close();
     else if (F('riEscolha').open) F('riEscolha').close();
     else if (nome === 'ri' ? fecharRI() : fecharFolha()) return true;
@@ -15362,11 +15382,13 @@ if (!Element.prototype.replaceChildren) {
     const ok = await segRpc('seg_enviar', {p_id: x.id}, `Registado: mensagem enviada a ${x.cliente}`, x.id, guarda, () => { tira(); solta(); });
     if (!ok) { solta(); carregarSeg(); } // se já não estava por enviar, a leitura tira-a (envConfere)
   }
-  // As que já não estão por enviar (um colega marcou, o cliente respondeu, o pedido mudou ou foi apagado) deixam de perguntar.
+  // As que já não estão por enviar (um colega marcou, o cliente respondeu, o pedido mudou ou foi apagado) deixam de perguntar. Uma chamada atendida
+  // que ficou gravada sem o resto (a rede caiu a meio de «Sim, falei») não: passa a perguntar só pelo que falta.
   function envConfere() {
     const l = envPerguntas(); if (!l.length || !sg) return;
-    const f = l.filter(x => { if (x.tipo === 'conversa') return rows.some(r => r.id === x.pedido_id && ABERTOS.includes(r.estado)); const y = (sg.todos[x.pedido_id] || []).find(z => z.id === x.id); return y ? y.estado === 'pendente' && !y.fechado_em : apagarFora.has(x.pedido_id) || rows.some(r => r.id === x.pedido_id); });
-    if (f.length !== l.length) envPoe(f);
+    const resto = x => { const y = x.tipo === 'chamada' && !envPresas ? (sg.todos[x.pedido_id] || []).find(z => z.id === x.id) : null, r = y && y.estado === 'enviado' && y.resultado === 'atendeu' && !y.fechado_em ? rows.find(z => z.id === x.pedido_id) : null; return r ? trPergDe(r, 'telefone') : x; };
+    const f = l.map(resto).filter(x => { if (x.tipo === 'conversa') return rows.some(r => r.id === x.pedido_id && ABERTOS.includes(r.estado)); const y = (sg.todos[x.pedido_id] || []).find(z => z.id === x.id); return y ? y.estado === 'pendente' && !y.fechado_em : apagarFora.has(x.pedido_id) || rows.some(r => r.id === x.pedido_id); });
+    if (f.length !== l.length || f.some((x, i) => x.id !== l[i].id)) envPoe(f.filter((x, i) => f.findIndex(y => y.id === x.id) === i));
   }
   // Sem rede (na casa do cliente), o «Sim, enviei» fica guardado neste aparelho, na conta de quem o fez, e grava-se
   // quando a ligação voltar (a data do envio fica a dessa gravação). Também quando a gravação falha por falta de rede.
@@ -15414,9 +15436,8 @@ if (!Element.prototype.replaceChildren) {
     if (await segRpc('seg_enviar', {p_id: x.id, p_resultado: 'atendeu'})) await segRespondeu(x.pedido_id, 'atendeu o telefone');
   }
   async function segRespondeu(pid, nota) {
-    if (await segRpc('seg_respondeu', {p_pedido: pid, p_nota: nota || null}, 'Resposta registada: falta a próxima ação')) {
-      sgRespondeu = pid; openSheet(pid);
-    }
+    if (!await segRpc('seg_respondeu', {p_pedido: pid, p_nota: nota || null}, 'Resposta registada: falta a próxima ação')) return false;
+    sgRespondeu = pid; openSheet(pid); return true;
   }
 
   // Um texto editado à mão fica como está quando os dados do pedido mudam: a base de dados marca-o (seg_refaz) e aqui avisa-se.
@@ -15480,7 +15501,7 @@ if (!Element.prototype.replaceChildren) {
       ]));
     }
     return h('div',{class:'sg', style:`--stripe:var(--${atraso > 0 ? 'bad' : 'warn'})`}, head, meta,
-      tel ? h('p',{class:'sg-txt full'}, h('b',null,'Guião da chamada'), x.rascunho || '(sem guião: toca em Editar)')
+      tel ? h('p',{class:'sg-txt full'}, h('b',null,'Guião da chamada'), semValorTxt(x.rascunho) || '(sem guião: toca em Editar)')
         : h('div',{class:'sg-txt', title: x.rascunho || ''}, x.canal === 'email' && x.assunto ? h('b',null, x.assunto) : null, previa(segTexto(x)) || '(sem texto: toca em Editar)'),
       mudou,
       botoes.length ? h('div',{class:'sg-b'}, botoes) : null);
@@ -15899,10 +15920,12 @@ if (!Element.prototype.replaceChildren) {
     } catch (e) { /* sem rede: fica a última leitura */ }
   }
 
+  // Num orçamento sem valor escrito, a base deixa o sítio dele em branco («no valor de  + IVA» na mensagem, «( + IVA)» no guião da chamada): sai a
+  // frase toda. Um preço que alguém escreveu, «1 100,00 € (+ IVA)», fica como está: sem o «+ IVA», o cliente lia-o como o preço final.
+  const semValorTxt = t => String(t || '').replace(/,?[ \t]+no (valor|montante|total) de[ \t]*\+ IVA/g, '').replace(/[ \t]*\([ \t]+\+ IVA\)/g, '');
   // O texto do seguimento com a ligação no lugar de {link_marcacao} (sem agenda, a frase desaparece).
-  // Num orçamento sem valor escrito, a base deixava o sítio dele em branco («no valor de  + IVA»): sai a frase toda.
   function segTexto(x) {
-    const t = String((x && x.rascunho) || '').replace(/,?[ \t]+no (valor|montante|total) de[ \t]*\+ IVA/g, '').replace(/[ \t]*\([ \t]*\+ IVA\)/g, '');
+    const t = semValorTxt(x && x.rascunho);
     if (t.indexOf('{link_marcacao}') < 0) return t;
     const url = agLinks[x.pedido_id];
     return t.split('{link_marcacao}').join(!url ? '' : x.canal === 'email' ? `\n\nPode escolher já o dia aqui: ${url}` : ` Pode escolher já o dia e a hora aqui: ${url}`);
@@ -16664,15 +16687,16 @@ if (!Element.prototype.replaceChildren) {
   // As vagas sugeridas pela base de dados, a partir da semana à vista (ou de amanhã); sem rede ficam só as da página.
   async function agSugEsc() {
     const esc = agEsc; if (!esc || !sb || semRede()) return;
-    const seg = agSemana || agSeg(today()), desde = seg > today() ? seg : null;
+    const seg = agSemana || agSeg(today()), desde = seg > today() ? seg : null, salta = esc.salta;
+    esc.salta = false; // só o primeiro pedido salta de semana: depois disso, a semana é a que a pessoa escolher
     let r = null;
     try { r = await sb.rpc('agenda_sugerir', {p_pedido: esc.pedido, p_n: 8, p_tipo: esc.tipo, p_ignorar: esc.id || null, p_desde: desde}); } catch (e) { return; }
     if (agEsc !== esc || !r || r.error) return;
     esc.sug = r.data || [];
     // Quem vem de «Marcar visita» (Hoje e Leads) vê logo uma semana com vagas: à sexta-feira, ou na véspera de um feriado, as sugeridas já são
     // todas da semana seguinte, e nesta não havia onde tocar (31/12/2026).
-    if (esc.salta && esc.sug.length && !esc.sug.some(s => agDias().includes(agDiaDe(s.inicio)))) agSemana = agSeg(agDiaDe(esc.sug[0].inicio));
-    esc.salta = false;
+    // Se entretanto se andou para outra semana com as setas, fica-se nela.
+    if (salta && (agSemana || agSeg(today())) === seg && esc.sug.length && !esc.sug.some(s => agDias().includes(agDiaDe(s.inicio)))) agSemana = agSeg(agDiaDe(esc.sug[0].inicio));
     renderAgenda();
   }
   // As vagas de um técnico num dia: {indisp: motivo} ou {lista: [{ini, fim, txt, sug, ocupada, aus}]}.
@@ -17777,49 +17801,102 @@ if (!Element.prototype.replaceChildren) {
     const s = trSeguinte(), novo = JSON.parse(JSON.stringify(r)); delete novo.id;
     novo.dataProximaAcao = s.d;
     (novo.historico = (novo.historico || []).slice(-60)).push(nota(`Próxima ação: ${r.proximaAcao} (${r.dono}${dtTxt(s.d)})`));
-    await gravar(id, novo, `${r.cliente || id}: fica para ${s.txt}`, {manter: true, desfazer: {antes: r, de: ddmmA(r.dataProximaAcao)}});
+    await gravar(id, novo, `${r.cliente || id}: fica para ${s.txt}${trMotor(r, s.d)}`, {manter: true, desfazer: {antes: r, de: trVoltaA(r)}});
   }
+  // O que o «Desfazer» diz: a data que lá estava. Numa fatura não: é a do lembrete, dava ao técnico a data da fatura (valores.sql tira-lha).
+  const trVoltaA = r => r.estado === 'faturado' || !r.dataProximaAcao ? '«como estava»' : ddmmA(r.dataProximaAcao);
+  // Um contacto registado fecha os lembretes na base (seg_gatilho). Até à leitura seguinte esta página ainda os tem por abertos: o que vale é o
+  // contacto ser depois deles todos.
+  const trParou = r => ldMs(r.contactoCliente) > Math.max(0, ...(segLigado() && sg ? sg.todos[r.id] || [] : []).map(y => Math.max(ldMs(y.enviado_em) || 0, ldMs(y.criado_em) || 0)));
+  const trProx = r => segLigado() && sg && !trParou(r) ? sg.prox[r.id] || [] : [];
+  // Sem resposta do cliente, o motor dá o pedido por perdido neste dia, às 07:00, escolha-se o dia que se escolher (v_seg_proximo, tipo «perdido»).
+  const trFecha = r => String((trProx(r).find(y => y.tipo === 'perdido') || {}).devido || '').slice(0, 10);
+  // O que o motor ainda faz antes do dia que se escolheu, para o aviso «fica para 19 jan» não prometer o que não é verdade.
+  function trMotor(r, dt) {
+    const f = trFecha(r), p = trProx(r).find(y => y.tipo === 'passo' && y.devido && String(y.devido) < dt);
+    return f && f <= dt ? `, mas sem resposta fecha-se sozinho a ${dataCurta(f)}` : p ? `, mas o lembrete de ${dataCurta(String(p.devido).slice(0, 10))} aparece na mesma` : '';
+  }
+  // A última coisa que se fez foi ligar, e ninguém atendeu.
+  const trSemAtender = r => ((segLigado() && sg ? sg.todos[r.id] || [] : []).filter(y => y.enviado_em && !y.fechado_em).sort((a, b) => a.numero - b.numero).pop() || {}).resultado === 'nao_atendeu';
   // «amanhã», «na segunda, 4 jan», «no sábado, 9 jan»: o dia em que uma linha volta a aparecer.
   const trNoDia = d => { const n = DIA_LONGO[new Date(d + 'T12:00').getDay()]; return d <= today() ? 'hoje' : d === addDays(today(), 1) ? 'amanhã' : `${/^(sábado|domingo)$/.test(n) ? 'no' : 'na'} ${n}, ${dataCurta(d)}`; };
   // Abre a chamada ou a conversa e deixa a pergunta à espera de resposta (envMostra), por cima das que já lá estão.
   function trPergunta(x, url) { abrirLink(url); envPoe([x].concat(envPerguntas().filter(y => y.id !== x.id))); }
   const trLiga = (x, r) => trPergunta({id: x.id, tipo: 'chamada', tel: contactosDe(r).telTxt, pedido_id: r.id, cliente: r.cliente || r.id}, linkEnvio(x, r));
+  // A pergunta de uma conversa sem texto preparado. Leva o passo e a ação que o pedido tinha: se mudarem até à resposta, ela já não decide nada.
+  const trPergDe = (r, q) => ({id: 'c:' + r.id, tipo: 'conversa', voz: q === 'telefone', tel: q === 'telefone' ? contactosDe(r).telTxt : '', estado: r.estado, acao: r.proximaAcao || '', pedido_id: r.id, cliente: r.cliente || r.id});
   // Sem rascunho por enviar, a conversa abre em branco, menos para quem ainda espera a primeira resposta: depois de um «Desfazer», a mensagem
   // preparada já não está por enviar, mas o texto dela continua na base.
   function trConversa(q, r) {
     const c = contactosDe(r), velha = esperaResposta(r) && segLigado() && sg ? (sg.todos[r.id] || []).filter(y => !y.numero && y.rascunho && y.canal === q).pop() : null;
-    trPergunta({id: 'c:' + r.id, tipo: 'conversa', voz: q === 'telefone', tel: q === 'telefone' ? c.telTxt : '', pedido_id: r.id, cliente: r.cliente || r.id}, (velha && linkEnvio(velha, r)) || ldUrl(q, c));
+    trPergunta(trPergDe(r, q), (velha && linkEnvio(velha, r)) || ldUrl(q, c));
+  }
+  // Um lembrete como está agora na base, e não na cópia deste aparelho (com a rede aos soluços, a página ainda lê a de antes). null: não se sabe.
+  async function segAgora(id) {
+    try { const r = await comPrazo(sb.from('seguimentos').select('estado,resultado,fechado_em').eq('id', id).maybeSingle(), 5000); return r === ESGOTOU || r.error ? null : r.data; } catch (e) { return null; }
   }
   // O que se respondeu à pergunta. Devolve true quando ficou registado.
   async function trResposta(x, sim) {
-    const r = rows.find(y => y.id === x.pedido_id); if (!r) return true;
+    const r = rows.find(y => y.id === x.pedido_id);
+    // O telemóvel recarrega a página durante a chamada, e a pergunta aparece antes dos pedidos: sem eles a resposta perdia-se, calada.
+    if (!r && status !== 'ok') { toast('Os pedidos ainda estão a chegar. Responde outra vez daqui a pouco.'); return false; }
+    if (!r) return true;
     const porMarcar = r.estado === 'novo' || r.estado === 'visita_por_marcar';
     if (x.tipo === 'chamada') {
       const d = await segRpc('seg_enviar', {p_id: x.id, p_resultado: sim ? 'atendeu' : 'nao_atendeu'});
-      if (!d) return false;
-      if (!sim) toast(`Não atendeu.${d.data ? ` Volta a aparecer ${trNoDia(String(d.data).slice(0, 10))}.` : ''}`, {label: 'Desfazer', fn: () => segRpc('seg_desfazer', {p_id: x.id}, 'Chamada desfeita')});
-      else if (porMarcar) await trFalei(r.id); else await segRespondeu(r.id, 'atendeu o telefone');
-      return true;
+      if (!d) {
+        // Já não estava por enviar? Ou esta resposta ficou gravada e perdeu-se a confirmação (a rede volta aos soluços depois de uma chamada), e falta só o
+        // resto; ou o pedido andou, e fica o contacto. Se ainda está por enviar, ou não se sabe, a pergunta continua.
+        const y = await segAgora(x.id);
+        if (!y || (y.estado === 'pendente' && !y.fechado_em)) return false;
+        await carregar(); // o pedido também mudou com ele: sem o ler outra vez, a gravação seguinte dava conflito
+        if (!sim) { toast(y.resultado === 'nao_atendeu' ? 'Registado: não atendeu.' : 'Este pedido já tinha andado: não se registou nada.'); return true; }
+        if (y.fechado_em || y.resultado !== 'atendeu') return trContacto(r.id, false);
+      } else if (!sim) {
+        const dia = d.data ? String(d.data).slice(0, 10) : '', ultima = / fica perdido a /.test(String(d.acao || ''));
+        toast(`Não atendeu.${!dia ? '' : ultima ? ` Foi a última tentativa: sem resposta, fecha-se sozinho ${trNoDia(dia)}.` : ` Volta a aparecer ${trNoDia(dia)}.`}`, {label: 'Desfazer', fn: () => segRpc('seg_desfazer', {p_id: x.id}, 'Chamada desfeita')}, ultima ? 9000 : 0);
+        return true;
+      }
+      if (porMarcar ? await trFalei(r.id, r) : await segRespondeu(r.id, 'atendeu o telefone')) return true;
+      // A chamada ficou registada e o resto não (a rede caiu a meio): a pergunta passa a ser a do que falta, para se poder responder outra vez.
+      const p = trPergDe(r, 'telefone'); envPoe([p].concat(envPerguntas().filter(y => y.id !== x.id && y.id !== p.id)));
+      return false;
     }
-    return porMarcar || waNovo(r) ? trFalei(r.id) : trInsisti(r.id);
+    // Entre a chamada e a resposta o pedido andou: marcou-se a visita, um colega decidiu, alguém escreveu outra ação. Fica só o contacto, e a ação e
+    // a data são as novas. Os textos do motor, que mudam sozinhos às 07:00, não contam.
+    if (x.estado && (x.estado !== r.estado || (x.acao !== (r.proximaAcao || '') && !TR_AUTO.test(String(r.proximaAcao || '').trim())))) return trContacto(r.id, x.estado === r.estado);
+    if (porMarcar || waNovo(r) || r.proximaAcao === 'Responder no WhatsApp') return trFalei(r.id);
+    if (r.estado === 'espera_cliente' && x.voz) return trRespondeu(r.id); // falou-se: já não se perde por falta de resposta
+    return r.estado === 'espera_cliente' || r.estado === 'faturado' ? trInsisti(r.id) : trContacto(r.id, true);
   }
-  // Já se falou com o cliente. Num pedido novo, ou por marcar, o que falta é marcar a visita; nos outros fica a ação do passo em que está.
-  async function trFalei(id) {
+  // Só o contacto: a próxima ação e a data ficam. mesmoPasso: o pedido está no passo da pergunta, e os lembretes param como em qualquer contacto
+  // registado; noutro passo não, que os lembretes já são outros. A cobrança de uma fatura continua sempre.
+  async function trContacto(id, mesmoPasso) {
     const r = rows.find(y => y.id === id); if (!r) return true;
+    const novo = JSON.parse(JSON.stringify(r)); delete novo.id;
+    if (mesmoPasso && r.estado !== 'faturado') marcaContacto(r, novo);
+    else { novo.ultimoContacto = new Date().toISOString(); (novo.historico = (novo.historico || []).slice(-60)).push(nota('Contacto com o cliente')); }
+    return gravar(id, novo, 'Contacto registado.', {manter: true});
+  }
+  // Já se falou com o cliente. Num pedido novo, ou por marcar, o que falta é marcar a visita; à espera dele, é decidir o passo seguinte; nos outros
+  // fica o que estava combinado. antes: o pedido como estava antes da chamada, para o «Desfazer» voltar a esse. Só há «Desfazer» onde a linha
+  // volta mesmo a pedir a resposta: os lembretes que um contacto fecha não voltam (seg_volta).
+  async function trFalei(id, antes) {
+    const r = rows.find(y => y.id === id); if (!r) return true;
+    if (r.estado === 'espera_cliente') return trRespondeu(id);
     const novo = JSON.parse(JSON.stringify(r)), marcar = r.estado === 'novo' || r.estado === 'visita_por_marcar'; delete novo.id;
     marcaContacto(r, novo);
-    if (marcar) novo.proximaAcao = 'Marcar a visita'; else if (r.proximaAcao === 'Responder no WhatsApp') novo.proximaAcao = sugestaoAcao(r.estado, {decisao: r.esperaMotivo !== 'pausa'});
-    novo.dataProximaAcao = today();
-    return gravar(id, novo, marcar ? 'Registado. Falta marcar a visita.' : 'Registado.', {manter: true, desfazer: {antes: r, de: '«por responder»'}});
+    if (marcar) { novo.proximaAcao = 'Marcar a visita'; novo.dataProximaAcao = today(); } else waRepoe(r, novo);
+    return gravar(id, novo, marcar ? 'Registado. Falta marcar a visita.' : 'Registado.', {manter: true, desfazer: marcar ? {antes: antes || r, de: '«por responder»'} : null});
   }
   // Insistiu-se com o cliente sem haver um lembrete preparado: fica-se à espera, e a linha volta daqui a três dias úteis. Não é uma resposta
-  // dele, por isso não fecha os lembretes nem a cobrança.
+  // dele, por isso não fecha os lembretes nem a cobrança. Numa fatura, a nota leva as palavras que o técnico não vê (COBRANCA_TXT).
   async function trInsisti(id) {
     const r = rows.find(y => y.id === id); if (!r) return true;
-    const novo = JSON.parse(JSON.stringify(r)), d = addUteis(today(), 3); delete novo.id;
+    const novo = JSON.parse(JSON.stringify(r)), d = addUteis(today(), 3), f = trFecha(r); delete novo.id;
     novo.ultimoContacto = new Date().toISOString(); novo.dataProximaAcao = d;
-    (novo.historico = (novo.historico || []).slice(-60)).push(nota(`Insistiu com o cliente; à espera de resposta até ${ddmmA(d)}`));
-    return gravar(id, novo, `Registado. Volta a aparecer ${trNoDia(d)}.`, {manter: true, desfazer: {antes: r, de: ddmmA(r.dataProximaAcao)}});
+    (novo.historico = (novo.historico || []).slice(-60)).push(nota(r.estado === 'faturado' ? `Insistiu com o cliente. Aguardar o pagamento até ${ddmmA(d)}` : `Insistiu com o cliente; à espera de resposta até ${ddmmA(d)}`));
+    return gravar(id, novo, f && f <= d ? `Registado. Sem resposta, fecha-se sozinho ${trNoDia(f)}.` : `Registado. Volta a aparecer ${trNoDia(d)}.`, {manter: true, desfazer: {antes: r, de: trVoltaA(r)}});
   }
   // Os textos preparados e a agenda chegam a seguir aos pedidos. Com a rede lenta, quem tocava logo num botão abria uma mensagem em branco, ou a
   // data escrita à mão em vez das horas livres: espera-se por eles, uns segundos no máximo (passado mais tempo, o navegador já não deixa abrir
@@ -17836,18 +17913,25 @@ if (!Element.prototype.replaceChildren) {
   // Marcar a visita ou a obra: no telemóvel, com as horas livres na própria ficha (um toque marca); nos outros, na agenda, com o pedido escolhido.
   async function trMarca(r0) {
     if (!await trChegou(() => agTabela !== null, 'Só um instante, a ir buscar a agenda.')) return;
-    const r = rows.find(y => y.id === r0.id); if (!r) return;
+    let r = rows.find(y => y.id === r0.id); if (!r) return;
+    // Uma instalação ou uma obra já aceite leva dias, e a agenda só os reserva a um pedido em execução: em «Visita por marcar» dava-lhe uma hora.
+    // Passa primeiro para lá, como em «Aceitou: começar o trabalho». Com uma ação escrita por alguém («Marcar outra visita: ...»), é uma visita.
+    if (r.estado === 'visita_por_marcar' && r.dataAceite && ['instalacao', 'obra'].includes(r.tipo) && agFalta(r) && TR_AUTO.test(String(r.proximaAcao || '').trim())) {
+      if (!await confirmarTrans({r, t: {id: 'obra', label: 'Marcar a obra', para: 'em_execucao'}, manter: true, v: {'t-dono': r.dono || meuNome(), 't-acao': sugestaoAcao('em_execucao'), 't-data': today()}, msg: 'Em execução: falta escolher o dia'})) return;
+      await carregarAgenda(); r = rows.find(y => y.id === r0.id); if (!r) return;
+    }
     const tipo = agFalta(r);
     if (tipo && ehTelefone()) { if (openSheet(r.id) !== false) marcarPelaAgenda(r, tipo); return; }
     ldMarcar(r);
   }
-  // Quem escreveu (pelo site, por email ou pelo WhatsApp) e ainda não teve resposta. Quem telefonou já falou com alguém, e o que se acabou de
-  // registar neste aparelho também (decisão do dono, 06/12/2026); um antigo confirmado tem o dia que se escolheu.
-  const esperaResposta = r => ['site', 'email', 'whatsapp'].includes(r.origem) && !ldContactou(r) && !CRIADOS_AQUI[r.id] && !r.confirmadoEm;
+  // Quem escreveu (pelo site, por email ou pelo WhatsApp) e ainda não teve resposta, também no aparelho onde se registou o pedido. Quem telefonou
+  // já falou com alguém; um antigo confirmado tem o dia que se escolheu.
+  const esperaResposta = r => ['site', 'email', 'whatsapp'].includes(r.origem) && !ldContactou(r) && !r.confirmadoEm;
   // O rascunho do motor para falar com este cliente, lido no momento do toque: o que havia quando a lista se desenhou podia ainda não ter
   // chegado, ou já ter sido corrigido. O devido hoje; senão a primeira mensagem, que fica pronta logo que o ciclo começa (a de um pedido de
   // sábado só é devida na segunda). Só conta se o pedido tiver o contacto desse canal.
   function trRascunho(r) {
+    if (trParou(r)) return null; // os que havia pararam com o contacto
     const fila = {}; envFila().forEach(y => { fila[y.id] = 1; });
     const x = (segLigado() && sg ? sg.hoje : []).find(y => y.pedido_id === r.id && !fila[y.id]) || (r.estado === 'faturado' ? null : ldRascunho(r));
     return x && !fila[x.id] && linkEnvio(x, r) ? x : null;
@@ -17863,13 +17947,14 @@ if (!Element.prototype.replaceChildren) {
     else if (!q) openSheet(id);
     else trConversa(q, r);
   }
-  // «O cliente já respondeu»: fecha os lembretes, se os havia, e abre o pedido para decidir o passo seguinte.
+  // «O cliente já respondeu»: fecha os lembretes, se os havia, e abre o pedido para decidir o passo seguinte. Devolve true quando ficou gravado.
   async function trRespondeu(id) {
-    const r = rows.find(y => y.id === id); if (!r) return;
-    if (segLigado() && sg && !semRede() && (sg.todos[id] || []).some(y => !y.fechado_em)) { segRespondeu(id); return; }
+    const r = rows.find(y => y.id === id); if (!r) return true;
+    if (segLigado() && sg && !semRede() && (sg.todos[id] || []).some(y => !y.fechado_em)) return segRespondeu(id);
     const novo = JSON.parse(JSON.stringify(r)); delete novo.id;
     marcaContacto(r, novo); novo.proximaAcao = 'Definir a próxima ação: o cliente respondeu'; novo.dataProximaAcao = today();
-    if (await gravar(id, novo, 'Resposta registada: falta a próxima ação', {manter: true})) openSheet(id);
+    if (!await gravar(id, novo, 'Resposta registada: falta a próxima ação', {manter: true})) return false;
+    openSheet(id); return true;
   }
   const agVerMarc = m => { setTab('agenda'); agSemana = agSeg(agDiaDe(m.inicio)); agSel = m.id; renderAgenda(); };
   /* Porque é que este pedido está em «Para tratar», e o que se faz a seguir: {grupo, porque, quando, rot, fn, mais}. Nulo quando não há nada
@@ -17878,29 +17963,43 @@ if (!Element.prototype.replaceChildren) {
      data; 2 trabalho feito que falta faturar; 3 o resto. A barra de cor é a da prioridade, como em Pedidos: vermelha só no grupo 0. Com
      tudo a vermelho, o vermelho deixava de dizer alguma coisa. */
   function trDe(x, seg, conf, nasVisitas, depois) {
-    const r = x.r, hoje = today(), s = seg[r.id] || null, acao = String(r.proximaAcao || '').trim();
+    const r = x.r, hoje = today(), s = trParou(r) ? null : seg[r.id] || null, acao = String(r.proximaAcao || '').trim();
     const agora = () => rows.find(y => y.id === r.id) || r, abre = () => openSheet(r.id), passo = t => () => passoRapido(r.id, t);
     const escrita = acao && !TR_AUTO.test(acao) && !/^Definir a próxima ação/.test(acao) ? acaoTxt(acao) : '';
+    // O pedido que o motor fecha amanhã por falta de resposta volta à lista hoje: a data que ele lhe põe é a do próprio fecho, às 07:00, e à espera
+    // dela ninguém o via outra vez.
+    const fecha = trFecha(r), vespera = !!fecha && fecha <= trSeguinte().d;
     // Para hoje ou já passado. Com a próxima ação marcada para mais tarde (com «Passar para», por exemplo), está combinado: só volta nesse dia,
     // mesmo que o prazo já tenha passado ou haja um lembrete por enviar.
-    const adiado = !!(r.dataProximaAcao && r.dataProximaAcao > hoje), devido = depois || ((x.sem === 'vermelho' || x.sem === 'amarelo') && !adiado);
+    const adiado = !!(r.dataProximaAcao && r.dataProximaAcao > hoje) && !vespera, devido = depois || vespera || ((x.sem === 'vermelho' || x.sem === 'amarelo') && !adiado);
     const lembrete = !!s && !adiado, n = x.urg === Infinity ? null : diasDesde(iso(new Date(x.urg)));
-    const quando = depois ? (r.dataProximaAcao ? `para ${dataCurta(r.dataProximaAcao)}` : '') : n == null ? '' : n > 0 ? `${n}\u00a0${n === 1 ? 'dia' : 'dias'} de\u00a0atraso` : 'para hoje';
-    const k = (grupo, porque, bt, mais, semQuando) => ({grupo: x.pe.p === 'P1' ? 0 : grupo, porque, quando: semQuando ? '' : quando, rot: canWrite ? bt[0] : 'Abrir', fn: canWrite ? bt[1] : abre, mais: canWrite ? (mais || []).filter(Boolean) : []});
+    const junta = t => t.replace(/ (?=[a-z]{3}$)/, '\u00a0'); // «18 jan» não se parte ao meio
+    const quando = vespera ? junta(`fecha-se sozinho ${trNoDia(fecha)}`) : depois ? junta(fecha && fecha <= (r.dataProximaAcao || fecha) ? `fecha-se sozinho a ${dataCurta(fecha)}` : r.dataProximaAcao ? `para ${dataCurta(r.dataProximaAcao)}` : '')
+      : n == null ? '' : n > 0 ? `${n}\u00a0${n === 1 ? 'dia' : 'dias'} de\u00a0atraso` : 'para hoje';
+    const k = (grupo, porque, bt, mais, semQuando) => {
+      const l = (mais || []).filter(Boolean);
+      if (mais && liga && bt[0] !== 'Ligar' && !l.some(y => y[0] === 'Ligar')) l.unshift(liga);
+      return {grupo: x.pe.p === 'P1' ? 0 : grupo, porque, quando: semQuando && !vespera ? '' : quando, rot: canWrite ? bt[0] : 'Abrir', fn: canWrite ? bt[1] : abre, mais: canWrite ? l : []};
+    };
     // O texto escrito à mão de um lembrete cujos dados mudaram confere-se primeiro (abre o pedido): podia levar o valor antigo ao cliente.
     const ras = trRascunho(r), canal = ras ? ras.canal : ldCanal(r, contactosDe(r)), mudou = !!ras && segMudou(ras), confere = mudou ? ' (os dados mudaram: confere o texto)' : '';
     const falar = rot => [mudou ? 'Conferir' : !canal ? 'Abrir' : canal === 'telefone' ? 'Ligar' : rot, () => trFala(r.id)], falarMais = rot => canal && !mudou ? [...falar(rot), canal] : null;
     const respondeu = ['O cliente já respondeu', () => trRespondeu(r.id), 'ok'], falei = ['Já falei com o cliente', () => trFalei(r.id), 'ok'];
+    // Ligar está sempre à mão no «⋯», e no fim a página pergunta se se falou: combinar uma visita faz-se ao telefone.
+    const ct = contactosDe(r), liga = ct.tel ? [`Ligar ${ct.telTxt}`, () => trConversa('telefone', agora()), 'telefone'] : null;
     // O botão do passo só serve se a ação que alguém escreveu fala dele («Telefonar ao administrador» não é «Já enviei»); senão abre-se o pedido.
     const RE_MARCA = /marc|combinar|agend|visita|\bdia\b/i, RE_ENVIA = /envi|or[çc]amento|\borc\b/i, casa = (re, bt) => !escrita || re.test(escrita) ? bt : ['Abrir', abre];
     const marcaMais = rot => casa(RE_MARCA, null) ? [rot, () => trMarca(agora()), 'cal'] : null; // nesse caso o passo fica no «⋯»
-    const adia = !depois && !adiado && r.dono && acao ? [`Passar para ${trSeguinte().txt}`, () => trAdia(r.id), 'cal'] : null;
+    const adia = !depois && !adiado && !vespera && r.dono && acao ? [`Passar para ${trSeguinte().txt}`, () => trAdia(r.id), 'cal'] : null;
 
-    if (waNovo(r)) return k(0, 'Escreveu no WhatsApp e espera uma resposta', contactosDe(r).tel ? ['Responder', () => trConversa('whatsapp', agora())] : ['Abrir', abre], [['Já vi a mensagem', () => waVista(agora()), 'ok']], true);
+    if (waNovo(r)) return k(0, 'Escreveu no WhatsApp e espera uma resposta', ct.tel ? ['Responder', () => trConversa('whatsapp', agora())] : ['Abrir', abre], [['Já vi a mensagem', () => waVista(agora()), 'ok']], true);
+    // Vista a mensagem, falta responder-lhe: «Já falaste com o cliente» ou «Orçamento sem resposta» diziam o contrário do que aconteceu.
+    if (acao === 'Responder no WhatsApp' && !r.porConfirmar && !adiado && !depois) return k(1, 'Escreveu no WhatsApp: falta responder', ct.tel ? ['Responder', () => trConversa('whatsapp', agora())] : ['Abrir', abre], [falei, adia], true);
     const m = conf[r.id];
     if (m) return k(0, `${m.tipo === 'instalacao' ? 'Obra' : 'Visita'} a ${dataCurta(agDiaDe(m.inicio))}: ${agConf[m.id][0]}`, ['Ver', () => agVerMarc(m)], null, true);
     if (r.estado === 'por_faturar') {
-      const feito = `Trabalho feito${r.entrouNoEstado && !r.confirmadoEm ? ' ' + haDias(diasDesde(iso(new Date(r.entrouNoEstado)))) : ''}: `;
+      // O dia do trabalho é o do último relatório: uma pausa pelo meio (falta o NIF) punha «hoje» num trabalho de há duas semanas.
+      const dia = risDeAgora(r).map(d => d.dataInicio).filter(Boolean).sort().pop() || (r.entrouNoEstado ? iso(new Date(r.entrouNoEstado)) : ''), feito = `Trabalho feito${dia && !r.confirmadoEm ? ' ' + haDias(diasDesde(dia)) : ''}: `;
       return paraConferir(r) ? k(2, feito + 'falta conferir o relatório do técnico', ['Conferir', () => confereEntrega(r.id)], null, true)
         : !r.folha ? k(2, feito + 'falta a folha de obra', ['Preparar', () => abrirFolha(r.id, marcacaoAtivaDe(agora()))], null, true)
         : k(2, feito + 'falta passar a fatura', ['Já faturei', passo('fat')], null, true);
@@ -17914,24 +18013,25 @@ if (!Element.prototype.replaceChildren) {
         [falei, ['Marcar visita', () => trMarca(agora()), 'cal'], ['Não avança: fechar', passo('perd'), 'x'], adia], !depois);
     }
     if (!r.dono || !acao || (!r.dataProximaAcao && !acaoDoEscritorio(r))) return k(1, 'Falta dizer quem trata, o que fazer ou para quando', ['Definir', b => mudarRapido(b, agora())], null, true);
-    if (/^Definir a próxima ação/.test(acao)) return devido ? k(1, 'O cliente respondeu: falta decidir o passo seguinte', ['Abrir', abre], [adia]) : null;
+    if (/^Definir a próxima ação/.test(acao)) return devido ? k(1, 'O cliente respondeu: falta decidir o passo seguinte', ['Abrir', abre], [adia], !depois) : null;
+    const espera = /^Aguardar resposta;/.test(acao), calado = trSemAtender(r) ? 'Ligaste e não atendeu' : ''; // espera: já se lhe escreveu ou ligou, e o motor conta os dias
     if (r.estado === 'novo') {
-      if (lembrete && s.numero > 0) return k(1, `Já teve resposta e ainda não disse nada${confere}`, falar('Insistir'), [falei, ['Marcar visita', () => trMarca(agora()), 'cal'], adia], true);
-      return devido ? k(3, escrita || `${ldContactou(r) ? 'Já falaste com o cliente' : 'Pedido novo'}: falta marcar a visita`, casa(RE_MARCA, ['Marcar', () => trMarca(agora())]), [marcaMais('Marcar visita'), falarMais('Escrever ao cliente'), adia, ['Não avança: fechar', passo('perd'), 'x']]) : null;
+      if ((lembrete && s.numero > 0) || vespera) return k(1, escrita || `${calado || 'Já teve resposta e ainda não disse nada'}${confere}`, falar('Insistir'), [falei, ['Marcar visita', () => trMarca(agora()), 'cal'], adia], true);
+      return devido ? k(3, escrita || (espera ? calado || 'À espera da resposta do cliente' : `${ldContactou(r) ? 'Já falaste com o cliente' : 'Pedido novo'}: falta marcar a visita`), casa(RE_MARCA, ['Marcar', () => trMarca(agora())]), [marcaMais('Marcar visita'), falarMais('Escrever ao cliente'), adia, ['Não avança: fechar', passo('perd'), 'x']]) : null;
     }
     if (r.estado === 'visita_por_marcar') {
       // Ficou por marcar sem ninguém ter respondido ao cliente: ele continua à espera, seja qual for o dia da visita.
       if (s && !s.numero && esperaResposta(r)) return k(1, 'Visita por marcar: o cliente ainda não teve resposta', falar('Responder'), [falei, ['Marcar visita', () => trMarca(agora()), 'cal']], true);
-      const lembrar = lembrete && s.numero > 0;
+      const lembrar = (lembrete && s.numero > 0) || vespera;
       if (!(devido || lembrar)) return null;
-      return k(3, escrita || (r.dataAceite ? 'Obra aceite: falta marcar o dia' : visitaContrato(r) ? 'Manutenção do contrato por marcar' : lembrar ? 'Visita por marcar: o cliente ainda não respondeu' : 'Visita por marcar'),
+      return k(3, escrita || (r.dataAceite ? 'Obra aceite: falta marcar o dia' : visitaContrato(r) ? 'Manutenção do contrato por marcar' : lembrar || espera ? `Visita por marcar: ${calado ? 'ligaste e não atendeu' : 'o cliente ainda não respondeu'}` : 'Visita por marcar'),
         casa(RE_MARCA, ['Marcar', () => trMarca(agora())]), [marcaMais(r.dataAceite ? 'Marcar a obra' : 'Marcar visita'), falarMais(lembrar ? 'Insistir com o cliente' : 'Escrever ao cliente'), adia]);
     }
     if (r.estado === 'visita_marcada') {
       if (!devido) return null;
       if (!r.dataVisita) return k(3, 'Falta a data da visita', ['Marcar', () => passoRapido(r.id, 'remarcar')], null, true);
       // A de hoje só chega aqui depois de feita: até lá está nas visitas.
-      return r.dataVisita <= hoje ? k(3, `A visita foi ${r.dataVisita === hoje ? 'hoje' : 'a ' + dataCurta(r.dataVisita)}: falta dizer como correu`, ['Abrir', abre], null, true) : k(3, escrita || `Visita marcada para ${dataCurta(r.dataVisita)}`, ['Abrir', abre], [adia]);
+      return r.dataVisita <= hoje ? k(3, `A visita foi ${r.dataVisita === hoje ? 'hoje' : 'a ' + dataCurta(r.dataVisita)}: falta dizer como correu`, ['Abrir', abre], null, true) : k(3, escrita || `Visita marcada para ${dataCurta(r.dataVisita)}`, ['Abrir', abre], [adia], !escrita); // ainda está para vir: não é um atraso
     }
     if (r.estado === 'orcamento_por_fazer') {
       if (!devido) return null;
@@ -17944,22 +18044,24 @@ if (!Element.prototype.replaceChildren) {
       return r.esperaMotivo === 'pausa' ? k(3, (escrita || `À espera do cliente${falta ? ': ' + falta : ''}`) + confere, falar(s && !s.numero ? 'Pedir' : 'Insistir'), [respondeu, adia], true)
         : k(3, (escrita || `Orçamento enviado${env}, sem resposta`) + confere, falar('Insistir'), [respondeu, adia], true);
     }
-    if (r.estado === 'espera_fornecedor') return devido ? k(3, escrita || 'À espera do fornecedor: perguntar se já chegou', ['Já perguntei', passo('seg')], [['Já chegou', passo('volta'), 'ok'], adia]) : null;
+    if (r.estado === 'espera_fornecedor') return devido ? k(3, escrita || 'À espera do fornecedor: perguntar se já chegou', [/^Encomendar/.test(acao) ? 'Já pedi' : 'Já perguntei', passo('seg')], [['Já chegou', passo('volta'), 'ok'], adia]) : null;
     if (r.estado === 'faturado') {
       if (!(devido || lembrete || (porReceber30(r) && !adiado))) return null;
       const pagou = ['Já pagou', passo('pago'), 'ok'];
       return k(3, trFatura(r) + confere, s ? falar('Insistir') : pagou, [s ? pagou : falarMais('Insistir com o cliente'), adia], true);
     }
     if (!devido) return null; // em execução
-    const prox = marcacaoAtivaDe(r);
+    const prox = marcacaoAtivaDe(r), di = prox ? agDiaDe(prox.inicio) : (r.obra || {}).dataInstalacao || ''; // o dia da obra: o da agenda, ou o escrito na ficha
     return agFalta(r) && !risDeAgora(r).length ? k(3, escrita || 'Obra aceite: falta marcar o dia', casa(RE_MARCA, ['Marcar', () => trMarca(agora())]), [marcaMais('Marcar a obra'), adia])
-      : k(3, escrita || (prox && agDiaDe(prox.inicio) > hoje ? `Obra marcada para ${dataCurta(agDiaDe(prox.inicio))}: ver se está tudo pronto` : 'Obra em curso: ver se já acabou'), ['Abrir', abre], [adia]);
+      : k(3, escrita || (di > hoje ? `Obra marcada para ${dataCurta(di)}: ver se está tudo pronto` : di === hoje ? 'Obra marcada para hoje' : 'Obra em curso: ver se já acabou'), ['Abrir', abre], [adia], !escrita && di >= hoje);
   }
   function trFatura(r) { const f = diaFatura(r); return `${r.adiantamento && !temSinalPago(r) ? 'Adiantamento' : 'Fatura'}${f ? ' de ' + dataCurta(f) : ''} por receber${f ? ', ' + haDias(diasDesde(f)) : ''}`; }
   // As linhas de «Para tratar» e, com menos de cinco, as de «Depois». env: os rascunhos do motor devidos hoje, os meus primeiro; visitas: as
   // de hoje, que se mostram por cima (as já feitas não contam: o pedido segue para o passo seguinte).
   function paraTratar(all, env, visitas) {
     const seg = {}, conf = {}, visto = {}, nasVisitas = {}, tr = [], hoje = today();
+    // «Sim, enviei» sem rede: a mensagem já saiu e só falta gravar. Até lá o pedido sai da lista, para ninguém a mandar outra vez.
+    const enviados = new Set(envFila().map(y => y.pedido)); all = all.filter(x => !enviados.has(x.r.id));
     visitas.forEach(v => { if (!v.feita) nasVisitas[v.id] = 1; });
     env.forEach(s => { if (!seg[s.pedido_id]) seg[s.pedido_id] = s; });
     agConflitos().forEach(m => { if (!conf[m.pedido_id]) conf[m.pedido_id] = m; });
@@ -17975,9 +18077,10 @@ if (!Element.prototype.replaceChildren) {
     if (ctLigado() && canWrite) { const mes = ctMesDe(hoje); ctAtrasadas(mes).concat(ctDoMes(mes).filter(v => v.estado_visita === 'por_marcar' && v.janela_fim <= addDays(hoje, 7))).forEach(v => {
       if (visto['ct' + v.id] || (v.pedido_id && rows.some(y => y.id === v.pedido_id && ABERTOS.includes(y.estado)))) return;
       poe(Object.assign(solto('ct' + v.id, v.cliente, new Date(v.janela_fim + 'T18:00').getTime()), v.janela_fim < hoje ? {} : {sem: 'amarelo'}), so(`Manutenção do contrato por marcar, até ${dataCurta(v.janela_fim)}`, 'Marcar', () => ctMarcar(v), 3), () => { ctAberto[v.contrato_id] = true; setTab('contratos'); }); }); }
-    // Entre os clientes à espera da primeira resposta, primeiro quem espera há mais tempo.
+    // Primeiro os clientes à espera da primeira resposta, quem espera há mais tempo à frente; comparados só entre eles, um dos outros metia-se pelo
+    // meio e punha o mais antigo fora dos cinco à vista.
     const espera = t => t.grupo === 1 && t.x.r.estado === 'novo' ? ldEntrou(t.x.r) || 0 : null;
-    tr.sort((a, b) => (a.grupo - b.grupo) || (espera(a) != null && espera(b) != null ? espera(a) - espera(b) : 0) || ordem(a.x, b.x));
+    tr.sort((a, b) => (a.grupo - b.grupo) || ((espera(a) == null) - (espera(b) == null)) || (espera(a) != null ? espera(a) - espera(b) : 0) || ordem(a.x, b.x));
     // Com menos de cinco para hoje, os que se seguem pela data, para nunca se ficar sem saber o que vem a seguir. Não contam.
     // O que já tem dia na agenda não é para aqui.
     const dep = all.filter(x => DA_MDM.includes(x.r.estado) && x.r.estado !== 'visita_marcada' && !x.r.porConfirmar && !visto[x.r.id] && !devolvidoDe(x.r) && !marcacaoAtivaDe(x.r))
@@ -18011,7 +18114,7 @@ if (!Element.prototype.replaceChildren) {
     F('hsTrCount').textContent = tr.length ? `${tr.length} para hoje` : '';
     const vis = trTodos ? tr : tr.slice(0, TR_MAX), fora = tr.length - TR_MAX;
     fill(caixa, tr.length ? vis.map((t, i) => trLinha(t, i === 0)) : h('p',{class:'hs-feito'}, ico('feito'), 'Está tudo tratado por hoje.'),
-      fora > 0 ? h('button',{class:'hj-mais', type:'button', id:'hsOutros', 'aria-expanded': String(trTodos), onclick:() => { trTodos = !trTodos; renderInicio(enriquecidos()); F('hsOutros').focus(); }}, trTodos ? `Mostrar só os primeiros ${TR_MAX}` : fora === 1 ? 'Ver o outro' : `Ver os outros ${fora}`) : null,
+      fora > 0 ? h('button',{class:'hj-mais', type:'button', id:'hsOutros', 'aria-expanded': String(trTodos), onclick:() => { trTodos = !trTodos; renderInicio(enriquecidos()); F('hsOutros').focus({preventScroll: trTodos}); /* ao abrir, a página não salta por cima da sexta linha */ }}, trTodos ? `Mostrar só os primeiros ${TR_MAX}` : fora === 1 ? 'Ver o outro' : `Ver os outros ${fora}`) : null,
       dep.length ? h('h3',{class:'hs-dt'}, 'Depois') : null, dep.map(t => trLinha(t, false)));
     porArrumar.hidden = !antigos.length;
     fill(porArrumar, antigos.length ? [h('div',{style:'min-width:0'}, h('b',null, `${antigos.length} ${antigos.length === 1 ? 'pedido antigo' : 'pedidos antigos'} por arrumar`),
@@ -18144,7 +18247,7 @@ if (!Element.prototype.replaceChildren) {
         ant.passo === 'sim' ? [h('h4',null, 'Para quando?'), h('div',{class:'ant-b dois'}, antDias().map(([rot, d]) => bt(rot, ev => antSim(d, ev.currentTarget), {'data-quando': d}))), voltar]
           : ant.passo === 'nao' ? [h('h4',null, 'Porquê?'), h('div',{class:'ant-b dois'}, ANT_MOTIVOS.map(m => bt(m, ev => antNao(m, ev.currentTarget), {'data-motivo': m}))), voltar]
           : ant.passo === 'feito' ? [h('h4',null, 'E a fatura?'), h('div',{class:'ant-b dois'}, bt('Já está tratada', ev => antNao(MOT_FEITO, ev.currentTarget), {'data-fatura':'tratada'}), bt('Falta passar', ev => antFaturar(ev.currentTarget), {'data-fatura':'falta'})), voltar]
-          : [h('h4',null, r.estado === 'faturado' ? 'Ainda falta receber?' : r.estado === 'por_faturar' ? 'Ainda falta passar a fatura?' : aceite ? 'Ainda está por acabar?' : r.estado === 'espera_cliente' ? 'Ainda esperas por este cliente?' : 'Ainda é para fazer?'),
+          : [h('h4',null, r.estado === 'faturado' ? 'Ainda falta receber?' : r.estado === 'por_faturar' ? 'Ainda falta passar a fatura?' : aceite ? 'Ainda está por acabar?' : r.estado === 'espera_cliente' ? 'Ainda esperas por este cliente?' : 'O trabalho ainda é para fazer?'),
             h('div',{class:'ant-b quatro' + (aceite ? ' tres' : '')}, bt(aceite ? 'Sim, ainda falta' : r.estado === 'espera_cliente' ? 'Sim, ainda espero' : 'Sim, é para fazer', ev => antSemDia(r) ? antSim(today(), ev.currentTarget) : antPasso('sim'), {'data-ant':'sim'}, true),
               bt(antDinheiro(r) ? 'Já está tratado' : 'Já está feito', () => antDinheiro(r) ? antAbre() : antPasso('feito'), {'data-ant':'feito'}),
               aceite ? null : bt('Já não é preciso', () => antPasso('nao'), {'data-ant':'nao'}),
@@ -18226,7 +18329,7 @@ if (!Element.prototype.replaceChildren) {
     if (simp && !vis.length) {
       // Sem visitas hoje, basta uma frase, com o dia da próxima se for nesta semana.
       const p = agLigado() ? agMarc.filter(m => m.estado !== 'cancelada' && m.estado !== 'feita' && agDiaDe(m.inicio) > hoje && agDiaDe(m.inicio) <= addDays(hoje, 7)).sort((a, b) => String(a.inicio).localeCompare(String(b.inicio)))[0] : null;
-      F('hjOla').textContent += ` Sem visitas hoje${p ? `; a próxima é ${agDiaDe(p.inicio) === addDays(hoje, 1) ? 'amanhã' : `${/^(sábado|domingo)$/.test(DIA_LONGO[new Date(p.inicio).getDay()]) ? 'no' : 'na'} ${DIA_LONGO[new Date(p.inicio).getDay()]}`}${p.tipo === 'instalacao' ? '' : ' às ' + agHora(p.inicio)}` : ''}.`;
+      F('hjOla').textContent += ` Sem visitas hoje${p ? `; a próxima é ${trNoDia(agDiaDe(p.inicio))}${p.tipo === 'instalacao' ? '' : ' às ' + agHora(p.inicio)}` : ''}.`;
     }
     F('hjKpis').hidden = so;
     const grelha = F('hjEnv').closest('.hj-grid'); grelha.hidden = so && !env.length;
@@ -18263,11 +18366,13 @@ if (!Element.prototype.replaceChildren) {
           const d = val('mr-dono'), a = acaoGravar(val('mr-acao'), r), dt = val('mr-data');
           if (!d || !a || (!dt && !(acaoDoEscritorio(r) && a === r.proximaAcao))) { err.textContent = 'Precisa de dono, próxima ação e data.'; err.hidden = false; return; }
           const atual = rows.find(x => x.id === r.id) || r, novo = JSON.parse(JSON.stringify(atual)); delete novo.id;
-          if (F('mr-falei').checked) marcaContacto(atual, novo);
+          const falei = F('mr-falei').checked; if (falei) marcaContacto(atual, novo);
           const hist = novo.historico = (novo.historico || []).slice(-60);
           novo.dono = d; novo.proximaAcao = a; novo.dataProximaAcao = dt || null;
           hist.push(nota(`Próxima ação: ${a} (${d}${dtTxt(dt)})`));
-          if (await gravar(r.id, novo, dt && dt !== atual.dataProximaAcao ? `${r.cliente || r.id}: fica para ${dt === today() ? 'hoje' : dataCurta(dt)}` : 'Ação atualizada', {manter: true, desfazer: {antes: atual, de: '«como estava»'}, erro: m => { err.textContent = m; err.hidden = false; }})) fechaPop();
+          // Sem «Desfazer» com «Falei agora» (os lembretes que o contacto fecha não voltam) nem para o técnico (o que ele lê da cobrança e dos valores
+          // vem sem o texto do escritório, e repô-lo apagava-o).
+          if (await gravar(r.id, novo, dt && dt !== atual.dataProximaAcao ? `${r.cliente || r.id}: fica para ${dt === today() ? 'hoje' : dataCurta(dt)}${falei || souTecnico() ? '' : trMotor(atual, dt)}` : 'Ação atualizada', {manter: true, desfazer: falei || souTecnico() ? null : {antes: atual, de: '«como estava»'}, erro: m => { err.textContent = m; err.hidden = false; }})) fechaPop();
         }}, 'Guardar'))];
     abrePop(botao, conteudo, 'mudar');
   }
@@ -18285,13 +18390,23 @@ if (!Element.prototype.replaceChildren) {
   // Mensagem do WhatsApp por ver (whatsapp.sql, tarefa 4.4): a base escreve dados.whatsappNovo a cada mensagem recebida;
   // «Marcar como vista» ou registar o contacto com o cliente põem-lhe «visto». O registo nunca responde sozinho.
   function waNovo(r) { return !!(r && r.whatsappNovo && typeof r.whatsappNovo === 'object' && !r.whatsappNovo.visto); }
+  // A mensagem que chega troca a próxima ação por «Responder no WhatsApp», para hoje (whatsapp.sql). Tratada, volta a visita ou a obra que está
+  // marcada, no dia dela; sem nenhuma, a ação do passo, para hoje. soMarcado: só o que está marcado (a mensagem viu-se, mas falta responder).
+  function waRepoe(r, novo, soMarcado) {
+    if (r.proximaAcao !== 'Responder no WhatsApp') return;
+    const m = marcacaoAtivaDe(r), d = r.estado === 'visita_marcada' ? r.dataVisita : r.estado === 'em_execucao' ? (m ? agDiaDe(m.inicio) : (r.obra || {}).dataInstalacao) : null, vem = !!d && d >= today();
+    if (soMarcado && !vem) return;
+    novo.proximaAcao = vem && r.estado === 'em_execucao' ? 'Instalar e trazer o RI assinado' : sugestaoAcao(r.estado, {decisao: r.esperaMotivo !== 'pausa'});
+    novo.dataProximaAcao = vem ? d : today();
+  }
   async function waVista(r0) {
     const r = rows.find(x => x.id === r0.id) || r0;
     if (!waNovo(r)) return;
     const novo = JSON.parse(JSON.stringify(r)); delete novo.id;
     novo.whatsappNovo = Object.assign({}, novo.whatsappNovo, {visto: new Date().toISOString()});
+    waRepoe(r, novo, true);
     (novo.historico = (novo.historico || []).slice(-60)).push(nota('Mensagem do WhatsApp vista'));
-    await gravar(r.id, novo, 'Mensagem do WhatsApp marcada como vista');
+    await gravar(r.id, novo, 'Mensagem do WhatsApp marcada como vista', currentId === r.id ? undefined : {manter: true});
   }
   function ehLead(r) {
     if (!r || (r.contrato && r.contrato.id) || r.origem === 'contrato' || segAceite(r)) return false;
@@ -18309,9 +18424,12 @@ if (!Element.prototype.replaceChildren) {
   }
   // Quando entrou: o registo do pedido (ou o dia do pedido, nos antigos).
   const ldEntrou = r => ldMs(r.criado) || ldDiaMs(r.dataPedido) || ldMs(r.entrouNoEstado);
-  // Um contacto a sério com o cliente: o primeiro contacto gravado, um contacto registado, ou um último contacto depois de
-  // registar o pedido (há pedidos que nascem com o último contacto igual à hora do registo).
-  const ldContactou = r => !!(r.primeiroContacto || r.contactoCliente || (r.ultimoContacto && (!ldMs(r.criado) || ldMs(r.ultimoContacto) > ldMs(r.criado) + 60000)));
+  // Um contacto a sério com o cliente: um contacto registado, ou um último contacto depois de registar o pedido (há pedidos que nascem com o último
+  // contacto igual à hora do registo). Um que se desfez não conta, mas deixa rasto: a base guarda primeiroContacto para sempre, e só um contacto
+  // desfeito o deixa depois do último; num envio desfeito ficam os dois iguais, com a nota «Envio desfeito» a seguir (seg_desfazer).
+  const envioDesfeito = r => !!r.ultimoContacto && r.ultimoContacto === r.primeiroContacto && (r.historico || []).some(x => x && x.texto === 'Envio desfeito' && ldMs(x.em) >= ldMs(r.ultimoContacto));
+  const ldContactou = r => !!r.contactoCliente || (!!ldMs(r.ultimoContacto) && !envioDesfeito(r)
+    && (ldMs(r.primeiroContacto) ? ldMs(r.primeiroContacto) <= ldMs(r.ultimoContacto) : !ldMs(r.criado) || ldMs(r.ultimoContacto) > ldMs(r.criado) + 60000));
   // O último contacto e por que canal: os seguimentos enviados (com o canal; «Não atendeu» não conta), o envio do
   // orçamento e os contactos registados no pedido (sem canal: leva o do seguimento ou do envio desse mesmo dia, se o houver).
   function ldUltimo(r) {
@@ -18400,7 +18518,7 @@ if (!Element.prototype.replaceChildren) {
   // «Marcar visita»: a agenda da 4.1 com o pedido já escolhido (arrastar ou tocar numa vaga, com as sugestões); sem
   // técnicos na agenda, o passo «Visita marcada» do pedido, como antes.
   function ldMarcar(r) {
-    if (agPronto() && agPorMarcarHa().some(x => x.pedido_id === r.id)) { setTab('agenda'); if (agEscolher('p:' + r.id, false, true)) return; }
+    if (agPronto() && agPorMarcarHa().some(x => x.pedido_id === r.id)) { setTab('agenda'); if (agEscolher('p:' + r.id, false, true)) { window.scrollTo(0, 0); return; } } // as vagas e «A marcar» estão no cimo
     if (agPronto()) { openSheet(r.id); agAbrir('sheet', r.id, r.tipo === 'manutencao' || r.tipo === 'reparacao' ? r.tipo : 'visita', null, 'sug'); return; }
     passoRapido(r.id, 'marcar');
   }
@@ -18410,7 +18528,7 @@ if (!Element.prototype.replaceChildren) {
     if (!canWrite) return {p: ['Abrir', () => openSheet(r.id)], resto: []};
     const c = contactosDe(r), k = ldCanal(r, c), rasc = ldRascunho(r), tel = rasc && rasc.canal === 'telefone';
     const definir = ['Definir próxima ação', b => mudarRapido(b, r), 'lapis'];
-    const marcar = ['Marcar visita', () => ldMarcar(r), 'cal'];
+    const marcar = ['Marcar visita', () => trMarca(r), 'cal']; // no telemóvel, as horas livres na ficha: a agenda do dia não tinha onde tocar
     const enviar = rasc ? [tel ? 'Ligar' : r.estado === 'espera_cliente' ? 'Enviar seguimento' : 'Responder',
       () => tel ? (linkEnvio(rasc, r) ? abrirLink(linkEnvio(rasc, r)) : openSheet(r.id)) : segEnviar(rasc, r), rasc.canal] : null;
     const conversa = k ? [r.estado === 'espera_cliente' ? 'Contactar' : 'Responder', () => ldAbre(k, c, r), k] : null;
@@ -19012,7 +19130,9 @@ if (!Element.prototype.replaceChildren) {
       if (!prioMao) F('d-prio').value = s.p;
       F('d-prio-aux').textContent = `Pelas regras: ${s.p} (${s.why}).`;
       const p = val('d-prio') || s.p;
-      if(!dataMao){F('n-data').value=dataProposta('novo',p);F('n-data')._atualiza?.();}
+      // Quem escreveu ainda não falou com ninguém, e um urgente não espera: é para hoje, como os do site. A data do prazo (dois dias úteis depois)
+      // deixava-os fora de «Para tratar» até ele acabar, sem ninguém a ter escolhido.
+      if(!dataMao){F('n-data').value=val('d-origem')!=='telefone'||p==='P1'?today():dataProposta('novo',p);F('n-data')._atualiza?.();}
       tipoAux.textContent = p === s.p ? `Opcional. Prioridade ${PRIO_NOME[s.p]||s.p}.` : `Opcional. A prioridade fica ${p}, escolhida à mão (pelas regras seria ${s.p}).`;
       novoResumo();
     };
@@ -19024,6 +19144,7 @@ if (!Element.prototype.replaceChildren) {
     F('d-origem').addEventListener('change', canalPelaOrigem); F('d-contacto').addEventListener('input', canalPelaOrigem);
     // A ação por omissão acompanha a origem enquanto ninguém a escrever à mão.
     F('d-origem').addEventListener('change', () => { const a = F('n-acao'); if (['Marcar a visita', 'Responder ao cliente'].includes(a.value)) a.value = val('d-origem') === 'telefone' ? 'Marcar a visita' : 'Responder ao cliente'; });
+    F('d-origem').addEventListener('change', atualizarP);
     atualizarP();
     // Sem tipo escolhido, as palavras óbvias da descrição propõem-no («Parece uma reparação: usar»). Só propõe: quem
     // põe o tipo é a pessoa, com um toque.
@@ -19434,7 +19555,7 @@ if (!Element.prototype.replaceChildren) {
     for (let tent = 0; tent < 3; tent++) {
       const o = {duplicado: false, erro: m => { erro = m; }};
       if (await gravar(id, doc, `${id} registado`, o)) {
-        enderecoPara('#p/' + id, true); lembraRecente(id); CRIADOS_AQUI[id] = 1;
+        enderecoPara('#p/' + id, location.hash !== '#novo'); lembraRecente(id); CRIADOS_AQUI[id] = 1;
         currentId = id; modo = null; renderSheet(); F('sheet').scrollTop = 0;
         const r = cur(), tipo = r && !souTecnico() && r.origem === 'telefone' && a === 'Marcar a visita' && agFalta(r);
         if (tipo && !r._pendente && !semRede()) {
@@ -19471,7 +19592,7 @@ if (!Element.prototype.replaceChildren) {
   }
   const abrirNovo = () => {
     if (!F('sheetWrap').hidden && sheetSujo && canWrite && !confirm('Há alterações por guardar. Abrir um pedido novo mesmo assim?')) return;
-    currentId = null; modo = 'novo'; trans = null; sheetSujo = false; mostraSheet(true);
+    enderecoPara('#novo', true); currentId = null; modo = 'novo'; trans = null; sheetSujo = false; mostraSheet(true);
     // Aberto pelo atalho «n» (o foco estava no body): ao fechar, o foco volta ao botão de pedido novo que estiver à vista.
     if (!focoAntes) { const b = ['btnNovoTab','railNovo','btnNovoTop'].map(F).find(x => x && x.offsetParent); if (b) focoAntes = {id: b.id}; }
     renderSheet();
@@ -19693,10 +19814,11 @@ if (!Element.prototype.replaceChildren) {
     // Um menu ou um editor de célula aberto ficava por cima do diálogo: fecha-se (como com um clique fora dele).
     if (F('procura').hidden) procVolta = focoDescreve(popEl && popDe ? popDe : document.activeElement) || {id: 'btnProcurar'};
     fechaPop();
+    if (F('procura').hidden) ecraAbre('procura');
     F('procura').hidden = false; F('procQ').value = ''; desenhaProcura(); foca(F('procQ'));
   }
   // Ao fechar, o foco volta para onde estava (no computador; no tablet só se não for um campo, para não abrir o teclado).
-  function fechaProcura() { if (F('procura').hidden) return; F('procura').hidden = true; try { F('procQ').blur(); } catch (e) {} focoRepoe(procVolta); }
+  function fechaProcura() { if (F('procura').hidden) return; F('procura').hidden = true; ecraFecha(); try { F('procQ').blur(); } catch (e) {} focoRepoe(procVolta); }
   F('btnProcurar').addEventListener('click', abreProcura);
   F('procFechar').addEventListener('click', fechaProcura);
   F('procura').addEventListener('click', e => { if (e.target === F('procura')) fechaProcura(); });
@@ -20980,8 +21102,8 @@ if (!Element.prototype.replaceChildren) {
     F('userTxt').textContent = eu.nome;
     // O primeiro ecrã é «Hoje»: no modo simples diz logo o que há para tratar (até 31/12/2026 abria na Agenda). Com o ecrã completo, a Agenda.
     // Quem vem com a vista no endereço fica nela, mas o menu desenha-se outra vez: só agora se sabe o papel (o técnico não tem Leads nem Números).
-    setTab(!entradaDireta ? tab : souTecnico() || modoSimples() ? 'hoje' : 'agenda');
-    entradaDireta = false;
+    setTab(!entradaDireta && !(agendaDeAntes && modoSimples()) ? tab : souTecnico() || modoSimples() ? 'hoje' : 'agenda');
+    entradaDireta = agendaDeAntes = false;
     tbEscolhas(true); fpRepoe();
     F_APP(); status = 'loading'; renderAll(); envMostra();
     autoRefresh(true);
@@ -21042,7 +21164,7 @@ if (!Element.prototype.replaceChildren) {
     const pc = privLocal(), ncalc = Object.keys(pc).filter(k => pc[k] && pc[k].pendente).length;
     if (np) partes.push(`${np} ${np === 1 ? 'alteração feita sem rede que ainda não foi enviada' : 'alterações feitas sem rede que ainda não foram enviadas'}`);
     if (ne) partes.push(`${ne} «Sim, enviei» por gravar`);
-    const nq = envPerguntas().length; if (nq) partes.push(`${nq} ${nq === 1 ? 'mensagem' : 'mensagens'} por dizer se ${nq === 1 ? 'foi enviada' : 'foram enviadas'}`);
+    const nq = envPerguntas().length; if (nq) partes.push(`${nq} ${nq === 1 ? 'pergunta' : 'perguntas'} por responder (se a mensagem foi enviada, ou se falaste com o cliente)`);
     if (nc) partes.push(`${nc} ${nc === 1 ? 'alteração que não entrou' : 'alterações que não entraram'} (estão em «Ver», na barra de cima)`);
     const nr = rascTodos(true).length;
     if (nr) partes.push(`${nr} ${nr === 1 ? 'relatório com coisas escritas por guardar' : 'relatórios com coisas escritas por guardar'}`);
