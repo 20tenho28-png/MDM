@@ -11,12 +11,16 @@
    - F: «Desfazer» desfaz só o que a resposta escreveu, e um envio desfeito não conta como contacto.
    - G: o «voltar» do telemóvel com um orçamento, a procura, a ficha de um cliente ou um contrato abertos; e responder não deita fora um formulário a meio.
    - H: marcar a obra: a que já teve um primeiro dia, a que tem uma ação escrita à mão, e a visita que alguém pediu; e o pedido novo no telemóvel.
+   - I: (terceira revisão) responder na manhã do prazo, responder duas vezes com a rede a falhar, o dia escolhido com um texto igual aos do sistema, a fatura
+     quase a passar a urgente, e a resposta com notas por guardar na ficha.
+   - J: (terceira revisão) o trabalho aceite, a peça que chegou e o que o técnico pede ficam na lista desde o próprio dia; o recado escrito vê-se; a obra de
+     vários dias não se atrasa antes do último; nada se perde sem pergunta ao sair de uma ficha; e «Sair» não deixa nada para a conta seguinte.
    Uso: node website/tests/registo-hoje-decisoes.mjs [A B ...] (ou website/tests/registo/correr.sh). */
-import { prepara, ok, fim, rebentou, espera, ateQue, bd, stub, CONTAS, ANO } from './registo/comum.mjs';
-import { TELEFONE, COMPUTADOR, TRAV, ID, pedido, semeia, junta, ligacoes, poeRelogio, soltaRelogio, manha, lista, tocaLinha, menuLinha, escolhe, abreTodos, fecha, hoje, aviso, semErros, verLinha, ateLinha,
+import { prepara, ok, fim, rebentou, espera, ateQue, bd, stub, CONTAS, ANO, entra } from './registo/comum.mjs';
+import { TELEFONE, TABLET, COMPUTADOR, TRAV, ID, pedido, semeia, junta, ligacoes, poeRelogio, soltaRelogio, manha, lista, tocaLinha, menuLinha, escolhe, abreTodos, fecha, hoje, aviso, semErros, verLinha, ateLinha,
   D, dia, as, base, dados, segs, ultimas, noDia, outroDia, passaDias, pergunta, responde, relê, doSite, orc, abrePed, passoDe, muda } from './registo/hoje.mjs';
 
-const PARTES = process.argv.slice(2).filter((x) => /^[A-H]$/.test(x));
+const PARTES = process.argv.slice(2).filter((x) => /^[A-J]$/.test(x));
 const corre = (l) => !PARTES.length || PARTES.includes(l);
 const resto = (p) => ateQue(async () => await pergunta(p) === '', 9000); // a pergunta respondida saiu do ecrã
 const sqlDe = (n, campos, nota = null) => bd.sql(`update public.pedidos set dados = dados || '${JSON.stringify(campos).replace(/'/g, "''")}'::jsonb${nota ? ` || jsonb_build_object('historico', (dados -> 'historico') || jsonb_build_array(jsonb_build_object('em', '${as(D)}', 'texto', '${nota}', 'por', 'Escritório Teste')))` : ''}, versao = versao + 1, atualizado_por = 'Escritório Teste' where id = '${ID(n)}'`);
@@ -271,6 +275,100 @@ try {
       ok(!tapados.length, `H: ${l}x${a}, com ${quantas} perguntas por responder: chega-se a todos os campos do pedido novo`, tapados); semErros(T.ctx, `H, ${l}x${a}`); await T.ctx.close();
     }
     ok(!TRAV.test(JSON.stringify(await bd.json('select dados from public.pedidos'))), 'H: nenhum texto gravado leva travessões');
+  }
+
+  // ---------- I: as respostas (terceira revisão) ----------
+  if (corre('I')) {
+    const q14 = '2027-01-14', site = (n, nome, d = '2027-01-11', x = {}) => doSite(n, nome, 0, { criado: as(d, '09:00'), entrouNoEstado: as(d, '09:00'), dataPedido: d, dataProximaAcao: d, ...x });
+    // Entrou na segunda e não atendeu; na quarta fala-se com o cliente e a pergunta fica por responder até à manhã de quinta, quando passa o prazo.
+    await poeRelogio('2027-01-11 09:00+00'); await semeia([site(101, 'Prazo Fictício'), base(109, 'Outro Fictício', 'orcamento_por_fazer', 0)]); await passaDias('2027-01-11', '2027-01-11', 'nao_atendeu'); await manha(D);
+    let { ctx, page } = await noDia('2027-01-13'); await abreTodos(page); await tocaLinha(page, 101); await espera(500); await page.goto('about:blank'); await manha(q14); await outroDia(ctx, page, q14); await abreTodos(page);
+    let d = await dados(101); ok(/^Primeira resposta em atraso \(/.test(d.proximaAcao), 'I: (de manhã o motor escreveu que a primeira resposta está em atraso)', d.proximaAcao);
+    await responde(page, 'sim'); ok(await ateQue(async () => (await dados(101)).proximaAcao === 'Marcar a visita', 8000), 'I: respondido na manhã do prazo, «Sim, falei» deixa a visita por marcar', (await dados(101)).proximaAcao);
+    ok(await ateLinha(page, 101, (x) => /^Já falaste com o cliente: falta marcar a visita/.test((x || {}).porque) && x.bts[0] === 'Marcar'), 'I: e a linha di-lo', await verLinha(page, 101)); semErros(ctx, 'I, prazo'); await ctx.close();
+
+    // A rede cai a meio e toca-se duas vezes. Com a rede de volta não há conflito nenhum, e o dia escolhido fica.
+    await poeRelogio('2027-01-11 09:30+00'); await semeia([site(111, 'Segundo Toque Fictício'), site(112, 'Dia Escolhido Fictício'), site(113, 'Rede De Volta Fictício')]); ({ ctx, page } = await noDia(D));
+    const conf = () => page.evaluate(() => { const o = []; for (let i = 0; i < localStorage.length; i++) if (/^registo-(conflitos|fila):/.test(localStorage.key(i))) o.push(...JSON.parse(localStorage.getItem(localStorage.key(i)))); return o.length; });
+    for (const [n, segundo] of [[111, 'sem'], [112, 'sem'], [113, 'com']]) {
+      await abreTodos(page); await tocaLinha(page, n); await espera(300); if (n === 112) await muda(page, n, { data: '2027-01-25' });
+      const corta = page.waitForResponse((r) => /rpc\/seg_enviar/.test(r.url())).then(() => { stub.cortado = true; }); await responde(page, 'sim'); await corta; await ateQue(async () => /Sem rede/.test(await aviso(page)), 15000); await espera(500);
+      if (segundo === 'sem') { await responde(page, 'sim'); await espera(2500); ok(/^Falaste com /.test(await pergunta(page)) && /Sem rede/.test(await aviso(page)) && !await conf(), `I: ${n}: o segundo toque sem rede deixa a pergunta e nada fica a meio`, [await pergunta(page), await aviso(page), await conf()]); }
+      stub.cortado = false; if (segundo === 'sem') { await relê(page); await relê(page); }
+      await responde(page, 'sim'); ok(await ateQue(async () => !!(await dados(n)).contactoCliente, 15000) && await resto(page), `I: ${n}: com rede, a resposta acaba de se gravar`, [await pergunta(page), await aviso(page)]); await relê(page); d = await dados(n);
+      ok(!await conf() && !/mudaram o mesmo/.test(await page.innerText('body')), `I: ${n}: ninguém entra em conflito consigo próprio`, await conf());
+      ok(n === 112 ? d.dataProximaAcao === '2027-01-25' : d.proximaAcao === 'Marcar a visita' && d.dataProximaAcao === D, `I: ${n}: fica ${n === 112 ? 'o dia escolhido' : 'a visita por marcar, hoje'}`, [d.proximaAcao, d.dataProximaAcao]);
+    }
+    semErros(ctx, 'I, rede'); await ctx.close();
+
+    // Durante a chamada escolhe-se um dia, com um texto igual aos que o sistema escreve; e «Falei agora» num pedido que o motor ia fechar.
+    await poeRelogio('2026-12-31 09:00+00'); await semeia([doSite(122, 'Quase Fechado Fictício', -12), doSite(123, 'Falei Agora Fictício', -12)]); await passaDias('2026-12-31', '2027-01-06', 'nao_atendeu');
+    await poeRelogio('2027-01-11 09:30+00'); await junta([site(121, 'Marcar Dia Fictício')]); ({ ctx, page } = await noDia(D)); await abreTodos(page);
+    await tocaLinha(page, 121); await espera(300); await muda(page, 121, { acao: 'Marcar a visita', data: q14 }); await responde(page, 'sim'); await ateQue(async () => !!(await dados(121)).contactoCliente, 8000); d = await dados(121);
+    ok(d.proximaAcao === 'Marcar a visita' && d.dataProximaAcao === q14, 'I: o dia escolhido durante a chamada fica, mesmo com um texto igual aos do sistema', [d.proximaAcao, d.dataProximaAcao]); await resto(page); await espera(400);
+    d = await dados(123); ok(/sem resposta fica perdido|^Ligar:/.test(d.proximaAcao), 'I: (o motor ia fechá-lo)', d.proximaAcao); await sqlDe(123, { proximaAcao: 'Aguardar resposta; sem resposta fica perdido a 13/01' }); await relê(page);
+    const m = await muda(page, 123, { data: '2027-01-25', falei: true }); d = await dados(123); ok(d.proximaAcao === 'Marcar a visita' && d.dataProximaAcao === '2027-01-25' && !/fecha-se/.test(m.aviso), 'I: com «Falei agora com o cliente», o pedido deixa de dizer que fica perdido', [d.proximaAcao, d.dataProximaAcao, m.aviso]);
+    semErros(ctx, 'I, dias'); await ctx.close();
+
+    // A fatura que amanhã faz 61 dias: passa a urgente, e o aviso não promete outro dia.
+    const fat = (n, nome) => base(n, nome, 'faturado', 0, { canal: 'telefone', contacto: `210 000 ${n}`, fatura: `FT TESTE/${n}`, dataFatura: '2026-11-13', valorFatura: 100, faturaTotal: 123, entrouNoEstado: '2026-11-13T10:00:00.000Z' });
+    await poeRelogio('2027-01-04 08:00+00'); await semeia([fat(131, 'Sessenta Fictício'), fat(132, 'Sessenta E Um Fictício')]); await passaDias('2027-01-04', '2027-01-11', 'nao_atendeu'); ({ ctx, page } = await noDia(D)); await abreTodos(page);
+    const mf = await muda(page, 132, { data: '2027-01-20' }); ok(/fica para 20 jan, mas .*(passa a urgente a 13 jan|lembrete de 1[23] jan)/.test(mf.aviso), 'I: ao mudar o dia de uma fatura com 60 dias, o aviso diz o que acontece antes', mf.aviso);
+    if (/^(Insistir|Ligar)$/.test((await verLinha(page, 131)).bts[0])) await tocaLinha(page, 131); else { await menuLinha(page, 131); await escolhe(page, /Insistir|Ligar/); } await responde(page, 'sim'); await ateQue(async () => /^Registado/.test(await aviso(page)), 8000);
+    ok(/passa a urgente amanhã/.test(await aviso(page)), 'I: e «Sim, falei» também', await aviso(page)); await manha('2027-01-13'); ok(!!(await dados(131)).cobrancaEscalada && !!(await dados(132)).cobrancaEscalada, 'I: e é o que acontece na manhã seguinte'); semErros(ctx, 'I, fatura'); await ctx.close();
+
+    // Com notas por guardar na ficha: a resposta fica registada, a ficha mostra o passo seguinte, e as notas não se perdem.
+    for (const [n, nome, extra] of [[141, 'Orçamento Notas Fictício', true], [142, 'Site Notas Fictício', false]]) {
+      await poeRelogio(`${D} 06:00+00`); await semeia([extra ? base(n, nome, 'espera_cliente', 0, orc(n, -6)) : doSite(n, nome, -1)]); ({ ctx, page } = await noDia(D)); await abreTodos(page);
+      if ((await verLinha(page, n)).bts[0] === 'Ligar') await tocaLinha(page, n); else { await menuLinha(page, n); await escolhe(page, /^Ligar/); } await espera(500); await abrePed(page, n); await page.locator('#sheetBody details.dados > summary').click(); await espera(300); await page.fill('#d-notas', 'Aceita, mas quer a branca');
+      await responde(page, 'sim'); await ateQue(async () => /próxima ação: o cliente respondeu|Marcar a visita/.test((await dados(n)).proximaAcao), 8000); await espera(1200); await relê(page); const topo = await page.innerText('#fichaFalta'), corpo = await page.innerText('#sheetBody');
+      ok((extra ? /Definir a próxima ação: o cliente respondeu/ : /Marcar a visita/).test(topo) && !/Enviar por WhatsApp/.test(corpo), `I: ${nome}: a ficha aberta diz o passo seguinte e já não manda enviar o lembrete`, [topo, /Enviar por WhatsApp/.test(corpo)]);
+      ok(await page.inputValue('#d-notas') === 'Aceita, mas quer a branca', `I: ${nome}: as notas por guardar ficam`); semErros(ctx, `I, ${nome}`); await ctx.close();
+    }
+  }
+
+  // ---------- J: a lista e as fichas (terceira revisão) ----------
+  if (corre('J')) {
+    const cheio = Array.from({ length: 6 }, (_, i) => base(180 + i, `Cheio ${i + 1} Fictício`, i % 2 ? 'orcamento_por_fazer' : 'visita_por_marcar', -1)), obra = (n, nome, x = {}) => base(n, nome, 'em_execucao', 0, { tipo: 'instalacao', dataAceite: dia(-9), ...x });
+    // O cliente aceitou, e não se mexe em nada no formulário: fica na lista hoje e amanhã.
+    await bd.sql('delete from public.marcacoes'); await poeRelogio(`${D} 06:00+00`);
+    await semeia([...cheio, base(151, 'Hotel Aceita Fictício', 'espera_cliente', 0, { tipo: 'instalacao', ...orc(151, -6) }),
+      base(152, 'Peça Da Visita Fictícia', 'espera_fornecedor', 0, { esperaDe: 'visita_marcada', dataVisita: dia(-5), horaVisita: '09:00' }), base(153, 'Peça Da Obra Fictícia', 'espera_fornecedor', 0, { tipo: 'instalacao', esperaDe: 'em_execucao', dataAceite: dia(-9), obra: { dataInstalacao: dia(-4) } }),
+      base(154, 'Visita Por Vir Fictícia', 'espera_fornecedor', 0, { esperaDe: 'visita_marcada', dataVisita: dia(3), horaVisita: '09:00' })]);
+    let { ctx, page } = await noDia(D); await abrePed(page, 151); await passoDe(page, 'Aceitou: começar o trabalho'); await page.waitForSelector('#t-data', { state: 'attached' }); await espera(300); ok(await page.inputValue('#t-data') === D, 'J: um trabalho aceite sem dia marcado propõe hoje', await page.inputValue('#t-data'));
+    await page.click('#t-ok'); await ateQue(async () => (await dados(151)).estado === 'em_execucao', 8000); await espera(400); await fecha(page); await hoje(page); await abreTodos(page);
+    const chegou = async (n) => { await menuLinha(page, n); await escolhe(page, 'Já chegou'); await page.waitForSelector('#t-ok', { state: 'visible' }); await espera(300); await page.click('#t-ok'); await ateQue(async () => (await dados(n)).estado !== 'espera_fornecedor', 8000); await espera(400); await fecha(page); await hoje(page); await abreTodos(page); };
+    await chegou(152); let d = await dados(152); ok(d.estado === 'visita_por_marcar' && d.dataProximaAcao === D, 'J: a peça chegou e a visita já foi: falta marcar outra, hoje', [d.estado, d.dataProximaAcao]);
+    ok(await ateLinha(page, 152, (x) => /^Visita por marcar/.test((x || {}).porque) && x.bts[0] === 'Marcar'), 'J: e a linha di-lo, em vez de «falta dizer como correu»', await verLinha(page, 152));
+    await chegou(153); d = await dados(153); ok(d.estado === 'em_execucao' && d.dataProximaAcao === D && !!await verLinha(page, 153), 'J: a peça de uma obra já começada também fica para hoje, na lista', [d.estado, d.dataProximaAcao, await verLinha(page, 153)]);
+    await chegou(154); ok((await dados(154)).estado === 'visita_marcada', 'J: com a visita ainda por vir, volta à visita marcada', (await dados(154)).estado);
+    await manha('2027-01-13'); await outroDia(ctx, page, '2027-01-13'); await abreTodos(page); ok(/^Obra aceite: falta marcar o dia/.test((await verLinha(page, 151) || {}).porque) && !(await verLinha(page, 151)).depois, 'J: no dia seguinte o trabalho aceite continua na lista', await verLinha(page, 151)); semErros(ctx, 'J, aceite'); await ctx.close();
+
+    // O recado que alguém escreve vê-se na linha, com a razão de sempre atrás; o que o sistema escreve não se repete.
+    await poeRelogio(`${D} 06:00+00`); await semeia([doSite(161, 'Site Recado Fictício', -1), base(162, 'Faturar Recado Fictício', 'por_faturar', -1, { dataAceite: dia(-12) }), base(163, 'Fatura Recado Fictício', 'faturado', -1, { fatura: 'FT TESTE/163', dataFatura: dia(-33), valorFatura: 180, faturaTotal: 221.4, entrouNoEstado: as(dia(-33)) }),
+      base(164, 'Entregue Fictício', 'por_faturar', 0, { proximaAcao: 'Conferir o relatório e preparar a folha de obra' }), doSite(165, 'Atraso Fictício', -1, { proximaAcao: 'Primeira resposta em atraso (Ligar: Primeiro contacto 1/3)', primeiraRespostaAtraso: { em: D } })]); ({ ctx, page } = await noDia(D)); await abreTodos(page);
+    for (const [n, txt, razao] of [[161, 'Ligar depois das 18h', 'Pedido novo do site'], [162, 'Falta o NIF', 'Trabalho feito'], [163, 'Prometeu pagar hoje', 'Fatura de ']]) { await muda(page, n, { acao: txt, data: D }); ok(await ateLinha(page, n, (x) => (x || {}).porque?.startsWith(`${txt} · ${razao}`)), `J: o recado «${txt}» vê-se na linha`, await verLinha(page, n)); }
+    ok(/^Trabalho feito/.test((await verLinha(page, 164) || {}).porque), 'J: o texto que o sistema escreve na entrega não se repete', await verLinha(page, 164)); ok(!/ · Pedido novo/.test((await verLinha(page, 165) || {}).porque || ''), 'J: nem o da primeira resposta em atraso', await verLinha(page, 165)); semErros(ctx, 'J, recados'); await ctx.close();
+
+    // Uma obra de dois dias, 13 e 14: a 14 não está atrasada, e a 15 está um dia.
+    const [{ id: tec }] = await bd.json('select id from public.tecnicos limit 1'); await poeRelogio(`${D} 09:30+00`); await semeia([obra(171, 'Prédio Dois Dias Fictício', { dataProximaAcao: dia(1), obra: { dataInstalacao: dia(1) } })]);
+    await bd.sql(`insert into public.marcacoes (pedido_id, tipo, tecnicos, inicio, fim, estado) values ('${ID(171)}', 'instalacao', array['${tec}']::uuid[], public.ag_hora('${dia(1)}', '08:00'), public.ag_hora('${dia(2)}', '17:00'), 'marcada')`); await sqlDe(171, { dataProximaAcao: dia(1), proximaAcao: 'Instalar e trazer o RI assinado' });
+    ({ ctx, page } = await noDia(dia(2))); await abreTodos(page); let l = await verLinha(page, 171); ok(!l || !/de atraso/.test(l.porque), 'J: no último dia de uma obra de dois dias não há atraso', l); await manha(dia(3)); await outroDia(ctx, page, dia(3)); await abreTodos(page); l = await verLinha(page, 171); ok(/ver se já acabou.*1 dia de atraso/.test((l || {}).porque), 'J: no dia a seguir há um, e não dois', l); semErros(ctx, 'J, obra'); await ctx.close();
+    await bd.sql('delete from public.marcacoes');
+
+    // Sair de uma ficha com alguma coisa escrita pergunta sempre; e o «voltar» com o menu aberto não o deixa solto.
+    await poeRelogio(`${D} 06:00+00`); const par = () => semeia([base(191, 'Restaurante Exemplo', 'espera_cliente', 0, orc(191, -3, { contacto: '912 000 101', valor: 4800 })), base(192, 'Restaurante Exemplo', 'faturado', 0, { fatura: 'FT TESTE/192', dataFatura: dia(-40), valor: 650, contacto: '912 000 101' })]); await par();
+    ({ ctx, page } = await noDia(D)); await abrePed(page, 191); await page.locator('#sheetBody details.dados > summary').click(); await espera(300); await page.fill('#d-notas', 'Duas máquinas'); page.avisos.length = 0; page.recusa = true; await passoDe(page, 'Ficha do cliente'); await espera(500);
+    ok(/por guardar/.test(page.avisos.join()) && await page.inputValue('#d-notas') === 'Duas máquinas', 'J: abrir a ficha do cliente com notas por guardar pergunta, e «Cancelar» deixa-as', page.avisos); page.recusa = false; await passoDe(page, 'Ficha do cliente'); await espera(600); ok(await page.evaluate(() => location.hash) === '#ficha', 'J: com «OK» abre-a');
+    const notas = page.locator('#sheetBody textarea').first(); if (!await notas.isVisible()) { await page.locator('#sheetBody details > summary').first().click(); await espera(300); } await notas.fill('Chave na portaria');
+    for (const bt of [page.locator('#sheetBody button', { hasText: 'Novo pedido' }), page.locator('#sheetBody .kpis button', { hasText: 'Pedidos' })]) { page.avisos.length = 0; page.recusa = true; await bt.first().click(); await espera(500); ok(/por guardar/.test(page.avisos.join()) && await notas.inputValue() === 'Chave na portaria', 'J: sair da ficha do cliente também pergunta', page.avisos); }
+    page.recusa = false; await fecha(page); await hoje(page); await abreTodos(page); await page.locator(`#hsTr .hj-l[data-id="${ID(191)}"] .hj-n`).click(); await page.waitForSelector('#sheetBody .ficha-topo'); await espera(400); await page.click('#sheetAcoes .mais-b'); await page.waitForSelector('.pop [role=menuitem]'); await page.goBack({ timeout: 4000 }).catch(() => {}); await espera(600);
+    ok(!await page.isVisible('#sheetWrap') && !await page.locator('.pop [role=menuitem]').count(), 'J: o «voltar» fecha o pedido e o menu dele'); semErros(ctx, 'J, fichas'); await ctx.close();
+
+    // O dono sai com a ficha do cliente aberta e o técnico entra no mesmo tablet.
+    await par(); ({ ctx, page } = await noDia(D, { disp: TABLET })); await abrePed(page, 191); await espera(500); await passoDe(page, 'Ficha do cliente'); await espera(800); ok(/4.?800/.test(await page.innerText('#sheet')), 'J: (o dono vê os valores)');
+    await page.evaluate(() => document.getElementById('btnSair').click()); await page.waitForSelector('#l-email', { state: 'visible' }); await entra(page, CONTAS.tecnico); await page.waitForFunction((n) => document.getElementById('userTxt').textContent === n, CONTAS.tecnico.nome); await page.waitForLoadState('networkidle'); await espera(1200); await relê(page);
+    const euros = await page.evaluate(() => (document.body.innerText.match(/[^\n]*\d\s?€[^\n]*/g) || [])); ok(!await page.isVisible('#sheetWrap') && !euros.length, 'J: o técnico que entra a seguir não vê a ficha nem os valores', euros); semErros(ctx, 'J, sair'); await ctx.close();
   }
 
   await soltaRelogio();
