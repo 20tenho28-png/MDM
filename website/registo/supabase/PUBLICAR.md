@@ -2,7 +2,7 @@
 
 Para quem publica, depois de o dono dizer «publica». A suite `website/tests/registo-publicar.mjs` lê as listas daqui e corre-as por cima de uma base igual à que está no ar: se a lista e os ficheiros deixarem de bater certo, a suite falha.
 
-**Feito em 28/12/2026:** a página às 18:07 e o SQL às 21:30, com a cópia «antes de publicar» guardada antes. A base ficou igual a uma instalação nova e nenhum pedido mudou (31). O que se correu está em `aplicado/2026-12-28-pr89.sql`. Falta a secção 5 (contas do Luís Martins e do Carlos Melancia).
+**Feito em 28/12/2026:** a página às 18:07 e o SQL às 21:30, com a cópia «antes de publicar» guardada antes. A base ficou igual a uma instalação nova e nenhum pedido mudou (31). O que se correu está em `aplicado/2026-12-28-pr89.sql`. As contas do Luís Martins (escritório) e do Carlos Melancia (técnico) ficaram ligadas a 31/12/2026, pela secção 5.
 
 **A ordem é: primeiro a página, depois o SQL.** A página nova trabalha com a base de hoje; a página antiga não trabalha bem com a base nova (o escritório deixa de conseguir faturar até recarregar).
 

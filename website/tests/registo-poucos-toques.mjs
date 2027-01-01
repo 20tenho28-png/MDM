@@ -45,7 +45,7 @@
      aparece como mais uma lead por decidir. F7 O atalho da folha na agenda diz «Folha».
    - TEC-09 «Fechar o trabalho» tem «Precisa de orçamento» (passa a «Orçamento por fazer»).
    Uso: node website/tests/registo-poucos-toques.mjs (ou website/tests/registo/correr.sh). */
-import { aparelho, stub, BASE, entra, ok, fim, rebentou, espera, ateQue, prepara, bd, CONTAS, PED, ANO, contaPassos, zeraPassos, toca, escreve, semDialogos } from './registo/comum.mjs';
+import { aparelho, stub, BASE, entra, ok, fim, rebentou, espera, ateQue, prepara, bd, CONTAS, PED, ANO, contaPassos, zeraPassos, toca, escreve, semDialogos, listasDeHoje } from './registo/comum.mjs';
 
 const soma = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
 const dow = (iso) => new Date(iso + 'T12:00:00Z').getUTCDay();
@@ -306,8 +306,11 @@ try {
   ok(semDialogos(E.page), 'Pesquisa: sem diálogos', E.page.__dialogos);
 
   // ---------- S6 Faturar a partir do RI: Hoje, folha preenchida, fatura com o valor da folha ----------
+  // Desde 31/12/2026 os passos fazem-se logo em «Para tratar»; a lista «Por faturar», com o valor e o «RI por assinar», está em «Ver todas».
   await hoje(E.page);
+  await E.page.waitForSelector('#hsTr .hj-l', { timeout: 6000 }); await listasDeHoje(E.page);
   await E.page.waitForSelector('#hsFat .hj-l', { timeout: 6000 });
+  const linhaAlfa = '#hsTr .hj-l:has-text("Cliente Fictício Alfa")';
   const lf = E.page.locator('#hsFat .hj-l', { hasText: 'Cliente Fictício Alfa' });
   const lfT = await lf.innerText();
   ok(/RI por assinar/.test(lfT) && /Preparar a folha/.test(lfT), 'S6: a linha por faturar diz que o RI está por assinar e o botão é «Preparar a folha»', lfT);
@@ -315,7 +318,9 @@ try {
   let riAbriu = false;
   await E.page.exposeFunction('__riAbriu', () => { riAbriu = true; });
   await E.page.evaluate(() => { new MutationObserver(() => { if (!document.getElementById('riWrap').hidden) window.__riAbriu(); }).observe(document.getElementById('riWrap'), { attributes: true }); });
-  await toca(E.page, '#hsFat .hj-l:has-text("Cliente Fictício Alfa") button:has-text("Preparar a folha")');
+  if (!(await E.page.isVisible(linhaAlfa))) await toca(E.page, '#hsOutros');
+  ok(/falta a folha de obra/.test(await E.page.innerText(linhaAlfa)), 'S6: «Para tratar» diz que falta a folha de obra', await E.page.innerText(linhaAlfa));
+  await toca(E.page, `${linhaAlfa} button:has-text("Preparar")`);
   await E.page.waitForSelector('#folhaWrap:not([hidden]) #folha input', { timeout: 6000 });
   await espera(300);
   const f6 = await E.page.evaluate(() => {
@@ -355,7 +360,8 @@ try {
   const lf2 = await E.page.locator('#hsFat .hj-l', { hasText: 'Cliente Fictício Alfa' }).innerText();
   ok(/Folha \d+\/\d{4}: /.test(lf2) && !/100,00/.test(lf2), 'F2: com a folha guardada, Hoje mostra o valor da folha e não o valor antigo', lf2);
   await E.page.waitForSelector('#hsFat .hj-l:has-text("Cliente Fictício Alfa") button:has-text("Registar fatura")', { timeout: 6000 });
-  await toca(E.page, '#hsFat .hj-l:has-text("Cliente Fictício Alfa") button:has-text("Registar fatura")');
+  if (!(await E.page.isVisible(linhaAlfa))) await toca(E.page, '#hsOutros');
+  await toca(E.page, `${linhaAlfa} button:has-text("Já faturei")`);
   await E.page.waitForSelector('#t-fat-v', { timeout: 5000 });
   const v6 = await E.page.$eval('#t-fat-v', (x) => x.value);
   ok(g6 && v6 === String(g6.folha.totalDebito).replace('.', ','), 'S6: «Registar fatura» traz o valor da folha', [v6, g6 && g6.folha.totalDebito]);
@@ -472,6 +478,8 @@ try {
   await hoje(E.page);
   const ldDepois = await E.page.evaluate(() => { const b = document.getElementById('hjLeads'); return b.hidden ? '' : b.innerText; });
   ok(ldDepois === ldAntes, 'F5: o pedido acabado de registar não aparece em Hoje como mais uma lead por decidir', [ldAntes, ldDepois]);
+  const kapa = await E.page.$$eval('#hsTr .hj-l:not(.hs-dep)', (ls) => ls.map((l) => l.innerText.replace(/\s+/g, ' ')).filter((t) => /Kapa/.test(t)));
+  ok(kapa.length === 0, 'F5: nem em «Para tratar» como se estivesse à espera de resposta: quem telefonou já falou com alguém', kapa);
 
   ok(!TRAV.test(await E.page.evaluate(() => document.body.innerText)), 'sem travessões no que se vê');
   ok(E.ctx.erros.length === 0, 'escritório: nenhum erro de JavaScript', E.ctx.erros);

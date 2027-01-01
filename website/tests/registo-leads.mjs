@@ -17,7 +17,7 @@
    Os prazos da página dependem do relógio; os pedidos de teste entraram no estado há menos de uma hora, ou levam a marca
    da base de dados, para a ordem não depender da hora a que corre.
    Uso: node website/tests/registo-leads.mjs (ou website/tests/registo/correr.sh). */
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, bd, CONTAS, PED, ANO } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, bd, CONTAS, PED, ANO, listasDeHoje } from './registo/comum.mjs';
 
 const IPHONE = { largura: 390, altura: 844, tatil: true };
 const IPAD = { largura: 820, altura: 1180, tatil: true };
@@ -42,8 +42,9 @@ const prendeLigacoes = () => {
   HTMLAnchorElement.prototype.click = function () { if (/^(mailto|tel|https?):/.test(this.href) && !/127\.0\.0\.1/.test(this.href)) { window.__ligacoes.push(this.href); return; } return clique.call(this); };
 };
 async function entrar(conta, disp = {}, simples = false) {
-  const ctx = await aparelho({ ...disp, antes: () => { try { if (!window.__simples) localStorage.setItem('registo-simples', '0'); } catch (e) { /* sem armazenamento */ } } });
-  if (simples) await ctx.addInitScript(() => { window.__simples = true; });
+  // O modo simples é o que vem ligado: só o ecrã completo precisa de o desligar. (Antes a marca «simples» chegava depois de já se ter
+  // desligado, e a parte 6 corria sempre no ecrã completo.)
+  const ctx = await aparelho({ ...disp, antes: simples ? undefined : () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) { /* sem armazenamento */ } } });
   await ctx.addInitScript(prendeLigacoes);
   const page = await abre(ctx, '#hoje');
   page.on('dialog', (d) => d.accept());
@@ -246,6 +247,8 @@ try {
     const S = await entrar(CONTAS.chefe, disp, true);
     const sp = S.page;
     await sp.evaluate(() => { location.hash = '#hoje'; });
+    // A entrada para as leads está com as outras listas, em «Ver todas as listas e números» (e em «Mais»); o que é para hoje já está à vista.
+    await sp.waitForSelector('#hsTr .hj-l', { timeout: 8000 }); await listasDeHoje(sp);
     const entrada = await sp.waitForSelector('#hjLeads:not([hidden])', { timeout: 8000 }).then(() => true, () => false);
     ok(entrada, `6: ${nome}, modo simples: Hoje tem a entrada para as leads`);
     if (entrada) {
@@ -264,6 +267,12 @@ try {
   }
 
   // ---------- 7. O técnico não vê a caixa ----------
+  // Desde o primeiro instante: o menu desenha-se logo que se sabe o papel, sem esperar que os pedidos cheguem.
+  const L0 = await aparelho({ antes: () => { try { localStorage.setItem('registo-simples', '0'); } catch (e) { /* sem armazenamento */ } } }), lp = await abre(L0, '#hoje');
+  await lp.evaluate(() => { new MutationObserver(() => { if (document.getElementById('userTxt').textContent && window.__leads === undefined) requestAnimationFrame(() => { window.__leads = !!document.getElementById('sub-leads'); }); }).observe(document.body, { childList: true, subtree: true, characterData: true }); });
+  await entra(lp, CONTAS.tecnico); await lp.waitForFunction(() => window.__leads !== undefined, null, { timeout: 10000 });
+  ok(await lp.evaluate(() => window.__leads) === false, '7: o técnico não vê «Leads» nem por um instante, ao entrar');
+  await L0.close();
   const T = await entrar(CONTAS.tecnico);
   ok(await T.page.$('#sub-leads') === null, '7: o técnico não tem a vista «Leads»');
   await T.page.evaluate(() => { location.hash = '#leads'; });

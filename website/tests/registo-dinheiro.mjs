@@ -14,7 +14,7 @@
    Uso: node website/tests/registo-dinheiro.mjs (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
 import path from 'node:path';
-import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, REGISTO, ok, bd, fim, rebentou, stub } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, REGISTO, ok, bd, fim, rebentou, stub, listasDeHoje } from './registo/comum.mjs';
 
 const DIA = '2028-03-08', ANO = 2028;
 const TRAV = /[\u2013\u2014]/;
@@ -290,7 +290,7 @@ try {
     ok(await valorF(p) === '50' && !await p.isVisible('#t-fat-escolha'), 'C2: um orçamento por aceitar não se propõe: vale a folha', await valorF(p));
     // Em Hoje lê-se o mesmo que a fatura vai propor.
     const dif = await conferido('Cliente Fictício Diferente', 'riN', `103/${ANO}`, [L('mo', 'Mão de obra: técnico', 2, 25)], ACEITE(`ORC0058_${ANO}`, 40));
-    await fecha(p); await relê(p); await p.evaluate(() => { location.hash = '#hoje'; }); await espera(400);
+    await fecha(p); await relê(p); await p.evaluate(() => { location.hash = '#hoje'; }); await espera(400); await listasDeHoje(p);
     const hoje = limpo(await p.evaluate(() => document.getElementById('hsFat').innerText));
     await abreFatura(p, dif);
     ok(await valorF(p) === '40' && /a folha dá mais 10,00 €/.test(limpo(await p.innerText('#t-fat-escolha'))), 'C2: também quando a folha dá mais', limpo(await p.innerText('#t-fat-escolha')));

@@ -21,7 +21,7 @@
    Uso: node website/tests/registo-visita-semana.mjs [n.º do caso ...] (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
 import path from 'node:path';
-import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, maisDaFicha, CONTAS, PED } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, ok, fim, rebentou, espera, ateQue, stub, bd, maisDaFicha, CONTAS, PED, listasDeHoje } from './registo/comum.mjs';
 
 const TEC = 'Técnico Teste', AJU = 'Ajudante Fictício';
 // A semana: hora de inverno, Lisboa é UTC.
@@ -1009,7 +1009,9 @@ CASOS[12] = async () => {
   }
   // O escritório continua a ver tudo, e a ação verdadeira.
   const E = await entrar(`${SEG} 09:00`, { largura: 1366, altura: 800, tatil: false, conta: CONTAS.chefe });
-  await E.p.evaluate(() => { location.hash = '#hoje'; }); await E.p.waitForSelector('#hjKpis .kpi'); await espera(300);
+  await E.p.evaluate(() => { location.hash = '#hoje'; }); await E.p.waitForSelector('#hsTr .hj-l, #hsTr .hs-feito'); await espera(300);
+  ok(await E.p.isVisible('#hjVis'), '12: o Admin vê as visitas de hoje logo ao abrir');
+  await listasDeHoje(E.p); await E.p.waitForSelector('#hjKpis .kpi');
   ok(await E.p.isVisible('#hjEnv') && await E.p.isVisible('#hjVis') && await E.p.isVisible('#hjAl') && await E.p.isVisible('#hjKpis') && !(await E.p.$eval('.rail .r-novo .r-lab', (e) => !!e.getClientRects().length)), '12: o Admin continua com os envios, as visitas, os alertas e os números');
   ok((await ler(F1)).proximaAcao === 'Emitir a fatura e registar o número', '12: e na base está a ação verdadeira');
   await E.fecha('12 (Admin)');

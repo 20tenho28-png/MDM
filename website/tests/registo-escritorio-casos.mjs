@@ -23,7 +23,7 @@
    Uso: node website/tests/registo-escritorio-casos.mjs (ou website/tests/registo/correr.sh). */
 import fs from 'node:fs';
 import path from 'node:path';
-import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, REGISTO, ok, bd, fim, rebentou, stub } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, REGISTO, ok, bd, fim, rebentou, stub, listasDeHoje } from './registo/comum.mjs';
 
 const DIA = '2028-03-08', ANO = 2028, DM = '08/03';
 const TRAV = /[\u2013\u2014]/;
@@ -520,7 +520,7 @@ try {
     await bd.sql(`insert into public.pedidos (id, dados, versao, atualizado, atualizado_por) select '${id}', dados || ${js({ cliente: nome, contacto: '900 000 009', esperaDe: null, esperaMotivo: null, ...extra })}, 1, now(), atualizado_por from public.pedidos where id = '${PED(2)}'`);
     return id;
   };
-  const vista = async (q, h) => { await fecha(q); await relê(q); await q.evaluate((x) => { location.hash = '#agenda'; location.hash = x; }, h); await espera(500); };
+  const vista = async (q, h) => { await fecha(q); await relê(q); await q.evaluate((x) => { location.hash = '#agenda'; location.hash = x; }, h); await espera(500); if (h === '#hoje') await listasDeHoje(q); };
   await parte('H', async () => {
     const id = await pedido('Cliente Fictício Devolvido', { tipo: 'reparacao', estado: 'em_execucao', ris: [{ ...relatorio('riH', [['Técnico Teste', '08:30', '09:30']]), assTec: '' }], proximaAcao: 'Corrigir o relatório: a hora de fim está errada', dataProximaAcao: DIA,
       relatorioDevolvido: { ri: 'riH', motivo: 'a hora de fim está errada', em: DIA + 'T10:50:00.000Z', por: 'Escritório Teste' } });

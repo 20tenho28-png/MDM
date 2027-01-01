@@ -9,7 +9,7 @@
    E. Os ficheiros CSV abrem em colunas no Excel em português, e nenhum texto vira fórmula nem data.
    Uso: node website/tests/registo-faturas.mjs (ou website/tests/registo/correr.sh). MDM_PARTES=A,B corre só essas partes. */
 import fs from 'node:fs';
-import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, ok, bd, fim, rebentou, stub } from './registo/comum.mjs';
+import { prepara, aparelho, abre, entra, esperaPronto, espera, ateQue, maisDaFicha, CONTAS, PED, ok, bd, fim, rebentou, stub, listasDeHoje } from './registo/comum.mjs';
 
 const DIA = '2028-03-08', ANO = 2028, T = 'Técnico Teste';
 const TRAV = /[\u2013\u2014]/;
@@ -32,7 +32,7 @@ async function sessao(conta = CONTAS.escritorio, ecra = { largura: 1366, altura:
 const fecha = async (p) => { for (const b of ['#folhaFechar', '#riFechar']) if (await p.isVisible(b)) { await p.click(b); await espera(150); } for (let i = 0; i < 4 && await p.isVisible('#sheetWrap'); i++) { await p.click('#btnClose'); await espera(150); } };
 const rele = async (p) => { const antes = stub.registo.length; await p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await ateQue(() => stub.registo.slice(antes).some((r) => r.caminho.startsWith('/rest/v1/clientes'))); await espera(250); };
 const vai = async (p, id) => { await fecha(p); await rele(p); await p.evaluate((x) => { location.hash = '#p/' + x; }, id); await p.waitForFunction((x) => document.getElementById('sheetSub').textContent.includes(x) && !!document.querySelector('#sheetBody .ficha-topo'), id); await espera(250); };
-const vista = async (p, v) => { await fecha(p); await p.evaluate((x) => { location.hash = '#agenda'; location.hash = '#' + x; }, v); await espera(400); };
+const vista = async (p, v) => { await fecha(p); await p.evaluate((x) => { location.hash = '#agenda'; location.hash = '#' + x; }, v); await espera(400); if (v === 'hoje') await listasDeHoje(p); };
 const foto = async (p, n) => { if (process.env.MDM_CAPTURAS) await p.screenshot({ path: `${process.env.MDM_CAPTURAS}/${n}.png` }); };
 const texto = async (p, s) => limpo(await p.innerText(s).catch(() => ''));
 

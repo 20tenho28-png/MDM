@@ -20,7 +20,10 @@ try {
   await prepara('registo-escritorio');
   stub.validade=90*86400;
   const p = await sessao('escritorio');
-  ok(await p.isVisible('#v-agenda'), 'Abre na agenda');
+  // Desde 31/12/2026 o modo simples abre em «Hoje», no que há para tratar; a agenda está a um toque.
+  ok(await p.isVisible('#v-hoje') && await p.isVisible('#hsTr'), 'Abre em «Hoje», no que há para tratar');
+  await p.click('#rail-agenda');
+  ok(await p.isVisible('#v-agenda'), 'A agenda abre com um toque');
   await p.click('#mapaAbrir');
   ok(await p.isVisible('#mapaJanela [data-no="pedido"]'), 'O fluxograma abre na agenda');
   await p.click('#mapaVoltar');
